@@ -220,7 +220,12 @@ pub fn canvas_service(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 pub fn canvas_full(mut vm: jasm.Vm, a: u32) {
-    vm.set_u(vm.u(a) + jasm.D_FULL, vm.u(a + 4))
+    let d = vm.u(a)
+    let was = vm.u(d + jasm.D_FULL)
+    let now = vm.u(a + 4) & 1
+    vm.set_u(d + jasm.D_FULL, (was & 2) | now)
+    // The picture is as large either way, but games wait for the news before they lay out.
+    if was & 1 != now && d == vm.ui.current { vm.post(jasm.Kind.Size, vm.ui.w, vm.ui.h, d, 0) }
     canvas_repaint(mut vm, a)
 }
 @overflow(wrap)
@@ -834,9 +839,8 @@ pub fn g_region(mut vm: jasm.Vm, a: u32) {
     let h = vm.i(a + 20)
     let turn = vm.u(a + 24)
     if w <= 0 || h <= 0 { return }
-    let iw = vm.ui.images[k].w
-    let ih = vm.ui.images[k].h
-    if turn > 7 || sx < 0 || sy < 0 || sx.to_i64() + w.to_i64() > iw.to_i64() || sy.to_i64() + h.to_i64() > ih.to_i64() { return vm.throw_new(IAE, "region") }
+    // A region that leaves the picture is not an error on Android: what lies inside is drawn.
+    if turn > 7 { return vm.throw_new(IAE, "region") }
     let (x, y) = hang(dx(vm, a, 7), dy(vm, a, 8), if turn >= 4 { h } else { w }, if turn >= 4 { w } else { h }, vm.i(a + 36))
     stamp(mut vm, vm.u(a), k.to_u32(), sx, sy, w, h, turn, x, y)
 }

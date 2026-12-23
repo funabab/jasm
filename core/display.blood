@@ -4,7 +4,7 @@ namespace jasm
 pub struct Image { w: i32, h: i32, px: Vec<u32>, opaque: bool, free: bool }
 
 @derive(Copy, Eq)
-pub enum Kind { Press, Release, Repeat, PointDown, PointUp, PointMove, Command, ItemCommand, ItemState, Call, Show, Hide, Size, Media, Sound }
+pub enum Kind { Press, Release, Repeat, PointDown, PointUp, PointMove, Command, ItemCommand, ItemState, Call, Show, Hide, Size, Media, Sound, Pause, Resume }
 
 /// Something to deliver on the UI thread. `o` and `p` are guest objects, kept alive while queued.
 @derive(Copy)
@@ -15,6 +15,7 @@ pub const D_TITLE: u32 = 8
 pub const D_LISTENER: u32 = 12
 pub const D_COMMANDS: u32 = 16
 pub const D_TICKER: u32 = 20
+/// Bit 0: full screen. Bit 1: `sizeChanged` has been sent.
 pub const D_FULL: u32 = 24
 pub const G_BUFFER: u32 = 28
 pub const G_SUPPRESS: u32 = 32
@@ -35,6 +36,8 @@ pub struct Phone {
     back: u32
     pen: u32
     midlet: u32
+    /// Put aside by the player: paused and hidden.
+    aside: bool
     display: u32
     current: u32
     /// What is on show, which trails `current` until the UI thread catches up.
@@ -78,7 +81,7 @@ pub fn Phone.new() -> Phone {
         spare: []
         fonts: jasm.font.Fonts.new()
         sizes: [13, 16, 20]
-        w: 0, h: 0, front: [], frame: 0, back: 0, pen: 0, midlet: 0, display: 0, current: 0
+        w: 0, h: 0, front: [], frame: 0, back: 0, pen: 0, midlet: 0, aside: false, display: 0, current: 0
         queue: [], dirty: false, painting: false, area: jasm.gfx.Clip { x0: 0, y0: 0, x1: 0, y1: 0 }
         keys: 0, latched: 0, held: 0, repeat_at: 0, menu: false, menu_at: 0, vibrate: 0, url: ""
         frame_ms: 0, last_frame: 0, boot: 0, paint: 0, main: "", hits: [], maker: 0, body: (0, 0), scroll: 0, follow: true, extent: 0, anim_at: 0
@@ -258,6 +261,26 @@ pub fn Vm.post(mut vm: Vm, kind: Kind, a: i32, b: i32, o: u32, p: u32) {
     if vm.ui.queue.len() < 256 { vm.ui.queue.push(Event { kind, a, b, o, p }) }
 }
 
+/// The player put the game aside, or came back to it. As on a phone taking a call, and as in
+/// J2ME-Loader when its window goes to the background: the canvas is told it is hidden and the
+/// game that it is paused; coming back, the game is started again and the canvas shown.
+@overflow(wrap)
+pub fn Vm.set_aside(mut vm: Vm, on: bool) {
+    if on == vm.ui.aside || vm.ui.midlet == 0 { return }
+    vm.ui.aside = on
+    let d = vm.ui.current
+    let canvas = d != 0 && vm.is_named(d, "javax/microedition/lcdui/Canvas")
+    let m = vm.ui.midlet
+    if on {
+        if canvas { vm.post(Kind.Hide, 0, 0, d, 0) }
+        vm.post(Kind.Pause, 0, 0, m, 0)
+    } else {
+        vm.post(Kind.Resume, 0, 0, m, 0)
+        if canvas { vm.post(Kind.Show, 0, 0, d, 0) }
+        vm.ui.dirty = true
+    }
+}
+
 /// A key changed. `code` is a MIDP key code.
 /// What a key sends on the phone the game was made for. Hosts always speak Nokia's codes.
 @overflow(wrap)
@@ -329,7 +352,14 @@ pub fn Vm.set_current(mut vm: Vm, d: u32) {
     vm.ui.keys = 0
     vm.ui.latched = 0
     if vm.is_named(old, "javax/microedition/lcdui/Canvas") { vm.post(Kind.Hide, 0, 0, old, 0) }
-    if vm.is_named(d, "javax/microedition/lcdui/Canvas") { vm.post(Kind.Show, 0, 0, d, 0) }
+    if vm.is_named(d, "javax/microedition/lcdui/Canvas") {
+        vm.post(Kind.Show, 0, 0, d, 0)
+        // A canvas learns its size once, when it first comes to the screen, as in J2ME-Loader.
+        if vm.u(d + D_FULL) & 2 == 0 {
+            vm.set_u(d + D_FULL, vm.u(d + D_FULL) | 2)
+            vm.post(Kind.Size, vm.ui.w, vm.ui.h, d, 0)
+        }
+    }
     vm.ui.dirty = false
     let w = vm.ui.w
     let h = vm.ui.h
@@ -563,6 +593,8 @@ priv fn Vm.deliver(mut vm: Vm, e: Event) -> bool {
             vm.send(to, "itemStateChanged", "(Ljavax/microedition/lcdui/Item;)V", [to, e.o])
         }
         .Call => vm.send(e.o, "run", "()V", [e.o])
+        .Pause => vm.send(e.o, "pauseApp", "()V", [e.o])
+        .Resume => vm.send(e.o, "startApp", "()V", [e.o])
         .Show => vm.send(e.o, "showNotify", "()V", [e.o])
         .Hide => vm.send(e.o, "hideNotify", "()V", [e.o])
         .Sound => vm.send(e.o, "soundStateChanged", "(Lcom/nokia/mid/sound/Sound;I)V", [e.o, e.p, e.a.to_u32()])

@@ -1,0 +1,193 @@
+// Checks of the class library, run inside the emulator by tools/selftest.py. Each prints
+// `ok NAME` or `FAIL NAME`, and `done` ends the run.
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.InputStream;
+import java.util.Date;
+import java.util.TimeZone;
+import java.util.Timer;
+import java.util.TimerTask;
+import javax.microedition.io.Connector;
+import javax.microedition.io.InputConnection;
+import javax.microedition.lcdui.Canvas;
+import javax.microedition.lcdui.Command;
+import javax.microedition.lcdui.Display;
+import javax.microedition.lcdui.Graphics;
+import javax.microedition.lcdui.Image;
+import javax.microedition.midlet.MIDlet;
+import javax.wireless.messaging.MessageConnection;
+import javax.wireless.messaging.MessageListener;
+import javax.wireless.messaging.TextMessage;
+
+public class Checks extends MIDlet implements Runnable {
+    static int starts, pauses, shows, hides, sizes, sizedTo, ticks, told, heard;
+    boolean begun;
+    Screen screen;
+
+    static void check(String name, boolean good) { System.out.println((good ? "ok " : "FAIL ") + name); }
+    static void fail(String name, Throwable t) { System.out.println("FAIL " + name + " " + t); }
+
+    public void startApp() {
+        starts++;
+        if (begun) return;
+        begun = true;
+        try {
+            screen = new Screen();
+            Display.getDisplay(this).setCurrent(screen);
+        } catch (Throwable t) { fail("screen", t); }
+        new Thread(this).start();
+    }
+    public void pauseApp() { pauses++; }
+    public void destroyApp(boolean now) { }
+
+    static String text(InputStream in) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        for (int c = in.read(); c >= 0; c = in.read()) out.write(c);
+        return new String(out.toByteArray());
+    }
+
+    public void run() {
+        try { stubs(); } catch (Throwable t) { fail("stubs", t); }
+        try { resources(); } catch (Throwable t) { fail("resources", t); }
+        try { connections(); } catch (Throwable t) { fail("connections", t); }
+        try { messages(); } catch (Throwable t) { fail("messages", t); }
+        try { streams(); } catch (Throwable t) { fail("streams", t); }
+        try { drawing(); } catch (Throwable t) { fail("drawing", t); }
+        try { vendors(); } catch (Throwable t) { fail("vendors", t); }
+        try { properties(); } catch (Throwable t) { fail("properties", t); }
+        try { timers(); } catch (Throwable t) { fail("timers", t); }
+        try { aside(); } catch (Throwable t) { fail("aside", t); }
+        System.out.println("done");
+        notifyDestroyed();
+    }
+
+    // Methods that do nothing must still answer what the specification says.
+    void stubs() throws Exception {
+        InputStream in = new InputStream() { public int read() { return -1; } };
+        check("stream.available", in.available() == 0);
+        check("stream.markSupported", !in.markSupported());
+        check("zone.daylight", !TimeZone.getDefault().useDaylightTime());
+        check("float.bits", Float.floatToIntBits(1.0f) == 0x3f800000 && Float.intBitsToFloat(0x40000000) == 2.0f);
+        check("double.bits", Double.doubleToLongBits(1.0) == 0x3ff0000000000000L && Double.longBitsToDouble(0x4000000000000000L) == 2.0);
+        ArrayIndexOutOfBoundsException e = new ArrayIndexOutOfBoundsException(7);
+        check("index.message", e.getMessage() != null && e.getMessage().indexOf('7') >= 0);
+        new Command(null, Command.OK, 1);
+        check("command.null", true);
+    }
+
+    void resources() throws Exception {
+        check("resource.plain", "hello from the jar".equals(text(getClass().getResourceAsStream("/data/hello.txt"))));
+        check("resource.backslash", "hello from the jar".equals(text(getClass().getResourceAsStream("\\data\\hello.txt"))));
+        check("resource.slashes", "hello from the jar".equals(text(getClass().getResourceAsStream("//data//hello.txt"))));
+        check("resource.missing", getClass().getResourceAsStream("/nothing.here") == null);
+    }
+
+    void connections() throws Exception {
+        InputConnection c = (InputConnection) Connector.open("resource:/data/hello.txt");
+        check("connect.resource", "hello from the jar".equals(text(c.openInputStream())));
+        c.close();
+        InputStream in = Connector.openInputStream("resource://side.bin");
+        check("connect.stream", in.read() == 0 && in.read() == 1);
+        boolean refused = false;
+        try { Connector.open("socket://127.0.0.1:1"); } catch (Exception x) { refused = x.getClass().getName().endsWith("ConnectionNotFoundException"); }
+        check("connect.socket", refused);
+    }
+
+    void messages() throws Exception {
+        final MessageConnection c = (MessageConnection) Connector.open("sms://+15550100");
+        c.setMessageListener(new MessageListener() { public void notifyIncomingMessage(MessageConnection from) { told++; } });
+        TextMessage m = (TextMessage) c.newMessage(MessageConnection.TEXT_MESSAGE);
+        m.setPayloadText("hi");
+        check("sms.text", "hi".equals(m.getPayloadText()));
+        c.send(m);
+        check("sms.listener", told == 1);
+        c.close();
+        boolean bad = false;
+        try { Connector.open("sms://not a number"); } catch (Exception x) { bad = true; }
+        check("sms.address", bad);
+    }
+
+    void streams() throws Exception {
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(b);
+        out.writeUTF("caf\u00e9");
+        out.writeLong(-2L);
+        DataInputStream in = new DataInputStream(new ByteArrayInputStream(b.toByteArray()));
+        check("data.utf", "caf\u00e9".equals(DataInputStream.readUTF(in)));
+        check("data.long", in.readLong() == -2L);
+    }
+
+    void drawing() throws Exception {
+        int[] red = new int[16];
+        for (int i = 0; i < 16; i++) red[i] = 0xffff0000;
+        Image small = Image.createRGBImage(red, 4, 4, false);
+        Image big = Image.createImage(8, 8);
+        Graphics g = big.getGraphics();
+        // A region that leaves its picture: the part inside is drawn, the rest is left alone.
+        g.drawRegion(small, 2, 2, 4, 4, 0, 0, 0, Graphics.TOP | Graphics.LEFT);
+        int[] got = new int[64];
+        big.getRGB(got, 0, 8, 0, 0, 8, 8);
+        check("region.inside", (got[0] & 0xffffff) == 0xff0000 && (got[9] & 0xffffff) == 0xff0000);
+        check("region.outside", (got[2] & 0xffffff) == 0xffffff && (got[18] & 0xffffff) == 0xffffff);
+        g.drawRegion(small, -3, -3, 4, 4, 5, 4, 4, Graphics.TOP | Graphics.LEFT);
+        g.drawRegion(small, 100, 100, 4, 4, 0, 0, 0, Graphics.TOP | Graphics.LEFT);
+        check("region.far", true);
+        boolean refused = false;
+        try { g.drawRegion(small, 0, 0, 4, 4, 9, 0, 0, Graphics.TOP | Graphics.LEFT); } catch (IllegalArgumentException x) { refused = true; }
+        check("region.transform", refused);
+        refused = false;
+        try { g.copyArea(6, 6, 4, 4, 0, 0, Graphics.TOP | Graphics.LEFT); } catch (IllegalArgumentException x) { refused = true; }
+        check("copy.outside", refused);
+    }
+
+    void vendors() throws Exception {
+        com.siemens.mp.io.Connection c = new com.siemens.mp.io.Connection("peer");
+        c.setListener(new com.siemens.mp.io.ConnectionListener() { public void receiveData(byte[] d) { heard += d.length; } });
+        c.send(new byte[] { 1, 2, 3 });
+        check("siemens.loopback", heard == 3 && c.getListener() != null);
+    }
+
+    void properties() throws Exception {
+        check("property.jar", "42".equals(getAppProperty("Checks-Number")) && Integer.parseInt(getAppProperty("Checks-Number")) == 42);
+        check("property.missing", getAppProperty("No-Such-Thing") == null);
+        check("property.platform", System.getProperty("microedition.platform") != null);
+        check("property.capture", "false".equals(System.getProperty("supports.video.capture")));
+    }
+
+    void timers() throws Exception {
+        Timer t = new Timer();
+        t.schedule(new TimerTask() { public void run() { ticks++; } }, new Date(), 50L);
+        Thread.sleep(400);
+        t.cancel();
+        // A run that had already begun may still finish.
+        Thread.sleep(20);
+        int seen = ticks;
+        check("timer.date", seen >= 4 && seen <= 10);
+        Thread.sleep(200);
+        check("timer.cancel", ticks == seen);
+    }
+
+    // tools/selftest.py puts the game aside at 1.5 s and brings it back at 2.5 s.
+    void aside() throws Exception {
+        long end = System.currentTimeMillis() + 4000;
+        while (System.currentTimeMillis() < end && starts < 2) Thread.sleep(50);
+        Thread.sleep(200);
+        check("aside.pause", pauses == 1);
+        check("aside.start", starts == 2);
+        check("aside.hide", hides == 1);
+        check("aside.show", shows == 2);
+        check("canvas.size", sizes == 1 && sizedTo == 64 * 1000 + 64);
+        screen.setFullScreenMode(true);
+        Thread.sleep(100);
+        check("canvas.full", sizes == 2);
+    }
+
+    static class Screen extends Canvas {
+        public void paint(Graphics g) { }
+        public void showNotify() { shows++; }
+        public void hideNotify() { hides++; }
+        public void sizeChanged(int w, int h) { sizes++; sizedTo = w * 1000 + h; }
+    }
+}

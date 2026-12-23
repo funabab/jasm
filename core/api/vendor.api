@@ -129,7 +129,7 @@ class com/siemens/mp/io/Connection com/siemens/mp/misc/NativeMem
   <init>(Ljava/lang/String;)V nothing
   getListener()Lcom/siemens/mp/io/ConnectionListener; get:listener
   setListener(Lcom/siemens/mp/io/ConnectionListener;)V set:listener
-  send([B)V nothing
+  send([B)V siemens_send
 throwable com/siemens/mp/NotAllowedException java/lang/Exception
 class com/siemens/mp/gsm/SMS
   static send(Ljava/lang/String;Ljava/lang/String;)I yes

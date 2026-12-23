@@ -8,7 +8,7 @@ const WORK = 20000;
 // A slice of work gives way to waiting messages after SLICE milliseconds. With nothing due the
 // worker sleeps, NAP at the longest, or BEAT while sound has to be fetched for the speaker.
 const SLICE = 12, NAP = 250, BEAT = 12;
-let machine, screen, port, clock = 0, speed = 1, paused = true, hidden = false, heard = false, last = 0, slept = 0, plan = 0, seen = -1, shown = 0, polled = 0, saved = 0, state = '', lively, loud = false;
+let machine, screen, port, clock = 0, speed = 1, paused = true, hidden = false, heard = false, last = 0, slept = 0, plan = 0, seen = -1, shown = 0, polled = 0, saved = 0, state = '', lively, loud = false, tell = true;
 let busy = 0, wakes = 0, worst = 0;
 const say = (t, o = {}, move = []) => postMessage({ t, ...o }, move);
 
@@ -32,6 +32,7 @@ const handlers = {
       if (o.maker) machine.maker = o.maker;
     }
     machine.frameMs = o.frameMs ?? 0;
+    tell = o.aside !== false;
     paused = false; last = 0;
     say('opened', { width: machine.width, height: machine.height });
     next(0);
@@ -45,8 +46,18 @@ const handlers = {
   key({ code, down }) { if (!paused) { machine?.key(code, down); next(-1); } },
   pointer({ x, y, what }) { if (!paused) { machine?.pointer(x, y, what); next(-1); } },
   pause({ on }) { paused = on; rest(); },
-  /** The page went out of sight, or came back. */
-  hide({ on }) { hidden = on; rest(); },
+  /**
+   * The page went out of sight, or came back. The game is told, as a phone tells it of a call
+   * (hideNotify and pauseApp, then startApp and showNotify), unless it was opened with
+   * `aside: false`; it gets a tenth of a second of its own time to take the news before it stops.
+   */
+  hide({ on }) {
+    if (machine && tell && on !== hidden && !paused) {
+      machine.aside = on;
+      if (on) for (let i = 0, end = clock + 100; i < 50 && clock < end; i++) clock = Math.min(end, clock + Math.max(machine.advance(clock, WORK), 1));
+    }
+    hidden = on; rest();
+  },
   fill({ track, samples, channels, rate }) { machine?.fill(track, samples, channels, rate); },
   /** The whole machine, for a save state. */
   snapshot({ id }) { if (!machine) { say('answer', { id }); return; } const s = { ...machine.snapshot(), clock }; say('answer', { id, value: s }, [s.memory.buffer]); },

@@ -159,6 +159,8 @@ export class Machine {
   /** Whose key codes the game expects: 0 Nokia, 1 Siemens, 2 Motorola. */
   set maker(n) { this.x.jm_set(this.h, 1, n); }
   set frameMs(ms) { this.x.jm_set(this.h, 0, ms); }
+  /** The player left the game (true) or came back: it is paused and resumed as by a phone call. */
+  set aside(on) { this.x.jm_set(this.h, 2, on ? 1 : 0); }
   say(what) { return text(this.m.collect((p, n) => this.x.jm_text(this.h, what, p, n))); }
   get fault() { return this.say(0); }
   get log() { return this.say(1); }

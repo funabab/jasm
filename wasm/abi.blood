@@ -115,12 +115,14 @@ pub fn state(h: u64, what: u32) -> i32 {
     }
 }
 /// Settings: 0 the shortest time between frames in milliseconds, 1 whose key codes to send
-/// (0 Nokia, 1 Siemens, 2 Motorola).
+/// (0 Nokia, 1 Siemens, 2 Motorola), 2 whether the player has put the game aside (1) or come
+/// back to it (0), which pauses and resumes it as a phone call would.
 @export("jm_set")
 pub fn set(h: u64, what: u32, value: i32) {
     std.hot.with_box_mut<jasm.Vm, ()>(h) { mut vm =>
         if what == 0 { vm.ui.frame_ms = std.num.clamp(value, 0, 1000) }
         if what == 1 { vm.ui.maker = std.num.clamp(value, 0, 2).to_u32() }
+        if what == 2 { vm.set_aside(value != 0) }
     }
 }
 priv fn give(s: [u8], mut out: [u8]) -> u32 {

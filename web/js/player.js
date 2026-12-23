@@ -29,7 +29,7 @@ export function sound() {
 export function volume(v) { const a = sound(); a.gain.gain.setTargetAtTime(v * v, a.ctx.currentTime, 0.02); }
 
 export class Player extends EventTarget {
-  /** @param {{jar?: ArrayBuffer, width: number, height: number, save?: Uint8Array, attrs?: string, maker?: number, frameMs?: number, look?: object, state?: object, silent?: boolean}} game */
+  /** @param {{jar?: ArrayBuffer, width: number, height: number, save?: Uint8Array, attrs?: string, maker?: number, frameMs?: number, aside?: boolean, look?: object, state?: object, silent?: boolean}} game */
   constructor(holder, game) {
     super();
     this.game = game; this.width = game.width; this.height = game.height;
@@ -47,7 +47,7 @@ export class Player extends EventTarget {
     this.worker.postMessage({ t: 'init', canvas: off, core: here + 'bin/jasm.wasm', models: here + 'models/' }, [off]);
     this.look(game.look ?? {});
     if (!game.silent) this.listen();
-    this.post('open', { jar: game.jar, save: game.save, attrs: game.attrs, width: game.width, height: game.height, maker: game.maker, frameMs: game.frameMs, state: game.state, zone: -new Date().getTimezoneOffset() * 60000 });
+    this.post('open', { jar: game.jar, save: game.save, attrs: game.attrs, width: game.width, height: game.height, maker: game.maker, frameMs: game.frameMs, aside: game.aside, state: game.state, zone: -new Date().getTimezoneOffset() * 60000 });
     this.fit = new ResizeObserver(([e]) => {
       const box = e.devicePixelContentBoxSize?.[0], r = devicePixelRatio;
       const w = box ? box.inlineSize : Math.round(e.contentRect.width * r), h = box ? box.blockSize : Math.round(e.contentRect.height * r);

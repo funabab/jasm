@@ -6,6 +6,8 @@ pub fn nothing(mut vm: jasm.Vm, a: u32) {}
 @overflow(wrap)
 pub fn no(mut vm: jasm.Vm, a: u32) { vm.set_u(a, 0) }
 @overflow(wrap)
+pub fn no_long(mut vm: jasm.Vm, a: u32) { vm.set_l(a, 0) }
+@overflow(wrap)
 pub fn none(mut vm: jasm.Vm, a: u32) { vm.set_u(a, 0) }
 @overflow(wrap)
 pub fn null(mut vm: jasm.Vm, a: u32) { vm.set_u(a, 0) }
@@ -727,4 +729,14 @@ pub fn vdf_state(mut vm: jasm.Vm, a: u32) { vm.set_u(a, if vm.i(a + 4) == 3 { vm
 pub fn vdf_active(mut vm: jasm.Vm, a: u32) {
     if vm.i(a + 4) == 4 { vm.ui.vibrate = if vm.i(a + 8) != 0 { 500 } else { 0 } }
     vm.set_i(a, 1)
+}
+
+/// Siemens' phone-to-phone link. There is no other phone, so what is sent comes straight back
+/// to the listener, as in J2ME-Loader.
+@overflow(wrap)
+pub fn siemens_send(mut vm: jasm.Vm, a: u32) {
+    let listener = vm.u(vm.u(a) + HDR)
+    if listener == 0 { return }
+    let sel = vm.sel_named("receiveData", "([B)V")
+    let _ = vm.call_virtual(listener, sel, [listener, vm.u(a + 4)])
 }

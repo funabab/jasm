@@ -46,11 +46,11 @@ def run(a, path):
         shots = [b[i:i + n] for i in range(0, len(b) - n + 1, n)] if n else []
         kinds = {hashlib.md5(s).digest() for s in shots}
         r['views'] = len(kinds)
-        # The richest late picture stands for the game.
+        # The richest late picture stands for the game; any picture, when it ended early.
         best, score = None, 0
         for i, s in enumerate(shots):
             c = len({s[k:k + 4] for k in range(0, len(s), 52)})
-            if i >= 3 and c * (1 + i / len(shots)) > score: best, score = s, c * (1 + i / len(shots))
+            if (i >= 3 or len(shots) < 6) and c * (1 + i / len(shots)) > score: best, score = s, c * (1 + i / len(shots))
         r['colors'] = round(score)
         if best and a.frames:
             os.makedirs(a.frames, exist_ok=True)

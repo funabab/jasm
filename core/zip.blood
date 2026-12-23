@@ -53,10 +53,16 @@ pub fn Jar.open(move data: Vec<u8>) -> Jar fails { Bad } {
     if find_end(data) is .Some(end) {
         let count = u16_at(data, end + 10)
         let at = u32_at(data, end + 16)
+        // Bytes added in front of the archive, or inside it by a careless transfer, move what the
+        // directory points at.
+        let size = u32_at(data, end + 12)
+        let lead: u64 = if u32_at(data, at) != 0x02014b50 && end >= at + size { end - at - size } else { 0 }
+        at += lead
         for _ in 0..count {
             if u32_at(data, at) != 0x02014b50 { break }
             let n = u16_at(data, at + 28)
             let local = u32_at(data, at + 42)
+            if u32_at(data, local) != 0x04034b50 && u32_at(data, local + lead) == 0x04034b50 { local += lead }
             if at + 46 + n > data.len() { break }
             let name = std.text.from_utf8_lossy(data.view_of()[at + 46..at + 46 + n])
             let from = body_at(data, local)
@@ -155,8 +161,10 @@ priv fn two(v: str) -> (i32, i32) {
 @overflow(wrap)
 pub fn Jar.screen(j: Jar) -> (i32, i32) {
     let text = std.text.from_utf8_lossy(j.file("META-INF/MANIFEST.MF"))
+    let old = false
     for raw in text.split("\n") {
         let l = std.text.ascii_lower_str(std.text.trim(raw))
+        if l.starts_with("microedition-profile:") && l.ends_with("midp-1.0") { old = true }
         for key in ["nokia-midlet-original-display-size:", "nokia-midlet-target-display-size:", "midxlet-screensize:", "midlet-screen-size:", "midlet-screensize:", "lge-midlet-targetlcd-size:"] {
             if !l.starts_with(key) { continue }
             let (w, h) = two(l[key.len()..])
@@ -191,6 +199,9 @@ pub fn Jar.screen(j: Jar) -> (i32, i32) {
     }
     let best: u64 = 0
     for k in 0u64..SCREENS.len() { if score[k] > score[best] { best = k } }
+    // MIDP 1.0 had no full screen, so on a 128 by 160 phone a game still drew on 128 by 128,
+    // and some refuse anything taller. Pictures that fit both do not say which it was.
+    if best == 3 && old && score[4] >= score[3] { best = 4 }
     // A big game is not for a small screen, whatever its textures look like.
-    if score[best] < 3 || SCREENS[best].0 < 176 && j.data.len() > 300000 { (0, 0) } else { SCREENS[best] }
+    if score[best] < 3 || SCREENS[best].0 < 176 && j.data.len() > 300000 { if old && j.data.len() < 100000 { (128, 128) } else { (0, 0) } } else { SCREENS[best] }
 }

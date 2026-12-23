@@ -221,8 +221,8 @@ class jasm/Knobs java/lang/Object javax/microedition/media/control/VolumeControl
   setChannelVolume(II)V knob_set_channel
   setProgram(III)V knob_program
   shortMidiEvent(III)V knob_midi
-  longMidiEvent([BII)I .
-  isBankQuerySupported()Z .
+  longMidiEvent([BII)I no
+  isBankQuerySupported()Z no
 peer jasm/Player java/lang/Object javax/microedition/media/Player
   f track I
   f state I
@@ -393,7 +393,7 @@ class javax/microedition/io/file/FileSystemRegistry
 throwable javax/microedition/io/file/ConnectionClosedException java/lang/RuntimeException
 class javax/microedition/io/PushRegistry
   static listConnections(Z)[Ljava/lang/String; no_strings
-  static registerAlarm(Ljava/lang/String;J)J .
+  static registerAlarm(Ljava/lang/String;J)J no_long
 class javax/microedition/io/Connector
   f static READ I = 1
   f static WRITE I = 2
