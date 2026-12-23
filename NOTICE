@@ -3,6 +3,8 @@ Copyright the J2ME-Loader contributors, licensed under the Apache License 2.0.
 
 It also contains:
 
+- Mascot Capsule Micro3D after J2ME-Loader's micro3d, Copyright 2020-2024 Yury Kharchenko,
+  Apache License 2.0 (core/micro.blood, core/nat_micro.blood, core/nat_micro_draw.blood).
 - Glyphs from Roboto, Copyright Google, SIL Open Font License 1.1 (core/gen_font.blood).
 - Archivo, Copyright The Archivo Project Authors, SIL Open Font License 1.1
   (web/fonts/archivo.woff2, licence in web/fonts/OFL-Archivo.txt).

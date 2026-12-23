@@ -56,6 +56,8 @@ pub struct Queued {
 pub struct Micro {
     /// The game came through one of the older package names.
     old: bool
+    /// The class of Vector3D once it has been asked for, NONE before.
+    vector: u32
     env: Stage
     queue: Vec<Queued>
     /// The Graphics drawn on, its size and the clip.
@@ -77,7 +79,7 @@ pub fn Micro.new() -> Micro {
         view: [0.0; 12], deep: false, sx: 0.0, sy: 0.0, sz: 0.0, tx: 0.0, ty: 0.0, tz: 0.0, kind: 0, near: 0.0, cx: 0, cy: 0
         attrs: 0, amb: 4096, dir: 0, light: [0, 0, 4096], toon: [0; 3], sphere: NO_SKIN, tex: [NO_SKIN; 16], count: 0, pick: 0
     }
-    Micro { old: false, env, queue: [], target: 0, w: 0, h: 0, clip: jasm.gfx.Clip { x0: 0, y0: 0, x1: 0, y1: 0 }, depth: [], mixing: false, shot: [] }
+    Micro { old: false, vector: jasm.NONE, env, queue: [], target: 0, w: 0, h: 0, clip: jasm.gfx.Clip { x0: 0, y0: 0, x1: 0, y1: 0 }, depth: [], mixing: false, shot: [] }
 }
 /// What the renderer holds on to between calls.
 @overflow(wrap)
@@ -316,13 +318,14 @@ priv fn mc_figure(mut t: jasm.raster.Target, m: [u8], s: Queued, pass: i32) {
         if ok { jasm.raster.triangle(mut t, m, paint, abc[0], abc[1], abc[2]) }
     }
 }
-/// A thin quad from `a` to `b`, one pixel wide: a line, or a point when they are the same.
+/// A line from `a` to `b` one pixel wide, as two triangles; or the one pixel of a point, when
+/// they are the same.
 @overflow(wrap)
-priv fn mc_line(mut t: jasm.raster.Target, m: [u8], paint: jasm.raster.Paint, a0: jasm.raster.Vert, b0: jasm.raster.Vert) {
+priv fn mc_line(mut t: jasm.raster.Target, m: [u8], paint: jasm.raster.Paint, a0: jasm.raster.Vert, b0: jasm.raster.Vert, point: bool) {
     let (a, b) = (a0, b0)
     // Cut at the near plane, so that both ends have a place on the screen.
     let (da, db) = (a.w + a.z, b.w + b.z)
-    if da < 0.0 && db < 0.0 || !(a.w > 0.0 || b.w > 0.0) { return }
+    if da < 0.0 && db < 0.0 { return }
     if da < 0.0 || db < 0.0 {
         let k = da / (da - db)
         let c = a
@@ -332,20 +335,28 @@ priv fn mc_line(mut t: jasm.raster.Target, m: [u8], paint: jasm.raster.Paint, a0
         c.w += (b.w - a.w) * k
         if da < 0.0 { a = c } else { b = c }
     }
-    if a.w <= 0.0 || b.w <= 0.0 { return }
-    // Half a pixel across the line, in pixels and then back in clip space.
-    let dx = (b.x / b.w - a.x / a.w) * t.vw
-    let dy = (b.y / b.w - a.y / a.w) * t.vh
-    let len = (dx * dx + dy * dy).sqrt()
-    let (nx, ny) = if len > 0.0001 { (0.0 - dy / len / t.vw, dx / len / t.vh) } else { (1.0 / t.vw, 0.0f32) }
-    // And half a pixel along it, so that a point is a pixel and a line reaches its ends.
-    let (ux, uy) = if len > 0.0001 { (dx / len / t.vw, dy / len / t.vh) } else { (0.0f32, 1.0 / t.vh) }
+    if !(a.w > 0.0) || !(b.w > 0.0) { return }
     let q: [jasm.raster.Vert; 4] = [a, a, b, b]
-    for i in 0u64..4 {
-        let side: f32 = if i == 0 || i == 3 { 1.0 } else { -1.0 }
-        let along: f32 = if i < 2 { -1.0 } else { 1.0 }
-        q[i].x += (nx * side + ux * along) * q[i].w
-        q[i].y += (ny * side + uy * along) * q[i].w
+    if point {
+        // The pixel the point falls in, corner to corner.
+        let x = ((a.x / a.w + 1.0) * 0.5 * t.vw).floor()
+        let y = ((1.0 - a.y / a.w) * 0.5 * t.vh).floor()
+        for i in 0u64..4 {
+            q[i].x = ((x + (if i < 2 { 0.0 } else { 1.0 })) / t.vw * 2.0 - 1.0) * a.w
+            q[i].y = (1.0 - (y + (if i == 1 || i == 2 { 1.0 } else { 0.0 })) / t.vh * 2.0) * a.w
+        }
+    } else {
+        // Half a pixel to either side of the line, worked out in pixels.
+        let dx = (b.x / b.w - a.x / a.w) * t.vw
+        let dy = (b.y / b.w - a.y / a.w) * t.vh
+        let len = (dx * dx + dy * dy).sqrt()
+        if !(len > 0.0001) { return }
+        let (nx, ny) = (0.0 - dy / len / t.vw, dx / len / t.vh)
+        for i in 0u64..4 {
+            let side: f32 = if i == 0 || i == 3 { 1.0 } else { -1.0 }
+            q[i].x += nx * side * q[i].w
+            q[i].y += ny * side * q[i].w
+        }
     }
     jasm.raster.triangle(mut t, m, paint, q[0], q[1], q[2])
     jasm.raster.triangle(mut t, m, paint, q[0], q[2], q[3])
@@ -369,7 +380,7 @@ priv fn mc_prims(mut t: jasm.raster.Target, m: [u8], s: Queued, pass: i32) {
             mc_color(mut a, s.c[if s.c.len() == 1 { 0 } else { i }])
             let b = if kind == 1 { a } else { mc_vert(e, s.v, i * 6 + 3) }
             mc_color(mut b, s.c[if s.c.len() == 1 { 0 } else { i }])
-            mc_line(mut t, m, paint, a, b)
+            mc_line(mut t, m, paint, a, b, kind == 1)
         }
     } else if kind == 5 {
         let paint = mc_paint(e, tex, keyed, false, false, false, blend, true)
@@ -725,4 +736,112 @@ pub fn j3_list_one(mut vm: jasm.Vm, a: u32) {
 pub fn j3_flush(mut vm: jasm.Vm, a: u32) {
     mc_enter(mut vm, vm.u(a))
     mc_flushed(mut vm)
+}
+
+test "a figure lands where the view and the projection put it, front faces only" {
+    // Guest memory holding one array of triangles at address 0: its length, then two records.
+    let m: Vec<u8> = std.Vec.filled(128, 0u8)
+    jasm.mem.wu32(mut m, 8, 16)
+    let records: [u32; 16] = [jasm.micro.PLAIN, 0, 0x102030, 0, 1, 2, 0, 0, jasm.micro.PLAIN, 1, 0x405060, 3, 5, 4, 0, 0]
+    for i in 0u32..16 { jasm.mem.wu32(mut m, ARR + i * 4, records[i.to_u64()]) }
+    let e = Micro.new().env
+    // No turn, and two to the right and one down.
+    e.view = [1.0, 0.0, 0.0, 2.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0]
+    e.cx = 8
+    e.cy = 8
+    // At a scale of 4096 a unit is a pixel, and the origin is the center.
+    project(mut e, 16, 16, 0x90, 4096, 4096, 0, 0)
+    assert e.kind == 0x90 && !e.deep && e.sx == 0.125 && e.tx == 0.0
+    // The first triangle turns clockwise on the screen, which is the front; the second, in
+    // pattern 1, turns the other way.
+    let v: Vec<f32> = [-4.0, -4.0, 0.0, 4.0, -4.0, 0.0, -4.0, 4.0, 0.0, 0.0, 0.0, 0.0, 6.0, 0.0, 0.0, 0.0, 6.0, 0.0]
+    let s = Queued { env: e, cmd: 0, tris: 0, pattern: 0, lit: false, v: move v, n: [], t: [], c: [] }
+    let t = jasm.raster.Target { px: std.Vec.filled(256, 0xFF000000), depth: std.Vec.filled(256, 1.0), w: 16, h: 16, clip: jasm.gfx.Clip { x0: 0, y0: 0, x1: 16, y1: 16 }, vx: 0.0, vy: 0.0, vw: 16.0, vh: 16.0, near: 0.0, far: 1.0 }
+    mc_figure(mut t, m, s, 1)
+    // Corners at (6, 5), (14, 5) and (6, 13).
+    assert t.px[5 * 16 + 6] == 0xFF102030 && t.px[5 * 16 + 5] == 0xFF000000 && t.px[4 * 16 + 6] == 0xFF000000
+    assert t.px[11 * 16 + 6] == 0xFF102030 && t.px[11 * 16 + 8] == 0xFF000000
+    assert t.depth[5 * 16 + 6] == 0.5 && t.depth[0] == 1.0
+    // Nothing of it blends, so the second pass adds nothing, and pattern 1 shows a back face.
+    for i in 0u64..256 { t.px[i] = 0xFF000000 }
+    s.pattern = 1
+    mc_figure(mut t, m, s, 2)
+    for i in 0u64..256 { assert t.px[i] == 0xFF000000 }
+    for i in 0u64..256 { t.depth[i] = 1.0 }
+    mc_figure(mut t, m, s, 1)
+    assert t.px[5 * 16 + 6] == 0xFF102030 && t.px[10 * 16 + 11] == 0xFF000000
+    // Two-sided, it is drawn: corners at (10, 9), (16, 9) and (10, 15).
+    jasm.mem.wu32(mut m, ARR + 32, jasm.micro.PLAIN | jasm.micro.TWO_SIDED)
+    mc_figure(mut t, m, s, 1)
+    assert t.px[10 * 16 + 11] == 0xFF405060
+}
+test "projections follow upstream's formulas" {
+    let e = Micro.new().env
+    e.view = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+    e.cx = 30
+    e.cy = 80
+    // A field of view of 1024 of 4096 half turns is a right angle across the width.
+    project(mut e, 120, 160, 0x92, 10, 1000, 1024, 0)
+    assert e.deep && e.near == 10.0 && (e.sx - 1.0).abs() < 0.00001 && (e.sy - 0.75).abs() < 0.00001
+    assert e.tx == -0.5 && e.ty == 0.0
+    // Near comes out at -w and far at +w.
+    assert (e.sz * 10.0 + e.tz + 10.0).abs() < 0.001 && (e.sz * 1000.0 + e.tz - 1000.0).abs() < 0.01
+    // A point on the axis lands on the center, wherever it is in depth.
+    let p = mc_vert(e, [0.0, 0.0, 50.0], 0)
+    assert p.w == 50.0 && ((p.x / p.w + 1.0) * 60.0 - 30.0).abs() < 0.0001 && ((1.0 - p.y / p.w) * 80.0 - 80.0).abs() < 0.0001
+    // By width and height: twice near over the size in units of 4096.
+    project(mut e, 120, 160, 0x93, 10, 1000, 8192, 4096)
+    assert e.kind == 0x93 && e.sx == 10.0 && e.sy == 20.0
+    // By size, in parallel; and numbers upstream refuses leave the projection as it was.
+    project(mut e, 120, 160, 0x91, 240, 160, 0, 0)
+    assert e.kind == 0x91 && !e.deep && e.sx == 1.0 / 120.0 && e.sy == 0.0125 && e.sz == 1.0 / 65536.0
+    project(mut e, 120, 160, 0x91, 0, 160, 0, 0)
+    project(mut e, 120, 160, 0x92, 10, 10, 512, 0)
+    project(mut e, 120, 160, 0x93, 10, 1000, 0, 4096)
+    assert e.kind == 0x91 && e.sx == 1.0 / 120.0
+}
+
+test "primitives: a quad, a line, a point and a sprite cover the pixels they should" {
+    // Guest memory with a texture of two by two texels at address 64.
+    let m: Vec<u8> = std.Vec.filled(128, 0u8)
+    for i in 0u32..4 { jasm.mem.wu32(mut m, 64 + i * 4, 0xFF00AA00 + i) }
+    let e = Micro.new().env
+    e.view = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+    e.cx = 8
+    e.cy = 8
+    e.tex[0] = Skin { base: 64, w: 2, h: 2 }
+    e.count = 1
+    project(mut e, 16, 16, 0x90, 4096, 4096, 0, 0)
+    let t = jasm.raster.Target { px: std.Vec.filled(256, 0xFF000000), depth: std.Vec.filled(256, 1.0), w: 16, h: 16, clip: jasm.gfx.Clip { x0: 0, y0: 0, x1: 16, y1: 16 }, vx: 0.0, vy: 0.0, vw: 16.0, vh: 16.0, near: 0.0, far: 1.0 }
+    // A quad in one color, pixels 4 to 11 each way, far back.
+    let quad = Queued { env: e, cmd: 0x04010400, tris: 0, pattern: 0, lit: false, v: [-4.0, -4.0, 9.0, 4.0, -4.0, 9.0, 4.0, 4.0, 9.0, -4.0, 4.0, 9.0], n: [], t: [], c: [0x112233] }
+    mc_prims(mut t, m, quad, 1)
+    let inked: i32 = 0
+    for i in 0u64..256 { if t.px[i] == 0xFF112233 { inked += 1 } }
+    assert inked == 64 && t.px[4 * 16 + 4] == 0xFF112233 && t.px[11 * 16 + 11] == 0xFF112233
+    // A line along the middle of row 13 from x = 2 to x = 14, and a point in pixel (1, 2).
+    let line = Queued { env: e, cmd: 0x02010400, tris: 0, pattern: 0, lit: false, v: [-6.0, 5.5, 0.0, 6.0, 5.5, 0.0], n: [], t: [], c: [0x445566] }
+    mc_prims(mut t, m, line, 1)
+    let point = Queued { env: e, cmd: 0x01010400, tris: 0, pattern: 0, lit: false, v: [-6.75, -5.25, 0.0], n: [], t: [], c: [0x778899] }
+    mc_prims(mut t, m, point, 1)
+    inked = 0
+    for i in 0u64..256 {
+        if t.px[i] == 0xFF445566 {
+            inked += 1
+            assert i / 16 == 13
+        }
+        if t.px[i] == 0xFF778899 { assert i == 2 * 16 + 1 }
+    }
+    assert inked == 12 && t.px[13 * 16 + 2] == 0xFF445566 && t.px[13 * 16 + 13] == 0xFF445566 && t.px[2 * 16 + 1] == 0xFF778899
+    // A sprite four pixels square in front of the quad, its size one for the command, showing
+    // the texel its corner names; a second one behind the quad is hidden.
+    let sprite = Queued { env: e, cmd: 0x05021000, tris: 0, pattern: 0, lit: false, v: [0.0, 0.0, 0.0, 2.0, 2.0, 20.0], n: [], t: [4, 4, 0, 1, 0, 2, 2, 3], c: [] }
+    mc_prims(mut t, m, sprite, 1)
+    inked = 0
+    for i in 0u64..256 { if t.px[i] == 0xFF00AA01 { inked += 1 } }
+    assert inked == 16 && t.px[6 * 16 + 6] == 0xFF00AA01 && t.px[9 * 16 + 9] == 0xFF00AA01 && t.px[5 * 16 + 6] == 0xFF112233
+    // None of these blend, so the second pass draws nothing.
+    for i in 0u64..256 { t.px[i] = 0xFF000000 }
+    mc_prims(mut t, m, quad, 2)
+    for i in 0u64..256 { assert t.px[i] == 0xFF000000 }
 }

@@ -362,6 +362,25 @@ priv fn alias(s: str) -> str {
     std.text.replace(std.text.replace(s, "com/siemens/mp/color_game/", "javax/microedition/lcdui/game/"), "com/siemens/mp/media/", "javax/microedition/media/")
 }
 
+/// Micro3D went by three more names, each with an older Graphics3D that is an interface of
+/// Graphics; the classes are otherwise those of version 3.
+@overflow(wrap)
+priv fn older(s: str) -> str {
+    let t: str = s.clone()
+    for from in ["com/vodafone/v10/graphics/j3d/", "com/motorola/graphics/j3d/", "com/jblend/graphics/j3d/"] {
+        t = std.text.replace(std.text.replace(t, "${from}Graphics3D", "jasm/J3D"), from, "com/mascotcapsule/micro3d/v3/")
+    }
+    t
+}
+test "the older Micro3D packages are read as version 3" {
+    assert older("com/vodafone/v10/graphics/j3d/Figure") == "com/mascotcapsule/micro3d/v3/Figure"
+    assert older("(Lcom/motorola/graphics/j3d/Vector3D;I)Lcom/motorola/graphics/j3d/AffineTrans;") == "(Lcom/mascotcapsule/micro3d/v3/Vector3D;I)Lcom/mascotcapsule/micro3d/v3/AffineTrans;"
+    // Their Graphics3D is not version 3's class but an interface of Graphics.
+    assert older("com/jblend/graphics/j3d/Graphics3D") == "jasm/J3D"
+    assert older("Lcom/vodafone/v10/graphics/j3d/Graphics3D;") == "Ljasm/J3D;"
+    assert older("com/other/graphics/j3d/Figure") == "com/other/graphics/j3d/Figure"
+}
+
 @overflow(wrap)
 pub fn Vm.pool_utf(mut vm: Vm, d: [u8], pool: [Const], i: u32) -> u32 {
     if i.to_u64() >= pool.len() { return vm.sym("") }
@@ -375,15 +394,9 @@ pub fn Vm.pool_utf(mut vm: Vm, d: [u8], pool: [Const], i: u32) -> u32 {
         vm.ui.maker = 1
         return vm.sym(alias(s))
     }
-    // Micro3D went by three more names, each with an older Graphics3D that is an interface of
-    // Graphics; the classes are otherwise those of version 3.
     if s.contains("/graphics/j3d/") {
         vm.micro.old = true
-        let t: str = s
-        for from in ["com/vodafone/v10/graphics/j3d/", "com/motorola/graphics/j3d/", "com/jblend/graphics/j3d/"] {
-            t = std.text.replace(std.text.replace(t, "${from}Graphics3D", "jasm/J3D"), from, "com/mascotcapsule/micro3d/v3/")
-        }
-        return vm.sym(t)
+        return vm.sym(older(s))
     }
     // Phones had no StringBuilder, but games compiled by newer tools ask for it.
     if s.contains("java/lang/StringBuilder") { return vm.sym(std.text.replace(s, "java/lang/StringBuilder", "java/lang/StringBuffer")) }

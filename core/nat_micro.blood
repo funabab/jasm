@@ -13,7 +13,10 @@ priv fn vec_of(vm: jasm.Vm, o: u32) -> [i32; 3] { [vm.i(o + 8), vm.i(o + 12), vm
 priv fn put_vec(mut vm: jasm.Vm, o: u32, v: [i32; 3]) { for i in 0u32..3 { vm.set_i(o + 8 + i * 4, v[i.to_u64()]) } }
 @overflow(wrap)
 priv fn new_vec(mut vm: jasm.Vm, v: [i32; 3]) -> u32 {
-    let o = vm.new_named("${MC}Vector3D")
+    // Games transform point after point, so the class is looked up by name only once.
+    if vm.micro.vector == jasm.NONE { vm.micro.vector = vm.class_named("${MC}Vector3D") ?? jasm.NONE }
+    if vm.micro.vector == jasm.NONE { return 0 }
+    let o = vm.new_object(vm.micro.vector)
     if o != 0 { put_vec(mut vm, o, v) }
     o
 }
@@ -498,8 +501,9 @@ pub fn mc_fig_posture(mut vm: jasm.Vm, a: u32) {
     let frame = std.num.max(vm.i(a + 12), 0)
     let at = vm.u(table + jasm.at.MC_ACTIONTABLE_INDEX) + ARR + vm.u(a + 8) * 16
     let data = vm.u(table + jasm.at.MC_ACTIONTABLE_DATA)
-    let bones = vm.u(table + jasm.at.MC_ACTIONTABLE_BONES).to_u64()
-    let d: view [u8] = vm.mem[(data + ARR).to_u64()..(data + ARR + vm.len(data)).to_u64()]
+    let bones = (vm.u(table + jasm.at.MC_ACTIONTABLE_BONES) & 0xFFFF).to_u64()
+    let from = std.num.min((data + ARR).to_u64(), vm.mem.len())
+    let d: view [u8] = vm.mem[from..std.num.min(from + vm.len(data).to_u64(), vm.mem.len())]
     let mask = jasm.micro.switched(d, vm.u(at + 8).to_u64(), vm.u(at + 12).to_u64(), frame >> 16)
     let m: Vec<f32> = if bones == 0 { [] } else { jasm.micro.pose(d, vm.u(at + 4).to_u64(), bones, frame) }
     if mask is .Some(p) { vm.set_i(o + jasm.at.MC_FIGURE_PATTERN, p) }
