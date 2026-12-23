@@ -41,6 +41,8 @@ export class Player extends EventTarget {
     this.worker = new Worker(here + 'js/worker.js', { type: 'module' });
     this.worker.onmessage = ({ data }) => this.hear(data);
     this.worker.onerror = (e) => this.emit('state', { fault: `The emulator stopped: ${e.message}` });
+    // Drawing happens in the worker. Browsers without that (before Safari 16.4) cannot run the emulator either.
+    if (!this.canvas.transferControlToOffscreen) { setTimeout(() => this.emit('state', { fault: 'This browser is too old to run the emulator (it needs Safari 16.4, Chrome 91 or Firefox 105).' })); return; }
     const off = this.canvas.transferControlToOffscreen();
     this.worker.postMessage({ t: 'init', canvas: off, core: here + 'bin/jasm.wasm', models: here + 'models/' }, [off]);
     this.look(game.look ?? {});
@@ -111,7 +113,7 @@ export class Player extends EventTarget {
   async close() {
     players.delete(this);
     document.removeEventListener('visibilitychange', this.sight);
-    this.fit.disconnect();
+    this.fit?.disconnect();
     this.presser.clear();
     await Promise.race([this.ask('close'), new Promise((ok) => setTimeout(ok, 800))]);
     this.worker.terminate();

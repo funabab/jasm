@@ -293,7 +293,9 @@ pub fn blit(mut px: [u32], w: i32, c: Clip, src: [u32], stride: i32, sx: i32, sy
     let dw = if turn >= 4 { sh } else { sw }
     let dh = if turn >= 4 { sw } else { sh }
     let r = c.cut(x, y, x.wrapping_add(dw), y.wrapping_add(dh))
-    if r.empty() { return }
+    if r.empty() || stride <= 0 { return }
+    let rows = (src.len() / stride.to_u64()).to_i32()
+    let whole = sx >= 0 && sy >= 0 && sw >= 0 && sh >= 0 && sx <= stride - sw && sy <= rows - sh
     // Source position is base + i * across + j * down, in pixels.
     let r1 = sx + sw - 1
     let b1 = sy + sh - 1
@@ -315,7 +317,17 @@ pub fn blit(mut px: [u32], w: i32, c: Clip, src: [u32], stride: i32, sx: i32, sy
         let k = j - y
         let s = ((oy + k * by + i0 * ay) * stride + ox + k * bx + i0 * ax).to_i64()
         let d = at(w, r.x0, j)
-        if across == 1 {
+        if !whole {
+            // A region that reaches past the picture: what lies inside is drawn, as on Android.
+            for q in 0..n {
+                let i = i0 + q.to_i32()
+                let cx = ox + k * bx + i * ax
+                let cy = oy + k * by + i * ay
+                if cx < 0 || cy < 0 || cx >= stride || cy >= rows { continue }
+                let v = src[(cy * stride + cx).to_u64()]
+                px[d + q] = if opaque { v } else { over(px[d + q], v) }
+            }
+        } else if across == 1 {
             row(mut px, d, src, s.to_u64(), n, opaque)
         } else {
             for q in 0..n {
