@@ -93,7 +93,8 @@ pub fn audio(h: u64, mut out: [u8]) -> u32 {
 /// A number the host may want: 0 frames so far, 1 whether the game ended, 2 milliseconds to
 /// vibrate (reading clears it), 3 whether typing goes into a text field, 4 whether saves changed
 /// since `jm_save`, 5 KB of live objects, 6 collections, 7 the next track the host must decode,
-/// 8 whether the game is making sound.
+/// 8 whether the game is making sound, 9 how many asks wait for `jm_ask`, 10 what this build can do
+/// with a host's help (the bits of `jm_set` 3).
 @export("jm_state")
 pub fn state(h: u64, what: u32) -> i32 {
     std.hot.with_box_mut<jasm.Vm, i32>(h) { mut vm =>
@@ -111,19 +112,24 @@ pub fn state(h: u64, what: u32) -> i32 {
             6 => vm.collections.to_i32()
             7 => vm.audio.next_foreign().to_i32()
             8 => if vm.audio.busy { 1 } else { 0 }
+            9 => vm.port.asks.len().to_i32()
+            10 => jasm.BUILT.to_i32()
             _ => 0
         }
     }
 }
 /// Settings: 0 the shortest time between frames in milliseconds, 1 whose key codes to send
 /// (0 Nokia, 1 Siemens, 2 Motorola), 2 whether the player has put the game aside (1) or come
-/// back to it (0), which pauses and resumes it as a phone call would.
+/// back to it (0), which pauses and resumes it as a phone call would, 3 what the host can do for
+/// the game, as bits: 1 HTTP, 2 sockets, 4 files, 8 a camera, 16 Bluetooth. A host sets 3 once
+/// after `jm_open` and again after bringing a machine back from a snapshot.
 @export("jm_set")
 pub fn set(h: u64, what: u32, value: i32) {
     std.hot.with_box_mut<jasm.Vm, ()>(h) { mut vm =>
         if what == 0 { vm.ui.frame_ms = std.num.clamp(value, 0, 1000) }
         if what == 1 { vm.ui.maker = std.num.clamp(value, 0, 2).to_u32() }
         if what == 2 { vm.set_aside(value != 0) }
+        if what == 3 { vm.set_host(value.to_u32()) }
     }
 }
 priv fn give(s: [u8], mut out: [u8]) -> u32 {
@@ -159,6 +165,26 @@ pub fn text(h: u64, what: u32, mut out: [u8]) -> u32 {
         }
     }
     give(s, mut out)
+}
+/// The next thing the game asks of its host: four little-endian 32-bit words (an id, what is
+/// asked, and two numbers), the length of a name as a fifth, the name, then data to the end.
+/// 0 when nothing is asked. An ask that fits `out` is the host's from then on; it answers one
+/// with an id other than 0 through `jm_answer`, at once or much later. docs/ports.md lists them.
+@export("jm_ask")
+pub fn ask(h: u64, mut out: [u8]) -> u32 {
+    let room = out.len()
+    let d = std.hot.with_box_mut<jasm.Vm, Vec<u8>>(h) { mut vm =>
+        let d = vm.next_ask()
+        if d.len() <= room { vm.asked() }
+        d
+    }
+    give(d, mut out)
+}
+/// The host's answer to ask `id`: a status, below zero when it failed (-1), there is no such
+/// thing (-2) or the player refused (-3), and bytes.
+@export("jm_answer")
+pub fn answer(h: u64, id: u32, status: i32, data: [u8]) {
+    std.hot.with_box_mut<jasm.Vm, ()>(h) { mut vm => vm.answer(id, status, data) }
 }
 /// The record stores as one block, to hand to `jm_open` next time.
 @export("jm_save")

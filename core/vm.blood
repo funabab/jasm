@@ -32,6 +32,8 @@ pub struct Thread {
     interrupted: bool
     /// Tells apart threads that used the same slot.
     serial: u32
+    /// What it asked the host and waits to hear back about, 0 for nothing.
+    ask: u32
 }
 
 pub struct Vm {
@@ -92,6 +94,7 @@ pub struct Vm {
     files: Vec<jasm.nat.Handle>
     /// JAD and manifest attributes.
     manifest: Map<str, str>
+    port: Port
 }
 
 /// Class indices the runtime itself needs.
@@ -165,6 +168,7 @@ pub fn Vm.new(move jar: jasm.zip.Jar) -> Vm {
         beep: 0
         files: []
         manifest: Map.new()
+        port: Port.new()
     }
     vm.heap_reset()
     vm.index_api()

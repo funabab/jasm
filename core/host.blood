@@ -201,20 +201,24 @@ pub fn Vm.system_property(vm: Vm, name: str) -> Option<str> {
 @overflow(wrap)
 pub fn Vm.unfinished(mut vm: Vm, name: str) { vm.say("unfinished native ${name}") }
 
-/// Finds where each built-in class starts in the table.
+/// Finds where each built-in class starts in the table: the part in the high half of the number,
+/// the place in it in the low half.
 @overflow(wrap)
 pub fn Vm.index_api(mut vm: Vm) {
-    let d: [u8] = API
-    let i: u64 = 0
-    while i < d.len() {
-        let end = i
-        while end < d.len() && d[end] != 10 { end += 1 }
-        if d[i] == 'C' {
-            let w = Words { at: i + 2, end }
-            let _ = w.next(d)
-            vm.api.insert(w.next(d), i)
+    for part in 0..API_PARTS {
+        let own: str = if part == 0 { "" } else { api_part(part) }
+        let d: [u8] = if part == 0 { API } else { own }
+        let i: u64 = 0
+        while i < d.len() {
+            let end = i
+            while end < d.len() && d[end] != 10 { end += 1 }
+            if d[i] == 'C' {
+                let w = Words { at: i + 2, end }
+                let _ = w.next(d)
+                vm.api.insert(w.next(d), part << 32 | i)
+            }
+            i = end + 1
         }
-        i = end + 1
     }
 }
 
@@ -231,8 +235,10 @@ priv fn Words.next(mut w: Words, d: [u8]) -> str {
 priv fn number(s: str) -> i64 { std.text.parse_i64(s) ?? 0 }
 
 @overflow(wrap)
-pub fn Vm.load_api(mut vm: Vm, s: u32, at: u64) -> Option<u32> {
-    let d: [u8] = API
+pub fn Vm.load_api(mut vm: Vm, s: u32, place: u64) -> Option<u32> {
+    let own: str = if place >> 32 == 0 { "" } else { api_part(place >> 32) }
+    let d: [u8] = if place >> 32 == 0 { API } else { own }
+    let at = place & 0xFFFFFFFF
     let end = at
     while d[end] != 10 { end += 1 }
     let w = Words { at: at + 2, end }

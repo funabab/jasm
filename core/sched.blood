@@ -477,7 +477,7 @@ pub fn Vm.spawn(mut vm: Vm, obj: u32, m: u32, args: [u32]) -> Option<u32> {
     }
     if (try vm.stacks.pop()).ok() is .Some(s) { stack = s } else { return .None }
     vm.serial += 1
-    let t = Thread { obj, state: Run.Ready, pc: 0, fp: stack, stack, wake: 0, on: 0, depth: 0, interrupted: false, serial: vm.serial }
+    let t = Thread { obj, state: Run.Ready, pc: 0, fp: stack, stack, wake: 0, on: 0, depth: 0, interrupted: false, serial: vm.serial, ask: 0 }
     if slot == vm.threads.len() { vm.threads.push(move t) } else { vm.threads[slot] = move t }
     vm.enter_thread(slot, m, args)
     .Some(slot.to_u32())
@@ -581,6 +581,7 @@ pub fn Vm.advance(mut vm: Vm, now: i64, budget: u32) -> i32 {
         vm.set_u(jasm.mem.R_LIMIT, vm.threads[i].stack + jasm.mem.STACK_SIZE - 8192)
         if vm.threads[i].interrupted {
             vm.threads[i].interrupted = false
+            vm.threads[i].ask = 0
             vm.throw_new("java/lang/InterruptedException", "")
         }
         let slice = std.num.min(left, QUANTUM)

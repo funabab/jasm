@@ -306,6 +306,9 @@ interface javax/microedition/io/Datagram java/io/DataInput,java/io/DataOutput
   abstract setData([BII)V
   abstract reset()V
 interface javax/microedition/io/SecurityInfo
+  abstract getProtocolVersion()Ljava/lang/String;
+  abstract getProtocolName()Ljava/lang/String;
+  abstract getCipherSuite()Ljava/lang/String;
 interface javax/microedition/io/ContentConnection javax/microedition/io/StreamConnection
   abstract getEncoding()Ljava/lang/String;
   abstract getLength()J
@@ -374,6 +377,7 @@ interface javax/microedition/io/HttpConnection javax/microedition/io/ContentConn
   abstract getRequestMethod()Ljava/lang/String;
   abstract getRequestProperty(Ljava/lang/String;)Ljava/lang/String;
 interface javax/microedition/io/HttpsConnection javax/microedition/io/HttpConnection
+  abstract getSecurityInfo()Ljavax/microedition/io/SecurityInfo;
 interface javax/microedition/io/file/FileConnection javax/microedition/io/StreamConnection
   abstract exists()Z
   abstract isDirectory()Z

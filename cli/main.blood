@@ -1,11 +1,11 @@
 /// Headless host: runs a game on a virtual clock, feeds it scripted keys and records what it shows.
 namespace jasm.cli
 
-priv struct Options { jar: str, w: i32, h: i32, end: i64, every: i64, keys: str, frames: str, sound: str, save: str, attrs: str, check: bool, image: bool, dump: bool, work: i64 }
+priv struct Options { jar: str, w: i32, h: i32, end: i64, every: i64, keys: str, frames: str, sound: str, save: str, attrs: str, check: bool, image: bool, dump: bool, work: i64, host: u32 }
 
 pub fn main() -> u8 needs { std.sys.Host } {
     let args = std.os.args()
-    let o = Options { jar: "", w: 0, h: 0, end: 10000, every: 1000, keys: "", frames: "", sound: "", save: "", attrs: "", check: false, image: false, dump: false, work: 240000 }
+    let o = Options { jar: "", w: 0, h: 0, end: 10000, every: 1000, keys: "", frames: "", sound: "", save: "", attrs: "", check: false, image: false, dump: false, work: 240000, host: 0 }
     let i: u64 = 0
     while i < args.len() {
         let a: str = args[i].clone()
@@ -31,12 +31,13 @@ pub fn main() -> u8 needs { std.sys.Host } {
             "--sound" => { o.sound = v; i += 1 }
             "--save" => { o.save = v; i += 1 }
             "--attrs" => { o.attrs = v; i += 1 }
+            "--host" => { o.host = number(v).to_u32(); i += 1 }
             _ => o.jar = a
         }
         i += 1
     }
     if o.jar.len() == 0 {
-        std.sys.Stdio.eprintln("usage: jasm GAME.jar [--check] [--size WxH] [--ms 10000] [--work 240000] [--keys '1000:-5 2000:d50 2500:u50 3000:aside 4000:back']\n    [--every 1000 --frames OUT.raw] [--sound OUT.wav] [--save FILE] [--attrs FILE] [--image] [--dump]")
+        std.sys.Stdio.eprintln("usage: jasm GAME.jar [--check] [--size WxH] [--ms 10000] [--work 240000] [--keys '1000:-5 2000:d50 2500:u50 3000:aside 4000:back']\n    [--every 1000 --frames OUT.raw] [--sound OUT.wav] [--save FILE] [--attrs FILE] [--host 31] [--image] [--dump]")
         return 2
     }
     let data = (try std.sys.Fs.read(o.jar)).ok() ?? []
@@ -106,6 +107,10 @@ priv fn play(mut vm: jasm.Vm, o: view Options) needs { std.sys.Host } {
     let epoch: i64 = 1700000000000
     vm.clock = epoch
     if o.save.len() > 0 { if (try std.sys.Fs.read(o.save)).ok() is .Some(d) { let _ = vm.rms.load(d) } }
+    // `--host` gives the game a host that can do what the bits say (1 HTTP, 2 sockets, 4 files,
+    // 8 a camera, 16 Bluetooth) and answers from memory: see cli/host.blood.
+    vm.set_host(o.host)
+    let mock = Mock.new()
     if !vm.start(o.w, o.h) { return }
     let keys = script(o.keys)
     let k: u64 = 0
@@ -122,6 +127,7 @@ priv fn play(mut vm: jasm.Vm, o: view Options) needs { std.sys.Host } {
         }
         // Each step gives the game a limited amount of work, as a slow phone would: `--work`
         // calls and loops for every millisecond. The web player allows 20000.
+        mock.serve(mut vm)
         let left = o.work * 5
         while left > 0 {
             left -= 100000

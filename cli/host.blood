@@ -1,0 +1,52 @@
+/// A host for tests. It answers what a game asks from memory, one step of the clock after it
+/// was asked, so that a thread's wait for the answer is exercised as well. Nothing here touches
+/// the network or the disk.
+namespace jasm.cli
+
+priv struct Due { id: u32, status: i32, data: Vec<u8> }
+pub struct Mock { due: Vec<Due> }
+
+pub fn Mock.new() -> Mock { Mock { due: [] } }
+
+@overflow(wrap)
+priv fn word(d: [u8], at: u64) -> u32 { std.bytes.load_u32_le(d, at) }
+priv fn bytes(s: str) -> Vec<u8> {
+    let b: [u8] = s
+    b.to_vec()
+}
+
+/// Hands over the answers that are due and takes whatever the game has asked since.
+@overflow(wrap)
+pub fn Mock.serve(mut m: Mock, mut vm: jasm.Vm) {
+    for d in std.mem.replace(mut m.due, []) { vm.answer(d.id, d.status, d.data) }
+    while true {
+        let q = vm.next_ask()
+        if q.len() < 20 { break }
+        vm.asked()
+        let n = word(q, 16).to_u64()
+        let name = std.text.from_utf8_lossy(q[20..20 + n])
+        let (status, data) = m.reply(word(q, 4), word(q, 8).to_i32(), word(q, 12).to_i32(), name, q[20 + n..])
+        if word(q, 0) != 0 { m.due.push(Due { id: word(q, 0), status, data: move data }) }
+    }
+}
+
+@overflow(wrap)
+priv fn Mock.reply(mut m: Mock, what: u32, a: i32, b: i32, name: str, data: [u8]) -> (i32, Vec<u8>) {
+    match what {
+        jasm.ASK_HTTP => web(name, data)
+        _ => (jasm.FAILED, bytes("not something this host does"))
+    }
+}
+
+/// The web as tests see it: the server `echo` sends back what it was sent, `moved` points
+/// there, and nothing else exists.
+@overflow(wrap)
+priv fn web(name: str, data: [u8]) -> (i32, Vec<u8>) {
+    let at = (try std.text.find(name, " ")).ok() ?? 0
+    let url: str = name[at + 1..].clone()
+    if url.starts_with("http://moved/") { return (302, bytes("Found\nLocation: http://echo/\n\n")) }
+    if !url.starts_with("http://echo/") && !url.starts_with("https://echo/") { return (jasm.FAILED, bytes("unknown host")) }
+    let out = bytes("OK\nContent-Type: text/plain\nDate: Sun, 06 Nov 1994 08:49:37 GMT\nX-Count: 7\n\n${name}\n")
+    for c in data { out.push(c) }
+    (200, move out)
+}

@@ -1,0 +1,51 @@
+# What a game reaches only through its host: see core/port.blood. A build without a capability
+# has none of the classes under its `needs` line.
+
+needs http
+# What `http:` and `https:` open. `asked` holds the request headers and `reply` the reason and
+# the response headers, a line each; `state` is 1 once the answer is in, 2 added when closed.
+class jasm/Http java/lang/Object javax/microedition/io/HttpsConnection
+  f url Ljava/lang/String;
+  f method Ljava/lang/String;
+  f asked Ljava/lang/String;
+  f out Ljava/io/ByteArrayOutputStream;
+  f reply Ljava/lang/String;
+  f body [B
+  f code I
+  f state I
+  getURL()Ljava/lang/String; get:url
+  getProtocol()Ljava/lang/String; http_protocol
+  getHost()Ljava/lang/String; http_host
+  getFile()Ljava/lang/String; http_file
+  getRef()Ljava/lang/String; http_ref
+  getQuery()Ljava/lang/String; http_query
+  getPort()I http_port
+  getRequestMethod()Ljava/lang/String; get:method
+  setRequestMethod(Ljava/lang/String;)V http_method
+  getRequestProperty(Ljava/lang/String;)Ljava/lang/String; http_asked
+  setRequestProperty(Ljava/lang/String;Ljava/lang/String;)V http_ask
+  getResponseCode()I http_code
+  getResponseMessage()Ljava/lang/String; http_message
+  getHeaderField(Ljava/lang/String;)Ljava/lang/String; http_field
+  getHeaderField(I)Ljava/lang/String; http_field_at
+  getHeaderFieldKey(I)Ljava/lang/String; http_key_at
+  getHeaderFieldInt(Ljava/lang/String;I)I http_field_int
+  getHeaderFieldDate(Ljava/lang/String;J)J http_field_date
+  getDate()J http_date
+  getExpiration()J http_expires
+  getLastModified()J http_modified
+  getType()Ljava/lang/String; http_type
+  getEncoding()Ljava/lang/String; http_encoding
+  getLength()J http_length
+  openInputStream()Ljava/io/InputStream; http_in
+  openDataInputStream()Ljava/io/DataInputStream; http_data_in
+  openOutputStream()Ljava/io/OutputStream; http_out
+  openDataOutputStream()Ljava/io/DataOutputStream; http_data_out
+  close()V http_close
+  getSecurityInfo()Ljavax/microedition/io/SecurityInfo; http_security
+class jasm/Secure java/lang/Object javax/microedition/io/SecurityInfo
+  getProtocolName()Ljava/lang/String; secure_name
+  getProtocolVersion()Ljava/lang/String; secure_version
+  getCipherSuite()Ljava/lang/String; secure_suite
+  getServerCertificate()Ljava/lang/Object; null
+needs -

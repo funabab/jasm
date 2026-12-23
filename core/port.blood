@@ -1,0 +1,145 @@
+/// What a game needs from outside the phone: the network, files, the camera, Bluetooth. The core
+/// has none of them. It asks its host, which answers when it can, and the thread that asked
+/// sleeps until then. A host says once what it is able to do (`jm_set` 3); whatever it cannot do
+/// fails for the game the way it fails on a phone without that part.
+///
+/// A build leaves out what its platform can never do, so that the code is not carried along:
+/// see `BUILT`.
+namespace jasm
+
+/// Web pages by `http:` and `https:`.
+pub const CAN_HTTP: u32 = 1
+/// Sockets: `socket:`, `ssl:`, `datagram:` and server sockets.
+pub const CAN_SOCKET: u32 = 2
+/// Files and folders: `file:`.
+pub const CAN_FILE: u32 = 4
+/// A camera: `capture://video` and snapshots.
+pub const CAN_CAMERA: u32 = 8
+/// Bluetooth: `btspp:`, `btl2cap:` and the search for devices.
+pub const CAN_BLUETOOTH: u32 = 16
+
+/// What this build can do when its host helps. A browser page cannot open a socket or speak
+/// classic Bluetooth, and none of the servers the games were written for lets a page read it
+/// (see docs/parity.md), so the WebAssembly build carries neither those nor HTTP.
+pub const BUILT: u32 = if std.os.target() is .Wasm { CAN_FILE | CAN_CAMERA } else { CAN_HTTP | CAN_SOCKET | CAN_FILE | CAN_CAMERA | CAN_BLUETOOTH }
+
+/// What is asked. `a`, `b`, `name` and `data` mean what each line says; an answer is a status,
+/// negative when it failed, and bytes.
+pub const ASK_HTTP: u32 = 1
+
+/// Statuses below zero: it failed, there is no such thing, or the player said no.
+pub const FAILED: i32 = -1
+pub const ABSENT: i32 = -2
+pub const DENIED: i32 = -3
+
+pub struct Ask { id: u32, what: u32, a: i32, b: i32, name: str, data: Vec<u8> }
+pub struct Reply { id: u32, status: i32, data: Vec<u8> }
+
+pub struct Port {
+    /// What the host said it can do, less what the build left out.
+    can: u32
+    last: u32
+    /// Not yet fetched by the host.
+    asks: Vec<Ask>
+    /// Fetched by the host and not yet answered.
+    out: Vec<u32>
+    /// Answered and not yet taken by the thread that asked.
+    replies: Vec<Reply>
+}
+
+pub fn Port.new() -> Port { Port { can: 0, last: 0, asks: [], out: [], replies: [] } }
+
+/// Whether the host does `what` and the build has it.
+@inline(always)
+pub fn Vm.can(vm: Vm, what: u32) -> bool { BUILT & what != 0 && vm.port.can & what != 0 }
+
+/// The host says what it can do. Whatever an earlier host took and never answered is answered
+/// as failed, since a machine brought back from a snapshot has nobody working on it any more.
+@overflow(wrap)
+pub fn Vm.set_host(mut vm: Vm, can: u32) {
+    vm.port.can = can & BUILT
+    for id in std.mem.replace(mut vm.port.out, []) { vm.answer(id, FAILED, []) }
+}
+
+/// Asks the host without waiting for what it says.
+@overflow(wrap)
+pub fn Vm.tell(mut vm: Vm, what: u32, a: i32, b: i32, name: str, move data: Vec<u8>) {
+    vm.port.asks.push(Ask { id: 0, what, a, b, name: name.clone(), data: move data })
+}
+/// Asks the host for the thread that is running, which `answered` then puts to sleep.
+@overflow(wrap)
+pub fn Vm.request(mut vm: Vm, what: u32, a: i32, b: i32, name: str, move data: Vec<u8>) {
+    vm.port.last = if vm.port.last >= 0x7FFFFFFE { 1 } else { vm.port.last + 1 }
+    let id = vm.port.last
+    vm.threads[vm.cur.to_u64()].ask = id
+    vm.port.asks.push(Ask { id, what, a, b, name: name.clone(), data: move data })
+}
+/// Whether the running thread has asked and not yet had its answer.
+@inline(always)
+pub fn Vm.asking(vm: Vm) -> bool { vm.threads[vm.cur.to_u64()].ask != 0 }
+
+/// The answer to what the running thread asked. Until it is there this puts the thread to sleep
+/// and answers nothing; the native that called is then run again from its start, so it must not
+/// have changed anything yet. A thread that cannot sleep here, inside a callback, gets an
+/// `IOException` instead.
+@overflow(wrap)
+pub fn Vm.answered(mut vm: Vm) -> Option<Reply> {
+    let t = vm.cur.to_u64()
+    let id = vm.threads[t].ask
+    for i in 0..vm.port.replies.len() {
+        if vm.port.replies[i].id == id {
+            vm.threads[t].ask = 0
+            return (try vm.port.replies.swap_remove(i)).ok()
+        }
+    }
+    if vm.nested > 0 {
+        vm.threads[t].ask = 0
+        vm.throw_new("java/io/IOException", "cannot wait here")
+        return .None
+    }
+    vm.set_u(jasm.mem.R_PC, vm.u(jasm.mem.R_PC) - 8)
+    vm.threads[t].wake = 0x7FFFFFFFFFFFFFFF
+    vm.threads[t].state = Run.Sleeping
+    vm.park = true
+    .None
+}
+
+/// The host's answer to ask `id`. Wakes the thread that waits for it.
+@overflow(wrap)
+pub fn Vm.answer(mut vm: Vm, id: u32, status: i32, data: [u8]) {
+    for i in 0..vm.port.out.len() {
+        if vm.port.out[i] == id {
+            let _ = try vm.port.out.swap_remove(i)
+            break
+        }
+    }
+    for i in 0..vm.threads.len() {
+        if vm.threads[i].ask == id && vm.threads[i].state != Run.Dead {
+            vm.port.replies.push(Reply { id, status, data: data.to_vec() })
+            if vm.threads[i].state == Run.Sleeping { vm.threads[i].wake = 0 }
+            return
+        }
+    }
+}
+
+/// The next ask for the host as bytes: id, what, a and b as four little-endian words, the length
+/// of the name, the name, then the data. Empty when there is none.
+@overflow(wrap)
+pub fn Vm.next_ask(vm: Vm) -> Vec<u8> {
+    if vm.port.asks.len() == 0 { return [] }
+    let q: view Ask = vm.port.asks[0]
+    let out: Vec<u8> = Vec.with_capacity(20 + q.name.len() + q.data.len())
+    for v in [q.id, q.what, q.a.to_u32(), q.b.to_u32(), q.name.len().to_u32()] {
+        for k in 0u32..4 { out.push((v >> (k * 8)).to_u8()) }
+    }
+    let name: [u8] = q.name
+    for c in name { out.push(c) }
+    for c in q.data { out.push(c) }
+    out
+}
+/// The host has taken the ask `next_ask` gave.
+@overflow(wrap)
+pub fn Vm.asked(mut vm: Vm) {
+    if vm.port.asks.len() == 0 { return }
+    if (try vm.port.asks.remove(0)).ok() is .Some(q) && q.id != 0 { vm.port.out.push(q.id) }
+}

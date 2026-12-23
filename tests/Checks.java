@@ -4,12 +4,16 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.Date;
 import java.util.TimeZone;
 import java.util.Timer;
 import java.util.TimerTask;
 import javax.microedition.io.Connector;
+import javax.microedition.io.HttpConnection;
+import javax.microedition.io.HttpsConnection;
 import javax.microedition.io.InputConnection;
 import javax.microedition.lcdui.Canvas;
 import javax.microedition.lcdui.Command;
@@ -58,6 +62,7 @@ public class Checks extends MIDlet implements Runnable {
         try { vendors(); } catch (Throwable t) { fail("vendors", t); }
         try { properties(); } catch (Throwable t) { fail("properties", t); }
         try { timers(); } catch (Throwable t) { fail("timers", t); }
+        try { web(); } catch (Throwable t) { fail("web", t); }
         try { aside(); } catch (Throwable t) { fail("aside", t); }
         System.out.println("done");
         notifyDestroyed();
@@ -170,6 +175,40 @@ public class Checks extends MIDlet implements Runnable {
         check("timer.date", seen >= 4 && seen <= 10);
         Thread.sleep(200);
         check("timer.cancel", ticks == seen);
+    }
+
+    // tools/selftest.py runs with a host that answers from memory (cli/host.blood): its server
+    // `echo` sends back the request, `moved` redirects and no other exists.
+    void web() throws Exception {
+        HttpConnection c = (HttpConnection) Connector.open("http://echo/path/file.txt?x=1#top");
+        check("http.parts", "http".equals(c.getProtocol()) && "echo".equals(c.getHost()) && c.getPort() == 80
+            && "/path/file.txt".equals(c.getFile()) && "x=1".equals(c.getQuery()) && "top".equals(c.getRef()));
+        c.setRequestMethod(HttpConnection.POST);
+        c.setRequestProperty("User-Agent", "one");
+        c.setRequestProperty("user-agent", "two");
+        check("http.property", "two".equals(c.getRequestProperty("USER-AGENT")));
+        OutputStream out = c.openOutputStream();
+        out.write("body!".getBytes());
+        out.close();
+        check("http.code", c.getResponseCode() == 200 && "OK".equals(c.getResponseMessage()));
+        check("http.header", "text/plain".equals(c.getType()) && c.getHeaderFieldInt("x-count", 0) == 7
+            && "X-Count".equals(c.getHeaderFieldKey(2)) && "7".equals(c.getHeaderField(2)) && c.getHeaderField("nope") == null && c.getLength() == -1);
+        check("http.date", c.getDate() == 784111777000L && c.getExpiration() == 0);
+        String body = text(c.openInputStream());
+        check("http.body", body.startsWith("POST http://echo/path/file.txt?x=1#top\n") && body.indexOf("user-agent: two\n") > 0 && body.endsWith("\nbody!"));
+        boolean late = false;
+        try { c.setRequestProperty("A", "b"); } catch (Exception e) { late = e instanceof IOException; }
+        check("http.late", late);
+        c.close();
+        c = (HttpConnection) Connector.open("http://moved/");
+        check("http.redirect", c.getResponseCode() == 302 && "http://echo/".equals(c.getHeaderField("Location")));
+        boolean failed = false;
+        try { ((HttpConnection) Connector.open("http://gone/")).getResponseCode(); } catch (Exception e) { failed = e instanceof IOException; }
+        check("http.gone", failed);
+        check("http.stream", text(Connector.openInputStream("http://echo/a")).startsWith("GET http://echo/a\n"));
+        check("http.data", Connector.openDataInputStream("http://echo/a").readUnsignedByte() == 'G');
+        HttpsConnection s = (HttpsConnection) Connector.open("https://echo/");
+        check("https.port", s.getPort() == 443 && "https".equals(s.getProtocol()) && "TLS".equals(s.getSecurityInfo().getProtocolName()));
     }
 
     // tools/selftest.py puts the game aside at 1.5 s and brings it back at 2.5 s.
