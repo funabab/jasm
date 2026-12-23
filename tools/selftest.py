@@ -91,7 +91,8 @@ with zipfile.ZipFile(jar, 'w', zipfile.ZIP_DEFLATED) as z:
     for n in sorted(os.listdir(os.path.join(tmp, 'out'))): z.write(os.path.join(tmp, 'out', n), n)
     z.writestr('data/hello.txt', 'hello from the jar')
     z.writestr('side.bin', bytes(range(16)))
-run = subprocess.run([jasm, jar, '--size', '64x64', '--ms', '6000', '--work', '20000', '--keys', '1500:aside 2500:back'], capture_output=True, text=True, timeout=120)
+open(os.path.join(tmp, 'attrs.jad'), 'w').write('Checks-Extra: from the jad\n@microedition.locale: de-DE\n@checks.own: yes\n')
+run = subprocess.run([jasm, jar, '--attrs', os.path.join(tmp, 'attrs.jad'), '--size', '64x64', '--ms', '6000', '--work', '20000', '--keys', '1500:aside 2500:back'], capture_output=True, text=True, timeout=120)
 log = run.stderr.split('\n')
 ok = [l for l in log if l.startswith('ok ')]; bad = [l for l in log if l.startswith('FAIL') or 'uncaught' in l or l.startswith('fault')]
 for l in bad: print(l)

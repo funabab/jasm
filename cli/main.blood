@@ -1,11 +1,11 @@
 /// Headless host: runs a game on a virtual clock, feeds it scripted keys and records what it shows.
 namespace jasm.cli
 
-priv struct Options { jar: str, w: i32, h: i32, end: i64, every: i64, keys: str, frames: str, sound: str, save: str, check: bool, image: bool, dump: bool, work: i64 }
+priv struct Options { jar: str, w: i32, h: i32, end: i64, every: i64, keys: str, frames: str, sound: str, save: str, attrs: str, check: bool, image: bool, dump: bool, work: i64 }
 
 pub fn main() -> u8 needs { std.sys.Host } {
     let args = std.os.args()
-    let o = Options { jar: "", w: 0, h: 0, end: 10000, every: 1000, keys: "", frames: "", sound: "", save: "", check: false, image: false, dump: false, work: 240000 }
+    let o = Options { jar: "", w: 0, h: 0, end: 10000, every: 1000, keys: "", frames: "", sound: "", save: "", attrs: "", check: false, image: false, dump: false, work: 240000 }
     let i: u64 = 0
     while i < args.len() {
         let a: str = args[i].clone()
@@ -30,12 +30,13 @@ pub fn main() -> u8 needs { std.sys.Host } {
             "--frames" => { o.frames = v; i += 1 }
             "--sound" => { o.sound = v; i += 1 }
             "--save" => { o.save = v; i += 1 }
+            "--attrs" => { o.attrs = v; i += 1 }
             _ => o.jar = a
         }
         i += 1
     }
     if o.jar.len() == 0 {
-        std.sys.Stdio.eprintln("usage: jasm GAME.jar [--check] [--size WxH] [--ms 10000] [--work 240000] [--keys '1000:-5 2000:d50 2500:u50 3000:aside 4000:back']\n    [--every 1000 --frames OUT.raw] [--sound OUT.wav] [--save FILE] [--image] [--dump]")
+        std.sys.Stdio.eprintln("usage: jasm GAME.jar [--check] [--size WxH] [--ms 10000] [--work 240000] [--keys '1000:-5 2000:d50 2500:u50 3000:aside 4000:back']\n    [--every 1000 --frames OUT.raw] [--sound OUT.wav] [--save FILE] [--attrs FILE] [--image] [--dump]")
         return 2
     }
     let data = (try std.sys.Fs.read(o.jar)).ok() ?? []
@@ -61,6 +62,7 @@ pub fn main() -> u8 needs { std.sys.Host } {
         o.h = if w == 0 { 320 } else { h }
     }
     let vm = jasm.Vm.new(move jar)
+    if o.attrs.len() > 0 { if (try std.sys.Fs.read(o.attrs)).ok() is .Some(d) { vm.read_attributes(d) } }
     if o.check { check(mut vm) } else { play(mut vm, o) }
     if o.dump { vm.dump() }
     for l in vm.log { std.sys.Stdio.eprintln(l) }

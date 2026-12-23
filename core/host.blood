@@ -49,6 +49,12 @@ pub fn Vm.release_peer(mut vm: Vm, c: u32, p: u32) {
     if vm.class_name(c) == "javax/microedition/lcdui/Image" { vm.free_image(p) } else if p != 0 { vm.audio.drop(p) }
 }
 
+/// Keeps one attribute. A name that starts with `@` is a system property, which the game reads
+/// with `System.getProperty` and which comes before the emulator's own answer.
+@overflow(wrap)
+priv fn Vm.attribute(mut vm: Vm, name: str, move value: str) {
+    if name.starts_with("@") { vm.props.insert(name[1..].clone(), move value) } else { vm.manifest.insert(name.clone(), move value) }
+}
 /// Reads `Name: value` lines, joining the ones a leading space continues.
 @overflow(wrap)
 pub fn Vm.read_attributes(mut vm: Vm, d: [u8]) {
@@ -61,14 +67,14 @@ pub fn Vm.read_attributes(mut vm: Vm, d: [u8]) {
             value.push(l[1..])
             continue
         }
-        if name.len() > 0 { vm.manifest.insert(name.clone(), std.text.trim(value)) }
+        if name.len() > 0 { vm.attribute(name, std.text.trim(value)) }
         name = ""
         if (try l.find(":")).ok() is .Some(i) {
             name = std.text.trim(l[0..i])
             value = l[i + 1..].clone()
         }
     }
-    if name.len() > 0 { vm.manifest.insert(name.clone(), std.text.trim(value)) }
+    if name.len() > 0 { vm.attribute(name, std.text.trim(value)) }
 }
 @overflow(wrap)
 pub fn Vm.read_manifest(mut vm: Vm) {

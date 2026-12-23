@@ -10,7 +10,8 @@ namespace jasm.abi
 pub fn root() -> u32 { 1 }
 
 /// Opens a JAR for a screen of `w` by `h`. `save` is an earlier `jm_save`, `attrs` a JAD file or
-/// other `Name: value` lines. The handle is always good; `jm_text(h, 0)` tells what went wrong.
+/// other `Name: value` lines; a line `@name: value` sets a system property instead, such as
+/// `@microedition.locale: de-DE`. The handle is always good; `jm_text(h, 0)` tells what went wrong.
 @export("jm_open")
 pub fn open(jar: [u8], w: i32, h: i32, now: f64, zone: i32, save: [u8], attrs: [u8]) -> u64 {
     let made = try jasm.zip.Jar.open(jar.to_vec())

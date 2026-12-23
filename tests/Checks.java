@@ -154,6 +154,9 @@ public class Checks extends MIDlet implements Runnable {
         check("property.missing", getAppProperty("No-Such-Thing") == null);
         check("property.platform", System.getProperty("microedition.platform") != null);
         check("property.capture", "false".equals(System.getProperty("supports.video.capture")));
+        // tools/selftest.py passes a JAD with one attribute and two system properties.
+        check("property.jad", "from the jad".equals(getAppProperty("Checks-Extra")));
+        check("property.host", "de-DE".equals(System.getProperty("microedition.locale")) && "yes".equals(System.getProperty("checks.own")));
     }
 
     void timers() throws Exception {

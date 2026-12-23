@@ -280,14 +280,19 @@ pub fn Vm.class_named(mut vm: Vm, name: str) -> Option<u32> {
     vm.find_class(s)
 }
 
-/// Finds, or loads and links, the class called `s`. Platform classes win over copies in the JAR.
+/// Finds, or loads and links, the class called `s`. The emulator's `java` and `javax` classes win
+/// over copies in the JAR; a phone maker's class in the JAR wins over the emulator's.
 @overflow(wrap)
 pub fn Vm.find_class(mut vm: Vm, s: u32) -> Option<u32> {
     if vm.class_index.lookup(s) is .Some(c) { return .Some(c) }
     if vm.missing.contains(s) { return .None }
     let name: str = vm.syms[s.to_u64()].clone()
     if name.starts_with("[") { return vm.array_class(s, name) }
-    if vm.api.lookup_str(name) is .Some(at) { return vm.load_api(s, at) }
+    // A phone maker's class that the game brings along is the game's to define, as in
+    // J2ME-Loader, whose loader looks in the game first: such copies are often cut down or
+    // extended, and the game is written against its own.
+    let own = name.starts_with("com/") && vm.jar.find("${name}.class") is .Some(_)
+    if !own { if vm.api.lookup_str(name) is .Some(at) { return vm.load_api(s, at) } }
     if vm.jar.find("${name}.class") is .Some(e) {
         if vm.jar.read(e) is .Some(d) {
             let made = vm.load_class(s, move d)
