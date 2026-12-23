@@ -251,8 +251,11 @@ pub fn action_of(code: i32) -> i32 {
 pub fn Vm.kind_of_screen(mut vm: Vm) -> Screen {
     let d = vm.ui.current
     if d == 0 { return .Nothing }
-    if vm.is_named(d, "javax/microedition/lcdui/Canvas") { .Canvas } else { .Form }
+    if vm.is_canvas(d) { .Canvas } else { .Form }
 }
+/// Whether `o` is a Canvas. Asked on every turn of the scheduler, so not by name.
+@overflow(wrap)
+pub fn Vm.is_canvas(mut vm: Vm, o: u32) -> bool { o != 0 && vm.is_a(vm.class_of(o), vm.known.canvas) }
 @derive(Copy, Eq)
 pub enum Screen { Nothing, Canvas, Form }
 
@@ -269,7 +272,7 @@ pub fn Vm.set_aside(mut vm: Vm, on: bool) {
     if on == vm.ui.aside || vm.ui.midlet == 0 { return }
     vm.ui.aside = on
     let d = vm.ui.current
-    let canvas = d != 0 && vm.is_named(d, "javax/microedition/lcdui/Canvas")
+    let canvas = d != 0 && vm.is_canvas(d)
     let m = vm.ui.midlet
     if on {
         if canvas { vm.post(Kind.Hide, 0, 0, d, 0) }
@@ -351,8 +354,8 @@ pub fn Vm.set_current(mut vm: Vm, d: u32) {
     vm.ui.follow = true
     vm.ui.keys = 0
     vm.ui.latched = 0
-    if vm.is_named(old, "javax/microedition/lcdui/Canvas") { vm.post(Kind.Hide, 0, 0, old, 0) }
-    if vm.is_named(d, "javax/microedition/lcdui/Canvas") {
+    if vm.is_canvas(old) { vm.post(Kind.Hide, 0, 0, old, 0) }
+    if vm.is_canvas(d) {
         vm.post(Kind.Show, 0, 0, d, 0)
         // A canvas learns its size once, when it first comes to the screen, as in J2ME-Loader.
         if vm.u(d + D_FULL) & 2 == 0 {

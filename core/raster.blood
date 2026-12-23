@@ -213,7 +213,7 @@ priv fn row(mut t: Target, m: [u8], p: Paint, s: Slope, x0: i32, x1: i32, y: i32
                 if p.tex0.w > 0 { c = blend_tex(c, fetch(m, p.tex0, now[0], now[1]), p.tex0) }
                 if p.tex1.w > 0 { c = blend_tex(c, fetch(m, p.tex1, now[2], now[3]), p.tex1) }
                 if (c >> 24).to_i32() >= p.threshold {
-                    if p.foggy { c = (c & 0xFF000000) | (lerp(p.fog, c, std.num.clamp(now[8] >> 8, 0, 256).to_u32()) & 0xFFFFFF) }
+                    if p.foggy { c = (c & 0xFF000000) | (lerp(p.fog, c, pin(now[8] >> 8, 0, 256).to_u32()) & 0xFFFFFF) }
                     if p.write_depth { t.depth[i] = z }
                     if p.write_color { t.px[i] = put(t.px[i], c, p.blend) }
                 }
@@ -225,9 +225,14 @@ priv fn row(mut t: Target, m: [u8], p: Paint, s: Slope, x0: i32, x1: i32, y: i32
         x += n
     }
 }
+/// `v` held between `lo` and `hi`. `std.num.clamp` is a call, with a check that the bounds are
+/// in order, which is too much to pay for every pixel.
+@inline(always)
+@overflow(wrap)
+priv fn pin(v: i32, lo: i32, hi: i32) -> i32 { if v < lo { lo } else if v > hi { hi } else { v } }
 @inline
 @overflow(wrap)
-priv fn level(v: i32) -> u32 { std.num.clamp(v >> 16, 0, 255).to_u32() }
+priv fn level(v: i32) -> u32 { pin(v >> 16, 0, 255).to_u32() }
 /// Part `t` of 256 of `b`, the rest of `a`, in all four channels.
 @inline
 @overflow(wrap)
@@ -251,8 +256,8 @@ priv fn all_times(a: u32, b: u32) -> u32 {
 @inline
 @overflow(wrap)
 priv fn texel(m: [u8], x: Tex, u: i32, v: i32) -> u32 {
-    let a = if x.wrap_s { u & (x.w - 1) } else { std.num.clamp(u, 0, x.w - 1) }
-    let b = if x.wrap_t { v & (x.h - 1) } else { std.num.clamp(v, 0, x.h - 1) }
+    let a = if x.wrap_s { u & (x.w - 1) } else { pin(u, 0, x.w - 1) }
+    let b = if x.wrap_t { v & (x.h - 1) } else { pin(v, 0, x.h - 1) }
     jasm.mem.ru32(m, x.base + (b * x.w + a).to_u32() * 4)
 }
 @inline

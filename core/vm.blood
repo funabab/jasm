@@ -108,6 +108,7 @@ pub struct Known {
     floats: u32
     /// `ByteArrayInputStream`, which natives read without calling into Java.
     plain: u32
+    canvas: u32
 }
 
 @overflow(wrap)
@@ -187,6 +188,7 @@ pub fn Vm.new(move jar: jasm.zip.Jar) -> Vm {
     vm.known.shorts = vm.must("[S")
     vm.known.floats = vm.must("[F")
     vm.known.plain = vm.must("java/io/ByteArrayInputStream")
+    vm.known.canvas = vm.must("javax/microedition/lcdui/Canvas")
     vm.read_manifest()
     vm
 }
