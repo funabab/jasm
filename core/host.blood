@@ -79,6 +79,8 @@ pub fn Vm.read_attributes(mut vm: Vm, d: [u8]) {
 @overflow(wrap)
 pub fn Vm.read_manifest(mut vm: Vm) {
     if vm.resource("META-INF/MANIFEST.MF") is .Some(d) { vm.read_attributes(d) }
+    // System properties are the host's to set, not the game's.
+    vm.props = Map.new()
     // MIDlet-1: title, icon, class
     if vm.manifest.lookup_str("MIDlet-1") is .Some(v) {
         let parts = v.split(",")
