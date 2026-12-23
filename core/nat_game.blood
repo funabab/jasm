@@ -1,0 +1,511 @@
+/// javax.microedition.lcdui.game: layers, sprites and tile maps.
+namespace jasm.nat
+
+// Layer.
+priv const L_X: u32 = 8
+priv const L_Y: u32 = 12
+priv const L_W: u32 = 16
+priv const L_H: u32 = 20
+priv const L_SHOWN: u32 = 24
+priv const L_IMAGE: u32 = 28
+// Sprite: frame size, sheet columns, sheet frames, sequence, position in it, transform,
+// reference pixel and collision rectangle, the last two in untransformed frame space.
+priv const S_FW: u32 = 32
+priv const S_FH: u32 = 36
+priv const S_COLS: u32 = 40
+priv const S_RAW: u32 = 44
+priv const S_SEQ: u32 = 48
+priv const S_AT: u32 = 52
+priv const S_TURN: u32 = 56
+priv const S_RX: u32 = 60
+priv const S_RY: u32 = 64
+priv const S_BX: u32 = 68
+// TiledLayer: tile size, map size, cells, animated tiles, number of static tiles.
+priv const T_TW: u32 = 32
+priv const T_TH: u32 = 36
+priv const T_COLS: u32 = 40
+priv const T_ROWS: u32 = 44
+priv const T_CELLS: u32 = 48
+priv const T_ANIM: u32 = 52
+priv const T_TILES: u32 = 56
+
+pub fn layer_y(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + L_Y)) }
+pub fn layer_w(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + L_W)) }
+pub fn layer_h(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + L_H)) }
+pub fn layer_visible(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + L_SHOWN)) }
+pub fn layer_set_visible(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + L_SHOWN, vm.u(a + 4)) }
+pub fn layer_set(mut vm: jasm.Vm, a: u32) {
+    vm.set_u(vm.u(a) + L_X, vm.u(a + 4))
+    vm.set_u(vm.u(a) + L_Y, vm.u(a + 8))
+}
+pub fn layer_move(mut vm: jasm.Vm, a: u32) {
+    let o = vm.u(a)
+    vm.set_i(o + L_X, vm.i(o + L_X).wrapping_add(vm.i(a + 4)))
+    vm.set_i(o + L_Y, vm.i(o + L_Y).wrapping_add(vm.i(a + 8)))
+}
+
+// Sprite.
+
+/// Where frame pixel (x, y) lands once a `w` by `h` frame is turned.
+priv fn turned(t: u32, w: i32, h: i32, x: i32, y: i32) -> (i32, i32) {
+    match t {
+        1 => (x, h - 1 - y)
+        2 => (w - 1 - x, y)
+        3 => (w - 1 - x, h - 1 - y)
+        4 => (y, x)
+        5 => (h - 1 - y, x)
+        6 => (y, w - 1 - x)
+        7 => (h - 1 - y, w - 1 - x)
+        _ => (x, y)
+    }
+}
+/// The frame pixel drawn at (i, j) of the turned frame.
+priv fn unturned(t: u32, w: i32, h: i32, i: i32, j: i32) -> (i32, i32) {
+    match t {
+        1 => (i, h - 1 - j)
+        2 => (w - 1 - i, j)
+        3 => (w - 1 - i, h - 1 - j)
+        4 => (j, i)
+        5 => (j, h - 1 - i)
+        6 => (w - 1 - j, i)
+        7 => (w - 1 - j, h - 1 - i)
+        _ => (i, j)
+    }
+}
+priv fn sprite_ref(vm: jasm.Vm, o: u32) -> (i32, i32) {
+    turned(vm.u(o + S_TURN), vm.i(o + S_FW), vm.i(o + S_FH), vm.i(o + S_RX), vm.i(o + S_RY))
+}
+priv fn sprite_size(mut vm: jasm.Vm, o: u32) {
+    let swap = vm.u(o + S_TURN) >= 4
+    vm.set_i(o + L_W, if swap { vm.i(o + S_FH) } else { vm.i(o + S_FW) })
+    vm.set_i(o + L_H, if swap { vm.i(o + S_FW) } else { vm.i(o + S_FH) })
+}
+priv fn sheet(mut vm: jasm.Vm, o: u32, im: u32, fw: i32, fh: i32) -> bool {
+    if im == 0 {
+        vm.npe()
+        return false
+    }
+    let k = image_id(vm, im)
+    let w = vm.ui.images[k].w
+    let h = vm.ui.images[k].h
+    if fw < 1 || fh < 1 || w % fw != 0 || h % fh != 0 {
+        vm.throw_new(IAE, "frame size")
+        return false
+    }
+    vm.set_u(o + L_IMAGE, im)
+    vm.set_i(o + S_FW, fw)
+    vm.set_i(o + S_FH, fh)
+    vm.set_i(o + S_COLS, w / fw)
+    vm.set_i(o + S_RAW, (w / fw) * (h / fh))
+    true
+}
+priv fn whole_box(mut vm: jasm.Vm, o: u32) {
+    vm.set_l(o + S_BX, 0)
+    vm.set_u(o + S_BX + 8, vm.u(o + S_FW))
+    vm.set_u(o + S_BX + 12, vm.u(o + S_FH))
+}
+priv fn sprite_make(mut vm: jasm.Vm, o: u32, im: u32, fw: i32, fh: i32) {
+    if !sheet(mut vm, o, im, fw, fh) { return }
+    vm.set_u(o + L_SHOWN, 1)
+    whole_box(mut vm, o)
+    sprite_size(mut vm, o)
+}
+pub fn sprite_new(mut vm: jasm.Vm, a: u32) {
+    let im = vm.u(a + 4)
+    if im == 0 { return vm.npe() }
+    let k = image_id(vm, im)
+    sprite_make(mut vm, vm.u(a), im, vm.ui.images[k].w, vm.ui.images[k].h)
+}
+pub fn sprite_new_frames(mut vm: jasm.Vm, a: u32) { sprite_make(mut vm, vm.u(a), vm.u(a + 4), vm.i(a + 8), vm.i(a + 12)) }
+pub fn sprite_new_copy(mut vm: jasm.Vm, a: u32) {
+    let s = vm.u(a + 4)
+    if s == 0 { return vm.npe() }
+    copy(mut vm, s + L_X, vm.u(a) + L_X, S_BX + 16 - L_X)
+}
+pub fn sprite_set_image(mut vm: jasm.Vm, a: u32) {
+    let o = vm.u(a)
+    let had = vm.i(o + S_RAW)
+    let (rx, ry) = sprite_ref(vm, o)
+    let fw = vm.i(o + S_FW)
+    let fh = vm.i(o + S_FH)
+    if !sheet(mut vm, o, vm.u(a + 4), vm.i(a + 8), vm.i(a + 12)) { return }
+    if vm.i(o + S_RAW) < had {
+        vm.set_u(o + S_SEQ, 0)
+        vm.set_u(o + S_AT, 0)
+    }
+    if fw != vm.i(o + S_FW) || fh != vm.i(o + S_FH) {
+        whole_box(mut vm, o)
+        sprite_size(mut vm, o)
+        // The reference pixel keeps its place on screen.
+        let (nx, ny) = sprite_ref(vm, o)
+        vm.set_i(o + L_X, vm.i(o + L_X) + rx - nx)
+        vm.set_i(o + L_Y, vm.i(o + L_Y) + ry - ny)
+    }
+}
+priv fn seq_len(vm: jasm.Vm, o: u32) -> i32 { if vm.u(o + S_SEQ) == 0 { vm.i(o + S_RAW) } else { vm.i(vm.u(o + S_SEQ) + 8) } }
+priv fn raw_frame(vm: jasm.Vm, o: u32) -> i32 {
+    let at = vm.i(o + S_AT)
+    if vm.u(o + S_SEQ) == 0 { at } else { vm.i(vm.u(o + S_SEQ) + ARR + at.to_u32() * 4) }
+}
+pub fn sprite_set_frame(mut vm: jasm.Vm, a: u32) {
+    let i = vm.i(a + 4)
+    if i < 0 || i >= seq_len(vm, vm.u(a)) { return vm.throw_new(IOOB, "") }
+    vm.set_i(vm.u(a) + S_AT, i)
+}
+pub fn sprite_frame(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + S_AT)) }
+pub fn sprite_next(mut vm: jasm.Vm, a: u32) {
+    let o = vm.u(a)
+    vm.set_i(o + S_AT, (vm.i(o + S_AT) + 1) % std.num.max(seq_len(vm, o), 1))
+}
+pub fn sprite_prev(mut vm: jasm.Vm, a: u32) {
+    let o = vm.u(a)
+    let i = vm.i(o + S_AT)
+    vm.set_i(o + S_AT, if i == 0 { seq_len(vm, o) - 1 } else { i - 1 })
+}
+pub fn sprite_raw(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + S_RAW)) }
+pub fn sprite_length(mut vm: jasm.Vm, a: u32) { vm.set_i(a, seq_len(vm, vm.u(a))) }
+pub fn sprite_set_sequence(mut vm: jasm.Vm, a: u32) {
+    let o = vm.u(a)
+    let s = vm.u(a + 4)
+    vm.set_u(o + S_AT, 0)
+    if s == 0 { return vm.set_u(o + S_SEQ, 0) }
+    let n = vm.len(s)
+    if n == 0 { return vm.throw_new(IAE, "") }
+    for i in 0..n { if vm.u(s + ARR + i * 4) >= vm.u(o + S_RAW) { return vm.throw_new(AIOOB, "") } }
+    let c = vm.known.ints
+    let own = vm.new_array(c, n)
+    if own == 0 { return }
+    copy(mut vm, s + ARR, own + ARR, n * 4)
+    vm.set_u(o + S_SEQ, own)
+}
+pub fn sprite_set_turn(mut vm: jasm.Vm, a: u32) {
+    let o = vm.u(a)
+    if vm.u(a + 4) > 7 { return vm.throw_new(IAE, "") }
+    let (x, y) = sprite_ref(vm, o)
+    vm.set_u(o + S_TURN, vm.u(a + 4))
+    let (nx, ny) = sprite_ref(vm, o)
+    vm.set_i(o + L_X, vm.i(o + L_X) + x - nx)
+    vm.set_i(o + L_Y, vm.i(o + L_Y) + y - ny)
+    sprite_size(mut vm, o)
+}
+pub fn sprite_define_ref(mut vm: jasm.Vm, a: u32) {
+    vm.set_u(vm.u(a) + S_RX, vm.u(a + 4))
+    vm.set_u(vm.u(a) + S_RY, vm.u(a + 8))
+}
+pub fn sprite_set_ref(mut vm: jasm.Vm, a: u32) {
+    let o = vm.u(a)
+    let (x, y) = sprite_ref(vm, o)
+    vm.set_i(o + L_X, vm.i(a + 4).wrapping_sub(x))
+    vm.set_i(o + L_Y, vm.i(a + 8).wrapping_sub(y))
+}
+pub fn sprite_ref_x(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.i(vm.u(a) + L_X) + sprite_ref(vm, vm.u(a)).0) }
+pub fn sprite_ref_y(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.i(vm.u(a) + L_Y) + sprite_ref(vm, vm.u(a)).1) }
+pub fn sprite_bounds(mut vm: jasm.Vm, a: u32) {
+    if vm.i(a + 12) < 0 || vm.i(a + 16) < 0 { return vm.throw_new(IAE, "") }
+    copy(mut vm, a + 4, vm.u(a) + S_BX, 16)
+}
+pub fn sprite_paint(mut vm: jasm.Vm, a: u32) { paint_sprite(mut vm, vm.u(a), vm.u(a + 4)) }
+priv fn paint_sprite(mut vm: jasm.Vm, o: u32, g: u32) {
+    if g == 0 { return vm.npe() }
+    let im = vm.u(o + L_IMAGE)
+    if vm.u(o + L_SHOWN) == 0 || im == 0 { return }
+    let f = raw_frame(vm, o)
+    let cols = vm.i(o + S_COLS)
+    let fw = vm.i(o + S_FW)
+    let fh = vm.i(o + S_FH)
+    stamp(mut vm, g, vm.u(im + HDR), f % cols * fw, f / cols * fh, fw, fh, vm.u(o + S_TURN), vm.i(o + L_X) + vm.i(g + G_TX), vm.i(o + L_Y) + vm.i(g + G_TY))
+}
+
+/// A sprite's collision box on screen, exclusive at its far end.
+priv fn sprite_box(vm: jasm.Vm, o: u32) -> jasm.gfx.Clip {
+    let t = vm.u(o + S_TURN)
+    let w = vm.i(o + S_FW)
+    let h = vm.i(o + S_FH)
+    let bx = vm.i(o + S_BX)
+    let by = vm.i(o + S_BX + 4)
+    let bw = vm.i(o + S_BX + 8)
+    let bh = vm.i(o + S_BX + 12)
+    let (x0, y0) = turned(t, w, h, bx, by)
+    let (x1, y1) = turned(t, w, h, bx + bw - 1, by + bh - 1)
+    let x = vm.i(o + L_X)
+    let y = vm.i(o + L_Y)
+    jasm.gfx.Clip { x0: x + std.num.min(x0, x1), y0: y + std.num.min(y0, y1), x1: x + std.num.max(x0, x1) + 1, y1: y + std.num.max(y0, y1) + 1 }
+}
+/// Whether the sprite has a solid pixel at a screen position.
+priv fn sprite_solid(vm: jasm.Vm, o: u32, x: i32, y: i32) -> bool {
+    let fw = vm.i(o + S_FW)
+    let fh = vm.i(o + S_FH)
+    let (fx, fy) = unturned(vm.u(o + S_TURN), fw, fh, x - vm.i(o + L_X), y - vm.i(o + L_Y))
+    if fx < 0 || fy < 0 || fx >= fw || fy >= fh { return false }
+    let f = raw_frame(vm, o)
+    let cols = vm.i(o + S_COLS)
+    let im: view jasm.Image = vm.ui.images[image_id(vm, vm.u(o + L_IMAGE))]
+    im.px[((f / cols * fh + fy) * im.w + f % cols * fw + fx).to_u64()] >> 24 != 0
+}
+/// The part of a pixel test both kinds of layer share: only the frames themselves count.
+priv fn frame_box(vm: jasm.Vm, o: u32) -> jasm.gfx.Clip {
+    let x = vm.i(o + L_X)
+    let y = vm.i(o + L_Y)
+    jasm.gfx.Clip { x0: x, y0: y, x1: x + vm.i(o + L_W), y1: y + vm.i(o + L_H) }
+}
+pub fn sprite_hits_sprite(mut vm: jasm.Vm, a: u32) {
+    let o = vm.u(a)
+    let p = vm.u(a + 4)
+    if p == 0 { return vm.npe() }
+    if vm.u(o + L_SHOWN) == 0 || vm.u(p + L_SHOWN) == 0 { return vm.set_i(a, 0) }
+    let q = sprite_box(vm, p)
+    let c = sprite_box(vm, o).cut(q.x0, q.y0, q.x1, q.y1)
+    let hit = !c.empty()
+    if hit && vm.i(a + 8) != 0 {
+        hit = false
+        let f = frame_box(vm, o)
+        c = c.cut(f.x0, f.y0, f.x1, f.y1)
+        for y in c.y0..c.y1 {
+            for x in c.x0..c.x1 { if sprite_solid(vm, o, x, y) && sprite_solid(vm, p, x, y) { return vm.set_i(a, 1) } }
+        }
+    }
+    vm.set_b(a, hit)
+}
+pub fn sprite_hits_image(mut vm: jasm.Vm, a: u32) {
+    let o = vm.u(a)
+    let im = vm.u(a + 4)
+    if im == 0 { return vm.npe() }
+    let k = image_id(vm, im)
+    let ix = vm.i(a + 8)
+    let iy = vm.i(a + 12)
+    let w = vm.ui.images[k].w
+    if vm.u(o + L_SHOWN) == 0 { return vm.set_i(a, 0) }
+    let c = sprite_box(vm, o).cut(ix, iy, ix + w, iy + vm.ui.images[k].h)
+    let hit = !c.empty()
+    if hit && vm.i(a + 16) != 0 {
+        hit = false
+        for y in c.y0..c.y1 {
+            for x in c.x0..c.x1 {
+                if vm.ui.images[k].px[((y - iy) * w + x - ix).to_u64()] >> 24 != 0 && sprite_solid(vm, o, x, y) { return vm.set_i(a, 1) }
+            }
+        }
+    }
+    vm.set_b(a, hit)
+}
+pub fn sprite_hits_tiles(mut vm: jasm.Vm, a: u32) {
+    let o = vm.u(a)
+    let t = vm.u(a + 4)
+    if t == 0 { return vm.npe() }
+    if vm.u(o + L_SHOWN) == 0 || vm.u(t + L_SHOWN) == 0 { return vm.set_i(a, 0) }
+    let q = frame_box(vm, t)
+    let c = sprite_box(vm, o).cut(q.x0, q.y0, q.x1, q.y1)
+    if c.empty() { return vm.set_i(a, 0) }
+    let tw = vm.i(t + T_TW)
+    let th = vm.i(t + T_TH)
+    for row in (c.y0 - q.y0) / th..(c.y1 - 1 - q.y0) / th + 1 {
+        for col in (c.x0 - q.x0) / tw..(c.x1 - 1 - q.x0) / tw + 1 {
+            let tile = tile_at(vm, t, col, row)
+            if tile == 0 { continue }
+            if vm.i(a + 8) == 0 { return vm.set_i(a, 1) }
+            let x0 = q.x0 + col * tw
+            let y0 = q.y0 + row * th
+            let d = c.cut(x0, y0, x0 + tw, y0 + th)
+            let im: view jasm.Image = vm.ui.images[image_id(vm, vm.u(t + L_IMAGE))]
+            let per = im.w / tw
+            let sx = (tile - 1) % per * tw - x0
+            let sy = (tile - 1) / per * th - y0
+            for y in d.y0..d.y1 {
+                for x in d.x0..d.x1 {
+                    if im.px[((sy + y) * im.w + sx + x).to_u64()] >> 24 != 0 && sprite_solid(vm, o, x, y) { return vm.set_i(a, 1) }
+                }
+            }
+        }
+    }
+    vm.set_i(a, 0)
+}
+
+// TiledLayer.
+
+/// The static tile shown in a cell, 0 for none.
+priv fn tile_at(vm: jasm.Vm, o: u32, col: i32, row: i32) -> i32 {
+    let v = vm.i(vm.u(o + T_CELLS) + ARR + (row * vm.i(o + T_COLS) + col).to_u32() * 4)
+    if v >= 0 { return v }
+    let t = vm.u(o + T_ANIM)
+    if t == 0 { return 0 }
+    let i = (0 - v - 1).to_u32()
+    if i < vm.u(t + HDR + 4) { vm.i(vm.u(t + HDR) + ARR + i * 4) } else { 0 }
+}
+pub fn tiles_new(mut vm: jasm.Vm, a: u32) {
+    let o = vm.u(a)
+    let cols = vm.i(a + 4)
+    let rows = vm.i(a + 8)
+    if vm.u(a + 12) == 0 { return vm.npe() }
+    if cols < 1 || rows < 1 { return vm.throw_new(IAE, "") }
+    vm.set_i(o + T_COLS, cols)
+    vm.set_i(o + T_ROWS, rows)
+    let c = vm.known.ints
+    vm.set_u(o + T_CELLS, vm.new_array(c, (cols * rows).to_u32()))
+    vm.set_u(o + L_SHOWN, 1)
+    tile_sheet(mut vm, o, vm.u(a + 12), vm.i(a + 16), vm.i(a + 20))
+}
+priv fn tile_sheet(mut vm: jasm.Vm, o: u32, im: u32, tw: i32, th: i32) {
+    if im == 0 { return vm.npe() }
+    let k = image_id(vm, im)
+    let w = vm.ui.images[k].w
+    let h = vm.ui.images[k].h
+    if tw < 1 || th < 1 || w % tw != 0 || h % th != 0 { return vm.throw_new(IAE, "tile size") }
+    let n = (w / tw) * (h / th)
+    if n < vm.i(o + T_TILES) {
+        // Fewer tiles than before wipes the map, as the specification has it.
+        let cells = vm.u(o + T_CELLS)
+        for i in 0..vm.len(cells) { vm.set_u(cells + ARR + i * 4, 0) }
+        vm.set_u(o + T_ANIM, 0)
+    }
+    vm.set_u(o + L_IMAGE, im)
+    vm.set_i(o + T_TW, tw)
+    vm.set_i(o + T_TH, th)
+    vm.set_i(o + T_TILES, n)
+    vm.set_i(o + L_W, tw * vm.i(o + T_COLS))
+    vm.set_i(o + L_H, th * vm.i(o + T_ROWS))
+}
+pub fn tiles_set_image(mut vm: jasm.Vm, a: u32) { tile_sheet(mut vm, vm.u(a), vm.u(a + 4), vm.i(a + 8), vm.i(a + 12)) }
+pub fn tiles_animate(mut vm: jasm.Vm, a: u32) {
+    let o = vm.u(a)
+    if vm.u(a + 4) > vm.u(o + T_TILES) { return vm.throw_new(IOOB, "") }
+    // The vector holds plain numbers; the collector ignores anything that is not an object.
+    list_add(mut vm, o + T_ANIM, vm.u(a + 4))
+    vm.set_i(a, 0 - vm.i(vm.u(o + T_ANIM) + HDR + 4))
+}
+priv fn anim_slot(mut vm: jasm.Vm, a: u32) -> u32 {
+    let t = vm.u(vm.u(a) + T_ANIM)
+    let i = 0 - vm.i(a + 4) - 1
+    if t == 0 || i < 0 || i >= vm.i(t + HDR + 4) {
+        vm.throw_new(IOOB, "")
+        return 0
+    }
+    vm.u(t + HDR) + ARR + i.to_u32() * 4
+}
+pub fn tiles_set_animated(mut vm: jasm.Vm, a: u32) {
+    let at = anim_slot(mut vm, a)
+    if at != 0 { vm.set_u(at, vm.u(a + 8)) }
+}
+pub fn tiles_animated(mut vm: jasm.Vm, a: u32) {
+    let at = anim_slot(mut vm, a)
+    if at != 0 { vm.set_u(a, vm.u(at)) }
+}
+priv fn cell_slot(mut vm: jasm.Vm, a: u32) -> u32 {
+    let o = vm.u(a)
+    let col = vm.u(a + 4)
+    let row = vm.u(a + 8)
+    if col >= vm.u(o + T_COLS) || row >= vm.u(o + T_ROWS) {
+        vm.throw_new(IOOB, "")
+        return 0
+    }
+    vm.u(o + T_CELLS) + ARR + (row * vm.u(o + T_COLS) + col) * 4
+}
+pub fn tiles_set(mut vm: jasm.Vm, a: u32) {
+    let at = cell_slot(mut vm, a)
+    if at == 0 { return }
+    if vm.i(a + 12) > vm.i(vm.u(a) + T_TILES) { return vm.throw_new(IOOB, "") }
+    vm.set_u(at, vm.u(a + 12))
+}
+pub fn tiles_get(mut vm: jasm.Vm, a: u32) {
+    let at = cell_slot(mut vm, a)
+    if at != 0 { vm.set_u(a, vm.u(at)) }
+}
+pub fn tiles_fill(mut vm: jasm.Vm, a: u32) {
+    let o = vm.u(a)
+    let col = vm.i(a + 4)
+    let row = vm.i(a + 8)
+    let w = vm.i(a + 12)
+    let h = vm.i(a + 16)
+    let cols = vm.i(o + T_COLS)
+    if col < 0 || row < 0 || w < 0 || h < 0 || col + w > cols || row + h > vm.i(o + T_ROWS) { return vm.throw_new(IOOB, "") }
+    let cells = vm.u(o + T_CELLS) + ARR
+    for j in row..row + h { for i in col..col + w { vm.set_u(cells + (j * cols + i).to_u32() * 4, vm.u(a + 20)) } }
+}
+pub fn tiles_tw(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + T_TW)) }
+pub fn tiles_th(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + T_TH)) }
+pub fn tiles_cols(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + T_COLS)) }
+pub fn tiles_rows(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + T_ROWS)) }
+pub fn tiles_paint(mut vm: jasm.Vm, a: u32) { paint_tiles(mut vm, vm.u(a), vm.u(a + 4)) }
+priv fn paint_tiles(mut vm: jasm.Vm, o: u32, g: u32) {
+    if g == 0 { return vm.npe() }
+    let im = vm.u(o + L_IMAGE)
+    if vm.u(o + L_SHOWN) == 0 || im == 0 { return }
+    let tw = vm.i(o + T_TW)
+    let th = vm.i(o + T_TH)
+    let x0 = vm.i(o + L_X) + vm.i(g + G_TX)
+    let y0 = vm.i(o + L_Y) + vm.i(g + G_TY)
+    let c = clip_of(vm, g).cut(x0, y0, x0 + vm.i(o + L_W), y0 + vm.i(o + L_H))
+    if c.empty() { return }
+    let per = vm.ui.images[image_id(vm, im)].w / tw
+    for row in (c.y0 - y0) / th..(c.y1 - 1 - y0) / th + 1 {
+        for col in (c.x0 - x0) / tw..(c.x1 - 1 - x0) / tw + 1 {
+            let t = tile_at(vm, o, col, row)
+            if t > 0 && t <= vm.i(o + T_TILES) {
+                stamp(mut vm, g, vm.u(im + HDR), (t - 1) % per * tw, (t - 1) / per * th, tw, th, 0, x0 + col * tw, y0 + row * th)
+            }
+        }
+    }
+}
+
+// LayerManager: a vector of layers, the top one first, and the view window.
+
+pub fn manager_new(mut vm: jasm.Vm, a: u32) {
+    let o = vm.u(a)
+    vm.set_u(o + HDR, vm.new_named("java/util/Vector"))
+    vm.set_i(o + HDR + 12, WHOLE)
+    vm.set_i(o + HDR + 16, WHOLE)
+}
+pub fn manager_remove(mut vm: jasm.Vm, a: u32) {
+    let at = vm.u(a) + HDR
+    if vm.u(a + 4) == 0 { return vm.npe() }
+    if list_has(vm, at, vm.u(a + 4)) is .Some(i) { vec_close(mut vm, vm.u(at), i) }
+}
+pub fn manager_append(mut vm: jasm.Vm, a: u32) {
+    manager_remove(mut vm, a)
+    if vm.pending == 0 { list_add(mut vm, vm.u(a) + HDR, vm.u(a + 4)) }
+}
+pub fn manager_insert(mut vm: jasm.Vm, a: u32) {
+    manager_remove(mut vm, a)
+    if vm.pending != 0 { return }
+    let v = vm.u(vm.u(a) + HDR)
+    let i = vm.u(a + 8)
+    if i > vm.u(v + HDR + 4) { return vm.throw_new(IOOB, "") }
+    if vec_open(mut vm, v, i) { vm.set_u(vm.u(v + HDR) + ARR + i * 4, vm.u(a + 4)) }
+}
+pub fn manager_at(mut vm: jasm.Vm, a: u32) {
+    let at = vec_slot(mut vm, vm.u(vm.u(a) + HDR), vm.u(a + 4))
+    if at != 0 { vm.set_u(a, vm.u(at)) }
+}
+pub fn manager_size(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(vm.u(a) + HDR) + HDR + 4)) }
+pub fn manager_window(mut vm: jasm.Vm, a: u32) {
+    if vm.i(a + 12) < 0 || vm.i(a + 16) < 0 { return vm.throw_new(IAE, "") }
+    copy(mut vm, a + 4, vm.u(a) + HDR + 4, 16)
+}
+pub fn manager_paint(mut vm: jasm.Vm, a: u32) {
+    let o = vm.u(a)
+    let g = vm.u(a + 4)
+    if g == 0 { return vm.npe() }
+    let clip = clip_of(vm, g)
+    let tx = vm.i(g + G_TX)
+    let ty = vm.i(g + G_TY)
+    let x = vm.i(a + 8) + tx
+    let y = vm.i(a + 12) + ty
+    set_clip(mut vm, g, clip.cut(x, y, x.saturating_add(vm.i(o + HDR + 12)), y.saturating_add(vm.i(o + HDR + 16))))
+    vm.set_i(g + G_TX, x - vm.i(o + HDR + 4))
+    vm.set_i(g + G_TY, y - vm.i(o + HDR + 8))
+    let v = vm.u(o + HDR)
+    let i = vm.u(v + HDR + 4)
+    let sel = vm.sel_named("paint", "(Ljavax/microedition/lcdui/Graphics;)V")
+    while i > 0 && vm.pending == 0 {
+        i -= 1
+        let l = vm.u(vm.u(v + HDR) + ARR + i * 4)
+        if vm.u(l + L_SHOWN) == 0 { continue }
+        let m = vm.find_virtual(vm.class_of(l), sel) ?? 0
+        // Straight to the native unless the game overrides paint.
+        let kind = vm.class_name(vm.methods[m.to_u64()].cls)
+        if kind == "javax/microedition/lcdui/game/Sprite" { paint_sprite(mut vm, l, g) }
+        else if kind == "javax/microedition/lcdui/game/TiledLayer" { paint_tiles(mut vm, l, g) }
+        else { let _ = vm.call(m, [l, g]) }
+    }
+    set_clip(mut vm, g, clip)
+    vm.set_i(g + G_TX, tx)
+    vm.set_i(g + G_TY, ty)
+}

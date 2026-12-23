@@ -1,0 +1,495 @@
+/// javax.microedition.m3g.Loader: scenes from .m3g files, and pictures as Image2D.
+namespace jasm.nat
+
+priv const MAGIC: [u8; 12] = [0xAB, 0x4A, 0x53, 0x52, 0x31, 0x38, 0x34, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A]
+priv const KINDS: [str; 23] = ["", "AnimationController", "AnimationTrack", "Appearance", "Background", "Camera", "CompositingMode", "Fog", "PolygonMode", "Group", "Image2D", "TriangleStripArray", "Light", "Material", "Mesh", "MorphingMesh", "SkinnedMesh", "Texture2D", "Sprite3D", "KeyframeSequence", "VertexArray", "VertexBuffer", "World"]
+
+/// Little-endian reading with a flag for running off the end.
+priv struct Feed { d: Vec<u8>, at: u64, bad: bool }
+priv fn Feed.b(mut f: Feed) -> u32 {
+    if f.at >= f.d.len() {
+        f.bad = true
+        return 0
+    }
+    f.at += 1
+    f.d[f.at - 1].to_u32()
+}
+priv fn Feed.h(mut f: Feed) -> u32 { let l = f.b(); l | (f.b() << 8) }
+priv fn Feed.u(mut f: Feed) -> u32 { let l = f.h(); l | (f.h() << 16) }
+priv fn Feed.f(mut f: Feed) -> u32 { f.u() }
+priv fn Feed.rgb(mut f: Feed) -> u32 {
+    let r = f.b()
+    let g = f.b()
+    (r << 16) | (g << 8) | f.b()
+}
+priv fn Feed.rgba(mut f: Feed) -> u32 { let c = f.rgb(); c | (f.b() << 24) }
+/// A count that cannot exceed the bytes left.
+priv fn Feed.count(mut f: Feed, size: u64) -> u32 {
+    let n = f.u()
+    if n.to_u64() * size > f.d.len() - f.at {
+        f.bad = true
+        return 0
+    }
+    n
+}
+
+priv struct Load { objs: Vec<u32>, used: Vec<bool>, name: str, depth: u32 }
+
+pub fn m3_load_name(mut vm: jasm.Vm, a: u32) {
+    if vm.u(a) == 0 { return vm.npe() }
+    let name = vm.text(vm.u(a))
+    let .Some(d) = vm.resource(name) else { return vm.throw_new("java/io/IOException", name) }
+    load_all(mut vm, a, d, name, 0)
+}
+pub fn m3_load_bytes(mut vm: jasm.Vm, a: u32) {
+    if vm.u(a) == 0 { return vm.npe() }
+    let d = bytes_of(vm, vm.u(a))
+    let from = std.num.clamp(vm.i(a + 4), 0, d.len().to_i32()).to_u64()
+    load_all(mut vm, a, d[from..].to_vec(), "", 0)
+}
+priv fn load_all(mut vm: jasm.Vm, a: u32, d: Vec<u8>, name: str, depth: u32) {
+    let v = load(mut vm, d, name, depth)
+    if vm.pending != 0 { return }
+    if v.len() == 0 { return vm.throw_new("java/io/IOException", "bad M3G file") }
+    vm.set_u(a, objects_of(mut vm, "Object3D", v))
+}
+/// The objects of a file that no other object in it refers to.
+priv fn load(mut vm: jasm.Vm, d: Vec<u8>, name: str, depth: u32) -> Vec<u32> {
+    let none: Vec<u32> = []
+    if d.len() < 12 { return none }
+    for i in 0u64..12 { if d[i] != MAGIC[i] { return load_picture(mut vm, d) } }
+    let l = Load { objs: [0, 0], used: [true, true], name: name.clone(), depth }
+    let at: u64 = 12
+    let first = true
+    while at + 13 <= d.len() {
+        let f = Feed { d: d[at..at + 9].to_vec(), at: 0, bad: false }
+        let packed = f.b()
+        let total = f.u().to_u64()
+        let full = f.u().to_u64()
+        if total < 13 || at + total > d.len() || full > 0x4000000 { return none }
+        let body = d[at + 9..at + total - 4].to_vec()
+        if packed == 1 { body = jasm.png.inflate(body, full) }
+        at += total
+        let s = Feed { d: move body, at: 0, bad: false }
+        while s.at + 5 <= s.d.len() {
+            let kind = s.b()
+            let size = s.u().to_u64()
+            if s.at + size > s.d.len() { return none }
+            let g = Feed { d: s.d[s.at..s.at + size].to_vec(), at: 0, bad: false }
+            s.at += size
+            // The header is object 1 and says nothing we need.
+            if kind == 0 && first {
+                first = false
+                continue
+            }
+            let o = read_object(mut vm, mut l, kind, mut g)
+            if vm.pending != 0 { return none }
+            if o == 0 {
+                vm.say("m3g: object ${l.objs.len()} of type ${kind} in ${name} could not be read")
+                return none
+            }
+            l.objs.push(o)
+            l.used.push(false)
+        }
+    }
+    let out: Vec<u32> = []
+    for i in 2..l.objs.len() { if !l.used[i] { out.push(l.objs[i]) } }
+    out
+}
+priv fn load_picture(mut vm: jasm.Vm, d: [u8]) -> Vec<u32> {
+    let im = image_from(mut vm, d)
+    if im == 0 { return [] }
+    let o = make(mut vm, "Image2D")
+    let k = image_id(vm, im)
+    image_2d(mut vm, o, if vm.ui.images[k].opaque { 99 } else { 100 }, k)
+    [o]
+}
+/// The object behind a reference, none for 0.
+priv fn take_ref(mut l: Load, mut f: Feed) -> u32 {
+    let i = f.u().to_u64()
+    if i == 0 { return 0 }
+    if i >= l.objs.len() {
+        f.bad = true
+        return 0
+    }
+    l.used[i] = true
+    l.objs[i]
+}
+priv fn take_refs(mut l: Load, mut f: Feed) -> Vec<u32> {
+    let v: Vec<u32> = []
+    for i in 0..f.count(4) { v.push(take_ref(mut l, mut f)) }
+    v
+}
+priv fn take_matrix(mut vm: jasm.Vm, mut f: Feed, at: u32) {
+    let m: [f32; 16] = [0.0; 16]
+    for i in 0u64..16 { m[i] = std.f32.from_bits(f.f()) }
+    put_matrix(mut vm, at, m)
+}
+/// Copies `n` words into fields that lie side by side.
+priv fn words(mut vm: jasm.Vm, mut f: Feed, at: u32, n: u32) { for i in 0..n { vm.set_u(at + i * 4, f.u()) } }
+priv fn flag(mut vm: jasm.Vm, mut f: Feed, at: u32) { vm.set_u(at, f.b()) }
+
+priv fn read_base(mut vm: jasm.Vm, mut l: Load, mut f: Feed, o: u32) {
+    vm.set_u(o + jasm.at.OBJECT3D_USERID, f.u())
+    for t in take_refs(mut l, mut f) { if t != 0 { list_add(mut vm, o + jasm.at.OBJECT3D_TRACKS, t) } }
+    let n = f.count(8)
+    if n == 0 { return }
+    // User parameters become a table from Integer to byte[].
+    let table = vm.new_named("java/util/Hashtable")
+    map_make(mut vm, table, 11)
+    vm.set_u(o + jasm.at.OBJECT3D_USEROBJECT, table)
+    let at = vm.new_array(vm.known.ints, 4) + ARR
+    for i in 0..n {
+        let id = vm.new_named("java/lang/Integer")
+        vm.set_u(id + HDR, f.u())
+        let size = f.count(1).to_u64()
+        if f.bad { return }
+        let b = vm.new_bytes(f.d[f.at..f.at + size])
+        f.at += size
+        vm.set_u(at, table)
+        vm.set_u(at + 4, id)
+        vm.set_u(at + 8, b)
+        map_put(mut vm, at)
+    }
+}
+priv fn read_xf(mut vm: jasm.Vm, mut l: Load, mut f: Feed, o: u32) {
+    read_base(mut vm, mut l, mut f, o)
+    if f.b() != 0 {
+        words(mut vm, mut f, o + jasm.at.TRANSFORMABLE_TX, 3)
+        words(mut vm, mut f, o + jasm.at.TRANSFORMABLE_SX, 3)
+        let v: [f32; 4] = [0.0; 4]
+        for i in 0u64..4 { v[i] = std.f32.from_bits(f.f()) }
+        put_quat(mut vm, o, jasm.m3d.turn(v[0], v[1], v[2], v[3]))
+    }
+    if f.b() != 0 { take_matrix(mut vm, mut f, o + jasm.at.TRANSFORMABLE_M) }
+}
+priv fn read_node(mut vm: jasm.Vm, mut l: Load, mut f: Feed, o: u32) {
+    read_xf(mut vm, mut l, mut f, o)
+    flag(mut vm, mut f, o + jasm.at.NODE_SHOWN)
+    flag(mut vm, mut f, o + jasm.at.NODE_PICKABLE)
+    put_f(mut vm, o + jasm.at.NODE_ALPHA, f.b().to_f32() / 255.0)
+    vm.set_u(o + jasm.at.NODE_SCOPE, f.u())
+    if f.b() != 0 {
+        vm.set_u(o + jasm.at.NODE_ZTARGET, f.b())
+        vm.set_u(o + jasm.at.NODE_YTARGET, f.b())
+        vm.set_u(o + jasm.at.NODE_ZREF, take_ref(mut l, mut f))
+        vm.set_u(o + jasm.at.NODE_YREF, take_ref(mut l, mut f))
+    }
+}
+priv fn read_mesh(mut vm: jasm.Vm, mut l: Load, mut f: Feed, o: u32) {
+    read_node(mut vm, mut l, mut f, o)
+    vm.set_u(o + jasm.at.MESH_VERTICES, take_ref(mut l, mut f))
+    let ps: Vec<u32> = []
+    let ls: Vec<u32> = []
+    for i in 0..f.count(8) {
+        ps.push(take_ref(mut l, mut f))
+        ls.push(take_ref(mut l, mut f))
+    }
+    let p = objects_of(mut vm, "IndexBuffer", ps)
+    vm.set_u(o + jasm.at.MESH_PARTS, p)
+    let q = objects_of(mut vm, "Appearance", ls)
+    vm.set_u(o + jasm.at.MESH_LOOKS, q)
+}
+priv fn adopt_ref(mut vm: jasm.Vm, o: u32, n: u32) {
+    if n == 0 { return }
+    vec_push(mut vm, vm.u(o + jasm.at.GROUP_CHILDREN), n)
+    vm.set_u(n + jasm.at.NODE_PARENT, o)
+}
+priv fn read_ints(mut vm: jasm.Vm, v: [u32]) -> u32 {
+    let arr = vm.new_array(vm.known.ints, v.len().to_u32())
+    if arr != 0 { for i in 0..v.len() { vm.set_u(arr + ARR + i.to_u32() * 4, v[i]) } }
+    arr
+}
+priv fn read_external(mut vm: jasm.Vm, mut l: Load, mut f: Feed) -> u32 {
+    let name: Vec<u8> = []
+    while !f.bad {
+        let c = f.b()
+        if c == 0 { break }
+        name.push(c.to_u8())
+    }
+    if l.depth > 8 { return 0 }
+    let path: str = std.text.from_utf8_lossy(name)
+    if !path.starts_with("/") { if (try l.name.rfind("/")).ok() is .Some(i) { path = "${l.name[0..i]}/${path}" } }
+    let .Some(d) = vm.resource(path) else { return 0 }
+    let v = load(mut vm, d, path, l.depth + 1)
+    if v.len() == 0 { 0 } else { v[0] }
+}
+
+/// Reads one object, 0 when the file makes no sense.
+priv fn read_object(mut vm: jasm.Vm, mut l: Load, kind: u32, mut f: Feed) -> u32 {
+    if kind == 255 { return read_external(mut vm, mut l, mut f) }
+    if kind == 0 || kind > 22 { return 0 }
+    let o = make(mut vm, KINDS[kind.to_u64()])
+    if o == 0 { return 0 }
+    // Constructors set the defaults, so reading only fills in what the file has.
+    let arg = vm.new_array(vm.known.ints, 8) + ARR
+    vm.set_u(arg, o)
+    match kind {
+        1 => {
+            read_base(mut vm, mut l, mut f, o)
+            words(mut vm, mut f, o + jasm.at.ANIMATIONCONTROLLER_SPEED, 2)
+            words(mut vm, mut f, o + jasm.at.ANIMATIONCONTROLLER_FROM, 2)
+            vm.set_u(o + jasm.at.ANIMATIONCONTROLLER_REFTIME, f.f())
+            vm.set_u(o + jasm.at.ANIMATIONCONTROLLER_REFWORLD, f.u())
+        }
+        2 => {
+            read_base(mut vm, mut l, mut f, o)
+            vm.set_u(o + jasm.at.ANIMATIONTRACK_KEYS, take_ref(mut l, mut f))
+            vm.set_u(o + jasm.at.ANIMATIONTRACK_CONTROLLER, take_ref(mut l, mut f))
+            vm.set_u(o + jasm.at.ANIMATIONTRACK_PROPERTY, f.u())
+        }
+        3 => {
+            read_base(mut vm, mut l, mut f, o)
+            vm.set_i(o + jasm.at.APPEARANCE_LAYER, sign8(f.b()))
+            vm.set_u(o + jasm.at.APPEARANCE_MIX, take_ref(mut l, mut f))
+            vm.set_u(o + jasm.at.APPEARANCE_FOG, take_ref(mut l, mut f))
+            vm.set_u(o + jasm.at.APPEARANCE_MODE, take_ref(mut l, mut f))
+            vm.set_u(o + jasm.at.APPEARANCE_MATERIAL, take_ref(mut l, mut f))
+            let t = take_refs(mut l, mut f)
+            for i in 0..std.num.min(t.len(), 2) { vm.set_u(o + jasm.at.APPEARANCE_TEX0 + i.to_u32() * 4, t[i]) }
+        }
+        4 => {
+            m3_background_new(mut vm, arg)
+            read_base(mut vm, mut l, mut f, o)
+            vm.set_u(o + jasm.at.BACKGROUND_COLOR, f.rgba())
+            vm.set_u(o + jasm.at.BACKGROUND_IMAGE, take_ref(mut l, mut f))
+            vm.set_u(o + jasm.at.BACKGROUND_MODEX, f.b())
+            vm.set_u(o + jasm.at.BACKGROUND_MODEY, f.b())
+            words(mut vm, mut f, o + jasm.at.BACKGROUND_CROPX, 4)
+            flag(mut vm, mut f, o + jasm.at.BACKGROUND_CLEARDEPTH)
+            flag(mut vm, mut f, o + jasm.at.BACKGROUND_CLEARCOLOR)
+        }
+        5 => {
+            m3_camera_new(mut vm, arg)
+            read_node(mut vm, mut l, mut f, o)
+            let k = f.b()
+            vm.set_u(o + jasm.at.CAMERA_KIND, k)
+            if k == 48 { take_matrix(mut vm, mut f, o + jasm.at.CAMERA_MATRIX) } else { words(mut vm, mut f, o + jasm.at.CAMERA_FOV, 4) }
+        }
+        6 => {
+            read_base(mut vm, mut l, mut f, o)
+            flag(mut vm, mut f, o + jasm.at.COMPOSITINGMODE_TEST)
+            flag(mut vm, mut f, o + jasm.at.COMPOSITINGMODE_DEPTH)
+            flag(mut vm, mut f, o + jasm.at.COMPOSITINGMODE_COLOR)
+            flag(mut vm, mut f, o + jasm.at.COMPOSITINGMODE_ALPHA)
+            vm.set_u(o + jasm.at.COMPOSITINGMODE_BLEND, f.b())
+            put_f(mut vm, o + jasm.at.COMPOSITINGMODE_THRESHOLD, f.b().to_f32() / 255.0)
+            words(mut vm, mut f, o + jasm.at.COMPOSITINGMODE_FACTOR, 2)
+        }
+        7 => {
+            m3_fog_new(mut vm, arg)
+            read_base(mut vm, mut l, mut f, o)
+            vm.set_u(o + jasm.at.FOG_COLOR, f.rgb())
+            let k = f.b()
+            vm.set_u(o + jasm.at.FOG_MODE, k)
+            if k == 80 { vm.set_u(o + jasm.at.FOG_DENSITY, f.f()) } else { words(mut vm, mut f, o + jasm.at.FOG_NEAR, 2) }
+        }
+        8 => {
+            read_base(mut vm, mut l, mut f, o)
+            for at in [jasm.at.POLYGONMODE_CULL, jasm.at.POLYGONMODE_SHADE, jasm.at.POLYGONMODE_WINDING, jasm.at.POLYGONMODE_TWOSIDED, jasm.at.POLYGONMODE_LOCAL, jasm.at.POLYGONMODE_PERSPECTIVE] { flag(mut vm, mut f, o + at) }
+        }
+        9 => {
+            m3_group_new(mut vm, arg)
+            read_node(mut vm, mut l, mut f, o)
+            for n in take_refs(mut l, mut f) { adopt_ref(mut vm, o, n) }
+        }
+        22 => {
+            m3_group_new(mut vm, arg)
+            read_node(mut vm, mut l, mut f, o)
+            for n in take_refs(mut l, mut f) { adopt_ref(mut vm, o, n) }
+            vm.set_u(o + jasm.at.WORLD_CAMERA, take_ref(mut l, mut f))
+            vm.set_u(o + jasm.at.WORLD_BACKGROUND, take_ref(mut l, mut f))
+        }
+        10 => {
+            read_base(mut vm, mut l, mut f, o)
+            let format = f.b().to_i32()
+            let mutable = f.b() != 0
+            let w = f.u().to_i32()
+            let h = f.u().to_i32()
+            if !image_make(mut vm, o, format, w, h, mutable) { return 0 }
+            if !mutable {
+                let np = f.count(1).to_u64()
+                let palette = f.d[f.at..f.at + np].to_vec()
+                f.at += np
+                let n = f.count(1).to_u64()
+                image_fill(mut vm, o, f.d[f.at..f.at + n], palette)
+            } else {
+                let px = vm.u(o + jasm.at.IMAGE2D_PX)
+                for i in 0..vm.len(px) { vm.set_u(px + ARR + i * 4, 0xFFFFFFFF) }
+            }
+        }
+        11 => {
+            read_base(mut vm, mut l, mut f, o)
+            let how = f.b()
+            let v: Vec<u32> = []
+            match how {
+                0 => vm.set_u(o + jasm.at.INDEXBUFFER_FIRST, f.u())
+                1 => vm.set_u(o + jasm.at.INDEXBUFFER_FIRST, f.b())
+                2 => vm.set_u(o + jasm.at.INDEXBUFFER_FIRST, f.h())
+                128 => for i in 0..f.count(4) { v.push(f.u()) }
+                129 => for i in 0..f.count(1) { v.push(f.b()) }
+                130 => for i in 0..f.count(2) { v.push(f.h()) }
+                _ => return 0
+            }
+            if how >= 128 {
+                let ix = read_ints(mut vm, v)
+                vm.set_u(o + jasm.at.INDEXBUFFER_INDICES, ix)
+            }
+            let s: Vec<u32> = []
+            for i in 0..f.count(4) { s.push(f.u()) }
+            let arr = read_ints(mut vm, s)
+            vm.set_u(o + jasm.at.INDEXBUFFER_STRIPS, arr)
+        }
+        12 => {
+            m3_light_new(mut vm, arg)
+            read_node(mut vm, mut l, mut f, o)
+            words(mut vm, mut f, o + jasm.at.LIGHT_FADE0, 3)
+            vm.set_u(o + jasm.at.LIGHT_COLOR, f.rgb())
+            vm.set_u(o + jasm.at.LIGHT_MODE, f.b())
+            vm.set_u(o + jasm.at.LIGHT_INTENSITY, f.f())
+            words(mut vm, mut f, o + jasm.at.LIGHT_ANGLE, 2)
+        }
+        13 => {
+            read_base(mut vm, mut l, mut f, o)
+            vm.set_u(o + jasm.at.MATERIAL_AMBIENT, f.rgb())
+            vm.set_u(o + jasm.at.MATERIAL_DIFFUSE, f.rgba())
+            vm.set_u(o + jasm.at.MATERIAL_EMISSIVE, f.rgb())
+            vm.set_u(o + jasm.at.MATERIAL_SPECULAR, f.rgb())
+            vm.set_u(o + jasm.at.MATERIAL_SHINE, f.f())
+            flag(mut vm, mut f, o + jasm.at.MATERIAL_TRACKING)
+        }
+        14 => {
+            plain_node(mut vm, o)
+            read_mesh(mut vm, mut l, mut f, o)
+        }
+        15 => {
+            plain_node(mut vm, o)
+            read_mesh(mut vm, mut l, mut f, o)
+            let vs: Vec<u32> = []
+            let ws: Vec<u32> = []
+            for i in 0..f.count(8) {
+                vs.push(take_ref(mut l, mut f))
+                ws.push(f.f())
+            }
+            let t = objects_of(mut vm, "VertexBuffer", vs)
+            vm.set_u(o + jasm.at.MORPHINGMESH_TARGETS, t)
+            let w = floats(mut vm, ws.len().to_u32())
+            vm.set_u(o + jasm.at.MORPHINGMESH_WEIGHTS, w)
+            for i in 0..ws.len() { vm.set_u(w + ARR + i.to_u32() * 4, ws[i]) }
+        }
+        16 => {
+            plain_node(mut vm, o)
+            read_mesh(mut vm, mut l, mut f, o)
+            let s = take_ref(mut l, mut f)
+            if s == 0 { return 0 }
+            vm.set_u(o + jasm.at.SKINNEDMESH_SKELETON, s)
+            vm.set_u(s + jasm.at.NODE_PARENT, o)
+            for i in 0..f.count(16) {
+                let node = take_ref(mut l, mut f)
+                let first = f.u().to_i32()
+                let count = f.u().to_i32()
+                let weight = f.u().to_i32()
+                if node != 0 { add_bone(mut vm, o, node, weight, first, count) }
+            }
+        }
+        17 => {
+            plain_xf(mut vm, o)
+            read_xf(mut vm, mut l, mut f, o)
+            vm.set_u(o + jasm.at.TEXTURE2D_IMAGE, take_ref(mut l, mut f))
+            vm.set_u(o + jasm.at.TEXTURE2D_COLOR, f.rgb())
+            for at in [jasm.at.TEXTURE2D_BLEND, jasm.at.TEXTURE2D_WRAPS, jasm.at.TEXTURE2D_WRAPT, jasm.at.TEXTURE2D_LEVELS, jasm.at.TEXTURE2D_FILTER] { flag(mut vm, mut f, o + at) }
+        }
+        18 => {
+            plain_node(mut vm, o)
+            read_node(mut vm, mut l, mut f, o)
+            vm.set_u(o + jasm.at.SPRITE3D_IMAGE, take_ref(mut l, mut f))
+            vm.set_u(o + jasm.at.SPRITE3D_LOOK, take_ref(mut l, mut f))
+            flag(mut vm, mut f, o + jasm.at.SPRITE3D_SCALED)
+            words(mut vm, mut f, o + jasm.at.SPRITE3D_CROPX, 4)
+        }
+        19 => read_keys(mut vm, mut l, mut f, o)
+        20 => {
+            read_base(mut vm, mut l, mut f, o)
+            let size = f.b()
+            let comps = f.b()
+            let delta = f.b() != 0
+            let n = f.h()
+            if size < 1 || size > 2 || comps < 2 || comps > 4 || n == 0 { return 0 }
+            array_make(mut vm, o, n, comps, size)
+            let to = vm.u(o + jasm.at.VERTEXARRAY_DATA) + ARR
+            let last: [u32; 4] = [0; 4]
+            for i in 0..n {
+                for k in 0..comps {
+                    let x = if size == 1 { f.b() } else { f.h() }
+                    if delta {
+                        x = x.wrapping_add(last[k.to_u64()])
+                        last[k.to_u64()] = x
+                    }
+                    if size == 1 { jasm.mem.w8(mut vm.mem, to + i * comps + k, (x & 0xFFFF).to_i32()) } else { jasm.mem.w16(mut vm.mem, to + (i * comps + k) * 2, (x & 0xFFFF).to_i32()) }
+                }
+            }
+        }
+        _ => {
+            m3_vb_new(mut vm, arg)
+            read_base(mut vm, mut l, mut f, o)
+            vm.set_u(o + jasm.at.VERTEXBUFFER_COLOR, f.rgba())
+            vm.set_u(o + jasm.at.VERTEXBUFFER_POS, take_ref(mut l, mut f))
+            words(mut vm, mut f, o + jasm.at.VERTEXBUFFER_BX, 3)
+            vm.set_u(o + jasm.at.VERTEXBUFFER_SCALE, f.f())
+            vm.set_u(o + jasm.at.VERTEXBUFFER_NORMALS, take_ref(mut l, mut f))
+            vm.set_u(o + jasm.at.VERTEXBUFFER_COLORS, take_ref(mut l, mut f))
+            for i in 0..f.count(20) {
+                let r = take_ref(mut l, mut f)
+                let b = [f.f(), f.f(), f.f()]
+                let s = f.f()
+                if i > 1 { continue }
+                let at = o + uv_field(i)
+                vm.set_u(at, r)
+                vm.set_u(at + 4, s)
+                for k in 0u32..3 { vm.set_u(at + 8 + k * 4, b[k.to_u64()]) }
+            }
+        }
+    }
+    if f.bad { 0 } else { o }
+}
+priv fn sign8(b: u32) -> i32 { if b > 127 { b.to_i32() - 256 } else { b.to_i32() } }
+priv fn read_keys(mut vm: jasm.Vm, mut l: Load, mut f: Feed, o: u32) {
+    read_base(mut vm, mut l, mut f, o)
+    let mode = f.b().to_i32()
+    let repeat = f.b()
+    let how = f.b()
+    let duration = f.u()
+    let from = f.u()
+    let to = f.u()
+    let comps = f.count(1)
+    let n = f.count(1)
+    if comps == 0 || n == 0 || comps.to_u64() * n.to_u64() > f.d.len() {
+        f.bad = true
+        return
+    }
+    keys_make(mut vm, o, n, comps, mode)
+    vm.set_u(o + jasm.at.KEYFRAMESEQUENCE_REPEAT, repeat)
+    vm.set_u(o + jasm.at.KEYFRAMESEQUENCE_DURATION, duration)
+    vm.set_u(o + jasm.at.KEYFRAMESEQUENCE_FROM, std.num.min(from, n - 1))
+    vm.set_u(o + jasm.at.KEYFRAMESEQUENCE_TO, std.num.min(to, n - 1))
+    let bias: Vec<f32> = []
+    let scale: Vec<f32> = []
+    if how != 0 {
+        for i in 0..comps { bias.push(std.f32.from_bits(f.f())) }
+        for i in 0..comps { scale.push(std.f32.from_bits(f.f())) }
+    }
+    let times = vm.u(o + jasm.at.KEYFRAMESEQUENCE_TIMES) + ARR
+    let values = vm.u(o + jasm.at.KEYFRAMESEQUENCE_VALUES) + ARR
+    for i in 0..n {
+        vm.set_u(times + i * 4, f.u())
+        for k in 0..comps {
+            let j = k.to_u64()
+            let v = match how {
+                0 => std.f32.from_bits(f.f())
+                1 => bias[j] + scale[j] * f.b().to_f32() / 255.0
+                _ => bias[j] + scale[j] * f.h().to_f32() / 65535.0
+            }
+            put_f(mut vm, values + (i * comps + k) * 4, v)
+        }
+    }
+}

@@ -1,0 +1,186 @@
+/// The emulator as plain functions over a handle and caller-owned memory. Browsers call it as
+/// WebAssembly, native hosts as a C library; both get the same calls.
+///
+/// Times are milliseconds as doubles, which JavaScript has without BigInt. Functions that fill a
+/// buffer answer how many bytes they have, which may be more than fit; ask again with more room.
+namespace jasm.abi
+
+/// Keeps the exports alive when the library is built from this function.
+@export("jm_root")
+pub fn root() -> u32 { 1 }
+
+/// Opens a JAR for a screen of `w` by `h`. `save` is an earlier `jm_save`, `attrs` a JAD file or
+/// other `Name: value` lines. The handle is always good; `jm_text(h, 0)` tells what went wrong.
+@export("jm_open")
+pub fn open(jar: [u8], w: i32, h: i32, now: f64, zone: i32, save: [u8], attrs: [u8]) -> u64 {
+    let made = try jasm.zip.Jar.open(jar.to_vec())
+    let bad = made is .Err(_)
+    let j = match move made {
+        .Ok(x) => move x
+        .Err(_) => jasm.zip.Jar.empty()
+    }
+    let vm = jasm.Vm.new(move j)
+    if bad { vm.fault = "This file is not a JAR." }
+    vm.clock = now.to_i64()
+    vm.host.zone = zone
+    vm.host.seed ^= vm.clock.wrapping_mul(0x5DEECE66D)
+    if save.len() > 0 { let _ = vm.rms.load(save) }
+    if attrs.len() > 0 { vm.read_attributes(attrs) }
+    if !bad { let _ = vm.start(std.num.clamp(w, 64, 2048), std.num.clamp(h, 64, 2048)) }
+    std.hot.box_new(move vm)
+}
+@export("jm_close")
+pub fn close(h: u64) { std.hot.box_drop<jasm.Vm>(h) }
+
+/// Runs the game up to `now` for at most about `budget` calls and loops. Answers how long the
+/// host may wait: 0 when there is more to do right away.
+@export("jm_advance")
+pub fn advance(h: u64, now: f64, budget: u32) -> i32 {
+    std.hot.with_box_mut<jasm.Vm, i32>(h) { mut vm =>
+        if vm.fault.len() > 0 || vm.host.done { 1000 } else { vm.advance(now.to_i64(), budget) }
+    }
+}
+/// Copies the screen out as BGRA bytes.
+@export("jm_pixels")
+pub fn pixels(h: u64, mut out: [u8]) -> u32 {
+    std.hot.with_box_mut<jasm.Vm, u32>(h) { mut vm =>
+        let n = std.num.min(out.len() / 4, vm.ui.front.len())
+        for i in 0u64..n { std.bytes.store_u32_le_slice(mut out, i * 4, vm.ui.front[i]) }
+        (vm.ui.front.len() * 4).to_u32()
+    }
+}
+/// A key by its MIDP code: digits, * and # as characters, -1 to -4 for the arrows, -5 for fire,
+/// -6 and -7 for the soft keys, -8 to erase. Text fields also take any other character.
+@export("jm_key")
+pub fn key(h: u64, code: i32, down: i32) { std.hot.with_box_mut<jasm.Vm, ()>(h) { mut vm => vm.key(code, down != 0) } }
+/// A finger or mouse: 0 down, 1 up, 2 moved.
+@export("jm_pointer")
+pub fn pointer(h: u64, x: i32, y: i32, what: i32) { std.hot.with_box_mut<jasm.Vm, ()>(h) { mut vm => vm.pointer(x, y, what) } }
+
+/// Takes finished sound as interleaved stereo 32-bit floats at 44100 Hz. Answers the bytes written.
+@export("jm_audio")
+pub fn audio(h: u64, mut out: [u8]) -> u32 {
+    std.hot.with_box_mut<jasm.Vm, u32>(h) { mut vm =>
+        let n = std.num.min(out.len() / 4, vm.audio.out.len())
+        for i in 0u64..n { std.bytes.store_u32_le_slice(mut out, i * 4, vm.audio.out[i].to_bits()) }
+        vm.audio.out.clear()
+        (n * 4).to_u32()
+    }
+}
+
+/// A number the host may want: 0 frames so far, 1 whether the game ended, 2 milliseconds to
+/// vibrate (reading clears it), 3 whether typing goes into a text field, 4 whether saves changed
+/// since `jm_save`, 5 KB of live objects, 6 collections, 7 the next track the host must decode.
+@export("jm_state")
+pub fn state(h: u64, what: u32) -> i32 {
+    std.hot.with_box_mut<jasm.Vm, i32>(h) { mut vm =>
+        match what {
+            0 => vm.ui.frame.to_i32()
+            1 => if vm.host.done { 1 } else { 0 }
+            2 => {
+                let v = vm.ui.vibrate
+                vm.ui.vibrate = 0
+                v
+            }
+            3 => if vm.wants_text() { 1 } else { 0 }
+            4 => if vm.rms.changed { 1 } else { 0 }
+            5 => (vm.live / 1024).to_i32()
+            6 => vm.collections.to_i32()
+            7 => vm.audio.next_foreign().to_i32()
+            _ => 0
+        }
+    }
+}
+/// Settings: 0 the shortest time between frames in milliseconds, 1 whose key codes to send
+/// (0 Nokia, 1 Siemens, 2 Motorola).
+@export("jm_set")
+pub fn set(h: u64, what: u32, value: i32) {
+    std.hot.with_box_mut<jasm.Vm, ()>(h) { mut vm =>
+        if what == 0 { vm.ui.frame_ms = std.num.clamp(value, 0, 1000) }
+        if what == 1 { vm.ui.maker = std.num.clamp(value, 0, 2).to_u32() }
+    }
+}
+priv fn give(s: [u8], mut out: [u8]) -> u32 {
+    for i in 0u64..std.num.min(s.len(), out.len()) { out[i] = s[i] }
+    s.len().to_u32()
+}
+/// Text as UTF-8: 0 what went wrong, 1 the log since last asked, 2 a page the game wants opened,
+/// 3 and 4 the left and right soft-key labels, 5 the title.
+@export("jm_text")
+pub fn text(h: u64, what: u32, mut out: [u8]) -> u32 {
+    let room = out.len()
+    let s = std.hot.with_box_mut<jasm.Vm, str>(h) { mut vm =>
+        match what {
+            0 => vm.fault.clone()
+            1 => {
+                let all: str = ""
+                for l in vm.log {
+                    all.push(l)
+                    all.push("\n")
+                }
+                if all.len() <= room { vm.log.clear() }
+                all
+            }
+            2 => {
+                let u: str = vm.ui.url.clone()
+                if u.len() <= room { vm.ui.url = "" }
+                u
+            }
+            3 => vm.label(false)
+            4 => vm.label(true)
+            5 => vm.manifest.lookup_str("MIDlet-Name") ?? ""
+            _ => ""
+        }
+    }
+    give(s, mut out)
+}
+/// The record stores as one block, to hand to `jm_open` next time.
+@export("jm_save")
+pub fn save(h: u64, mut out: [u8]) -> u32 {
+    let room = out.len()
+    let d = std.hot.with_box_mut<jasm.Vm, Vec<u8>>(h) { mut vm =>
+        let d = vm.rms.save()
+        if d.len() <= room { vm.rms.changed = false }
+        d
+    }
+    give(d, mut out)
+}
+/// The encoded bytes of a track only the host can decode.
+@export("jm_track")
+pub fn track(h: u64, t: u32, mut out: [u8]) -> u32 {
+    let d = std.hot.with_box_mut<jasm.Vm, Vec<u8>>(h) { mut vm => vm.audio.raw_of(t) }
+    give(d, mut out)
+}
+/// Hands back a decoded track as interleaved 16-bit samples; no samples give up on it.
+@export("jm_track_fill")
+pub fn track_fill(h: u64, t: u32, samples: [u8], channels: u32, rate: i32) {
+    std.hot.with_box_mut<jasm.Vm, ()>(h) { mut vm =>
+        let v: Vec<i16> = Vec.with_capacity(samples.len() / 2)
+        let i: u64 = 0
+        while i + 2 <= samples.len() {
+            v.push(std.bytes.load_u16_le(samples, i).to_i16())
+            i += 2
+        }
+        vm.audio.fill(t, move v, std.num.clamp(channels, 1, 2), std.num.clamp(rate, 1000, 192000))
+    }
+}
+
+/// Reads a JAR without running it: 0 answers its manifest, 1 its icon file, 2 the screen it was made for as
+/// `240x320`, empty when nothing tells.
+@export("jm_probe")
+pub fn probe(jar: [u8], what: u32, mut out: [u8]) -> u32 {
+    let made = try jasm.zip.Jar.open(jar.to_vec())
+    let j = match move made {
+        .Ok(x) => move x
+        .Err(_) => return 0
+    }
+    match what {
+        0 => give(j.file("META-INF/MANIFEST.MF"), mut out)
+        1 => give(j.icon(), mut out)
+        _ => {
+            let (w, h) = j.screen()
+            let s: str = if w == 0 { "" } else { "${w}x${h}" }
+            give(s, mut out)
+        }
+    }
+}

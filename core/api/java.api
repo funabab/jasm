@@ -1,0 +1,654 @@
+# Java classes the emulator provides. A member line is `[flags] name(desc)ret handler`;
+# `.` as the handler means "do nothing and answer zero". Fields are `f [static] name desc [= n]`.
+
+class java/lang/Object -
+  public <init>()V .
+  getClass()Ljava/lang/Class; obj_class
+  hashCode()I obj_hash
+  equals(Ljava/lang/Object;)Z obj_equals
+  toString()Ljava/lang/String; obj_string
+  notify()V obj_notify
+  notifyAll()V obj_notify_all
+  wait()V obj_wait
+  wait(J)V obj_wait_ms
+  wait(JI)V obj_wait_ms
+interface java/lang/Runnable
+  abstract run()V
+interface java/lang/Comparable
+  abstract compareTo(Ljava/lang/Object;)I
+interface java/lang/CharSequence
+interface java/lang/Cloneable
+class java/lang/Class
+  f index I
+  getName()Ljava/lang/String; class_name
+  toString()Ljava/lang/String; class_string
+  isInterface()Z class_is_interface
+  isArray()Z class_is_array
+  isInstance(Ljava/lang/Object;)Z class_is_instance
+  isAssignableFrom(Ljava/lang/Class;)Z class_assignable
+  newInstance()Ljava/lang/Object; class_new
+  desiredAssertionStatus()Z .
+  getResourceAsStream(Ljava/lang/String;)Ljava/io/InputStream; class_resource
+  static forName(Ljava/lang/String;)Ljava/lang/Class; class_for_name
+class java/lang/String java/lang/Object java/lang/Comparable,java/lang/CharSequence
+  <init>()V str_new
+  <init>(Ljava/lang/String;)V str_new_copy
+  <init>([C)V str_new_chars
+  <init>([CII)V str_new_chars_part
+  <init>([B)V str_new_bytes
+  <init>([BII)V str_new_bytes_part
+  <init>([BLjava/lang/String;)V str_new_bytes_enc
+  <init>([BIILjava/lang/String;)V str_new_bytes_part_enc
+  <init>(Ljava/lang/StringBuffer;)V str_new_buffer
+  length()I str_length
+  charAt(I)C str_char_at
+  equals(Ljava/lang/Object;)Z str_equals
+  equalsIgnoreCase(Ljava/lang/String;)Z str_equals_ci
+  hashCode()I str_hash
+  compareTo(Ljava/lang/String;)I str_compare
+  compareTo(Ljava/lang/Object;)I str_compare
+  startsWith(Ljava/lang/String;)Z str_starts
+  startsWith(Ljava/lang/String;I)Z str_starts_at
+  endsWith(Ljava/lang/String;)Z str_ends
+  regionMatches(ZILjava/lang/String;II)Z str_region
+  indexOf(I)I str_index
+  indexOf(II)I str_index_from
+  indexOf(Ljava/lang/String;)I str_find
+  indexOf(Ljava/lang/String;I)I str_find_from
+  lastIndexOf(I)I str_last
+  lastIndexOf(II)I str_last_from
+  substring(I)Ljava/lang/String; str_sub
+  substring(II)Ljava/lang/String; str_sub2
+  concat(Ljava/lang/String;)Ljava/lang/String; str_concat
+  replace(CC)Ljava/lang/String; str_replace
+  toLowerCase()Ljava/lang/String; str_lower
+  toUpperCase()Ljava/lang/String; str_upper
+  trim()Ljava/lang/String; str_trim
+  toString()Ljava/lang/String; str_self
+  intern()Ljava/lang/String; str_intern
+  toCharArray()[C str_chars
+  getChars(II[CI)V str_get_chars
+  getBytes()[B str_bytes
+  getBytes(Ljava/lang/String;)[B str_bytes_enc
+  static valueOf(Ljava/lang/Object;)Ljava/lang/String; str_of_obj
+  static valueOf([C)Ljava/lang/String; str_of_chars
+  static valueOf([CII)Ljava/lang/String; str_of_chars_part
+  static valueOf(Z)Ljava/lang/String; str_of_bool
+  static valueOf(C)Ljava/lang/String; str_of_char
+  static valueOf(I)Ljava/lang/String; str_of_int
+  static valueOf(J)Ljava/lang/String; str_of_long
+  static valueOf(F)Ljava/lang/String; str_of_float
+  static valueOf(D)Ljava/lang/String; str_of_double
+class java/lang/StringBuffer
+  f value [C
+  f count I
+  <init>()V sb_new
+  <init>(I)V sb_new_cap
+  <init>(Ljava/lang/String;)V sb_new_str
+  length()I sb_length
+  capacity()I sb_capacity
+  ensureCapacity(I)V .
+  setLength(I)V sb_set_length
+  charAt(I)C sb_char_at
+  setCharAt(IC)V sb_set_char
+  getChars(II[CI)V sb_get_chars
+  append(Ljava/lang/Object;)Ljava/lang/StringBuffer; sb_add_obj
+  append(Ljava/lang/String;)Ljava/lang/StringBuffer; sb_add_str
+  append([C)Ljava/lang/StringBuffer; sb_add_chars
+  append([CII)Ljava/lang/StringBuffer; sb_add_chars_part
+  append(Z)Ljava/lang/StringBuffer; sb_add_bool
+  append(C)Ljava/lang/StringBuffer; sb_add_char
+  append(I)Ljava/lang/StringBuffer; sb_add_int
+  append(J)Ljava/lang/StringBuffer; sb_add_long
+  append(F)Ljava/lang/StringBuffer; sb_add_float
+  append(D)Ljava/lang/StringBuffer; sb_add_double
+  insert(ILjava/lang/Object;)Ljava/lang/StringBuffer; sb_ins_obj
+  insert(ILjava/lang/String;)Ljava/lang/StringBuffer; sb_ins_str
+  insert(I[C)Ljava/lang/StringBuffer; sb_ins_chars
+  insert(IZ)Ljava/lang/StringBuffer; sb_ins_bool
+  insert(IC)Ljava/lang/StringBuffer; sb_ins_char
+  insert(II)Ljava/lang/StringBuffer; sb_ins_int
+  insert(IJ)Ljava/lang/StringBuffer; sb_ins_long
+  delete(II)Ljava/lang/StringBuffer; sb_delete
+  deleteCharAt(I)Ljava/lang/StringBuffer; sb_delete_at
+  reverse()Ljava/lang/StringBuffer; sb_reverse
+  toString()Ljava/lang/String; sb_string
+class java/lang/Math
+  f static PI D = 0x400921FB54442D18
+  f static E D = 0x4005BF0A8B145769
+  static abs(I)I m_abs_i
+  static abs(J)J m_abs_l
+  static abs(F)F m_abs_f
+  static abs(D)D m_abs_d
+  static max(II)I m_max_i
+  static max(JJ)J m_max_l
+  static max(FF)F m_max_f
+  static max(DD)D m_max_d
+  static min(II)I m_min_i
+  static min(JJ)J m_min_l
+  static min(FF)F m_min_f
+  static min(DD)D m_min_d
+  static sin(D)D m_sin
+  static cos(D)D m_cos
+  static tan(D)D m_tan
+  static sqrt(D)D m_sqrt
+  static ceil(D)D m_ceil
+  static floor(D)D m_floor
+  static toDegrees(D)D m_degrees
+  static toRadians(D)D m_radians
+class java/lang/Number
+  <init>()V .
+class java/lang/Integer java/lang/Number
+  f value I
+  f static MIN_VALUE I = -2147483648
+  f static MAX_VALUE I = 2147483647
+  <init>(I)V box_i_new
+  byteValue()B box_i_byte
+  shortValue()S box_i_short
+  intValue()I box_i
+  longValue()J box_i_long
+  floatValue()F box_i_float
+  doubleValue()D box_i_double
+  hashCode()I box_i
+  equals(Ljava/lang/Object;)Z box_i_equals
+  toString()Ljava/lang/String; box_i_string
+  static toString(I)Ljava/lang/String; str_of_int
+  static toString(II)Ljava/lang/String; int_radix
+  static toHexString(I)Ljava/lang/String; int_hex
+  static toOctalString(I)Ljava/lang/String; int_oct
+  static toBinaryString(I)Ljava/lang/String; int_bin
+  static parseInt(Ljava/lang/String;)I int_parse
+  static parseInt(Ljava/lang/String;I)I int_parse_radix
+  static valueOf(Ljava/lang/String;)Ljava/lang/Integer; int_value_of
+  static valueOf(Ljava/lang/String;I)Ljava/lang/Integer; int_value_of_radix
+class java/lang/Short
+  f value I
+  f static MIN_VALUE S = -32768
+  f static MAX_VALUE S = 32767
+  <init>(S)V box_i_new
+  shortValue()S box_i
+  hashCode()I box_i
+  equals(Ljava/lang/Object;)Z box_i_equals
+  toString()Ljava/lang/String; box_i_string
+  static parseShort(Ljava/lang/String;)S int_parse
+  static parseShort(Ljava/lang/String;I)S int_parse_radix
+class java/lang/Byte
+  f value I
+  f static MIN_VALUE B = -128
+  f static MAX_VALUE B = 127
+  <init>(B)V box_i_new
+  byteValue()B box_i
+  hashCode()I box_i
+  equals(Ljava/lang/Object;)Z box_i_equals
+  toString()Ljava/lang/String; box_i_string
+  static parseByte(Ljava/lang/String;)B int_parse
+  static parseByte(Ljava/lang/String;I)B int_parse_radix
+class java/lang/Character
+  f value I
+  f static MIN_VALUE C = 0
+  f static MAX_VALUE C = 65535
+  f static MIN_RADIX I = 2
+  f static MAX_RADIX I = 36
+  <init>(C)V box_i_new
+  charValue()C box_i
+  hashCode()I box_i
+  equals(Ljava/lang/Object;)Z box_i_equals
+  toString()Ljava/lang/String; box_c_string
+  static isDigit(C)Z char_digit_p
+  static isLowerCase(C)Z char_lower_p
+  static isUpperCase(C)Z char_upper_p
+  static toLowerCase(C)C char_lower
+  static toUpperCase(C)C char_upper
+  static digit(CI)I char_digit
+class java/lang/Boolean
+  f value I
+  f static TRUE Ljava/lang/Boolean;
+  f static FALSE Ljava/lang/Boolean;
+  static <clinit>()V bool_init
+  <init>(Z)V box_i_new
+  booleanValue()Z box_i
+  hashCode()I box_z_hash
+  equals(Ljava/lang/Object;)Z box_i_equals
+  toString()Ljava/lang/String; box_z_string
+class java/lang/Long
+  f value J
+  f static MIN_VALUE J = -9223372036854775808
+  f static MAX_VALUE J = 9223372036854775807
+  <init>(J)V box_l_new
+  longValue()J box_l
+  floatValue()F box_l_float
+  doubleValue()D box_l_double
+  hashCode()I box_l_hash
+  equals(Ljava/lang/Object;)Z box_l_equals
+  toString()Ljava/lang/String; box_l_string
+  static toString(J)Ljava/lang/String; str_of_long
+  static toString(JI)Ljava/lang/String; long_radix
+  static parseLong(Ljava/lang/String;)J long_parse
+  static parseLong(Ljava/lang/String;I)J long_parse_radix
+class java/lang/Float
+  f value F
+  f static MIN_VALUE F = 1
+  f static MAX_VALUE F = 2139095039
+  f static NaN F = 2143289344
+  f static POSITIVE_INFINITY F = 2139095040
+  f static NEGATIVE_INFINITY F = -8388608
+  <init>(F)V box_i_new
+  <init>(D)V box_f_new_d
+  floatValue()F box_i
+  intValue()I box_f_int
+  longValue()J box_f_long
+  doubleValue()D box_f_double
+  byteValue()B box_f_int
+  shortValue()S box_f_int
+  isNaN()Z box_f_nan
+  isInfinite()Z box_f_inf
+  hashCode()I box_i
+  equals(Ljava/lang/Object;)Z box_i_equals
+  toString()Ljava/lang/String; box_f_string
+  static toString(F)Ljava/lang/String; str_of_float
+  static parseFloat(Ljava/lang/String;)F float_parse
+  static valueOf(Ljava/lang/String;)Ljava/lang/Float; float_value_of
+  static isNaN(F)Z float_nan
+  static isInfinite(F)Z float_inf
+  static floatToIntBits(F)I .
+  static intBitsToFloat(I)F .
+class java/lang/Double
+  f value D
+  f static MIN_VALUE D = 1
+  f static MAX_VALUE D = 0x7FEFFFFFFFFFFFFF
+  f static NaN D = 0x7FF8000000000000
+  f static POSITIVE_INFINITY D = 0x7FF0000000000000
+  f static NEGATIVE_INFINITY D = -4503599627370496
+  <init>(D)V box_l_new
+  doubleValue()D box_l
+  floatValue()F box_d_float
+  intValue()I box_d_int
+  longValue()J box_d_long
+  byteValue()B box_d_int
+  shortValue()S box_d_int
+  isNaN()Z box_d_nan
+  isInfinite()Z box_d_inf
+  hashCode()I box_l_hash
+  equals(Ljava/lang/Object;)Z box_l_equals
+  toString()Ljava/lang/String; box_d_string
+  static toString(D)Ljava/lang/String; str_of_double
+  static parseDouble(Ljava/lang/String;)D double_parse
+  static valueOf(Ljava/lang/String;)Ljava/lang/Double; double_value_of
+  static isNaN(D)Z double_nan
+  static isInfinite(D)Z double_inf
+  static doubleToLongBits(D)J .
+  static longBitsToDouble(J)D .
+class java/lang/System
+  f static out Ljava/io/PrintStream;
+  f static err Ljava/io/PrintStream;
+  static <clinit>()V sys_init
+  static currentTimeMillis()J sys_time
+  static gc()V sys_gc
+  static exit(I)V sys_exit
+  static getProperty(Ljava/lang/String;)Ljava/lang/String; sys_property
+  static identityHashCode(Ljava/lang/Object;)I sys_identity
+  static arraycopy(Ljava/lang/Object;ILjava/lang/Object;II)V sys_copy
+class java/lang/Runtime
+  static getRuntime()Ljava/lang/Runtime; runtime_get
+  freeMemory()J runtime_free
+  totalMemory()J runtime_total
+  gc()V sys_gc
+  exit(I)V runtime_exit
+class java/lang/Thread java/lang/Object java/lang/Runnable
+  f slot I
+  f target Ljava/lang/Runnable;
+  f name Ljava/lang/String;
+  f priority I
+  f interrupted I
+  f static MIN_PRIORITY I = 1
+  f static NORM_PRIORITY I = 5
+  f static MAX_PRIORITY I = 10
+  <init>()V thread_new
+  <init>(Ljava/lang/String;)V thread_new_name
+  <init>(Ljava/lang/Runnable;)V thread_new_run
+  <init>(Ljava/lang/Runnable;Ljava/lang/String;)V thread_new_run_name
+  run()V thread_run
+  start()V thread_start
+  isAlive()Z thread_alive
+  join()V thread_join
+  interrupt()V thread_interrupt
+  isInterrupted()Z thread_interrupted
+  setPriority(I)V thread_set_priority
+  getPriority()I thread_priority
+  getName()Ljava/lang/String; thread_name
+  toString()Ljava/lang/String; thread_name
+  static activeCount()I thread_count
+  static currentThread()Ljava/lang/Thread; thread_current
+  static sleep(J)V thread_sleep
+  static yield()V thread_yield
+class java/lang/Throwable
+  f message Ljava/lang/String;
+  f trace Ljava/lang/String;
+  <init>()V throw_init
+  <init>(Ljava/lang/String;)V throw_init_msg
+  getMessage()Ljava/lang/String; throw_message
+  toString()Ljava/lang/String; throw_string
+  printStackTrace()V throw_print
+throwable java/lang/Exception java/lang/Throwable
+throwable java/lang/Error java/lang/Throwable
+throwable java/lang/RuntimeException java/lang/Exception
+throwable java/lang/ArithmeticException java/lang/RuntimeException
+throwable java/lang/ArrayStoreException java/lang/RuntimeException
+throwable java/lang/ClassCastException java/lang/RuntimeException
+throwable java/lang/IllegalArgumentException java/lang/RuntimeException
+throwable java/lang/NumberFormatException java/lang/IllegalArgumentException
+throwable java/lang/IllegalMonitorStateException java/lang/RuntimeException
+throwable java/lang/IllegalStateException java/lang/RuntimeException
+throwable java/lang/IllegalThreadStateException java/lang/IllegalArgumentException
+throwable java/lang/IndexOutOfBoundsException java/lang/RuntimeException
+throwable java/lang/ArrayIndexOutOfBoundsException java/lang/IndexOutOfBoundsException
+throwable java/lang/StringIndexOutOfBoundsException java/lang/IndexOutOfBoundsException
+throwable java/lang/NegativeArraySizeException java/lang/RuntimeException
+throwable java/lang/NullPointerException java/lang/RuntimeException
+throwable java/lang/SecurityException java/lang/RuntimeException
+throwable java/lang/ClassNotFoundException java/lang/Exception
+throwable java/lang/IllegalAccessException java/lang/Exception
+throwable java/lang/InstantiationException java/lang/Exception
+throwable java/lang/InterruptedException java/lang/Exception
+throwable java/lang/VirtualMachineError java/lang/Error
+throwable java/lang/OutOfMemoryError java/lang/VirtualMachineError
+throwable java/lang/StackOverflowError java/lang/VirtualMachineError
+throwable java/lang/LinkageError java/lang/Error
+throwable java/lang/NoClassDefFoundError java/lang/LinkageError
+throwable java/lang/IncompatibleClassChangeError java/lang/LinkageError
+throwable java/lang/AbstractMethodError java/lang/IncompatibleClassChangeError
+throwable java/util/EmptyStackException java/lang/RuntimeException
+throwable java/util/NoSuchElementException java/lang/RuntimeException
+throwable java/io/IOException java/lang/Exception
+throwable java/io/EOFException java/io/IOException
+throwable java/io/InterruptedIOException java/io/IOException
+throwable java/io/UTFDataFormatException java/io/IOException
+throwable java/io/UnsupportedEncodingException java/io/IOException
+
+interface java/io/DataInput
+interface java/io/DataOutput
+class java/io/InputStream
+  <init>()V .
+  abstract read()I
+  read([B)I in_read_all
+  read([BII)I in_read_part
+  skip(J)J in_skip
+  available()I .
+  close()V .
+  mark(I)V .
+  reset()V in_no_reset
+  markSupported()Z .
+class java/io/ByteArrayInputStream java/io/InputStream
+  f buf [B
+  f pos I
+  f count I
+  f mark I
+  <init>([B)V bin_new
+  <init>([BII)V bin_new_part
+  read()I bin_read
+  read([B)I bin_read_all
+  read([BII)I bin_read_part
+  skip(J)J bin_skip
+  available()I bin_available
+  mark(I)V bin_mark
+  reset()V bin_reset
+  markSupported()Z yes
+class java/io/DataInputStream java/io/InputStream java/io/DataInput
+  f in Ljava/io/InputStream;
+  <init>(Ljava/io/InputStream;)V din_new
+  read()I din_read
+  read([B)I din_read_all
+  read([BII)I din_read_part
+  readFully([B)V din_fully
+  readFully([BII)V din_fully_part
+  skip(J)J din_skip
+  skipBytes(I)I din_skip_bytes
+  available()I din_available
+  close()V din_close
+  mark(I)V din_mark
+  reset()V din_reset
+  markSupported()Z yes
+  readBoolean()Z din_bool
+  readByte()B din_byte
+  readUnsignedByte()I din_ubyte
+  readShort()S din_short
+  readUnsignedShort()I din_ushort
+  readChar()C din_ushort
+  readInt()I din_int
+  readLong()J din_long
+  readFloat()F din_int
+  readDouble()D din_long
+  readUTF()Ljava/lang/String; din_utf
+class java/io/OutputStream
+  <init>()V .
+  abstract write(I)V
+  write([B)V out_write_all
+  write([BII)V out_write_part
+  flush()V .
+  close()V .
+class java/io/ByteArrayOutputStream java/io/OutputStream
+  f buf [B
+  f count I
+  <init>()V bout_new
+  <init>(I)V bout_new_cap
+  write(I)V bout_write
+  write([BII)V bout_write_part
+  toByteArray()[B bout_bytes
+  toString()Ljava/lang/String; bout_string
+  size()I bout_size
+  reset()V bout_reset
+class java/io/DataOutputStream java/io/OutputStream java/io/DataOutput
+  f out Ljava/io/OutputStream;
+  <init>(Ljava/io/OutputStream;)V dout_new
+  write(I)V dout_byte
+  write([BII)V dout_write_part
+  writeBoolean(Z)V dout_byte
+  writeByte(I)V dout_byte
+  writeShort(I)V dout_short
+  writeChar(I)V dout_short
+  writeInt(I)V dout_int
+  writeLong(J)V dout_long
+  writeFloat(F)V dout_int
+  writeDouble(D)V dout_long
+  writeChars(Ljava/lang/String;)V dout_chars
+  writeUTF(Ljava/lang/String;)V dout_utf
+  flush()V dout_flush
+  close()V dout_close
+class java/io/PrintStream java/io/OutputStream
+  f line Ljava/lang/StringBuffer;
+  <init>(Ljava/io/OutputStream;)V .
+  write(I)V .
+  print(Ljava/lang/String;)V ps_str
+  print(Ljava/lang/Object;)V ps_obj
+  print([C)V ps_chars
+  print(Z)V ps_bool
+  print(C)V ps_char
+  print(I)V ps_int
+  print(J)V ps_long
+  print(F)V ps_float
+  print(D)V ps_double
+  println()V ps_ln
+  println(Ljava/lang/String;)V ps_str_ln
+  println(Ljava/lang/Object;)V ps_obj_ln
+  println([C)V ps_chars_ln
+  println(Z)V ps_bool_ln
+  println(C)V ps_char_ln
+  println(I)V ps_int_ln
+  println(J)V ps_long_ln
+  println(F)V ps_float_ln
+  println(D)V ps_double_ln
+class java/io/Reader
+  <init>()V .
+  abstract read([CII)I
+  read()I reader_read
+  read([C)I reader_read_all
+  close()V .
+class java/io/InputStreamReader java/io/Reader
+  f in Ljava/io/InputStream;
+  f utf I
+  <init>(Ljava/io/InputStream;)V isr_new
+  <init>(Ljava/io/InputStream;Ljava/lang/String;)V isr_new_enc
+  read()I isr_read
+  read([CII)I isr_read_part
+  close()V isr_close
+class java/io/Writer
+  <init>()V .
+  write(I)V .
+  write(Ljava/lang/String;)V .
+  flush()V .
+  close()V .
+class java/io/OutputStreamWriter java/io/Writer
+  f out Ljava/io/OutputStream;
+  <init>(Ljava/io/OutputStream;)V osw_new
+  <init>(Ljava/io/OutputStream;Ljava/lang/String;)V osw_new
+  write(I)V osw_char
+  write(Ljava/lang/String;)V osw_str
+  write(Ljava/lang/String;II)V osw_str_part
+  write([CII)V osw_chars
+  flush()V nothing
+  close()V osw_close
+
+interface java/util/Enumeration
+  abstract hasMoreElements()Z
+  abstract nextElement()Ljava/lang/Object;
+class jasm/ArrayEnumeration java/lang/Object java/util/Enumeration
+  f items [Ljava/lang/Object;
+  f next I
+  f count I
+  hasMoreElements()Z enum_more
+  nextElement()Ljava/lang/Object; enum_next
+class java/util/Vector
+  f elementData [Ljava/lang/Object;
+  f elementCount I
+  f capacityIncrement I
+  <init>()V vec_new
+  <init>(I)V vec_new_cap
+  <init>(II)V vec_new_cap
+  size()I vec_size
+  isEmpty()Z vec_empty
+  capacity()I vec_capacity
+  ensureCapacity(I)V .
+  trimToSize()V .
+  setSize(I)V vec_set_size
+  addElement(Ljava/lang/Object;)V vec_add
+  insertElementAt(Ljava/lang/Object;I)V vec_insert
+  setElementAt(Ljava/lang/Object;I)V vec_set
+  elementAt(I)Ljava/lang/Object; vec_at
+  firstElement()Ljava/lang/Object; vec_first
+  lastElement()Ljava/lang/Object; vec_last
+  removeElementAt(I)V vec_remove_at
+  removeElement(Ljava/lang/Object;)Z vec_remove
+  removeAllElements()V vec_clear
+  contains(Ljava/lang/Object;)Z vec_contains
+  indexOf(Ljava/lang/Object;)I vec_index
+  indexOf(Ljava/lang/Object;I)I vec_index_from
+  lastIndexOf(Ljava/lang/Object;)I vec_last_index
+  copyInto([Ljava/lang/Object;)V vec_copy_into
+  elements()Ljava/util/Enumeration; vec_elements
+class java/util/Stack java/util/Vector
+  <init>()V vec_new
+  push(Ljava/lang/Object;)Ljava/lang/Object; stack_push
+  pop()Ljava/lang/Object; stack_pop
+  peek()Ljava/lang/Object; stack_peek
+  empty()Z vec_empty
+  search(Ljava/lang/Object;)I stack_search
+class java/util/Hashtable
+  f heads [I
+  f next [I
+  f hashes [I
+  f keys [Ljava/lang/Object;
+  f values [Ljava/lang/Object;
+  f count I
+  f used I
+  f free I
+  <init>()V map_new
+  <init>(I)V map_new_cap
+  size()I map_size
+  isEmpty()Z map_empty
+  get(Ljava/lang/Object;)Ljava/lang/Object; map_get
+  put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object; map_put
+  remove(Ljava/lang/Object;)Ljava/lang/Object; map_remove
+  containsKey(Ljava/lang/Object;)Z map_has_key
+  contains(Ljava/lang/Object;)Z map_has_value
+  clear()V map_clear
+  keys()Ljava/util/Enumeration; map_keys
+  elements()Ljava/util/Enumeration; map_values
+class java/util/Random
+  f seed J
+  <init>()V rnd_new
+  <init>(J)V rnd_seed
+  setSeed(J)V rnd_seed
+  next(I)I rnd_next
+  nextInt()I rnd_int
+  nextInt(I)I rnd_int_to
+  nextLong()J rnd_long
+  nextFloat()F rnd_float
+  nextDouble()D rnd_double
+class java/util/Date
+  f time J
+  <init>()V date_new
+  <init>(J)V box_l_new
+  getTime()J box_l
+  setTime(J)V box_l_new
+  hashCode()I box_l_hash
+  equals(Ljava/lang/Object;)Z box_l_equals
+  toString()Ljava/lang/String; date_string
+class java/util/TimeZone
+  f offset I
+  static getDefault()Ljava/util/TimeZone; zone_default
+  static getTimeZone(Ljava/lang/String;)Ljava/util/TimeZone; zone_named
+  getRawOffset()I box_i
+  getOffset(IIIIII)I box_i
+  useDaylightTime()Z .
+  getID()Ljava/lang/String; zone_id
+class java/util/Calendar
+  f time J
+  f zone Ljava/util/TimeZone;
+  f static YEAR I = 1
+  f static MONTH I = 2
+  f static DATE I = 5
+  f static DAY_OF_MONTH I = 5
+  f static DAY_OF_WEEK I = 7
+  f static AM_PM I = 9
+  f static HOUR I = 10
+  f static HOUR_OF_DAY I = 11
+  f static MINUTE I = 12
+  f static SECOND I = 13
+  f static MILLISECOND I = 14
+  <init>()V .
+  static getInstance()Ljava/util/Calendar; cal_get_instance
+  static getInstance(Ljava/util/TimeZone;)Ljava/util/Calendar; cal_get_instance_zone
+  getTime()Ljava/util/Date; cal_date
+  setTime(Ljava/util/Date;)V cal_set_date
+  getTimeInMillis()J box_l
+  setTimeInMillis(J)V box_l_new
+  getTimeZone()Ljava/util/TimeZone; cal_zone
+  setTimeZone(Ljava/util/TimeZone;)V cal_set_zone
+  get(I)I cal_get
+  set(II)V cal_set
+  before(Ljava/lang/Object;)Z cal_before
+  after(Ljava/lang/Object;)Z cal_after
+  equals(Ljava/lang/Object;)Z box_l_equals
+class java/util/TimerTask java/lang/Object java/lang/Runnable
+  f state I
+  f at J
+  f period J
+  <init>()V .
+  abstract run()V
+  cancel()Z task_cancel
+  scheduledExecutionTime()J task_time
+class java/util/Timer
+  f slot I
+  f cancelled I
+  <init>()V .
+  schedule(Ljava/util/TimerTask;J)V timer_once
+  schedule(Ljava/util/TimerTask;JJ)V timer_repeat
+  schedule(Ljava/util/TimerTask;Ljava/util/Date;)V timer_date
+  scheduleAtFixedRate(Ljava/util/TimerTask;JJ)V timer_repeat
+  cancel()V timer_cancel
+class java/lang/ref/Reference
+  f referent Ljava/lang/Object;
+  get()Ljava/lang/Object; box_i
+  clear()V box_i_clear
+class java/lang/ref/WeakReference java/lang/ref/Reference
+  <init>(Ljava/lang/Object;)V box_i_new

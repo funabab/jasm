@@ -1,0 +1,20 @@
+# Build output: sh tools/wasm.sh, sh native/mac.sh, blood build
+.blood/
+web/bin/
+*.a
+*.dylib
+*.so
+*.o
+
+# Caches
+__pycache__/
+*.pyc
+node_modules/
+.DS_Store
+
+# Test and training leftovers
+*.raw
+*.npy
+*.pt
+*.log
+test-results/

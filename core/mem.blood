@@ -1,0 +1,88 @@
+/// Guest memory. Everything a Java program can touch (code, stacks, statics, objects) lives in
+/// one flat, power-of-two block. An address is masked before it is used, so an access is always
+/// in range and the compiler drops the bounds check. Saving a game copies the block.
+namespace jasm.mem
+
+pub const SIZE: u64 = 0x4000000
+priv const M8: u32 = 0x3FFFFFF
+priv const M16: u32 = 0x3FFFFFE
+priv const M32: u32 = 0x3FFFFFC
+
+/// Interpreter registers and allocator state, kept in guest memory so that both the
+/// interpreter loop and the runtime can reach them.
+pub const R_PC: u32 = 16
+pub const R_FP: u32 = 20
+pub const R_A: u32 = 24
+pub const R_B: u32 = 28
+/// Highest address the running thread's stack may reach.
+pub const R_LIMIT: u32 = 32
+/// The current allocation run, `[R_CUR, R_END)`, always zero filled.
+pub const R_CUR: u32 = 36
+pub const R_END: u32 = 40
+/// Id of the running thread, 1-based.
+pub const R_TID: u32 = 44
+/// Milliseconds since the epoch, as an i64.
+pub const R_NOW: u32 = 48
+
+pub const CODE_BASE: u32 = 0x1000
+pub const CODE_END: u32 = 0x900000
+pub const STACK_BASE: u32 = 0x900000
+pub const STACK_SIZE: u32 = 0x10000
+pub const STACK_COUNT: u32 = 96
+pub const HEAP_BASE: u32 = 0xF00000
+pub const HEAP_END: u32 = 0x4000000
+
+@inline(always)
+pub fn r8(m: [u8], a: u32) -> i32 { m[(a & M8).to_u64()].to_i8().to_i32() }
+@inline(always)
+pub fn ru8(m: [u8], a: u32) -> i32 { m[(a & M8).to_u64()].to_i32() }
+@inline(always)
+pub fn w8(mut m: [u8], a: u32, v: i32) { m[(a & M8).to_u64()] = v.to_u8() }
+@inline(always)
+pub fn r16(m: [u8], a: u32) -> i32 { std.bytes.load_u16_le(m, (a & M16).to_u64()).to_i16().to_i32() }
+@inline(always)
+pub fn ru16(m: [u8], a: u32) -> i32 { std.bytes.load_u16_le(m, (a & M16).to_u64()).to_i32() }
+@inline(always)
+pub fn w16(mut m: [u8], a: u32, v: i32) { std.bytes.store_u16_le_slice(mut m, (a & M16).to_u64(), v.to_u16()) }
+@inline(always)
+pub fn r32(m: [u8], a: u32) -> i32 { std.bytes.load_u32_le(m, (a & M32).to_u64()).to_i32() }
+@inline(always)
+pub fn ru32(m: [u8], a: u32) -> u32 { std.bytes.load_u32_le(m, (a & M32).to_u64()) }
+@inline(always)
+pub fn w32(mut m: [u8], a: u32, v: i32) { std.bytes.store_u32_le_slice(mut m, (a & M32).to_u64(), v.to_u32()) }
+@inline(always)
+pub fn wu32(mut m: [u8], a: u32, v: u32) { std.bytes.store_u32_le_slice(mut m, (a & M32).to_u64(), v) }
+
+/// Eight-byte accesses are only four-byte aligned, so the last word of memory is off limits;
+/// nothing is ever placed there.
+@inline(always)
+pub fn r64(m: [u8], a: u32) -> i64 {
+    let lo = std.bytes.load_u32_le(m, (a & M32).to_u64()).to_u64()
+    let hi = std.bytes.load_u32_le(m, ((a + 4) & M32).to_u64()).to_u64()
+    (lo | (hi << 32)).to_i64()
+}
+@inline(always)
+pub fn w64(mut m: [u8], a: u32, v: i64) {
+    std.bytes.store_u32_le_slice(mut m, (a & M32).to_u64(), v.to_u32())
+    std.bytes.store_u32_le_slice(mut m, ((a + 4) & M32).to_u64(), (v >> 32).to_u32())
+}
+@inline(always)
+pub fn rf32(m: [u8], a: u32) -> f32 { std.f32.from_bits(ru32(m, a)) }
+@inline(always)
+pub fn wf32(mut m: [u8], a: u32, v: f32) { wu32(mut m, a, v.to_bits()) }
+@inline(always)
+pub fn rf64(m: [u8], a: u32) -> f64 { std.f64.from_bits(r64(m, a).to_u64()) }
+@inline(always)
+pub fn wf64(mut m: [u8], a: u32, v: f64) { w64(mut m, a, v.to_bits().to_i64()) }
+
+test "words round trip at every width" {
+    let v: Vec<u8> = std.Vec.zeroed_u8(SIZE)
+    w32(mut v, 64, -5)
+    assert r32(v, 64) == -5 && ru8(v, 64) == 251 && r8(v, 64) == -5
+    w64(mut v, 68, -7_000_000_000)
+    assert r64(v, 68) == -7_000_000_000 && r32(v, 64) == -5
+    wf64(mut v, 100, 1.5)
+    assert rf64(v, 100) == 1.5
+    w16(mut v, 80, 65535)
+    assert r16(v, 80) == -1 && ru16(v, 80) == 65535
+}

@@ -1,0 +1,260 @@
+# Phone makers' own classes. Siemens' color_game and media packages are MIDP under another name;
+# `alias` in vm.blood sends them there.
+
+class com/siemens/mp/misc/NativeMem
+class com/siemens/mp/game/Light
+  static setLightOn()V nothing
+  static setLightOff()V nothing
+class com/siemens/mp/game/Vibrator
+  <init>()V nothing
+  static startVibrator()V vib_start
+  static stopVibrator()V device_still
+  static triggerVibrator(I)V vib_ms
+class com/siemens/mp/game/Sound
+  <init>()V nothing
+  static playTone(II)V smn_tone
+class com/siemens/mp/game/Melody com/siemens/mp/misc/NativeMem
+  f notes Ljava/util/Vector;
+  f bpm I
+  play()V melody_play
+  static stop()V melody_stop
+class com/siemens/mp/game/MelodyComposer com/siemens/mp/misc/NativeMem
+  f notes Ljava/util/Vector;
+  f bpm I
+  f static BPM I = 60
+  <init>()V melody_reset
+  <init>([II)V melody_new
+  appendNote(II)V melody_note
+  getMelody()Lcom/siemens/mp/game/Melody; melody_get
+  length()I melody_length
+  static maxLength()I melody_max
+  resetMelody()V melody_reset
+  setBPM(I)V set:bpm
+class com/siemens/mp/game/ExtendedImage com/siemens/mp/misc/NativeMem
+  f image Ljavax/microedition/lcdui/Image;
+  <init>(Ljavax/microedition/lcdui/Image;)V ext_new
+  blitToScreen(II)V ext_show
+  clear(B)V ext_clear
+  getImage()Ljavax/microedition/lcdui/Image; get:image
+  getPixel(II)I ext_pixel
+  getPixelBytes([BIIII)V ext_get
+  setPixel(IIB)V ext_put
+  setPixels([BIIII)V ext_set
+class com/siemens/mp/game/GraphicObject com/siemens/mp/misc/NativeMem
+  f hidden I
+  f image Ljavax/microedition/lcdui/Image;
+  f x I
+  f y I
+  <init>()V nothing
+  getVisible()Z gob_visible
+  setVisible(Z)V gob_show
+class com/siemens/mp/game/Sprite com/siemens/mp/game/GraphicObject
+  f frame I
+  f frames I
+  f cx I
+  f cy I
+  f cw I
+  f ch I
+  <init>([BIII[BII)V gob_sprite_bits
+  <init>(Lcom/siemens/mp/game/ExtendedImage;Lcom/siemens/mp/game/ExtendedImage;I)V gob_sprite_ext
+  <init>(Ljavax/microedition/lcdui/Image;Ljavax/microedition/lcdui/Image;I)V gob_sprite
+  getFrame()I get:frame
+  setFrame(I)V set:frame
+  getXPosition()I get:x
+  getYPosition()I get:y
+  setPosition(II)V set:x,y
+  setCollisionRectangle(IIII)V set:cx,cy,cw,ch
+  isCollidingWith(Lcom/siemens/mp/game/Sprite;)Z gob_hits
+  isCollidingWithPos(II)Z gob_hits_at
+class com/siemens/mp/game/TiledBackground com/siemens/mp/game/GraphicObject
+  f map [B
+  f w I
+  f h I
+  <init>([B[B[BII)V gob_tiles_bits
+  <init>(Lcom/siemens/mp/game/ExtendedImage;Lcom/siemens/mp/game/ExtendedImage;[BII)V gob_tiles_ext
+  <init>(Ljavax/microedition/lcdui/Image;Ljavax/microedition/lcdui/Image;[BII)V gob_tiles
+  setPositionInMap(II)V set:x,y
+class com/siemens/mp/game/GraphicObjectManager com/siemens/mp/misc/NativeMem
+  f list Ljava/util/Vector;
+  <init>()V nothing
+  addObject(Lcom/siemens/mp/game/GraphicObject;)V gom_add
+  insertObject(Lcom/siemens/mp/game/GraphicObject;I)V gom_insert
+  deleteObject(Lcom/siemens/mp/game/GraphicObject;)V gom_delete
+  deleteObject(I)V gom_delete_at
+  getObjectAt(I)Lcom/siemens/mp/game/GraphicObject; gom_at
+  getObjectPosition(Lcom/siemens/mp/game/GraphicObject;)I gom_find
+  static createTextureBits(II[B)[B gom_texture
+  paint(Lcom/siemens/mp/game/ExtendedImage;II)V gom_paint_ext
+  paint(Ljavax/microedition/lcdui/Image;II)V gom_paint
+class com/siemens/mp/ui/Image com/siemens/mp/misc/NativeMem
+  <init>()V nothing
+  static createImageWithoutScaling(Ljava/lang/String;)Ljavax/microedition/lcdui/Image; image_load
+  static createRGBImage([BIII)Ljavax/microedition/lcdui/Image; smn_rgb
+  static createImageFromBitmap([BII)Ljavax/microedition/lcdui/Image; smn_bits
+  static createImageFromBitmap([B[BII)Ljavax/microedition/lcdui/Image; smn_bits_mask
+  static createTransparentImageFromBitmap([BII)Ljavax/microedition/lcdui/Image; smn_bits2
+  static createTransparentImageFromMask(Ljavax/microedition/lcdui/Image;Ljavax/microedition/lcdui/Image;)Ljavax/microedition/lcdui/Image; smn_mask
+  static getPixelColor(Ljavax/microedition/lcdui/Image;II)I smn_color
+  static setPixelColor(Ljavax/microedition/lcdui/Image;III)V smn_set_color
+  static mirrorImageHorizontally(Ljavax/microedition/lcdui/Image;)V smn_flip_x
+  static mirrorImageVertically(Ljavax/microedition/lcdui/Image;)V smn_flip_y
+class com/siemens/mp/lcdui/Image com/siemens/mp/ui/Image
+  static createImageFromFile(Ljava/lang/String;Z)Ljavax/microedition/lcdui/Image; image_load
+  static createImageFromFile(Ljava/lang/String;II)Ljavax/microedition/lcdui/Image; image_load
+class com/siemens/mp/io/File
+  f static INSIDE_STORAGE_PATH I = 1
+  f static OUTSIDE_STORAGE_PATH I = 0
+  <init>()V nothing
+  open(Ljava/lang/String;)I file_open
+  close(I)I file_close
+  read(I[BII)I file_read
+  write(I[BII)I file_write
+  seek(II)I file_seek
+  length(I)I file_length
+  static exists(Ljava/lang/String;)I file_exists
+  static delete(Ljava/lang/String;)I file_delete
+  static rename(Ljava/lang/String;Ljava/lang/String;)I file_rename
+  static copy(Ljava/lang/String;Ljava/lang/String;)I file_copy
+  static isDirectory(Ljava/lang/String;)Z no
+  static list(Ljava/lang/String;)[Ljava/lang/String; file_list
+  static spaceAvailable()I file_space
+  static truncate(II)V file_cut
+interface com/siemens/mp/io/ConnectionListener
+  abstract receiveData([B)V
+class com/siemens/mp/io/Connection com/siemens/mp/misc/NativeMem
+  f listener Lcom/siemens/mp/io/ConnectionListener;
+  <init>(Ljava/lang/String;)V nothing
+  getListener()Lcom/siemens/mp/io/ConnectionListener; get:listener
+  setListener(Lcom/siemens/mp/io/ConnectionListener;)V set:listener
+  send([B)V nothing
+throwable com/siemens/mp/NotAllowedException java/lang/Exception
+class com/siemens/mp/gsm/SMS
+  static send(Ljava/lang/String;Ljava/lang/String;)I yes
+  static send(Ljava/lang/String;[B)I yes
+class com/siemens/mp/gsm/Call
+  static start(Ljava/lang/String;)V nothing
+class com/siemens/mp/misc/StringConverter
+  static Unicode2GSM(Ljava/lang/String;)[B str_bytes_static
+class com/siemens/mp/MIDlet
+  static notifyPaused()V nothing
+  static notifyDestroyed()V nothing
+  static getSupportedProtocols()[Ljava/lang/String; media_protocols
+
+peer com/samsung/util/AudioClip
+  f track I
+  f static TYPE_MMF I = 1
+  f static TYPE_MP3 I = 2
+  f static TYPE_MIDI I = 3
+  <init>(ILjava/lang/String;)V clip_file
+  <init>(I[BII)V clip_bytes
+  static isSupported()Z yes
+  play(II)V clip_play
+  pause()V clip_stop
+  resume()V clip_resume
+  stop()V clip_stop
+class com/samsung/util/Vibration
+  static isSupported()Z yes
+  static start(II)V vib_seconds
+  static stop()V device_still
+class com/samsung/util/LCDLight
+  static isSupported()Z yes
+  static on(I)V nothing
+  static off()V nothing
+class com/samsung/util/SM
+  <init>()V nothing
+  <init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V nothing
+  setDestAddress(Ljava/lang/String;)V nothing
+  setCallbackAddress(Ljava/lang/String;)V nothing
+  setData(Ljava/lang/String;)V nothing
+class com/samsung/util/SMS
+  static isSupported()Z no
+  static send(Lcom/samsung/util/SM;)V nothing
+
+class com/motorola/multimedia/Vibrator
+  static vibrateFor(I)V vib_ms
+  static vibrateOn()V vib_start
+  static vibrateOff()V device_still
+  static setVibrateTone(I)V nothing
+  static vibratePeriodically(I)V nothing
+  static vibratePeriodically(II)V nothing
+class com/motorola/multimedia/Lighting
+  static backlightOn()V nothing
+  static backlightOff()V nothing
+  static keypadLightOn()V nothing
+  static keypadLightOff()V nothing
+class com/motorola/funlight/FunLight
+  static setColor(I)I none
+  static setColor(BBB)I none
+  static getControl()I none
+  static releaseControl()V nothing
+class com/motorola/extensions/ScalableImage
+
+class com/vodafone/v10/system/device/DeviceControl
+  f static BATTERY I = 1
+  f static FIELD_INTENSITY I = 2
+  f static KEY_STATE I = 3
+  f static VIBRATION I = 4
+  f static BACK_LIGHT I = 5
+  f static EIGHT_DIRECTIONS I = 6
+  static getDefaultDeviceControl()Lcom/vodafone/v10/system/device/DeviceControl; vdf_control
+  getDeviceState(I)I vdf_state
+  isDeviceActive(I)Z no
+  setDeviceActive(IZ)Z vdf_active
+  blink(III)Z yes
+  setKeyRepeatState(IZ)Z yes
+  getKeyRepeatState(I)Z yes
+  static setMailListener(Lcom/vodafone/v10/system/device/MailListener;)V nothing
+interface com/vodafone/v10/system/device/MailListener
+  abstract received(I)V
+interface com/vodafone/v10/sound/SoundTrackListener
+  abstract eventOccurred(I)V
+peer com/vodafone/v10/sound/Sound
+  f track I
+  <init>(Ljava/lang/String;)V vdf_sound
+  <init>([B)V vdf_sound_bytes
+  getSize()I none
+  getUseTracks()I yes
+class com/vodafone/v10/sound/SoundTrack
+  f static NO_DATA I = 0
+  f static READY I = 1
+  f static PLAYING I = 2
+  f static PAUSED I = 3
+  f sound Lcom/vodafone/v10/sound/Sound;
+  getSound()Lcom/vodafone/v10/sound/Sound; get:sound
+  setSound(Lcom/vodafone/v10/sound/Sound;)V set:sound
+  removeSound()V vdf_remove
+  getState()I vdf_track_state
+  setVolume(I)V vdf_volume
+  getVolume()I none
+  play()V vdf_play
+  play(I)V vdf_play_n
+  stop()V vdf_stop
+  pause()V vdf_stop
+  resume()V vdf_resume
+  setEventListener(Lcom/vodafone/v10/sound/SoundTrackListener;)V nothing
+class com/vodafone/v10/sound/SoundPlayer
+  static getPlayer()Lcom/vodafone/v10/sound/SoundPlayer; vdf_player
+  getTrack()Lcom/vodafone/v10/sound/SoundTrack; vdf_track
+  getTrack(I)Lcom/vodafone/v10/sound/SoundTrack; vdf_track
+  getTrackCount()I vdf_tracks
+  kill()V nothing
+  pause()V nothing
+  resume()V nothing
+
+class com/sprintpcs/media/Clip
+  f data [B
+  <init>(Ljava/lang/String;Ljava/lang/String;II)V nothing
+  <init>([BLjava/lang/String;II)V nothing
+class com/sprintpcs/media/Vibration
+  <init>(I)V nothing
+class com/sprintpcs/media/Player
+  static play(Lcom/sprintpcs/media/Clip;I)V nothing
+  static play(Lcom/sprintpcs/media/Vibration;I)V nothing
+  static playBackground(Lcom/sprintpcs/media/Clip;I)V nothing
+  static stop()V nothing
+class com/sprintpcs/util/System
+  static setExitURI(Ljava/lang/String;)V nothing
+  static addSystemEventListener(Lcom/sprintpcs/util/SystemEventListener;)V nothing
+  static getSystemState(Ljava/lang/String;)Ljava/lang/String; null
+interface com/sprintpcs/util/SystemEventListener
+  abstract systemEvent(Ljava/lang/String;Ljava/lang/String;)V

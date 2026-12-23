@@ -1,0 +1,136 @@
+/// Matrices, vectors and quaternions for the 3D API. Matrices are row by row and multiply
+/// column vectors, as in JSR 184.
+namespace jasm.m3d
+
+pub fn identity() -> [f32; 16] { [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0] }
+pub fn mul(a: [f32; 16], b: [f32; 16]) -> [f32; 16] {
+    let r: [f32; 16] = [0.0; 16]
+    for i in 0u64..4 {
+        for j in 0u64..4 { r[i * 4 + j] = a[i * 4] * b[j] + a[i * 4 + 1] * b[4 + j] + a[i * 4 + 2] * b[8 + j] + a[i * 4 + 3] * b[12 + j] }
+    }
+    r
+}
+pub fn apply(m: [f32; 16], x: f32, y: f32, z: f32, w: f32) -> [f32; 4] {
+    [
+        m[0] * x + m[1] * y + m[2] * z + m[3] * w
+        m[4] * x + m[5] * y + m[6] * z + m[7] * w
+        m[8] * x + m[9] * y + m[10] * z + m[11] * w
+        m[12] * x + m[13] * y + m[14] * z + m[15] * w
+    ]
+}
+pub fn translation(x: f32, y: f32, z: f32) -> [f32; 16] { [1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, y, 0.0, 0.0, 1.0, z, 0.0, 0.0, 0.0, 1.0] }
+pub fn scaling(x: f32, y: f32, z: f32) -> [f32; 16] { [x, 0.0, 0.0, 0.0, 0.0, y, 0.0, 0.0, 0.0, 0.0, z, 0.0, 0.0, 0.0, 0.0, 1.0] }
+pub fn transpose(m: [f32; 16]) -> [f32; 16] { [m[0], m[4], m[8], m[12], m[1], m[5], m[9], m[13], m[2], m[6], m[10], m[14], m[3], m[7], m[11], m[15]] }
+/// The inverse, or nothing for a matrix that flattens space.
+pub fn inverse(m: [f32; 16]) -> Option<[f32; 16]> {
+    let s0 = m[0] * m[5] - m[4] * m[1]
+    let s1 = m[0] * m[6] - m[4] * m[2]
+    let s2 = m[0] * m[7] - m[4] * m[3]
+    let s3 = m[1] * m[6] - m[5] * m[2]
+    let s4 = m[1] * m[7] - m[5] * m[3]
+    let s5 = m[2] * m[7] - m[6] * m[3]
+    let c5 = m[10] * m[15] - m[14] * m[11]
+    let c4 = m[9] * m[15] - m[13] * m[11]
+    let c3 = m[9] * m[14] - m[13] * m[10]
+    let c2 = m[8] * m[15] - m[12] * m[11]
+    let c1 = m[8] * m[14] - m[12] * m[10]
+    let c0 = m[8] * m[13] - m[12] * m[9]
+    let det = s0 * c5 - s1 * c4 + s2 * c3 + s3 * c2 - s4 * c1 + s5 * c0
+    if det == 0.0 || !std.f32.is_finite(det) { return .None }
+    let k = 1.0 / det
+    .Some([
+        (m[5] * c5 - m[6] * c4 + m[7] * c3) * k
+        (0.0 - m[1] * c5 + m[2] * c4 - m[3] * c3) * k
+        (m[13] * s5 - m[14] * s4 + m[15] * s3) * k
+        (0.0 - m[9] * s5 + m[10] * s4 - m[11] * s3) * k
+        (0.0 - m[4] * c5 + m[6] * c2 - m[7] * c1) * k
+        (m[0] * c5 - m[2] * c2 + m[3] * c1) * k
+        (0.0 - m[12] * s5 + m[14] * s2 - m[15] * s1) * k
+        (m[8] * s5 - m[10] * s2 + m[11] * s1) * k
+        (m[4] * c4 - m[5] * c2 + m[7] * c0) * k
+        (0.0 - m[0] * c4 + m[1] * c2 - m[3] * c0) * k
+        (m[12] * s4 - m[13] * s2 + m[15] * s0) * k
+        (0.0 - m[8] * s4 + m[9] * s2 - m[11] * s0) * k
+        (0.0 - m[4] * c3 + m[5] * c1 - m[6] * c0) * k
+        (m[0] * c3 - m[1] * c1 + m[2] * c0) * k
+        (0.0 - m[12] * s3 + m[13] * s1 - m[14] * s0) * k
+        (m[8] * s3 - m[9] * s1 + m[10] * s0) * k
+    ])
+}
+/// How normals turn under `m`: the cofactors of its upper left corner.
+pub fn normals(m: [f32; 16]) -> [f32; 9] {
+    [
+        m[5] * m[10] - m[6] * m[9], m[6] * m[8] - m[4] * m[10], m[4] * m[9] - m[5] * m[8]
+        m[2] * m[9] - m[1] * m[10], m[0] * m[10] - m[2] * m[8], m[1] * m[8] - m[0] * m[9]
+        m[1] * m[6] - m[2] * m[5], m[2] * m[4] - m[0] * m[6], m[0] * m[5] - m[1] * m[4]
+    ]
+}
+pub fn unit(x: f32, y: f32, z: f32) -> [f32; 3] {
+    let n = x * x + y * y + z * z
+    if n <= 1.0e-20 { return [0.0, 0.0, 0.0] }
+    let k = 1.0 / n.sqrt()
+    [x * k, y * k, z * k]
+}
+
+// Quaternions are x, y, z, w.
+
+pub fn turn(angle: f32, x: f32, y: f32, z: f32) -> [f32; 4] {
+    let a = unit(x, y, z)
+    let h = angle * 0.008726646
+    let s = std.f32.sin(h)
+    [a[0] * s, a[1] * s, a[2] * s, std.f32.cos(h)]
+}
+/// Degrees and axis of a rotation.
+pub fn unturn(q: [f32; 4]) -> [f32; 4] {
+    let n = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2]).sqrt()
+    if n < 1.0e-6 { return [0.0, 0.0, 0.0, 1.0] }
+    [2.0 * std.f32.atan2(n, q[3]) * 57.29578, q[0] / n, q[1] / n, q[2] / n]
+}
+pub fn spin(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    [
+        a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1]
+        a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0]
+        a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3]
+        a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]
+    ]
+}
+pub fn steady(q: [f32; 4]) -> [f32; 4] {
+    let n = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]
+    if n <= 1.0e-20 { return [0.0, 0.0, 0.0, 1.0] }
+    let k = 1.0 / n.sqrt()
+    [q[0] * k, q[1] * k, q[2] * k, q[3] * k]
+}
+pub fn rotation(q0: [f32; 4]) -> [f32; 16] {
+    let q = steady(q0)
+    let (x, y, z, w) = (q[0], q[1], q[2], q[3])
+    [
+        1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - z * w), 2.0 * (x * z + y * w), 0.0
+        2.0 * (x * y + z * w), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - x * w), 0.0
+        2.0 * (x * z - y * w), 2.0 * (y * z + x * w), 1.0 - 2.0 * (x * x + y * y), 0.0
+        0.0, 0.0, 0.0, 1.0
+    ]
+}
+pub fn slerp(a: [f32; 4], b0: [f32; 4], t: f32) -> [f32; 4] {
+    let d = a[0] * b0[0] + a[1] * b0[1] + a[2] * b0[2] + a[3] * b0[3]
+    let b = b0
+    if d < 0.0 {
+        b = [0.0 - b0[0], 0.0 - b0[1], 0.0 - b0[2], 0.0 - b0[3]]
+        d = 0.0 - d
+    }
+    let p = 1.0 - t
+    let q = t
+    if d < 0.9995 {
+        let o = std.f32.acos(d)
+        let s = 1.0 / std.f32.sin(o)
+        p = std.f32.sin((1.0 - t) * o) * s
+        q = std.f32.sin(t * o) * s
+    }
+    steady([a[0] * p + b[0] * q, a[1] * p + b[1] * q, a[2] * p + b[2] * q, a[3] * p + b[3] * q])
+}
+
+test "a matrix times its inverse is the identity" {
+    let m = mul(mul(translation(1.0, -2.0, 3.0), rotation(turn(40.0, 1.0, 2.0, 0.5))), scaling(2.0, 3.0, 0.5))
+    let r = mul(m, inverse(m) ?? identity())
+    let want = identity()
+    for i in 0u64..16 { assert (r[i] - want[i]).abs() < 0.0001 }
+}

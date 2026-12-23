@@ -1,0 +1,17 @@
+// Files dropped on the page or picked one by one. Their bytes live in this browser.
+import * as store from '../store.js';
+
+const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+export async function add(name, bytes, facts) {
+  const file = hex(await crypto.subtle.digest('SHA-1', bytes)).slice(0, 16);
+  await store.put('jars', 'mine/' + file, bytes);
+  await store.put('games', 'file/' + file, { file, size: bytes.byteLength, added: Date.now(), ...facts });
+  return file;
+}
+export async function list() { return (await store.under('games', 'file/')).map(([, g]) => g).sort((a, b) => b.added - a.added); }
+export async function open(s, g) {
+  const b = await store.get('jars', 'mine/' + g.file);
+  if (!b) throw new Error('The browser has cleared this file. Add it again.');
+  return b;
+}
+export async function remove(file) { await store.del('jars', 'mine/' + file); await store.del('games', 'file/' + file); }

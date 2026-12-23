@@ -1,0 +1,554 @@
+/// The machine: guest memory plus everything the host side knows about it.
+namespace jasm
+
+pub const HDR: u32 = 8
+/// Array elements start here, after the class word, the lock word and the length.
+pub const ARR: u32 = 12
+
+@derive(Copy, Eq)
+pub enum Run {
+    Ready
+    Sleeping
+    /// Waiting to enter the monitor of `on`.
+    Blocked
+    /// Inside `Object.wait`.
+    Waiting
+    /// Parked until the host or another part of the runtime wakes it.
+    Parked
+    Dead
+}
+
+pub struct Thread {
+    obj: u32
+    state: Run
+    pc: u32
+    fp: u32
+    stack: u32
+    wake: i64
+    on: u32
+    /// Monitor depth to restore after `wait`.
+    depth: u32
+    /// `interrupt` was called while it slept or waited.
+    interrupted: bool
+    /// Tells apart threads that used the same slot.
+    serial: u32
+}
+
+pub struct Vm {
+    mem: Vec<u8>
+    jar: jasm.zip.Jar
+    props: Map<str, str>
+    syms: Vec<str>
+    sym_index: Map<str, u32>
+    sels: Vec<(u32, u32)>
+    sel_index: Map<u64, u32>
+    classes: Vec<Class>
+    class_index: Map<u32, u32>
+    /// Names already looked up and not found.
+    missing: Set<u32>
+    methods: Vec<Method>
+    api: Map<str, u64>
+    perm: u32
+    statics: Vec<u32>
+    interned: Map<str, u32>
+    /// Objects the collector must keep: interned strings, pinned natives, UI state.
+    roots: Vec<u32>
+    pins: Vec<u32>
+    /// Methods by code address, in address order.
+    ranges: Vec<u32>
+    threads: Vec<Thread>
+    serial: u32
+    cur: u32
+    stacks: Vec<u32>
+    pending: u32
+    /// Set when a native wants its thread to stop running now.
+    park: bool
+    nested: u32
+    budget: u32
+    log: Vec<str>
+    fault: str
+    /// Allocator: free runs left in this cycle, and bytes handed out since the last collection.
+    runs: Vec<(u32, u32)>
+    next_run: u64
+    used: u32
+    live: u32
+    limit: u32
+    want_gc: bool
+    collections: u32
+    bits: Vec<u32>
+    marks: Vec<u32>
+    clock: i64
+    stub_exit: u32
+    stub_end: u32
+    known: Known
+    host: Host
+    ui: Phone
+    audio: jasm.audio.Mixer
+    rms: jasm.rms.Shelf
+    three: jasm.nat.Three
+    /// The track for melodies and beeps, and the files Siemens games have open.
+    beep: u32
+    files: Vec<jasm.nat.Handle>
+    /// JAD and manifest attributes.
+    manifest: Map<str, str>
+}
+
+/// Class indices the runtime itself needs.
+@derive(Copy, Default)
+pub struct Known {
+    object: u32
+    string: u32
+    class: u32
+    thread: u32
+    throwable: u32
+    chars: u32
+    bytes: u32
+    ints: u32
+    shorts: u32
+    floats: u32
+}
+
+pub fn Vm.new(move jar: jasm.zip.Jar) -> Vm {
+    let vm = Vm {
+        mem: std.Vec.zeroed_u8(jasm.mem.SIZE)
+        jar: move jar
+        props: Map.new()
+        syms: []
+        sym_index: Map.new()
+        sels: []
+        sel_index: Map.new()
+        classes: []
+        class_index: Map.new()
+        missing: Set.new()
+        methods: []
+        api: Map.new()
+        perm: jasm.mem.CODE_BASE
+        statics: []
+        interned: Map.new()
+        roots: []
+        pins: []
+        ranges: []
+        threads: []
+        serial: 0
+        cur: 0
+        stacks: []
+        pending: 0
+        park: false
+        nested: 0
+        budget: 0
+        log: []
+        fault: ""
+        runs: []
+        next_run: 0
+        used: 0
+        live: 0
+        limit: 0x600000
+        want_gc: false
+        collections: 0
+        bits: []
+        marks: []
+        clock: 0
+        stub_exit: 0
+        stub_end: 0
+        known: Known.default()
+        host: Host.new()
+        ui: Phone.new()
+        audio: jasm.audio.Mixer.new()
+        rms: jasm.rms.Shelf.new()
+        three: jasm.nat.Three.new()
+        beep: 0
+        files: []
+        manifest: Map.new()
+    }
+    vm.heap_reset()
+    vm.index_api()
+    let i: u32 = jasm.mem.STACK_COUNT
+    while i > 0 {
+        i -= 1
+        vm.stacks.push(jasm.mem.STACK_BASE + i * jasm.mem.STACK_SIZE)
+    }
+    vm.stub_exit = vm.perm_alloc(8)
+    vm.stub_end = vm.perm_alloc(8)
+    let exit = vm.stub_exit
+    let end = vm.stub_end
+    vm.put_code(exit, jasm.op.ins(jasm.op.EXIT, 0, 0, 0))
+    vm.put_code(end, jasm.op.ins(jasm.op.THREAD_END, 0, 0, 0))
+    vm.known.object = vm.must("java/lang/Object")
+    vm.known.string = vm.must("java/lang/String")
+    vm.known.class = vm.must("java/lang/Class")
+    vm.known.throwable = vm.must("java/lang/Throwable")
+    vm.known.thread = vm.must("java/lang/Thread")
+    vm.known.chars = vm.must("[C")
+    vm.known.bytes = vm.must("[B")
+    vm.known.ints = vm.must("[I")
+    vm.known.shorts = vm.must("[S")
+    vm.known.floats = vm.must("[F")
+    vm.read_manifest()
+    vm
+}
+
+priv fn Vm.must(mut vm: Vm, name: str) -> u32 {
+    let c = vm.class_named(name)
+    assert c is .Some(_)
+    c ?? 0
+}
+
+// Typed guest access for natives. `a` is always a byte address.
+
+@inline pub fn Vm.i(vm: Vm, a: u32) -> i32 { jasm.mem.r32(vm.mem, a) }
+@inline pub fn Vm.u(vm: Vm, a: u32) -> u32 { jasm.mem.ru32(vm.mem, a) }
+@inline pub fn Vm.l(vm: Vm, a: u32) -> i64 { jasm.mem.r64(vm.mem, a) }
+@inline pub fn Vm.f(vm: Vm, a: u32) -> f32 { jasm.mem.rf32(vm.mem, a) }
+@inline pub fn Vm.d(vm: Vm, a: u32) -> f64 { jasm.mem.rf64(vm.mem, a) }
+@inline pub fn Vm.set_i(mut vm: Vm, a: u32, v: i32) { jasm.mem.w32(mut vm.mem, a, v) }
+@inline pub fn Vm.set_u(mut vm: Vm, a: u32, v: u32) { jasm.mem.wu32(mut vm.mem, a, v) }
+@inline pub fn Vm.set_l(mut vm: Vm, a: u32, v: i64) { jasm.mem.w64(mut vm.mem, a, v) }
+@inline pub fn Vm.set_f(mut vm: Vm, a: u32, v: f32) { jasm.mem.wf32(mut vm.mem, a, v) }
+@inline pub fn Vm.set_d(mut vm: Vm, a: u32, v: f64) { jasm.mem.wf64(mut vm.mem, a, v) }
+@inline pub fn Vm.set_b(mut vm: Vm, a: u32, v: bool) { jasm.mem.w32(mut vm.mem, a, if v { 1 } else { 0 }) }
+/// Length of the array or string at `o`.
+@inline pub fn Vm.len(vm: Vm, o: u32) -> u32 { jasm.mem.ru32(vm.mem, o + 8) }
+/// Class index of a non-null object.
+@inline pub fn Vm.class_of(vm: Vm, o: u32) -> u32 { jasm.mem.ru32(vm.mem, jasm.mem.ru32(vm.mem, o)) }
+
+pub fn Vm.put_code(mut vm: Vm, at: u32, w: u64) { jasm.mem.w64(mut vm.mem, at, w.to_i64()) }
+
+pub fn Vm.perm_alloc(mut vm: Vm, bytes: u32) -> u32 {
+    let at = vm.perm
+    vm.perm += (bytes + 7) & 0xFFFFFFF8
+    if vm.perm > jasm.mem.CODE_END {
+        vm.fault = "out of code memory"
+        vm.perm = jasm.mem.CODE_BASE + 0x1000
+        return vm.perm
+    }
+    at
+}
+
+pub fn Vm.sym(mut vm: Vm, s: str) -> u32 {
+    if vm.sym_index.lookup_str(s) is .Some(i) { return i }
+    let i = vm.syms.len().to_u32()
+    vm.syms.push(s.clone())
+    vm.sym_index.insert(s.clone(), i)
+    i
+}
+pub fn Vm.name(vm: Vm, s: u32) -> view str { vm.syms[s.to_u64()] }
+pub fn Vm.class_name(vm: Vm, c: u32) -> view str { vm.syms[vm.classes[c.to_u64()].name.to_u64()] }
+
+pub fn Vm.sel(mut vm: Vm, name: u32, desc: u32) -> u32 {
+    let key = (name.to_u64() << 32) | desc.to_u64()
+    if vm.sel_index.lookup(key) is .Some(i) { return i }
+    let i = vm.sels.len().to_u32()
+    vm.sels.push((name, desc))
+    vm.sel_index.insert(key, i)
+    i
+}
+pub fn Vm.sel_named(mut vm: Vm, name: str, desc: str) -> u32 {
+    let n = vm.sym(name)
+    let d = vm.sym(desc)
+    vm.sel(n, d)
+}
+
+pub fn Vm.say(mut vm: Vm, move s: str) {
+    if vm.log.len() < 400 { vm.log.push(move s) }
+}
+
+// Classes.
+
+pub fn Vm.class_named(mut vm: Vm, name: str) -> Option<u32> {
+    let s = vm.sym(name)
+    vm.find_class(s)
+}
+
+/// Finds, or loads and links, the class called `s`. Platform classes win over copies in the JAR.
+pub fn Vm.find_class(mut vm: Vm, s: u32) -> Option<u32> {
+    if vm.class_index.lookup(s) is .Some(c) { return .Some(c) }
+    if vm.missing.contains(s) { return .None }
+    let name: str = vm.syms[s.to_u64()].clone()
+    if name.starts_with("[") { return vm.array_class(s, name) }
+    if vm.api.lookup_str(name) is .Some(at) { return vm.load_api(s, at) }
+    if vm.jar.find("${name}.class") is .Some(e) {
+        if vm.jar.read(e) is .Some(d) {
+            let made = vm.load_class(s, move d)
+            if made is .Some(_) { return made }
+        }
+    }
+    vm.missing.insert(s)
+    vm.say("class not found: ${name}")
+    .None
+}
+
+pub fn Class.blank(name: u32, sup: u32, flags: u32) -> Class {
+    Class {
+        name, sup, flags, ifaces: [], fields: [], methods: [], pool: [], data: [], ptr: 0, size: HDR,
+        vsel: [], vmeth: [], refs: [], clinit: NONE, state: 0, kind: 0, elem: NONE, array: NONE,
+        all_ifaces: [], mirror: 0
+    }
+}
+
+/// Byte shift of an element of `newarray` kind `k`; references (0) are words.
+pub fn kind_shift(k: u32) -> u32 {
+    match k { 4 | 8 => 0, 5 | 9 => 1, 7 | 11 => 3, _ => 2 }
+}
+priv fn kind_of(c: u8) -> u32 {
+    match c { 'Z' => 4, 'C' => 5, 'F' => 6, 'D' => 7, 'B' => 8, 'S' => 9, 'I' => 10, 'J' => 11, _ => 0 }
+}
+pub fn kind_name(k: u32) -> str {
+    match k { 4 => "[Z", 5 => "[C", 6 => "[F", 7 => "[D", 8 => "[B", 9 => "[S", 10 => "[I", _ => "[J" }
+}
+
+priv fn Vm.array_class(mut vm: Vm, s: u32, name: str) -> Option<u32> {
+    let d: [u8] = name
+    let kind = if d.len() == 2 { kind_of(d[1]) } else { 0 }
+    let elem: u32 = NONE
+    if kind == 0 {
+        let inner: str = if d[1] == 'L' { name[2..d.len() - 1].clone() } else { name[1..].clone() }
+        let e = vm.class_named(inner)
+        let .Some(found) = e else { return .None }
+        elem = found
+    }
+    let object = vm.class_named("java/lang/Object") ?? 0
+    let c = Class.blank(s, object, ACC_PUBLIC)
+    c.kind = kind
+    c.elem = elem
+    c.state = 2
+    let i = vm.classes.len().to_u32()
+    vm.classes.push(move c)
+    vm.class_index.insert(s, i)
+    if elem != NONE { vm.classes[elem.to_u64()].array = i }
+    vm.link(i)
+    .Some(i)
+}
+
+/// The class of arrays whose elements are class `elem`.
+pub fn Vm.array_of(mut vm: Vm, elem: u32) -> u32 {
+    let known = vm.classes[elem.to_u64()].array
+    if known != NONE { return known }
+    let inner: str = vm.class_name(elem).to_owned()
+    let name: str = if inner.starts_with("[") { "[${inner}" } else { "[L${inner};" }
+    vm.class_named(name) ?? vm.known.object
+}
+
+/// Siemens shipped two MIDP 2.0 packages early, under names of its own.
+priv fn alias(s: str) -> str {
+    std.text.replace(std.text.replace(s, "com/siemens/mp/color_game/", "javax/microedition/lcdui/game/"), "com/siemens/mp/media/", "javax/microedition/media/")
+}
+
+pub fn Vm.pool_utf(mut vm: Vm, d: [u8], pool: [Const], i: u32) -> u32 {
+    if i.to_u64() >= pool.len() { return vm.sym("") }
+    let c = pool[i.to_u64()]
+    if c.tag == 7 || c.tag == 8 { return vm.pool_utf(d, pool, c.a) }
+    let at = c.a.to_u64()
+    let end = at + c.b.to_u64()
+    if c.tag != 1 || end > d.len() { return vm.sym("") }
+    let s = std.text.from_utf8_lossy(d[at..end])
+    if s.contains("com/siemens/mp/") {
+        vm.ui.maker = 1
+        return vm.sym(alias(s))
+    }
+    // Phones had no StringBuilder, but games compiled by newer tools ask for it.
+    if s.contains("java/lang/StringBuilder") { return vm.sym(std.text.replace(s, "java/lang/StringBuilder", "java/lang/StringBuffer")) }
+    vm.sym(s)
+}
+
+pub fn Vm.class_utf(mut vm: Vm, c: u32, i: u32) -> u32 {
+    let pool = std.mem.replace(mut vm.classes[c.to_u64()].pool, [])
+    let data = std.mem.replace(mut vm.classes[c.to_u64()].data, [])
+    let r = vm.pool_utf(data, pool, i)
+    vm.classes[c.to_u64()].pool = move pool
+    vm.classes[c.to_u64()].data = move data
+    r
+}
+
+priv fn Vm.load_class(mut vm: Vm, s: u32, move d: Vec<u8>) -> Option<u32> {
+    let r = Reader { at: 0 }
+    if r.u4(d) != 0xCAFEBABE { return .None }
+    let _ = r.u4(d)
+    let pool = parse_pool(d, mut r)
+    let flags = r.u2(d)
+    let _ = r.u2(d)
+    let sup_at = r.u2(d)
+    let sup: u32 = NONE
+    if sup_at != 0 {
+        let sup_name = vm.pool_utf(d, pool, sup_at)
+        let found = vm.find_class(sup_name)
+        let .Some(sc) = found else { return .None }
+        sup = sc
+    }
+    let c = Class.blank(s, sup, flags)
+    let index = vm.classes.len().to_u32()
+    let n_if = r.u2(d)
+    for _ in 0..n_if {
+        let at = r.u2(d)
+        let name = vm.pool_utf(d, pool, at)
+        if vm.find_class(name) is .Some(x) { c.ifaces.push(x) }
+    }
+    // Loading an ancestor may have added classes.
+    index = vm.classes.len().to_u32()
+    let n_f = r.u2(d)
+    for _ in 0..n_f {
+        let ff = r.u2(d)
+        let name = r.u2(d)
+        let desc = r.u2(d)
+        let konst: u32 = 0
+        let n_a = r.u2(d)
+        for _ in 0..n_a {
+            let an = r.u2(d)
+            let len = r.u4(d)
+            let next = r.at + len
+            let what = vm.pool_utf(d, pool, an)
+            if vm.name(what) == "ConstantValue" { konst = r.u2(d) }
+            r.at = next
+        }
+        let name_s = vm.pool_utf(d, pool, name)
+        let desc_s = vm.pool_utf(d, pool, desc)
+        c.fields.push(Field { name: name_s, desc: desc_s, flags: ff, off: 0, konst })
+    }
+    let n_m = r.u2(d)
+    for _ in 0..n_m {
+        let mf = r.u2(d)
+        let name_at = r.u2(d)
+        let desc_at = r.u2(d)
+        let name = vm.pool_utf(d, pool, name_at)
+        let desc = vm.pool_utf(d, pool, desc_at)
+        let m = vm.blank_method(index, name, desc, mf)
+        let n_a = r.u2(d)
+        for _ in 0..n_a {
+            let an = r.u2(d)
+            let len = r.u4(d)
+            let next = r.at + len
+            let what = vm.pool_utf(d, pool, an)
+            if vm.name(what) == "Code" {
+                m.max_stack = r.u2(d)
+                m.max_locals = r.u2(d)
+                m.code_len = r.u4(d)
+                m.code_at = r.at
+                r.at += m.code_len
+                let n_x = r.u2(d)
+                for _ in 0..n_x {
+                    let from = r.u2(d)
+                    let to = r.u2(d)
+                    let target = r.u2(d)
+                    m.catches.push(Catch { from, to, target, kind: r.u2(d) })
+                }
+            }
+            r.at = next
+        }
+        c.methods.push(vm.methods.len().to_u32())
+        vm.methods.push(move m)
+    }
+    c.pool = move pool
+    c.data = move d
+    vm.classes.push(move c)
+    vm.class_index.insert(s, index)
+    vm.link(index)
+    .Some(index)
+}
+
+pub fn Vm.blank_method(mut vm: Vm, cls: u32, name: u32, desc: u32, flags: u32) -> Method {
+    let nargs = arg_words(vm.name(desc)) + (if flags & ACC_STATIC == 0 { 1 } else { 0 })
+    let ret = ret_words(vm.name(desc))
+    let sel = vm.sel(name, desc)
+    Method {
+        cls, name, desc, sel, flags, code_at: 0, code_len: 0, max_stack: 0, max_locals: nargs,
+        catches: [], traps: [], ptr: 0, native: NONE, nargs, ret, from: 0, to: 0
+    }
+}
+
+priv fn is_ref(desc: str) -> bool { desc.starts_with("L") || desc.starts_with("[") }
+priv fn is_wide(desc: str) -> bool { desc == "J" || desc == "D" }
+
+/// Lays out fields, builds the vtable and writes the guest-visible record.
+pub fn Vm.link(mut vm: Vm, c: u32) {
+    let k = c.to_u64()
+    let sup = vm.classes[k].sup
+    let vsel: Vec<u32> = []
+    let vmeth: Vec<u32> = []
+    let refs: Vec<u32> = []
+    let all: Vec<u32> = []
+    let size: u32 = HDR
+    if sup != NONE {
+        let p = sup.to_u64()
+        vsel = vm.classes[p].vsel.clone()
+        vmeth = vm.classes[p].vmeth.clone()
+        refs = vm.classes[p].refs.clone()
+        all = vm.classes[p].all_ifaces.clone()
+        size = vm.classes[p].size
+    }
+    for f in vm.classes[k].ifaces.clone() {
+        if !all.contains(f) { all.push(f) }
+        for g in vm.classes[f.to_u64()].all_ifaces.clone() {
+            if !all.contains(g) { all.push(g) }
+        }
+    }
+    for i in 0..vm.classes[k].fields.len() {
+        let flags = vm.classes[k].fields[i].flags
+        let desc: str = vm.name(vm.classes[k].fields[i].desc).to_owned()
+        let wide = is_wide(desc)
+        if flags & ACC_STATIC != 0 {
+            let at = vm.perm_alloc(8)
+            vm.classes[k].fields[i].off = at
+            if is_ref(desc) { vm.statics.push(at) }
+        } else {
+            vm.classes[k].fields[i].off = size
+            if is_ref(desc) { refs.push(size) }
+            size += if wide { 8 } else { 4 }
+        }
+    }
+    let own: Vec<u32> = vm.classes[k].methods.clone()
+    for m in own {
+        let mk = m.to_u64()
+        let ptr = vm.perm_alloc(M_SIZE)
+        vm.methods[mk].ptr = ptr
+        vm.set_u(ptr + M_LOCALS, vm.methods[mk].max_locals * 4)
+        vm.set_u(ptr + M_INDEX, m)
+        let name = vm.methods[mk].name
+        let flags = vm.methods[mk].flags
+        let sel = vm.methods[mk].sel
+        if vm.name(name) == "<clinit>" {
+            vm.classes[k].clinit = m
+        } else if flags & ACC_STATIC == 0 && vm.name(name) != "<init>" {
+            let slot: u64 = NONE.to_u64()
+            for i in 0..vsel.len() {
+                if vsel[i] == sel {
+                    slot = i
+                    break
+                }
+            }
+            if slot == NONE.to_u64() {
+                vsel.push(sel)
+                vmeth.push(m)
+            } else {
+                vmeth[slot] = m
+            }
+        }
+    }
+    let ptr = vm.perm_alloc(C_VTABLE + vsel.len().to_u32() * 4)
+    vm.set_u(ptr + C_INDEX, c)
+    vm.set_u(ptr + C_SIZE, (size + 7) & 0xFFFFFFF8)
+    vm.set_u(ptr + C_FLAGS, vm.classes[k].flags)
+    vm.set_u(ptr + C_SHIFT, kind_shift(vm.classes[k].kind))
+    let elem = vm.classes[k].elem
+    if elem != NONE { vm.set_u(ptr + C_ELEM, vm.classes[elem.to_u64()].ptr) }
+    let depth: u32 = 0
+    if sup != NONE {
+        let pp = vm.classes[sup.to_u64()].ptr
+        depth = vm.u(pp + C_DEPTH) + 1
+        for d in 0..CHAIN_LEN { vm.set_u(ptr + C_CHAIN + d * 4, vm.u(pp + C_CHAIN + d * 4)) }
+    }
+    vm.set_u(ptr + C_DEPTH, depth)
+    if depth < CHAIN_LEN { vm.set_u(ptr + C_CHAIN + depth * 4, ptr) }
+    for i in 0..vmeth.len() {
+        vm.set_u(ptr + C_VTABLE + i.to_u32() * 4, vm.methods[vmeth[i].to_u64()].ptr)
+    }
+    let settled = vm.classes[k].clinit == NONE && (sup == NONE || vm.classes[sup.to_u64()].state == 2)
+    vm.classes[k].ptr = ptr
+    vm.classes[k].size = size
+    vm.classes[k].vsel = move vsel
+    vm.classes[k].vmeth = move vmeth
+    vm.classes[k].refs = move refs
+    vm.classes[k].all_ifaces = move all
+    if settled {
+        vm.classes[k].state = 2
+        vm.set_u(ptr + C_STATE, 2)
+    }
+}

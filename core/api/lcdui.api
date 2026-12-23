@@ -1,0 +1,649 @@
+# MIDlets, the screen, drawing, images and the game API.
+
+class javax/microedition/midlet/MIDlet
+  <init>()V .
+  abstract startApp()V
+  abstract pauseApp()V
+  abstract destroyApp(Z)V
+  getAppProperty(Ljava/lang/String;)Ljava/lang/String; midlet_property
+  notifyDestroyed()V midlet_destroyed
+  notifyPaused()V .
+  resumeRequest()V .
+  platformRequest(Ljava/lang/String;)Z midlet_platform
+  checkPermission(Ljava/lang/String;)I yes
+throwable javax/microedition/midlet/MIDletStateChangeException java/lang/Exception
+class jasm/Thunks
+  static boot()V host_boot
+  static begin()V paint_begin
+  static end()V paint_end
+
+class javax/microedition/lcdui/Display
+  f static LIST_ELEMENT I = 1
+  f static CHOICE_GROUP_ELEMENT I = 2
+  f static ALERT I = 3
+  f static COLOR_BACKGROUND I = 0
+  f static COLOR_FOREGROUND I = 1
+  f static COLOR_HIGHLIGHTED_BACKGROUND I = 2
+  f static COLOR_HIGHLIGHTED_FOREGROUND I = 3
+  f static COLOR_BORDER I = 4
+  f static COLOR_HIGHLIGHTED_BORDER I = 5
+  static getDisplay(Ljavax/microedition/midlet/MIDlet;)Ljavax/microedition/lcdui/Display; display_get
+  getCurrent()Ljavax/microedition/lcdui/Displayable; display_current
+  setCurrent(Ljavax/microedition/lcdui/Displayable;)V display_set
+  setCurrent(Ljavax/microedition/lcdui/Alert;Ljavax/microedition/lcdui/Displayable;)V display_set_alert
+  setCurrentItem(Ljavax/microedition/lcdui/Item;)V display_set_item
+  callSerially(Ljava/lang/Runnable;)V display_call
+  isColor()Z yes
+  numColors()I display_colors
+  numAlphaLevels()I display_alphas
+  vibrate(I)Z display_vibrate
+  flashBacklight(I)Z yes
+  getColor(I)I display_color
+  getBorderStyle(Z)I .
+  getBestImageWidth(I)I display_best
+  getBestImageHeight(I)I display_best
+
+class javax/microedition/lcdui/Displayable
+  f title Ljava/lang/String;
+  f listener Ljavax/microedition/lcdui/CommandListener;
+  f commands Ljava/util/Vector;
+  f ticker Ljavax/microedition/lcdui/Ticker;
+  <init>()V .
+  getTitle()Ljava/lang/String; box_i
+  setTitle(Ljava/lang/String;)V disp_set_title
+  getTicker()Ljavax/microedition/lcdui/Ticker; disp_ticker
+  setTicker(Ljavax/microedition/lcdui/Ticker;)V disp_set_ticker
+  addCommand(Ljavax/microedition/lcdui/Command;)V disp_add_command
+  removeCommand(Ljavax/microedition/lcdui/Command;)V disp_remove_command
+  setCommandListener(Ljavax/microedition/lcdui/CommandListener;)V disp_set_listener
+  isShown()Z disp_shown
+  getWidth()I disp_width
+  getHeight()I disp_height
+  sizeChanged(II)V .
+interface javax/microedition/lcdui/CommandListener
+  abstract commandAction(Ljavax/microedition/lcdui/Command;Ljavax/microedition/lcdui/Displayable;)V
+class javax/microedition/lcdui/Command
+  f label Ljava/lang/String;
+  f type I
+  f priority I
+  f long Ljava/lang/String;
+  f static SCREEN I = 1
+  f static BACK I = 2
+  f static CANCEL I = 3
+  f static OK I = 4
+  f static HELP I = 5
+  f static STOP I = 6
+  f static EXIT I = 7
+  f static ITEM I = 8
+  <init>(Ljava/lang/String;II)V command_new
+  <init>(Ljava/lang/String;Ljava/lang/String;II)V command_new_long
+  getLabel()Ljava/lang/String; box_i
+  getLongLabel()Ljava/lang/String; command_long
+  getCommandType()I command_type
+  getPriority()I command_priority
+class javax/microedition/lcdui/Ticker
+  f text Ljava/lang/String;
+  <init>(Ljava/lang/String;)V box_i_new
+  getString()Ljava/lang/String; box_i
+  setString(Ljava/lang/String;)V box_i_new
+
+class javax/microedition/lcdui/Canvas javax/microedition/lcdui/Displayable
+  f full I
+  f static UP I = 1
+  f static LEFT I = 2
+  f static RIGHT I = 5
+  f static DOWN I = 6
+  f static FIRE I = 8
+  f static GAME_A I = 9
+  f static GAME_B I = 10
+  f static GAME_C I = 11
+  f static GAME_D I = 12
+  f static KEY_NUM0 I = 48
+  f static KEY_NUM1 I = 49
+  f static KEY_NUM2 I = 50
+  f static KEY_NUM3 I = 51
+  f static KEY_NUM4 I = 52
+  f static KEY_NUM5 I = 53
+  f static KEY_NUM6 I = 54
+  f static KEY_NUM7 I = 55
+  f static KEY_NUM8 I = 56
+  f static KEY_NUM9 I = 57
+  f static KEY_STAR I = 42
+  f static KEY_POUND I = 35
+  <init>()V .
+  abstract paint(Ljavax/microedition/lcdui/Graphics;)V
+  keyPressed(I)V .
+  keyReleased(I)V .
+  keyRepeated(I)V .
+  pointerPressed(II)V .
+  pointerReleased(II)V .
+  pointerDragged(II)V .
+  showNotify()V .
+  hideNotify()V .
+  repaint()V canvas_repaint
+  repaint(IIII)V canvas_repaint_part
+  serviceRepaints()V canvas_service
+  setFullScreenMode(Z)V canvas_full
+  getGameAction(I)I canvas_action
+  getKeyCode(I)I canvas_code
+  getKeyName(I)Ljava/lang/String; canvas_key_name
+  hasPointerEvents()Z yes
+  hasPointerMotionEvents()Z yes
+  hasRepeatEvents()Z yes
+  isDoubleBuffered()Z yes
+class javax/microedition/lcdui/game/GameCanvas javax/microedition/lcdui/Canvas
+  f buffer Ljavax/microedition/lcdui/Image;
+  f suppress I
+  f static UP_PRESSED I = 2
+  f static DOWN_PRESSED I = 64
+  f static LEFT_PRESSED I = 4
+  f static RIGHT_PRESSED I = 32
+  f static FIRE_PRESSED I = 256
+  f static GAME_A_PRESSED I = 512
+  f static GAME_B_PRESSED I = 1024
+  f static GAME_C_PRESSED I = 2048
+  f static GAME_D_PRESSED I = 4096
+  <init>(Z)V game_new
+  getGraphics()Ljavax/microedition/lcdui/Graphics; game_graphics
+  flushGraphics()V game_flush
+  flushGraphics(IIII)V game_flush_part
+  getKeyStates()I game_keys
+  paint(Ljavax/microedition/lcdui/Graphics;)V game_paint
+
+class javax/microedition/lcdui/Font
+  f face I
+  f style I
+  f size I
+  f static STYLE_PLAIN I = 0
+  f static STYLE_BOLD I = 1
+  f static STYLE_ITALIC I = 2
+  f static STYLE_UNDERLINED I = 4
+  f static SIZE_SMALL I = 8
+  f static SIZE_MEDIUM I = 0
+  f static SIZE_LARGE I = 16
+  f static FACE_SYSTEM I = 0
+  f static FACE_MONOSPACE I = 32
+  f static FACE_PROPORTIONAL I = 64
+  f static FONT_STATIC_TEXT I = 0
+  f static FONT_INPUT_TEXT I = 1
+  static getDefaultFont()Ljavax/microedition/lcdui/Font; font_default
+  static getFont(III)Ljavax/microedition/lcdui/Font; font_get
+  static getFont(I)Ljavax/microedition/lcdui/Font; font_default
+  getFace()I box_i
+  getStyle()I font_style
+  getSize()I font_size
+  isPlain()Z font_is_plain
+  isBold()Z font_is_bold
+  isItalic()Z font_is_italic
+  isUnderlined()Z font_is_underlined
+  getHeight()I font_height
+  getBaselinePosition()I font_baseline
+  charWidth(C)I font_char_width
+  charsWidth([CII)I font_part_width
+  stringWidth(Ljava/lang/String;)I font_width
+  substringWidth(Ljava/lang/String;II)I font_part_width
+
+peer javax/microedition/lcdui/Image
+  f id I
+  f mutable I
+  static createImage(II)Ljavax/microedition/lcdui/Image; image_new
+  static createImage(Ljava/lang/String;)Ljavax/microedition/lcdui/Image; image_load
+  static createImage([BII)Ljavax/microedition/lcdui/Image; image_bytes
+  static createImage(Ljava/io/InputStream;)Ljavax/microedition/lcdui/Image; image_stream
+  static createImage(Ljavax/microedition/lcdui/Image;)Ljavax/microedition/lcdui/Image; image_copy
+  static createImage(Ljavax/microedition/lcdui/Image;IIIII)Ljavax/microedition/lcdui/Image; image_part
+  static createRGBImage([IIIZ)Ljavax/microedition/lcdui/Image; image_rgb
+  getGraphics()Ljavax/microedition/lcdui/Graphics; image_graphics
+  getWidth()I image_width
+  getHeight()I image_height
+  isMutable()Z image_mutable
+  getRGB([IIIIIII)V image_get_rgb
+class javax/microedition/lcdui/Graphics
+  f image Ljavax/microedition/lcdui/Image;
+  f id I
+  f tx I
+  f ty I
+  f x0 I
+  f y0 I
+  f x1 I
+  f y1 I
+  f color I
+  f font Ljavax/microedition/lcdui/Font;
+  f stroke I
+  f static HCENTER I = 1
+  f static VCENTER I = 2
+  f static LEFT I = 4
+  f static RIGHT I = 8
+  f static TOP I = 16
+  f static BOTTOM I = 32
+  f static BASELINE I = 64
+  f static SOLID I = 0
+  f static DOTTED I = 1
+  translate(II)V g_translate
+  getTranslateX()I g_tx
+  getTranslateY()I g_ty
+  getColor()I g_color
+  getRedComponent()I g_red
+  getGreenComponent()I g_green
+  getBlueComponent()I g_blue
+  getGrayScale()I g_gray
+  setColor(I)V g_set_color
+  setColor(III)V g_set_rgb
+  setGrayScale(I)V g_set_gray
+  getDisplayColor(I)I g_display_color
+  getFont()Ljavax/microedition/lcdui/Font; g_font
+  setFont(Ljavax/microedition/lcdui/Font;)V g_set_font
+  setStrokeStyle(I)V g_set_stroke
+  getStrokeStyle()I g_stroke
+  getClipX()I g_clip_x
+  getClipY()I g_clip_y
+  getClipWidth()I g_clip_w
+  getClipHeight()I g_clip_h
+  clipRect(IIII)V g_clip_rect
+  setClip(IIII)V g_set_clip
+  drawLine(IIII)V g_line
+  fillRect(IIII)V g_fill_rect
+  drawRect(IIII)V g_rect
+  drawRoundRect(IIIIII)V g_round
+  fillRoundRect(IIIIII)V g_fill_round
+  drawArc(IIIIII)V g_arc
+  fillArc(IIIIII)V g_fill_arc
+  fillTriangle(IIIIII)V g_fill_tri
+  drawString(Ljava/lang/String;III)V g_string
+  drawSubstring(Ljava/lang/String;IIIII)V g_substring
+  drawChar(CIII)V g_char
+  drawChars([CIIIII)V g_substring
+  drawImage(Ljavax/microedition/lcdui/Image;III)V g_image
+  drawRegion(Ljavax/microedition/lcdui/Image;IIIIIIII)V g_region
+  drawRGB([IIIIIIIZ)V g_rgb
+  copyArea(IIIIIII)V g_copy
+
+class javax/microedition/lcdui/game/Layer
+  f x I
+  f y I
+  f w I
+  f h I
+  f visible I
+  <init>()V .
+  getX()I box_i
+  getY()I layer_y
+  getWidth()I layer_w
+  getHeight()I layer_h
+  isVisible()Z layer_visible
+  setVisible(Z)V layer_set_visible
+  setPosition(II)V layer_set
+  move(II)V layer_move
+  abstract paint(Ljavax/microedition/lcdui/Graphics;)V
+class javax/microedition/lcdui/game/Sprite javax/microedition/lcdui/game/Layer
+  f image Ljavax/microedition/lcdui/Image;
+  f fw I
+  f fh I
+  f cols I
+  f raw I
+  f sequence [I
+  f at I
+  f turn I
+  f rx I
+  f ry I
+  f bx I
+  f by I
+  f bw I
+  f bh I
+  f static TRANS_NONE I = 0
+  f static TRANS_ROT90 I = 5
+  f static TRANS_ROT180 I = 3
+  f static TRANS_ROT270 I = 6
+  f static TRANS_MIRROR I = 2
+  f static TRANS_MIRROR_ROT90 I = 7
+  f static TRANS_MIRROR_ROT180 I = 1
+  f static TRANS_MIRROR_ROT270 I = 4
+  <init>(Ljavax/microedition/lcdui/Image;)V sprite_new
+  <init>(Ljavax/microedition/lcdui/Image;II)V sprite_new_frames
+  <init>(Ljavax/microedition/lcdui/game/Sprite;)V sprite_new_copy
+  setImage(Ljavax/microedition/lcdui/Image;II)V sprite_set_image
+  setFrame(I)V sprite_set_frame
+  getFrame()I sprite_frame
+  nextFrame()V sprite_next
+  prevFrame()V sprite_prev
+  getRawFrameCount()I sprite_raw
+  getFrameSequenceLength()I sprite_length
+  setFrameSequence([I)V sprite_set_sequence
+  setTransform(I)V sprite_set_turn
+  defineReferencePixel(II)V sprite_define_ref
+  setRefPixelPosition(II)V sprite_set_ref
+  getRefPixelX()I sprite_ref_x
+  getRefPixelY()I sprite_ref_y
+  defineCollisionRectangle(IIII)V sprite_bounds
+  collidesWith(Ljavax/microedition/lcdui/game/Sprite;Z)Z sprite_hits_sprite
+  collidesWith(Ljavax/microedition/lcdui/game/TiledLayer;Z)Z sprite_hits_tiles
+  collidesWith(Ljavax/microedition/lcdui/Image;IIZ)Z sprite_hits_image
+  paint(Ljavax/microedition/lcdui/Graphics;)V sprite_paint
+class javax/microedition/lcdui/game/TiledLayer javax/microedition/lcdui/game/Layer
+  f image Ljavax/microedition/lcdui/Image;
+  f tw I
+  f th I
+  f cols I
+  f rows I
+  f cells [I
+  f anim Ljava/util/Vector;
+  f tiles I
+  <init>(IILjavax/microedition/lcdui/Image;II)V tiles_new
+  setStaticTileSet(Ljavax/microedition/lcdui/Image;II)V tiles_set_image
+  createAnimatedTile(I)I tiles_animate
+  setAnimatedTile(II)V tiles_set_animated
+  getAnimatedTile(I)I tiles_animated
+  setCell(III)V tiles_set
+  getCell(II)I tiles_get
+  fillCells(IIIII)V tiles_fill
+  getCellWidth()I tiles_tw
+  getCellHeight()I tiles_th
+  getColumns()I tiles_cols
+  getRows()I tiles_rows
+  paint(Ljavax/microedition/lcdui/Graphics;)V tiles_paint
+class javax/microedition/lcdui/game/LayerManager
+  f layers Ljava/util/Vector;
+  f vx I
+  f vy I
+  f vw I
+  f vh I
+  <init>()V manager_new
+  append(Ljavax/microedition/lcdui/game/Layer;)V manager_append
+  insert(Ljavax/microedition/lcdui/game/Layer;I)V manager_insert
+  remove(Ljavax/microedition/lcdui/game/Layer;)V manager_remove
+  getLayerAt(I)Ljavax/microedition/lcdui/game/Layer; manager_at
+  getSize()I manager_size
+  setViewWindow(IIII)V manager_window
+  paint(Ljavax/microedition/lcdui/Graphics;II)V manager_paint
+
+class javax/microedition/lcdui/AlertType
+  f kind I
+  f static ALARM Ljavax/microedition/lcdui/AlertType;
+  f static CONFIRMATION Ljavax/microedition/lcdui/AlertType;
+  f static ERROR Ljavax/microedition/lcdui/AlertType;
+  f static INFO Ljavax/microedition/lcdui/AlertType;
+  f static WARNING Ljavax/microedition/lcdui/AlertType;
+  static <clinit>()V alert_types
+  <init>()V .
+  playSound(Ljavax/microedition/lcdui/Display;)Z yes
+interface javax/microedition/lcdui/Choice
+  f static EXCLUSIVE I = 1
+  f static MULTIPLE I = 2
+  f static IMPLICIT I = 3
+  f static POPUP I = 4
+  f static TEXT_WRAP_DEFAULT I = 0
+  f static TEXT_WRAP_ON I = 1
+  f static TEXT_WRAP_OFF I = 2
+class javax/microedition/lcdui/Screen javax/microedition/lcdui/Displayable
+class javax/microedition/lcdui/Alert javax/microedition/lcdui/Screen
+  f text Ljava/lang/String;
+  f image Ljavax/microedition/lcdui/Image;
+  f type Ljavax/microedition/lcdui/AlertType;
+  f timeout I
+  f gauge Ljavax/microedition/lcdui/Gauge;
+  f next Ljavax/microedition/lcdui/Displayable;
+  f due J
+  f static FOREVER I = -2
+  f static DISMISS_COMMAND Ljavax/microedition/lcdui/Command;
+  static <clinit>()V alert_init
+  <init>(Ljava/lang/String;)V alert_new
+  <init>(Ljava/lang/String;Ljava/lang/String;Ljavax/microedition/lcdui/Image;Ljavax/microedition/lcdui/AlertType;)V alert_new_full
+  getDefaultTimeout()I alert_default_timeout
+  getTimeout()I alert_timeout
+  setTimeout(I)V alert_set_timeout
+  getType()Ljavax/microedition/lcdui/AlertType; alert_type
+  setType(Ljavax/microedition/lcdui/AlertType;)V alert_set_type
+  getString()Ljava/lang/String; screen_text
+  setString(Ljava/lang/String;)V alert_set_text
+  getImage()Ljavax/microedition/lcdui/Image; alert_image
+  setImage(Ljavax/microedition/lcdui/Image;)V alert_set_image
+  setIndicator(Ljavax/microedition/lcdui/Gauge;)V alert_set_gauge
+  getIndicator()Ljavax/microedition/lcdui/Gauge; alert_gauge
+class jasm/Choices
+  f type I
+  f items Ljava/util/Vector;
+  f images Ljava/util/Vector;
+  f picked Ljava/util/Vector;
+  f focus I
+class javax/microedition/lcdui/List javax/microedition/lcdui/Screen javax/microedition/lcdui/Choice
+  f choices Ljasm/Choices;
+  f select Ljavax/microedition/lcdui/Command;
+  f static SELECT_COMMAND Ljavax/microedition/lcdui/Command;
+  static <clinit>()V list_init
+  <init>(Ljava/lang/String;I)V list_new
+  <init>(Ljava/lang/String;I[Ljava/lang/String;[Ljavax/microedition/lcdui/Image;)V list_new_items
+  setSelectCommand(Ljavax/microedition/lcdui/Command;)V list_set_select
+  append(Ljava/lang/String;Ljavax/microedition/lcdui/Image;)I choice_append
+  insert(ILjava/lang/String;Ljavax/microedition/lcdui/Image;)V choice_insert
+  set(ILjava/lang/String;Ljavax/microedition/lcdui/Image;)V choice_set
+  delete(I)V choice_delete
+  deleteAll()V choice_clear
+  size()I choice_size
+  getString(I)Ljava/lang/String; choice_string
+  getImage(I)Ljavax/microedition/lcdui/Image; choice_image
+  isSelected(I)Z choice_is_selected
+  getSelectedIndex()I choice_selected
+  setSelectedIndex(IZ)V choice_select
+  getSelectedFlags([Z)I choice_flags
+  setSelectedFlags([Z)V choice_set_flags
+  setFitPolicy(I)V .
+  getFitPolicy()I .
+  setFont(ILjavax/microedition/lcdui/Font;)V .
+  getFont(I)Ljavax/microedition/lcdui/Font; choice_font
+class javax/microedition/lcdui/TextBox javax/microedition/lcdui/Screen
+  f text Ljava/lang/String;
+  f max I
+  f constraints I
+  f caret I
+  <init>(Ljava/lang/String;Ljava/lang/String;II)V textbox_new
+  getString()Ljava/lang/String; text_get
+  setString(Ljava/lang/String;)V text_set
+  getChars([C)I text_chars
+  setChars([CII)V text_set_chars
+  insert(Ljava/lang/String;I)V text_insert
+  insert([CIII)V text_insert_chars
+  delete(II)V text_delete
+  getMaxSize()I text_max
+  setMaxSize(I)I text_set_max
+  size()I text_size
+  getCaretPosition()I text_caret
+  setConstraints(I)V text_set_constraints
+  getConstraints()I text_constraints
+  setInitialInputMode(Ljava/lang/String;)V .
+class javax/microedition/lcdui/Form javax/microedition/lcdui/Screen
+  f items Ljava/util/Vector;
+  f state Ljavax/microedition/lcdui/ItemStateListener;
+  f focus I
+  f scroll I
+  <init>(Ljava/lang/String;)V form_new
+  <init>(Ljava/lang/String;[Ljavax/microedition/lcdui/Item;)V form_new_items
+  append(Ljavax/microedition/lcdui/Item;)I form_append
+  append(Ljava/lang/String;)I form_append_text
+  append(Ljavax/microedition/lcdui/Image;)I form_append_image
+  insert(ILjavax/microedition/lcdui/Item;)V form_insert
+  delete(I)V form_delete
+  deleteAll()V form_clear
+  set(ILjavax/microedition/lcdui/Item;)V form_set
+  get(I)Ljavax/microedition/lcdui/Item; form_get
+  size()I form_size
+  setItemStateListener(Ljavax/microedition/lcdui/ItemStateListener;)V form_set_state
+interface javax/microedition/lcdui/ItemStateListener
+  abstract itemStateChanged(Ljavax/microedition/lcdui/Item;)V
+interface javax/microedition/lcdui/ItemCommandListener
+  abstract commandAction(Ljavax/microedition/lcdui/Command;Ljavax/microedition/lcdui/Item;)V
+class javax/microedition/lcdui/Item
+  f label Ljava/lang/String;
+  f screen Ljavax/microedition/lcdui/Displayable;
+  f listener Ljavax/microedition/lcdui/ItemCommandListener;
+  f commands Ljava/util/Vector;
+  f default Ljavax/microedition/lcdui/Command;
+  f layout I
+  f pw I
+  f ph I
+  f static LAYOUT_DEFAULT I = 0
+  f static LAYOUT_LEFT I = 1
+  f static LAYOUT_RIGHT I = 2
+  f static LAYOUT_CENTER I = 3
+  f static LAYOUT_TOP I = 16
+  f static LAYOUT_BOTTOM I = 32
+  f static LAYOUT_VCENTER I = 48
+  f static LAYOUT_NEWLINE_BEFORE I = 256
+  f static LAYOUT_NEWLINE_AFTER I = 512
+  f static LAYOUT_SHRINK I = 1024
+  f static LAYOUT_EXPAND I = 2048
+  f static LAYOUT_VSHRINK I = 4096
+  f static LAYOUT_VEXPAND I = 8192
+  f static LAYOUT_2 I = 16384
+  f static PLAIN I = 0
+  f static HYPERLINK I = 1
+  f static BUTTON I = 2
+  <init>()V .
+  getLabel()Ljava/lang/String; box_i
+  setLabel(Ljava/lang/String;)V item_set_label
+  getLayout()I item_layout
+  setLayout(I)V item_set_layout
+  addCommand(Ljavax/microedition/lcdui/Command;)V item_add_command
+  removeCommand(Ljavax/microedition/lcdui/Command;)V item_remove_command
+  setDefaultCommand(Ljavax/microedition/lcdui/Command;)V item_set_default
+  setItemCommandListener(Ljavax/microedition/lcdui/ItemCommandListener;)V item_set_listener
+  setPreferredSize(II)V item_set_size
+  getPreferredWidth()I item_width
+  getPreferredHeight()I item_height
+  getMinimumWidth()I item_width
+  getMinimumHeight()I item_height
+  notifyStateChanged()V item_notify
+class javax/microedition/lcdui/StringItem javax/microedition/lcdui/Item
+  f text Ljava/lang/String;
+  f mode I
+  f font Ljavax/microedition/lcdui/Font;
+  <init>(Ljava/lang/String;Ljava/lang/String;)V string_item_new
+  <init>(Ljava/lang/String;Ljava/lang/String;I)V string_item_new
+  getText()Ljava/lang/String; item_text
+  setText(Ljava/lang/String;)V item_set_text
+  getAppearanceMode()I .
+  setFont(Ljavax/microedition/lcdui/Font;)V string_item_set_font
+  getFont()Ljavax/microedition/lcdui/Font; font_default
+class javax/microedition/lcdui/ImageItem javax/microedition/lcdui/Item
+  f image Ljavax/microedition/lcdui/Image;
+  f alt Ljava/lang/String;
+  <init>(Ljava/lang/String;Ljavax/microedition/lcdui/Image;ILjava/lang/String;)V image_item_new
+  <init>(Ljava/lang/String;Ljavax/microedition/lcdui/Image;ILjava/lang/String;I)V image_item_new
+  getImage()Ljavax/microedition/lcdui/Image; item_text
+  setImage(Ljavax/microedition/lcdui/Image;)V item_set_text
+  getAltText()Ljava/lang/String; .
+  setAltText(Ljava/lang/String;)V .
+class javax/microedition/lcdui/TextField javax/microedition/lcdui/Item
+  f text Ljava/lang/String;
+  f max I
+  f constraints I
+  f caret I
+  f static ANY I = 0
+  f static EMAILADDR I = 1
+  f static NUMERIC I = 2
+  f static PHONENUMBER I = 3
+  f static URL I = 4
+  f static DECIMAL I = 5
+  f static CONSTRAINT_MASK I = 65535
+  f static PASSWORD I = 65536
+  f static UNEDITABLE I = 131072
+  f static SENSITIVE I = 262144
+  f static NON_PREDICTIVE I = 524288
+  f static INITIAL_CAPS_WORD I = 1048576
+  f static INITIAL_CAPS_SENTENCE I = 2097152
+  <init>(Ljava/lang/String;Ljava/lang/String;II)V textfield_new
+  getString()Ljava/lang/String; text_get
+  setString(Ljava/lang/String;)V text_set
+  getChars([C)I text_chars
+  setChars([CII)V text_set_chars
+  insert(Ljava/lang/String;I)V text_insert
+  insert([CIII)V text_insert_chars
+  delete(II)V text_delete
+  getMaxSize()I text_max
+  setMaxSize(I)I text_set_max
+  size()I text_size
+  getCaretPosition()I text_caret
+  setConstraints(I)V text_set_constraints
+  getConstraints()I text_constraints
+  setInitialInputMode(Ljava/lang/String;)V .
+class javax/microedition/lcdui/ChoiceGroup javax/microedition/lcdui/Item javax/microedition/lcdui/Choice
+  f choices Ljasm/Choices;
+  <init>(Ljava/lang/String;I)V group_new
+  <init>(Ljava/lang/String;I[Ljava/lang/String;[Ljavax/microedition/lcdui/Image;)V group_new_items
+  append(Ljava/lang/String;Ljavax/microedition/lcdui/Image;)I choice_append
+  insert(ILjava/lang/String;Ljavax/microedition/lcdui/Image;)V choice_insert
+  set(ILjava/lang/String;Ljavax/microedition/lcdui/Image;)V choice_set
+  delete(I)V choice_delete
+  deleteAll()V choice_clear
+  size()I choice_size
+  getString(I)Ljava/lang/String; choice_string
+  getImage(I)Ljavax/microedition/lcdui/Image; choice_image
+  isSelected(I)Z choice_is_selected
+  getSelectedIndex()I choice_selected
+  setSelectedIndex(IZ)V choice_select
+  getSelectedFlags([Z)I choice_flags
+  setSelectedFlags([Z)V choice_set_flags
+  setFitPolicy(I)V .
+  getFitPolicy()I .
+  setFont(ILjavax/microedition/lcdui/Font;)V .
+  getFont(I)Ljavax/microedition/lcdui/Font; choice_font
+class javax/microedition/lcdui/Gauge javax/microedition/lcdui/Item
+  f interactive I
+  f max I
+  f value I
+  f static INDEFINITE I = -1
+  f static CONTINUOUS_IDLE I = 0
+  f static INCREMENTAL_IDLE I = 1
+  f static CONTINUOUS_RUNNING I = 2
+  f static INCREMENTAL_UPDATING I = 3
+  <init>(Ljava/lang/String;ZII)V gauge_new
+  getValue()I gauge_value
+  setValue(I)V gauge_set
+  getMaxValue()I gauge_max
+  setMaxValue(I)V gauge_set_max
+  isInteractive()Z item_text
+class javax/microedition/lcdui/DateField javax/microedition/lcdui/Item
+  f date Ljava/util/Date;
+  f mode I
+  f static DATE I = 1
+  f static TIME I = 2
+  f static DATE_TIME I = 3
+  <init>(Ljava/lang/String;I)V date_field_new
+  <init>(Ljava/lang/String;ILjava/util/TimeZone;)V date_field_new
+  getDate()Ljava/util/Date; item_text
+  setDate(Ljava/util/Date;)V item_set_text
+  getInputMode()I date_field_mode
+  setInputMode(I)V date_field_set_mode
+class javax/microedition/lcdui/Spacer javax/microedition/lcdui/Item
+  <init>(II)V spacer_new
+  setMinimumSize(II)V item_set_size
+class javax/microedition/lcdui/CustomItem javax/microedition/lcdui/Item
+  f static TRAVERSE_HORIZONTAL I = 1
+  f static TRAVERSE_VERTICAL I = 2
+  f static KEY_PRESS I = 4
+  f static KEY_RELEASE I = 8
+  f static KEY_REPEAT I = 16
+  f static POINTER_PRESS I = 32
+  f static POINTER_RELEASE I = 64
+  f static POINTER_DRAG I = 128
+  f static NONE I = 0
+  <init>(Ljava/lang/String;)V box_i_new
+  abstract getMinContentWidth()I
+  abstract getMinContentHeight()I
+  abstract getPrefContentWidth(I)I
+  abstract getPrefContentHeight(I)I
+  abstract paint(Ljavax/microedition/lcdui/Graphics;II)V
+  getGameAction(I)I canvas_action
+  getInteractionModes()I custom_modes
+  invalidate()V canvas_repaint_any
+  repaint()V canvas_repaint_any
+  repaint(IIII)V canvas_repaint_any
+  sizeChanged(II)V .
+  traverse(III[I)Z .
+  traverseOut()V .
+  keyPressed(I)V .
+  keyReleased(I)V .
+  keyRepeated(I)V .
+  pointerPressed(II)V .
+  pointerReleased(II)V .
+  pointerDragged(II)V .
+  showNotify()V .
+  hideNotify()V .

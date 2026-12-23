@@ -1,0 +1,119 @@
+// A desktop player for macOS on top of the emulator's C interface: a window, keys, sound and saves.
+// Build and run:  sh native/mac.sh && .blood/jasm-mac GAME.jar
+//
+// Keys: arrows, Return for fire, Q and E for the soft keys, digits, - for * and = for #.
+#import <AVFoundation/AVFoundation.h>
+#import <Cocoa/Cocoa.h>
+#import <os/lock.h>
+#include "jasm.h"
+
+static uint64_t game;
+static double now_ms(void) { return NSDate.date.timeIntervalSince1970 * 1000; }
+static NSString *text(uint32_t what) {
+  uint8_t b[4096]; uint32_t n = jm_text(game, what, b, sizeof b);
+  return [[NSString alloc] initWithBytes:b length:MIN(n, sizeof b) encoding:NSUTF8StringEncoding] ?: @"";
+}
+
+// Sound waits in a ring between the game's clock and the speaker's.
+enum { RING = 1 << 15 };
+static float ring[RING][2];
+static uint32_t head, tail;
+static os_unfair_lock lock = OS_UNFAIR_LOCK_INIT;
+static void put_sound(void) {
+  static float b[RING][2];
+  uint32_t n = jm_audio(game, (uint8_t *)b, sizeof b) / 8;
+  os_unfair_lock_lock(&lock);
+  for (uint32_t i = 0; i < n && head - tail < 8820; i++) memcpy(ring[head++ % RING], b[i], 8);
+  os_unfair_lock_unlock(&lock);
+}
+
+@interface Phone : NSView
+@end
+@implementation Phone { int w, h; NSMutableData *px; int seen; NSURL *saves; AVAudioEngine *engine; double clock, last; }
+- (instancetype)initWithGame:(NSData *)jar size:(NSSize)size saves:(NSURL *)url {
+  self = [super initWithFrame:NSMakeRect(0, 0, size.width * 2, size.height * 2)];
+  w = size.width; h = size.height; px = [NSMutableData dataWithLength:w * h * 4]; saves = url; seen = -1;
+  NSData *old = [NSData dataWithContentsOfURL:saves];
+  clock = now_ms();
+  game = jm_open(jar.bytes, jar.length, w, h, clock, (int32_t)NSTimeZone.localTimeZone.secondsFromGMT * 1000, old.bytes, old.length, NULL, 0);
+  self.wantsLayer = YES; self.layer.magnificationFilter = kCAFilterNearest; self.layer.contentsGravity = kCAGravityResizeAspect; self.layer.backgroundColor = NSColor.blackColor.CGColor;
+  engine = [AVAudioEngine new];
+  AVAudioFormat *f = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:44100 channels:2];
+  AVAudioSourceNode *node = [[AVAudioSourceNode alloc] initWithFormat:f renderBlock:^OSStatus(BOOL *silent, const AudioTimeStamp *t, AVAudioFrameCount n, AudioBufferList *out) {
+    float *l = out->mBuffers[0].mData, *r = out->mBuffers[1].mData;
+    os_unfair_lock_lock(&lock);
+    for (uint32_t i = 0; i < n; i++) { bool some = tail != head; l[i] = some ? ring[tail % RING][0] : 0; r[i] = some ? ring[tail % RING][1] : 0; tail += some; }
+    os_unfair_lock_unlock(&lock);
+    return noErr;
+  }];
+  [engine attachNode:node]; [engine connect:node to:engine.mainMixerNode format:f]; [engine startAndReturnError:nil];
+  [NSTimer scheduledTimerWithTimeInterval:1 / 60.0 target:self selector:@selector(tick) userInfo:nil repeats:YES];
+  return self;
+}
+- (void)tick {
+  double t = now_ms(), until = clock + (last ? MIN(t - last, 80) : 16), from = t; last = t;
+  while (clock < until && now_ms() - from < 14) clock = MIN(clock + MAX(jm_advance(game, clock, 20000), 1), until);
+  put_sound();
+  int frame = jm_state(game, 0);
+  if (frame != seen) {
+    seen = frame; jm_pixels(game, px.mutableBytes, px.length);
+    CGDataProviderRef p = CGDataProviderCreateWithCFData((CFDataRef)[px copy]); CGColorSpaceRef c = CGColorSpaceCreateDeviceRGB();
+    CGImageRef im = CGImageCreate(w, h, 8, 32, w * 4, c, kCGBitmapByteOrder32Little | kCGImageAlphaNoneSkipFirst, p, NULL, false, kCGRenderingIntentDefault);
+    self.layer.contents = (__bridge id)im;
+    CGImageRelease(im); CGColorSpaceRelease(c); CGDataProviderRelease(p);
+  }
+  if (jm_state(game, 4)) [self keep];
+  NSString *fault = text(0);
+  if (fault.length) { fprintf(stderr, "%s\n", fault.UTF8String); [NSApp terminate:nil]; }
+  if (jm_state(game, 1)) [NSApp terminate:nil];
+}
+- (void)keep {
+  uint32_t n = jm_save(game, NULL, 0); NSMutableData *d = [NSMutableData dataWithLength:n];
+  jm_save(game, d.mutableBytes, n); [d writeToURL:saves atomically:YES];
+}
+- (BOOL)acceptsFirstResponder { return YES; }
+- (void)press:(NSEvent *)e down:(int)down {
+  if (e.isARepeat) return;
+  unichar c = e.charactersIgnoringModifiers.length ? [e.charactersIgnoringModifiers.lowercaseString characterAtIndex:0] : 0;
+  int k = c == NSUpArrowFunctionKey ? -1 : c == NSDownArrowFunctionKey ? -2 : c == NSLeftArrowFunctionKey ? -3 : c == NSRightArrowFunctionKey ? -4
+        : c == '\r' || c == ' ' ? -5 : c == 'q' ? -6 : c == 'e' ? -7 : c == 127 ? -8 : c == '-' ? '*' : c == '=' ? '#' : c >= '0' && c <= '9' ? c : 0;
+  if (jm_state(game, 3) && c >= ' ' && c < 127) k = c;
+  if (k) jm_key(game, k, down);
+}
+- (void)keyDown:(NSEvent *)e { [self press:e down:1]; }
+- (void)keyUp:(NSEvent *)e { [self press:e down:0]; }
+- (void)touch:(NSEvent *)e what:(int)what {
+  NSPoint p = [self convertPoint:e.locationInWindow fromView:nil]; NSSize s = self.bounds.size; double k = MIN(s.width / w, s.height / h);
+  jm_pointer(game, (p.x - (s.width - w * k) / 2) / k, h - (p.y - (s.height - h * k) / 2) / k, what);
+}
+- (void)mouseDown:(NSEvent *)e { [self touch:e what:0]; }
+- (void)mouseUp:(NSEvent *)e { [self touch:e what:1]; }
+- (void)mouseDragged:(NSEvent *)e { [self touch:e what:2]; }
+@end
+
+@interface Quit : NSObject <NSApplicationDelegate>
+@end
+@implementation Quit
+- (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)a { return YES; }
+@end
+
+int main(int argc, char **argv) {
+  @autoreleasepool {
+    NSData *jar = argc > 1 ? [NSData dataWithContentsOfFile:@(argv[1])] : nil;
+    if (!jar) { fprintf(stderr, "usage: jasm-mac GAME.jar [240x320]\n"); return 1; }
+    char size[32] = ""; int w = 240, h = 320;
+    jm_probe(jar.bytes, jar.length, 2, (uint8_t *)size, sizeof size - 1);
+    sscanf(argc > 2 ? argv[2] : size, "%dx%d", &w, &h);
+    NSString *name = [[@(argv[1]) lastPathComponent] stringByDeletingPathExtension];
+    NSURL *dir = [[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask][0] URLByAppendingPathComponent:@"Bloody Jasm"];
+    [NSFileManager.defaultManager createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    [NSApplication sharedApplication]; NSApp.activationPolicy = NSApplicationActivationPolicyRegular;
+    Quit *quit = [Quit new]; NSApp.delegate = quit;
+    Phone *phone = [[Phone alloc] initWithGame:jar size:NSMakeSize(w, h) saves:[dir URLByAppendingPathComponent:[name stringByAppendingString:@".rms"]]];
+    NSWindow *win = [[NSWindow alloc] initWithContentRect:phone.frame styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
+    win.title = text(5).length ? text(5) : name; win.contentView = phone; win.contentAspectRatio = phone.frame.size; [win center];
+    [win makeKeyAndOrderFront:nil]; [win makeFirstResponder:phone]; [NSApp activateIgnoringOtherApps:YES];
+    [NSApp run];
+  }
+  return 0;
+}

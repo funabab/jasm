@@ -1,0 +1,12 @@
+Bloody Jasm is a port of J2ME-Loader (https://github.com/nikita36078/J2ME-Loader),
+Copyright the J2ME-Loader contributors, licensed under the Apache License 2.0.
+
+It also contains:
+
+- Glyphs from Roboto, Copyright Google, SIL Open Font License 1.1 (core/gen_font.blood).
+- Archivo, Copyright The Archivo Project Authors, SIL Open Font License 1.1
+  (web/fonts/archivo.woff2, licence in web/fonts/OFL-Archivo.txt).
+- Upscaler weights in web/models, trained for this project on the output of
+  realesr-general-wdn-x4v3 from Real-ESRGAN, Copyright Xintao Wang, BSD 3-Clause.
+
+No games are included except Red Route, the demo in web/demo, whose source is in demo/.

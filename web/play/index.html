@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Games | Bloody Jasm</title>
+<meta name="description" content="Pick a J2ME game and play it in this tab, or bring your own JAR files.">
+<meta name="theme-color" content="#222021">
+<link rel="manifest" href="../app.webmanifest">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../base.css">
+<link rel="stylesheet" href="app.css">
+<link rel="preload" href="../fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m14.5 5-7 7 7 7"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24" class="solid"><path d="M8 5.6v12.8c0 .9 1 1.4 1.7.9l9.3-6.4c.6-.4.6-1.4 0-1.8L9.7 4.7C9 4.2 8 4.700 8 5.600Z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24" class="solid"><rect x="6.500" y="5" width="4" height="14" rx="1.300"/><rect x="13.500" y="5" width="4" height="14" rx="1.300"/></symbol>
+  <symbol id="i-keep" viewBox="0 0 24 24"><path d="M7 4.500h10a1 1 0 0 1 1 1V20l-6-4.500L6 20V5.500a1 1 0 0 1 1-1Z"/></symbol>
+  <symbol id="i-loud" viewBox="0 0 24 24"><path d="M4.500 9.500v5h3l4.500 4v-13l-4.500 4zM15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4.500 9.500v5h3l4.500 4v-13l-4.500 4zM16 9.500l5 5M21 9.500l-5 5"/></symbol>
+  <symbol id="i-full" viewBox="0 0 24 24"><path d="M9 4.500H6A1.500 1.500 0 0 0 4.500 6v3M15 4.500h3A1.500 1.500 0 0 1 19.500 6v3M9 19.500H6A1.500 1.500 0 0 1 4.500 18v-3M15 19.500h3a1.500 1.500 0 0 0 1.500-1.500v-3"/></symbol>
+  <symbol id="i-tune" viewBox="0 0 24 24"><path d="M4 8h8M18 8h2M4 16h2M12 16h8"/><circle cx="15" cy="8" r="2.600"/><circle cx="9" cy="16" r="2.600"/></symbol>
+</defs></svg>
+<div id="shelf">
+  <header class="mast">
+    <a class="mark" href="../"><i>Bloody</i> Jasm</a>
+    <label class="find"><span class="sr">Search games</span><svg class="i"><use href="#i-search"/></svg><input id="find" type="search" placeholder="Search" autocomplete="off" spellcheck="false"></label>
+    <div class="tools">
+      <button id="add" class="key"><svg class="i"><use href="#i-plus"/></svg>Add games</button>
+    </div>
+  </header>
+  <div class="page">
+    <main>
+      <section id="recent" hidden><h2>Recently played</h2><div class="row"></div></section>
+      <div class="bar">
+        <h1><button id="from" popovertarget="places"><span id="heading">All games</span><svg class="i"><use href="#i-down"/></svg></button></h1>
+        <span id="count"></span>
+        <button id="by" class="key" popovertarget="makers"><span id="maker">Every maker</span><svg class="i"><use href="#i-down"/></svg></button>
+      </div>
+      <div id="notice" hidden></div>
+      <div id="rail" role="group" aria-label="Go to a letter"></div>
+      <div id="list"></div>
+    </main>
+    <aside id="look" class="slab" aria-label="Preview">
+      <div class="window"><div id="reel"></div><div id="boot"><b></b><p></p><progress></progress></div></div>
+      <div class="what"><h2></h2><p></p></div>
+      <div class="go"><button id="play" class="key red"><svg class="i"><use href="#i-play"/></svg><span>Play</span></button><button id="link" class="key" title="Copy a link to this game" aria-label="Copy a link to this game"><svg class="i"><use href="#i-link"/></svg></button></div>
+    </aside>
+  </div>
+  <div id="told" class="said" role="status"></div>
+  <div id="places" class="pop" popover></div>
+  <div id="makers" class="pop" popover></div>
+</div>
+<div id="stage" hidden>
+  <div id="holder"></div>
+  <b id="title"></b>
+  <span id="stats"></span>
+  <div id="phone" class="slab" aria-label="Phone keys"></div>
+  <div id="dock" role="toolbar" aria-label="Player">
+    <button id="softl" class="soft"></button>
+    <button id="back" data-tip="Games"><svg class="i"><use href="#i-back"/></svg></button>
+    <hr>
+    <button id="hush" data-tip="Pause"><svg class="i"><use href="#i-pause"/></svg></button>
+    <button id="keep" data-tip="Save this moment"><svg class="i"><use href="#i-keep"/></svg></button>
+    <button id="loud" data-tip="Mute"><svg class="i"><use href="#i-loud"/></svg></button>
+    <button id="full" data-tip="Full screen"><svg class="i"><use href="#i-full"/></svg></button>
+    <hr>
+    <button id="tune" data-tip="Settings" aria-expanded="false"><svg class="i"><use href="#i-tune"/></svg></button>
+    <button id="softr" class="soft"></button>
+  </div>
+  <section id="panel" hidden aria-label="Settings"></section>
+  <div id="said" class="said" role="status"></div>
+</div>
+<dialog id="adder"></dialog>
+<div id="drop" hidden><p>Drop JARs or a folder</p></div>
+<input id="files" type="file" accept=".jar,.zip,application/java-archive" multiple hidden>
+</body>
+</html>

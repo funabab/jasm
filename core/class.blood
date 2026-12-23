@@ -1,0 +1,178 @@
+/// Class records and class-file parsing.
+namespace jasm
+
+pub const NONE: u32 = 0xFFFFFFFF
+
+pub const ACC_PUBLIC: u32 = 1
+pub const ACC_STATIC: u32 = 8
+pub const ACC_SYNC: u32 = 32
+pub const ACC_NATIVE: u32 = 256
+pub const ACC_INTERFACE: u32 = 512
+pub const ACC_ABSTRACT: u32 = 1024
+
+pub struct Field {
+    name: u32
+    desc: u32
+    flags: u32
+    /// Byte offset in the object, or the absolute address of a static.
+    off: u32
+    konst: u32
+}
+
+@derive(Copy)
+pub struct Catch { from: u32, to: u32, target: u32, kind: u32 }
+
+pub struct Method {
+    cls: u32
+    name: u32
+    desc: u32
+    sel: u32
+    flags: u32
+    code_at: u32
+    code_len: u32
+    max_stack: u32
+    max_locals: u32
+    catches: Vec<Catch>
+    /// Same table once translated: guest addresses, and a class index for `kind`.
+    traps: Vec<Catch>
+    ptr: u32
+    native: u32
+    nargs: u32
+    /// Words the result takes: 0, 1 or 2.
+    ret: u32
+    from: u32
+    to: u32
+}
+
+/// One constant-pool slot. `a` and `b` are the raw indices, or for Utf8 the byte range.
+@derive(Copy)
+pub struct Const { tag: u8, a: u32, b: u32 }
+
+pub struct Class {
+    name: u32
+    sup: u32
+    flags: u32
+    ifaces: Vec<u32>
+    fields: Vec<Field>
+    methods: Vec<u32>
+    pool: Vec<Const>
+    data: Vec<u8>
+    /// Address of the record the interpreter uses.
+    ptr: u32
+    size: u32
+    /// Selector of each vtable slot, and the method now in it.
+    vsel: Vec<u32>
+    vmeth: Vec<u32>
+    /// Offsets of reference fields, own and inherited.
+    refs: Vec<u32>
+    clinit: u32
+    /// 0 untouched, 1 running, 2 done.
+    state: u32
+    /// Array element kind (a `newarray` code), 0 when not a primitive array.
+    kind: u32
+    elem: u32
+    array: u32
+    /// All interfaces, transitively.
+    all_ifaces: Vec<u32>
+    mirror: u32
+}
+
+// Guest-visible class record.
+pub const C_INDEX: u32 = 0
+pub const C_SIZE: u32 = 4
+pub const C_FLAGS: u32 = 8
+pub const C_STATE: u32 = 12
+pub const C_ELEM: u32 = 16
+/// Shift that turns an element index into a byte offset, for arrays.
+pub const C_SHIFT: u32 = 20
+pub const C_DEPTH: u32 = 24
+/// `C_CHAIN + 4 * d` is the ancestor at depth `d`, for constant-time subclass checks.
+pub const C_CHAIN: u32 = 28
+pub const CHAIN_LEN: u32 = 12
+pub const C_VTABLE: u32 = 76
+
+// Guest-visible method record.
+pub const M_CODE: u32 = 0
+pub const M_LOCALS: u32 = 4
+pub const M_FRAME: u32 = 8
+pub const M_INDEX: u32 = 12
+pub const M_SIZE: u32 = 16
+
+/// Reads big-endian class-file values, answering zero past the end.
+pub struct Reader { at: u32 }
+pub fn Reader.u1(mut r: Reader, d: [u8]) -> u32 {
+    let i = r.at.to_u64()
+    r.at += 1
+    if i < d.len() { d[i].to_u32() } else { 0 }
+}
+pub fn Reader.u2(mut r: Reader, d: [u8]) -> u32 {
+    let hi = r.u1(d)
+    (hi << 8) | r.u1(d)
+}
+pub fn Reader.u4(mut r: Reader, d: [u8]) -> u32 {
+    let hi = r.u2(d)
+    (hi << 16) | r.u2(d)
+}
+
+pub fn parse_pool(d: [u8], mut r: Reader) -> Vec<Const> {
+    let n = r.u2(d)
+    let pool: Vec<Const> = [Const { tag: 0, a: 0, b: 0 }]
+    while pool.len() < n.to_u64() && r.at.to_u64() < d.len() {
+        let tag = r.u1(d).to_u8()
+        match tag {
+            1 => {
+                let len = r.u2(d)
+                pool.push(Const { tag, a: r.at, b: len })
+                r.at += len
+            }
+            3 | 4 => pool.push(Const { tag, a: r.u4(d), b: 0 })
+            5 | 6 => {
+                let hi = r.u4(d)
+                let lo = r.u4(d)
+                pool.push(Const { tag, a: lo, b: hi })
+                pool.push(Const { tag: 0, a: 0, b: 0 })
+            }
+            7 | 8 => pool.push(Const { tag, a: r.u2(d), b: 0 })
+            _ => {
+                let a = r.u2(d)
+                pool.push(Const { tag, a, b: r.u2(d) })
+            }
+        }
+    }
+    pool
+}
+
+/// Words the arguments of `desc` take, without the receiver.
+pub fn arg_words(desc: str) -> u32 {
+    let d: [u8] = desc
+    let i: u64 = 1
+    let n: u32 = 0
+    while i < d.len() && d[i] != ')' {
+        let c = d[i]
+        if c == 'J' || c == 'D' {
+            n += 2
+        } else {
+            n += 1
+            while i < d.len() && d[i] == '[' { i += 1 }
+            if i < d.len() && d[i] == 'L' {
+                while i < d.len() && d[i] != ';' { i += 1 }
+            }
+        }
+        i += 1
+    }
+    n
+}
+
+/// Words taken by the type that starts at the end of `desc`'s argument list.
+pub fn ret_words(desc: str) -> u32 {
+    let d: [u8] = desc
+    let i: u64 = 0
+    while i < d.len() && d[i] != ')' { i += 1 }
+    if i + 1 >= d.len() { return 0 }
+    match d[i + 1] { 'V' => 0, 'J' => 2, 'D' => 2, _ => 1 }
+}
+
+test "descriptors are measured in words" {
+    assert arg_words("(IJ[[Ljava/lang/String;D[BLa;)V") == 8
+    assert ret_words("()J") == 2 && ret_words("([J)V") == 0 && ret_words("(D)[J") == 1
+}

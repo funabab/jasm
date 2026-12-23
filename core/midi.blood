@@ -1,0 +1,289 @@
+/// Reads the note formats games use (MIDI files, tone sequences, Nokia ringing tones) into one
+/// list of timed messages.
+namespace jasm.midi
+
+/// A message and when it is due, in sample frames from the start.
+@derive(Copy)
+pub struct Ev { at: i64, status: u8, a: u8, b: u8 }
+pub struct Song { events: Vec<Ev>, frames: i64 }
+
+priv const RATE: i64 = 44100
+
+priv struct Cur { at: u64, end: u64 }
+priv fn Cur.byte(mut c: Cur, d: [u8]) -> u32 {
+    if c.at >= c.end { return 0 }
+    c.at += 1
+    d[c.at - 1].to_u32()
+}
+priv fn Cur.vlq(mut c: Cur, d: [u8]) -> u32 {
+    let v: u32 = 0
+    for i in 0..4 {
+        let b = c.byte(d)
+        v = (v << 7) | (b & 127)
+        if b < 128 { break }
+    }
+    v
+}
+priv fn be(d: [u8], at: u64, n: u64) -> u32 {
+    let v: u32 = 0
+    for i in 0u64..n { v = (v << 8) | (if at + i < d.len() { d[at + i].to_u32() } else { 0 }) }
+    v
+}
+
+@derive(Copy)
+priv struct Raw { tick: u32, order: u32, status: u8, a: u8, b: u8, tempo: u32 }
+
+pub fn is_midi(d: [u8]) -> bool { d.len() > 14 && be(d, 0, 4) == 0x4D546864 }
+/// Parses a Standard MIDI File of any type. Files cut short keep what they have.
+pub fn parse(d: [u8]) -> Option<Song> {
+    if !is_midi(d) { return .None }
+    let division = be(d, 12, 2)
+    let raw: Vec<Raw> = []
+    let at = 8 + be(d, 4, 4).to_u64()
+    let last: u32 = 0
+    while at + 8 <= d.len() {
+        let size = be(d, at + 4, 4).to_u64()
+        let track = be(d, at, 4) == 0x4D54726B
+        let c = Cur { at: at + 8, end: std.num.min(at + 8 + size, d.len()) }
+        at += 8 + size
+        if !track { continue }
+        let tick: u32 = 0
+        let run: u32 = 0
+        while c.at < c.end && raw.len() < 500000 {
+            tick = tick.wrapping_add(c.vlq(d))
+            let s = c.byte(d)
+            let first: u32 = 0
+            let have = false
+            if s < 128 {
+                first = s
+                have = true
+                s = run
+            }
+            if s == 0xFF {
+                let kind = c.byte(d)
+                let n = c.vlq(d).to_u64()
+                if kind == 0x51 && n >= 3 { raw.push(Raw { tick, order: raw.len().to_u32(), status: 0xFF, a: 0, b: 0, tempo: be(d, c.at, 3) }) }
+                c.at += n
+                if kind == 0x2F { break }
+                continue
+            }
+            if s >= 0xF0 {
+                c.at += c.vlq(d).to_u64()
+                continue
+            }
+            if s < 128 { continue }
+            run = s
+            let a = if have { first } else { c.byte(d) }
+            let kind = s >> 4
+            let b: u32 = if kind == 12 || kind == 13 { 0 } else { c.byte(d) }
+            raw.push(Raw { tick, order: raw.len().to_u32(), status: s.to_u8(), a: (a & 127).to_u8(), b: (b & 127).to_u8(), tempo: 0 })
+        }
+        last = std.num.max(last, tick)
+    }
+    if raw.len() == 0 { return .None }
+    raw.sort_by({ x, y => if x.tick != y.tick { x.tick.cmp(y.tick) } else { x.order.cmp(y.order) } })
+    // Microseconds per quarter note; or a fixed rate when the division counts video frames.
+    let tempo: i64 = 500000
+    let ticks = std.num.max(division & 0x7FFF, 1).to_i64()
+    if division & 0x8000 != 0 {
+        tempo = 1000000
+        ticks = std.num.max((256 - (division >> 8)) * (division & 255), 1).to_i64()
+    }
+    let events: Vec<Ev> = Vec.with_capacity(raw.len())
+    let from: u32 = 0
+    let us: i64 = 0
+    // Kept as microseconds times `ticks`, which loses nothing.
+    for r in raw {
+        us += (r.tick - from).to_i64() * tempo
+        from = r.tick
+        if r.status == 0xFF {
+            if division & 0x8000 == 0 { tempo = r.tempo.to_i64() }
+            continue
+        }
+        events.push(Ev { at: us / ticks * RATE / 1000000, status: r.status, a: r.a, b: r.b })
+    }
+    us += (last - from).to_i64() * tempo
+    .Some(Song { events: move events, frames: us / ticks * RATE / 1000000 })
+}
+
+priv fn note(mut v: Vec<Ev>, from: i64, to: i64, key: i32, loud: i32) {
+    if key < 0 || key > 127 || loud <= 0 { return }
+    v.push(Ev { at: from, status: 0x90, a: key.to_u8(), b: loud.to_u8() })
+    v.push(Ev { at: to, status: 0x80, a: key.to_u8(), b: 0 })
+}
+/// A single tone, as `Manager.playTone` asks for.
+pub fn tone(key: i32, ms: i32, volume: i32) -> Song {
+    let events: Vec<Ev> = [Ev { at: 0, status: 0xC0, a: 80, b: 0 }]
+    let frames = ms.to_i64() * RATE / 1000
+    note(mut events, 0, frames, key, volume * 127 / 100)
+    Song { events: move events, frames }
+}
+
+/// One note after another: key, or below 0 for a rest, and milliseconds.
+pub fn tune(keys: [(i32, i32)], volume: i32) -> Song {
+    let events: Vec<Ev> = [Ev { at: 0, status: 0xC0, a: 80, b: 0 }]
+    let at: i64 = 0
+    for (key, ms) in keys {
+        let to = at + ms.to_i64() * RATE / 1000
+        note(mut events, at, to, key, volume)
+        at = to
+    }
+    Song { events: move events, frames: at }
+}
+
+priv struct Tones { events: Vec<Ev>, at: i64, tempo: i64, resolution: i64, volume: i32, blocks: Vec<(u64, u64)>, bad: bool }
+priv fn Tones.run(mut t: Tones, d: [u8], mut i: u64, end: u64, depth: u32) {
+    while i + 1 < end && !t.bad && t.events.len() < 100000 {
+        let k = d[i].to_i8().to_i32()
+        let n = d[i + 1].to_i8().to_i32()
+        i += 2
+        match k {
+            -5 => {
+                // A block is stored here and played where PLAY_BLOCK names it.
+                let from = i
+                while i + 1 < end && !(d[i].to_i8() == -6 && d[i + 1].to_i8().to_i32() == n) { i += 2 }
+                let slot = (n & 127).to_u64()
+                while t.blocks.len() <= slot { t.blocks.push((0, 0)) }
+                t.blocks[slot] = (from, i)
+                i += 2
+            }
+            -7 => {
+                let slot = (n & 127).to_u64()
+                if slot >= t.blocks.len() || depth > 8 {
+                    t.bad = true
+                    return
+                }
+                let (from, to) = t.blocks[slot]
+                let j = from
+                t.run(d, mut j, to, depth + 1)
+            }
+            -8 => t.volume = std.num.clamp(n, 0, 100)
+            -9 => {
+                if i + 1 >= end { return }
+                for q in 0..std.num.max(n, 1) { t.beat(d[i].to_i8().to_i32(), d[i + 1].to_i8().to_i32()) }
+                i += 2
+            }
+            _ => t.beat(k, n)
+        }
+    }
+}
+priv fn Tones.beat(mut t: Tones, key: i32, length: i32) {
+    if key < -1 || length <= 0 {
+        t.bad = true
+        return
+    }
+    let n = length.to_i64() * RATE * 60 * 4 / (t.resolution * t.tempo)
+    note(mut t.events, t.at, t.at + n * 19 / 20, key, t.volume * 127 / 100)
+    t.at += n
+}
+/// A `ToneControl` sequence.
+pub fn sequence(d: [u8]) -> Option<Song> {
+    if d.len() < 4 || d[0].to_i8() != -2 || d[1] != 1 { return .None }
+    let t = Tones { events: [Ev { at: 0, status: 0xC0, a: 80, b: 0 }], at: 0, tempo: 120, resolution: 64, volume: 100, blocks: [], bad: false }
+    let i: u64 = 2
+    while i + 1 < d.len() {
+        if d[i].to_i8() == -3 { t.tempo = std.num.max(d[i + 1].to_i64() * 4, 1) }
+        else if d[i].to_i8() == -4 { t.resolution = std.num.max(d[i + 1].to_i64(), 1) }
+        else { break }
+        i += 2
+    }
+    t.run(d, mut i, d.len(), 0)
+    if t.bad { return .None }
+    let frames = t.at
+    .Some(Song { events: t.events.clone(), frames })
+}
+
+priv struct Bits { at: u64 }
+priv fn Bits.take(mut b: Bits, d: [u8], n: u64) -> u32 {
+    let v: u32 = 0
+    for i in 0u64..n {
+        let k = b.at / 8
+        v = (v << 1) | (if k < d.len() { (d[k].to_u32() >> (7 - b.at % 8).to_u32()) & 1 } else { 0 })
+        b.at += 1
+    }
+    v
+}
+/// Beats a minute by ringing tone tempo code.
+priv const BEATS: [i64; 32] = [25, 28, 31, 35, 40, 45, 50, 56, 63, 70, 80, 90, 100, 112, 125, 140, 160, 180, 200, 225, 250, 285, 320, 355, 400, 450, 500, 565, 635, 715, 800, 900]
+/// A Nokia ringing tone (Smart Messaging over the air format).
+pub fn ringtone(d: [u8]) -> Option<Song> {
+    if d.len() < 4 { return .None }
+    let b = Bits { at: 0 }
+    let parts = b.take(d, 8)
+    let sound = false
+    for i in 0..parts {
+        let command = b.take(d, 7)
+        if command == 0x25 || command == 0x22 {
+            if b.at % 8 != 0 { b.at += 8 - b.at % 8 }
+            continue
+        }
+        if command == 0x1D {
+            sound = true
+            break
+        }
+        return .None
+    }
+    if !sound { return .None }
+    if b.take(d, 3) == 1 {
+        let n = b.take(d, 4)
+        for i in 0..n { let _ = b.take(d, 8) }
+    }
+    let events: Vec<Ev> = [Ev { at: 0, status: 0xC0, a: 80, b: 0 }]
+    let patterns = b.take(d, 8)
+    let at: i64 = 0
+    let bpm: i64 = 63
+    let octave: i32 = 1
+    let loud: i32 = 7
+    let style: u32 = 0
+    let seen: Vec<(u64, u32)> = [(0, 0), (0, 0), (0, 0), (0, 0)]
+    for p in 0..patterns {
+        if b.at / 8 >= d.len() { break }
+        let _ = b.take(d, 3)
+        let id = b.take(d, 2).to_u64()
+        let again = b.take(d, 4)
+        let count = b.take(d, 8)
+        if count != 0 { seen[id] = (b.at, count) }
+        let back = b.at
+        let (from, n) = seen[id]
+        let times = if again == 15 { 1 } else { again + 1 }
+        let after = back
+        for r in 0..times {
+            b.at = from
+            for q in 0..n {
+                match b.take(d, 3) {
+                    0 => style = b.take(d, 2)
+                    1 => {
+                        let key = b.take(d, 4).to_i32()
+                        let length = b.take(d, 3)
+                        let extra = b.take(d, 2)
+                        let whole = RATE * 240 / bpm
+                        let k = whole >> std.num.min(length, 5).to_i64()
+                        match extra { 1 => k = k * 3 / 2, 2 => k = k * 7 / 4, 3 => k = k * 2 / 3, _ => {} }
+                        let ring = match style { 0 => k * 9 / 10, 1 => k, _ => k / 2 }
+                        if key > 0 && key < 13 { note(mut events, at, at + ring, 59 + key + octave * 12, 20 + loud * 7) }
+                        at += k
+                    }
+                    2 => octave = b.take(d, 2).to_i32()
+                    3 => bpm = BEATS[b.take(d, 5).to_u64()]
+                    4 => loud = b.take(d, 4).to_i32()
+                    _ => {
+                        q = n
+                        break
+                    }
+                }
+            }
+            if count != 0 && r == 0 { after = b.at }
+        }
+        b.at = after
+    }
+    if events.len() < 2 { return .None }
+    .Some(Song { events: move events, frames: at })
+}
+
+test "a tone sequence repeats its blocks" {
+    // Two quarter notes in a block, played twice, at 120 beats a minute.
+    let d: Vec<u8> = [0xFE, 1, 0xFD, 30, 0xFB, 0, 60, 16, 62, 16, 0xFA, 0, 0xF9, 0, 0xF9, 0]
+    let s = sequence(d) ?? Song { events: [], frames: 0 }
+    assert s.events.len() == 9
+    assert (s.frames - 88200).abs() < 10
+}

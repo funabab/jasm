@@ -1,0 +1,324 @@
+/// A triangle rasteriser: depth buffered, perspective correct, with two textures, fog and the
+/// blending modes of JSR 184.
+namespace jasm.raster
+
+pub struct Target {
+    px: Vec<u32>
+    depth: Vec<f32>
+    w: i32
+    h: i32
+    clip: jasm.gfx.Clip
+    /// Viewport and depth range.
+    vx: f32
+    vy: f32
+    vw: f32
+    vh: f32
+    near: f32
+    far: f32
+}
+
+/// u, v, s, t (texels), r, g, b, a (0 to 255) and how much shows through the fog.
+pub const ATTRS: u64 = 9
+@derive(Copy)
+pub struct Vert { x: f32, y: f32, z: f32, w: f32, at: [f32; 9] }
+
+/// ARGB texels in guest memory.
+@derive(Copy)
+pub struct Tex { base: u32, w: i32, h: i32, format: i32, func: i32, color: u32, wrap_s: bool, wrap_t: bool, smooth: bool }
+
+@derive(Copy)
+pub struct Paint {
+    tex0: Tex
+    tex1: Tex
+    /// Vertex colors matter; otherwise every pixel starts white.
+    tinted: bool
+    foggy: bool
+    fog: u32
+    /// 64 alpha, 65 alpha add, 66 modulate, 67 modulate twice, 68 replace.
+    blend: i32
+    threshold: i32
+    depth_test: bool
+    write_depth: bool
+    write_color: bool
+    offset_factor: f32
+    offset_units: f32
+    /// 160 drops back faces, 161 front faces, 162 none.
+    cull: i32
+    cw: bool
+    perspective: bool
+}
+pub fn no_tex() -> Tex { Tex { base: 0, w: 0, h: 0, format: 0, func: 0, color: 0, wrap_s: true, wrap_t: true, smooth: false } }
+
+priv fn mix(a: Vert, b: Vert, t: f32) -> Vert {
+    let r = a
+    r.x += (b.x - a.x) * t
+    r.y += (b.y - a.y) * t
+    r.z += (b.z - a.z) * t
+    r.w += (b.w - a.w) * t
+    for i in 0u64..ATTRS { r.at[i] += (b.at[i] - a.at[i]) * t }
+    r
+}
+/// Distance inside clip plane `k`: near, far, left, right, bottom, top.
+@inline
+priv fn inside(v: Vert, k: u32) -> f32 {
+    match k {
+        0 => v.w + v.z
+        1 => v.w - v.z
+        2 => v.w * 4.0 + v.x
+        3 => v.w * 4.0 - v.x
+        4 => v.w * 4.0 + v.y
+        _ => v.w * 4.0 - v.y
+    }
+}
+/// Whether the triangle faces the viewer, given its winding.
+pub fn facing(a: Vert, b: Vert, c: Vert, cw: bool) -> bool {
+    // The sign of the determinant of x, y and w works for vertices behind the eye too.
+    let d = a.x * (b.y * c.w - c.y * b.w) - b.x * (a.y * c.w - c.y * a.w) + c.x * (a.y * b.w - b.y * a.w)
+    if cw { d < 0.0 } else { d > 0.0 }
+}
+/// Draws one triangle given in clip space.
+pub fn triangle(mut t: Target, m: [u8], p: Paint, a: Vert, b: Vert, c: Vert) {
+    if p.cull != 162 && facing(a, b, c, p.cw) != (p.cull == 160) { return }
+    let code: u32 = 0
+    for k in 0u32..6 {
+        let (x, y, z) = (inside(a, k) < 0.0, inside(b, k) < 0.0, inside(c, k) < 0.0)
+        if x && y && z { return }
+        if x || y || z { code |= 1 << k }
+    }
+    if code == 0 { return flat(mut t, m, p, a, b, c) }
+    let v: Vec<Vert> = [a, b, c]
+    for k in 0u32..6 {
+        if code & (1 << k) == 0 { continue }
+        let o: Vec<Vert> = []
+        let n = v.len()
+        for i in 0u64..n {
+            let q = v[i]
+            let r = v[(i + 1) % n]
+            let dq = inside(q, k)
+            let dr = inside(r, k)
+            if dq >= 0.0 { o.push(q) }
+            if (dq >= 0.0) != (dr >= 0.0) { o.push(mix(q, r, dq / (dq - dr))) }
+        }
+        v = move o
+        if v.len() < 3 { return }
+    }
+    for i in 1u64..v.len() - 1 { flat(mut t, m, p, v[0], v[i], v[i + 1]) }
+}
+
+/// Everything about a triangle that changes evenly over the screen.
+priv struct Slope { z: f32, zx: f32, zy: f32, q: f32, qx: f32, qy: f32, at: [f32; 9], ax: [f32; 9], ay: [f32; 9] }
+
+/// Draws a triangle that lies in front of the viewer.
+priv fn flat(mut t: Target, m: [u8], p: Paint, a: Vert, b: Vert, c: Vert) {
+    if a.w <= 0.0 || b.w <= 0.0 || c.w <= 0.0 { return }
+    let (qa, qb, qc) = (1.0 / a.w, 1.0 / b.w, 1.0 / c.w)
+    let hw = t.vw * 0.5
+    let hh = t.vh * 0.5
+    let (ax, ay) = (t.vx + hw + a.x * qa * hw, t.vy + hh - a.y * qa * hh)
+    let (bx, by) = (t.vx + hw + b.x * qb * hw, t.vy + hh - b.y * qb * hh)
+    let (cx, cy) = (t.vx + hw + c.x * qc * hw, t.vy + hh - c.y * qc * hh)
+    let area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay)
+    if area.abs() < 1.0e-6 || !std.f32.is_finite(area) { return }
+    let top = std.num.max(std.num.min(ay, std.num.min(by, cy)), t.clip.y0.to_f32())
+    let end = std.num.min(std.num.max(ay, std.num.max(by, cy)), t.clip.y1.to_f32())
+    let y0 = (top - 0.5).ceil().to_i32()
+    let y1 = (end - 0.5).ceil().to_i32()
+    if y0 >= y1 { return }
+    // Plane equations, from the first corner.
+    let k = 1.0 / area
+    let (e1x, e1y, e2x, e2y) = ((bx - ax) * k, (by - ay) * k, (cx - ax) * k, (cy - ay) * k)
+    let half = (t.far - t.near) * 0.5
+    let mid = (t.far + t.near) * 0.5
+    let (za, zb, zc) = (a.z * qa * half + mid, b.z * qb * half + mid, c.z * qc * half + mid)
+    let s = Slope { z: za, zx: (zb - za) * e2y - (zc - za) * e1y, zy: (zc - za) * e1x - (zb - za) * e2x, q: qa, qx: 0.0, qy: 0.0, at: [0.0; 9], ax: [0.0; 9], ay: [0.0; 9] }
+    let warped = p.perspective && (qa != qb || qb != qc)
+    if warped {
+        s.qx = (qb - qa) * e2y - (qc - qa) * e1y
+        s.qy = (qc - qa) * e1x - (qb - qa) * e2x
+    } else { s.q = 1.0 }
+    if p.offset_factor != 0.0 || p.offset_units != 0.0 {
+        s.z += p.offset_factor * std.num.max(s.zx.abs(), s.zy.abs()) + p.offset_units * 0.0000153
+    }
+    let from: u64 = if p.tex0.w > 0 { 0 } else if p.tex1.w > 0 { 2 } else { 4 }
+    for i in from..ATTRS {
+        if i == 2 && p.tex1.w == 0 || i == 3 && p.tex1.w == 0 { continue }
+        let va = if warped { a.at[i] * qa } else { a.at[i] }
+        let vb = if warped { b.at[i] * qb } else { b.at[i] }
+        let vc = if warped { c.at[i] * qc } else { c.at[i] }
+        s.at[i] = va
+        s.ax[i] = (vb - va) * e2y - (vc - va) * e1y
+        s.ay[i] = (vc - va) * e1x - (vb - va) * e2x
+    }
+    for y in y0..y1 {
+        let fy = y.to_f32() + 0.5
+        // Where the row meets each edge.
+        let lo: f32 = 1.0e9
+        let hi: f32 = -1.0e9
+        cross(ax, ay, bx, by, fy, mut lo, mut hi)
+        cross(bx, by, cx, cy, fy, mut lo, mut hi)
+        cross(cx, cy, ax, ay, fy, mut lo, mut hi)
+        let x0 = (std.num.max(lo, t.clip.x0.to_f32()) - 0.5).ceil().to_i32()
+        let x1 = (std.num.min(hi, t.clip.x1.to_f32()) - 0.5).ceil().to_i32()
+        if x0 < x1 { row(mut t, m, p, s, x0, x1, y, x0.to_f32() + 0.5 - ax, fy - ay, warped) }
+    }
+}
+@inline
+priv fn cross(x0: f32, y0: f32, x1: f32, y1: f32, y: f32, mut lo: f32, mut hi: f32) {
+    if (y0 <= y) == (y1 <= y) { return }
+    let x = x0 + (y - y0) * (x1 - x0) / (y1 - y0)
+    lo = std.num.min(lo, x)
+    hi = std.num.max(hi, x)
+}
+
+priv const STEP: i32 = 16
+@inline
+priv fn fixed(v: f32) -> i32 { std.num.clamp(v * 65536.0, -2.0e9, 2.0e9).to_i32() }
+
+@overflow(wrap)
+priv fn row(mut t: Target, m: [u8], p: Paint, s: Slope, x0: i32, x1: i32, y: i32, dx: f32, dy: f32, warped: bool) {
+    let i = (y * t.w + x0).to_u64()
+    let z = s.z + dx * s.zx + dy * s.zy
+    let q = s.q + dx * s.qx + dy * s.qy
+    let v: [f32; 9] = [0.0; 9]
+    let from: u64 = if p.tex0.w > 0 { 0 } else if p.tex1.w > 0 { 2 } else { 4 }
+    let to: u64 = if p.foggy { 9 } else if p.tinted { 8 } else { 4 }
+    for k in from..to { v[k] = s.at[k] + dx * s.ax[k] + dy * s.ay[k] }
+    let now: [i32; 9] = [0; 9]
+    let step: [i32; 9] = [0; 9]
+    let r = if warped { 1.0 / q } else { 1.0 }
+    for k in from..to { now[k] = fixed(v[k] * r) }
+    let x = x0
+    while x < x1 {
+        // The true values at both ends of a short run, straight lines in between.
+        let n = std.num.min(STEP, x1 - x)
+        let f = n.to_f32()
+        q += s.qx * f
+        r = if warped { 1.0 / q } else { 1.0 }
+        for k in from..to {
+            v[k] += s.ax[k] * f
+            step[k] = (fixed(v[k] * r) - now[k]) / n
+        }
+        for j in 0..n {
+            if !p.depth_test || z <= t.depth[i] {
+                let c: u32 = 0xFFFFFFFF
+                if p.tinted { c = (level(now[7]) << 24) | (level(now[4]) << 16) | (level(now[5]) << 8) | level(now[6]) }
+                if p.tex0.w > 0 { c = blend_tex(c, fetch(m, p.tex0, now[0], now[1]), p.tex0) }
+                if p.tex1.w > 0 { c = blend_tex(c, fetch(m, p.tex1, now[2], now[3]), p.tex1) }
+                if (c >> 24).to_i32() >= p.threshold {
+                    if p.foggy { c = (c & 0xFF000000) | (lerp(p.fog, c, std.num.clamp(now[8] >> 8, 0, 256).to_u32()) & 0xFFFFFF) }
+                    if p.write_depth { t.depth[i] = z }
+                    if p.write_color { t.px[i] = put(t.px[i], c, p.blend) }
+                }
+            }
+            for k in from..to { now[k] += step[k] }
+            z += s.zx
+            i += 1
+        }
+        x += n
+    }
+}
+@inline
+priv fn level(v: i32) -> u32 { std.num.clamp(v >> 16, 0, 255).to_u32() }
+/// Part `t` of 256 of `b`, the rest of `a`, in all four channels.
+@inline
+@overflow(wrap)
+priv fn lerp(a: u32, b: u32, t: u32) -> u32 {
+    let u = 256 - t
+    let rb = ((a & 0xFF00FF) * u + (b & 0xFF00FF) * t) >> 8
+    let ag = ((a >> 8) & 0xFF00FF) * u + ((b >> 8) & 0xFF00FF) * t
+    (rb & 0xFF00FF) | (ag & 0xFF00FF00)
+}
+@inline
+priv fn times(a: u32, b: u32) -> u32 {
+    let p = a * b + 128
+    (p + (p >> 8)) >> 8
+}
+@inline
+priv fn all_times(a: u32, b: u32) -> u32 {
+    (times(a >> 24, b >> 24) << 24) | (times((a >> 16) & 255, (b >> 16) & 255) << 16) | (times((a >> 8) & 255, (b >> 8) & 255) << 8) | times(a & 255, b & 255)
+}
+@inline
+@overflow(wrap)
+priv fn texel(m: [u8], x: Tex, u: i32, v: i32) -> u32 {
+    let a = if x.wrap_s { u & (x.w - 1) } else { std.num.clamp(u, 0, x.w - 1) }
+    let b = if x.wrap_t { v & (x.h - 1) } else { std.num.clamp(v, 0, x.h - 1) }
+    jasm.mem.ru32(m, x.base + (b * x.w + a).to_u32() * 4)
+}
+@inline
+@overflow(wrap)
+priv fn fetch(m: [u8], x: Tex, u: i32, v: i32) -> u32 {
+    if !x.smooth { return texel(m, x, u >> 16, v >> 16) }
+    let a = u - 32768
+    let b = v - 32768
+    let i = a >> 16
+    let j = b >> 16
+    let fx = ((a >> 8) & 255).to_u32()
+    let fy = ((b >> 8) & 255).to_u32()
+    lerp(lerp(texel(m, x, i, j), texel(m, x, i + 1, j), fx), lerp(texel(m, x, i, j + 1), texel(m, x, i + 1, j + 1), fx), fy)
+}
+/// Combines the color so far with a texel. Formats without color or alpha leave that part alone.
+@inline
+priv fn blend_tex(c: u32, x: u32, t: Tex) -> u32 {
+    let has_alpha = t.format == 96 || t.format == 98 || t.format == 100
+    let has_color = t.format != 96
+    match t.func {
+        228 => (if has_alpha { x & 0xFF000000 } else { c & 0xFF000000 }) | (if has_color { x & 0xFFFFFF } else { c & 0xFFFFFF })
+        227 => {
+            let y = x | (if has_alpha { 0 } else { 0xFF000000 }) | (if has_color { 0 } else { 0xFFFFFF })
+            if c == 0xFFFFFFFF { y } else { all_times(c, y) }
+        }
+        226 => {
+            if !has_alpha { return (c & 0xFF000000) | (x & 0xFFFFFF) }
+            let a = x >> 24
+            (c & 0xFF000000) | (lerp(c, x, a + (a >> 7)) & 0xFFFFFF)
+        }
+        225 => {
+            // The blend color comes through where the texture is bright.
+            let r = blended((c >> 16) & 255, (x >> 16) & 255, (t.color >> 16) & 255)
+            let g = blended((c >> 8) & 255, (x >> 8) & 255, (t.color >> 8) & 255)
+            let b = blended(c & 255, x & 255, t.color & 255)
+            let a = if has_alpha { times(c >> 24, x >> 24) } else { c >> 24 }
+            (a << 24) | (if has_color { (r << 16) | (g << 8) | b } else { c & 0xFFFFFF })
+        }
+        _ => {
+            let a = if has_alpha { times(c >> 24, x >> 24) } else { c >> 24 }
+            if !has_color { return (a << 24) | (c & 0xFFFFFF) }
+            (a << 24) | (sum((c >> 16) & 255, (x >> 16) & 255) << 16) | (sum((c >> 8) & 255, (x >> 8) & 255) << 8) | sum(c & 255, x & 255)
+        }
+    }
+}
+@inline priv fn blended(c: u32, x: u32, k: u32) -> u32 { std.num.min(times(c, 255 - x) + times(k, x), 255) }
+@inline priv fn sum(a: u32, b: u32) -> u32 { std.num.min(a + b, 255) }
+@inline
+priv fn put(d: u32, c: u32, blend: i32) -> u32 {
+    match blend {
+        64 => {
+            let a = c >> 24
+            if a == 255 { return c }
+            if a == 0 { return d }
+            0xFF000000 | (lerp(d, c, a + (a >> 7)) & 0xFFFFFF)
+        }
+        65 => {
+            let a = c >> 24
+            0xFF000000 | (sum((d >> 16) & 255, times((c >> 16) & 255, a)) << 16) | (sum((d >> 8) & 255, times((c >> 8) & 255, a)) << 8) | sum(d & 255, times(c & 255, a))
+        }
+        66 => 0xFF000000 | (all_times(d, c) & 0xFFFFFF)
+        67 => {
+            let x = all_times(d, c)
+            0xFF000000 | (std.num.min(((x >> 16) & 255) * 2, 255) << 16) | (std.num.min(((x >> 8) & 255) * 2, 255) << 8) | std.num.min((x & 255) * 2, 255)
+        }
+        _ => 0xFF000000 | c
+    }
+}
+
+test "triangles that share an edge cover each pixel once" {
+    let t = Target { px: std.Vec.filled(400, 0xFF000000), depth: std.Vec.filled(400, 1.0), w: 20, h: 20, clip: jasm.gfx.Clip { x0: 0, y0: 0, x1: 20, y1: 20 }, vx: 0.0, vy: 0.0, vw: 20.0, vh: 20.0, near: 0.0, far: 1.0 }
+    let p = Paint { tex0: no_tex(), tex1: no_tex(), tinted: true, foggy: false, fog: 0, blend: 65, threshold: 0, depth_test: false, write_depth: false, write_color: true, offset_factor: 0.0, offset_units: 0.0, cull: 162, cw: false, perspective: true }
+    let at: [f32; 9] = [0.0, 0.0, 0.0, 0.0, 100.5, 100.5, 100.5, 255.5, 1.0]
+    let v: Vec<Vert> = []
+    for (x, y, w) in [(-1.0f32, -1.0f32, 1.0f32), (1.0, -1.0, 2.0), (1.0, 1.0, 3.0), (-1.0, 1.0, 1.5)] { v.push(Vert { x: x * w, y: y * w, z: 0.0, w, at }) }
+    let m: Vec<u8> = []
+    triangle(mut t, m, p, v[0], v[1], v[2])
+    triangle(mut t, m, p, v[0], v[2], v[3])
+    for i in 0u64..400 { assert t.px[i] & 255 >= 99 && t.px[i] & 255 <= 101 }
+}

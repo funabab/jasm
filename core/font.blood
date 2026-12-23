@@ -1,0 +1,260 @@
+/// Text. Outlines are drawn at any size with exact area coverage and kept in a cache.
+namespace jasm.font
+
+pub struct Glyph {
+    advance: i32
+    /// Placement of the bitmap relative to the pen and the baseline.
+    x: i32
+    y: i32
+    w: i32
+    h: i32
+    cov: Vec<u8>
+}
+
+pub struct Fonts {
+    /// Offset of each character in DATA.
+    index: Map<u32, u32>
+    cache: Map<u32, u32>
+    glyphs: Vec<Glyph>
+}
+
+pub const BOLD: u32 = 1
+pub const ITALIC: u32 = 2
+
+pub fn Fonts.new() -> Fonts {
+    let f = Fonts { index: Map.new(), cache: Map.new(), glyphs: [] }
+    let i: u64 = 0
+    while i + 6 <= DATA.len() {
+        let code = std.bytes.load_u16_le(DATA, i).to_u32()
+        if code == 0 { break }
+        f.index.insert(code, i.to_u32())
+        i += 6 + std.bytes.load_u16_le(DATA, i + 4).to_u64()
+    }
+    f
+}
+
+pub fn ascent(size: i32) -> i32 { (size * 950 + 512) / 1024 }
+pub fn descent(size: i32) -> i32 { (size * 250 + 512) / 1024 }
+pub fn height(size: i32) -> i32 { ascent(size) + descent(size) }
+
+/// Slot of the glyph for `c`; `size` is in pixels per em.
+pub fn Fonts.glyph(mut f: Fonts, c: u32, size: i32, style: u32) -> u64 {
+    let key = (size.to_u32() << 20) | ((style & 3) << 17) | (c & 0xFFFF)
+    if f.cache.lookup(key) is .Some(i) { return i.to_u64() }
+    let at = f.index.lookup(c) ?? (f.index.lookup(if c < 32 { 32 } else { 63 }) ?? 0)
+    let g = outline(at.to_u64(), size, style)
+    let i = f.glyphs.len()
+    f.glyphs.push(move g)
+    f.cache.insert(key, i.to_u32())
+    i
+}
+pub fn Fonts.width(mut f: Fonts, text: [u16], size: i32, style: u32) -> i32 {
+    let w: i32 = 0
+    for c in text {
+        let g = f.glyph(c.to_u32(), size, style)
+        w += f.glyphs[g].advance
+    }
+    w
+}
+/// Draws `text` with its pen starting at (x, base).
+pub fn Fonts.draw(mut f: Fonts, mut px: [u32], w: i32, clip: jasm.gfx.Clip, text: [u16], x: i32, base: i32, size: i32, style: u32, color: u32) {
+    let pen = x
+    for c in text {
+        let i = f.glyph(c.to_u32(), size, style)
+        let g: view Glyph = f.glyphs[i]
+        jasm.gfx.mask(mut px, w, clip, pen + g.x, base - g.y, g.w, g.h, g.cov, color)
+        pen += g.advance
+    }
+}
+
+priv struct Cursor { at: u64 }
+priv fn Cursor.next(mut c: Cursor) -> i32 {
+    let v: u32 = 0
+    let sh: u32 = 0
+    while true {
+        let b = DATA[c.at].to_u32()
+        c.at += 1
+        v |= (b & 127) << sh
+        if b < 128 { break }
+        sh += 7
+    }
+    if v & 1 == 0 { (v >> 1).to_i32() } else { 0 - (v >> 1).to_i32() - 1 }
+}
+
+priv struct Sheet { w: i32, h: i32, acc: Vec<f32> }
+
+/// Accumulates the signed area a segment covers, row by row.
+priv fn Sheet.edge(mut s: Sheet, x0: f32, y0: f32, x1: f32, y1: f32) {
+    if y0 == y1 { return }
+    let dir: f32 = if y0 < y1 { 1.0 } else { -1.0 }
+    let (ax, ay, bx, by) = if y0 < y1 { (x0, y0, x1, y1) } else { (x1, y1, x0, y0) }
+    let slope = (bx - ax) / (by - ay)
+    let x = ax
+    if ay < 0.0 { x -= ay * slope }
+    for row in std.num.max(ay, 0.0).to_i32()..std.num.min(s.h, by.ceil().to_i32()) {
+        let line = (row * (s.w + 2)).to_u64()
+        let dy = std.f32.min((row + 1).to_f32(), by) - std.f32.max(row.to_f32(), ay)
+        if dy <= 0.0 { continue }
+        let nx = x + slope * dy
+        let d = dy * dir
+        let (lo, hi) = if x < nx { (x, nx) } else { (nx, x) }
+        let l = lo.floor()
+        let li = l.to_i32()
+        let hc = hi.ceil()
+        let hi_i = hc.to_i32()
+        let i = line + std.num.clamp(li, 0, s.w).to_u64()
+        if hi_i <= li + 1 {
+            let xm = 0.5 * (x + nx) - l
+            s.acc[i] += d - d * xm
+            s.acc[i + 1] += d * xm
+        } else {
+            let inv = 1.0f32 / (hi - lo)
+            let f0 = 1.0f32 - (lo - l)
+            let a0 = 0.5f32 * inv * f0 * f0
+            let f1 = hi - hc + 1.0
+            let am = 0.5f32 * inv * f1 * f1
+            s.acc[i] += d * a0
+            if hi_i == li + 2 {
+                s.acc[i + 1] += d * (1.0 - a0 - am)
+            } else {
+                let a1 = inv * (1.5 - (lo - l))
+                s.acc[i + 1] += d * (a1 - a0)
+                for k in li + 2..hi_i - 1 { s.acc[line + k.to_u64()] += d * inv }
+                let a2 = a1 + (hi_i - li - 3).to_f32() * inv
+                s.acc[line + (hi_i - 1).to_u64()] += d * (1.0 - a2 - am)
+            }
+            s.acc[line + hi_i.to_u64()] += d * am
+        }
+        x = nx
+    }
+}
+priv fn Sheet.curve(mut s: Sheet, x0: f32, y0: f32, cx: f32, cy: f32, x1: f32, y1: f32) {
+    let bend = (x0 - cx * 2.0 + x1).abs() + (y0 - cy * 2.0 + y1).abs()
+    let n = std.num.clamp((bend * 2.0).sqrt().to_i32() + 1, 1, 12)
+    let px = x0
+    let py = y0
+    for i in 1..n + 1 {
+        let t = i.to_f32() / n.to_f32()
+        let u = 1.0f32 - t
+        let qx = u * u * x0 + 2.0 * u * t * cx + t * t * x1
+        let qy = u * u * y0 + 2.0 * u * t * cy + t * t * y1
+        s.edge(px, py, qx, qy)
+        px = qx
+        py = qy
+    }
+}
+
+priv fn outline(at: u64, size: i32, style: u32) -> Glyph {
+    let k = size.to_f32() / 512.0
+    let bold = style & BOLD != 0
+    let extra: i32 = if bold { std.num.max(1, size / 18) } else { 0 }
+    let advance = (std.bytes.load_u16_le(DATA, at + 2).to_f32() * k + 0.5).floor().to_i32() + (if bold { 1 } else { 0 })
+    let c = Cursor { at: at + 6 }
+    let count = DATA[c.at]
+    c.at += 1
+    let none = Glyph { advance, x: 0, y: 0, w: 0, h: 0, cov: [] }
+    if count == 0 { return none }
+    let lean: f32 = if style & ITALIC != 0 { 0.2 } else { 0.0 }
+    // First pass: points in pixels, y up.
+    let pts: Vec<(f32, f32, bool)> = []
+    let ends: Vec<u64> = []
+    let x: i32 = 0
+    let y: i32 = 0
+    let left: f32 = 1.0e9
+    let right: f32 = -1.0e9
+    let top: f32 = -1.0e9
+    let low: f32 = 1.0e9
+    for _ in 0..count {
+        let n = DATA[c.at]
+        c.at += 1
+        for _ in 0..n {
+            let v = c.next()
+            x += v >> 1
+            y += c.next()
+            let qy = y.to_f32() * k
+            let qx = x.to_f32() * k + qy * lean
+            pts.push((qx, qy, v & 1 == 1))
+            left = std.f32.min(left, qx)
+            right = std.f32.max(right, qx)
+            top = std.f32.max(top, qy)
+            low = std.f32.min(low, qy)
+        }
+        ends.push(pts.len())
+    }
+    let gx = left.floor().to_i32()
+    let gy = top.ceil().to_i32()
+    let w = right.ceil().to_i32() - gx
+    let h = gy - low.floor().to_i32()
+    if w <= 0 || h <= 0 { return none }
+    let s = Sheet { w, h, acc: std.Vec.filled(((w + 2) * h + 4).to_u64(), 0.0) }
+    let from: u64 = 0
+    for end in ends {
+        let n = end - from
+        contour(mut s, pts, from, n, gx.to_f32(), gy.to_f32())
+        from = end
+    }
+    let ww = w + extra
+    let cov: Vec<u8> = std.Vec.zeroed_u8((ww * h).to_u64())
+    for j in 0..h {
+        let sum: f32 = 0.0
+        for i in 0..w {
+            sum += s.acc[(j * (w + 2) + i).to_u64()]
+            let v = std.num.min((sum.abs() * 255.0 + 0.5).to_i32(), 255).to_u8()
+            // Bold is the same shape smeared sideways.
+            for e in 0..extra + 1 {
+                let d = (j * ww + i + e).to_u64()
+                if v > cov[d] { cov[d] = v }
+            }
+        }
+    }
+    Glyph { advance, x: gx, y: gy, w: ww, h, cov: move cov }
+}
+/// Walks one TrueType contour, where two control points in a row imply a point between them.
+priv fn contour(mut s: Sheet, pts: [(f32, f32, bool)], from: u64, n: u64, gx: f32, gy: f32) {
+    if n < 2 { return }
+    let first = pts[from]
+    let last = pts[from + n - 1]
+    let sx = first.0
+    let sy = first.1
+    if !first.2 {
+        sx = if last.2 { last.0 } else { (first.0 + last.0) / 2.0 }
+        sy = if last.2 { last.1 } else { (first.1 + last.1) / 2.0 }
+    }
+    let px = sx
+    let py = sy
+    let have = false
+    let cx: f32 = 0.0
+    let cy: f32 = 0.0
+    for i in (if first.2 { 1u64 } else { 0u64 })..n {
+        let (x, y, on) = pts[from + i]
+        if on {
+            if have { s.curve(px - gx, gy - py, cx - gx, gy - cy, x - gx, gy - y) } else { s.edge(px - gx, gy - py, x - gx, gy - y) }
+            px = x
+            py = y
+            have = false
+        } else {
+            if have {
+                let mx = (cx + x) / 2.0
+                let my = (cy + y) / 2.0
+                s.curve(px - gx, gy - py, cx - gx, gy - cy, mx - gx, gy - my)
+                px = mx
+                py = my
+            }
+            cx = x
+            cy = y
+            have = true
+        }
+    }
+    if have { s.curve(px - gx, gy - py, cx - gx, gy - cy, sx - gx, gy - sy) } else { s.edge(px - gx, gy - py, sx - gx, gy - sy) }
+}
+
+test "letters have ink and spaces do not" {
+    let f = Fonts.new()
+    let a = f.glyph('A', 16, 0)
+    let s = f.glyph(' ', 16, 0)
+    assert f.glyphs[a].cov.len() > 0 && f.glyphs[s].cov.len() == 0 && f.glyphs[s].advance > 0
+    let ink: u32 = 0
+    for v in f.glyphs[a].cov { ink += v.to_u32() }
+    assert ink > 4000 && ink < 40000
+    assert f.width([65, 65], 16, 0) == f.glyphs[a].advance * 2
+}

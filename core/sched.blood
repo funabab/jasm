@@ -1,0 +1,589 @@
+/// Threads, calls and exceptions: everything that happens around the interpreter loop.
+namespace jasm
+
+@derive(Copy, Eq)
+pub enum Stop { Budget, Parked, Exit, Ended }
+
+/// Budget one thread gets before the next one runs.
+priv const QUANTUM: u32 = 30000
+
+pub fn Vm.is_a(vm: Vm, c: u32, target: u32) -> bool {
+    if c == target { return true }
+    let k = c
+    while k != NONE {
+        if k == target { return true }
+        k = vm.classes[k.to_u64()].sup
+    }
+    let cls: view Class = vm.classes[c.to_u64()]
+    if cls.all_ifaces.contains(target) { return true }
+    let t: view Class = vm.classes[target.to_u64()]
+    if cls.elem != NONE && t.elem != NONE { return vm.is_a(cls.elem, t.elem) }
+    false
+}
+pub fn Vm.is_named(mut vm: Vm, o: u32, name: str) -> bool {
+    if o == 0 { return false }
+    let c = vm.class_of(o)
+    if vm.class_named(name) is .Some(t) { vm.is_a(c, t) } else { false }
+}
+
+/// Makes `name(message)` the pending exception. Natives call this and return.
+pub fn Vm.throw_new(mut vm: Vm, name: str, message: str) {
+    if vm.pending != 0 { return }
+    let o = vm.new_named(name)
+    if o == 0 { return }
+    let m: u32 = if message.len() > 0 { vm.string(message) } else { 0 }
+    vm.set_u(o + HDR, m)
+    vm.pending = o
+    vm.fill_trace(o)
+}
+pub fn Vm.npe(mut vm: Vm) { vm.throw_new("java/lang/NullPointerException", "") }
+
+/// Records where a throwable was made, as text in its second field.
+/// Where each thread stands, for finding out why a game does not go on.
+pub fn Vm.dump(mut vm: Vm) {
+    for i in 0..vm.threads.len() {
+        let t = vm.threads[i]
+        if t.state == Run.Dead { continue }
+        let how: str = match t.state { .Ready => "ready", .Sleeping => "sleeping", .Blocked => "blocked", .Waiting => "waiting", .Parked => "parked", .Dead => "dead" }
+        let on = if t.on == 0 || t.state == Run.Ready || t.state == Run.Sleeping { "" } else { vm.describe(t.on) }
+        let line: str = "thread ${i} ${how} ${on}"
+        let pc = t.pc
+        let fp = t.fp
+        for k in 0..12 {
+            let .Some(m) = vm.method_at(pc - 8) else { break }
+            let me: view Method = vm.methods[m.to_u64()]
+            line.push(" at ${vm.class_name(me.cls)}.${vm.name(me.name)}")
+            let sv = fp + vm.u(me.ptr + M_LOCALS)
+            pc = vm.u(sv)
+            fp = vm.u(sv + 4)
+        }
+        vm.say(move line)
+    }
+}
+pub fn Vm.fill_trace(mut vm: Vm, o: u32) {
+    let out: str = ""
+    let pc = vm.u(jasm.mem.R_PC)
+    let fp = vm.u(jasm.mem.R_FP)
+    let n: u32 = 0
+    while n < 12 {
+        let at = vm.method_at(pc - 8)
+        let .Some(m) = at else { break }
+        let me: view Method = vm.methods[m.to_u64()]
+        out.push(" at ${vm.class_name(me.cls)}.${vm.name(me.name)}")
+        let sv = fp + vm.u(me.ptr + M_LOCALS)
+        pc = vm.u(sv)
+        fp = vm.u(sv + 4)
+        n += 1
+    }
+    let kept = vm.pending
+    vm.set_u(o + HDR + 4, vm.string(out))
+    vm.pending = kept
+}
+
+pub fn Vm.describe(vm: Vm, o: u32) -> str {
+    if o == 0 { return "null" }
+    let raw: str = vm.class_name(vm.class_of(o)).to_owned()
+    let name = std.text.replace_ascii_byte(raw, '/', '.')
+    let m = vm.u(o + HDR)
+    if m == 0 { name } else { "${name}: ${vm.text(m)}" }
+}
+
+pub fn Vm.unlock(mut vm: Vm, o: u32) {
+    let l = vm.u(o + 4)
+    if o != 0 && l & 0xFF == vm.u(jasm.mem.R_TID) {
+        let rest = l - 0x100
+        vm.set_u(o + 4, if rest < 0x100 { 0 } else { rest })
+    }
+}
+
+/// Transfers control to the handler for `exc`. False when it left the outermost frame.
+priv fn Vm.unwind(mut vm: Vm, exc: u32) -> bool {
+    let pc = vm.u(jasm.mem.R_PC)
+    let fp = vm.u(jasm.mem.R_FP)
+    let c = vm.class_of(exc)
+    while true {
+        if pc == vm.stub_exit || pc == vm.stub_end {
+            vm.set_u(jasm.mem.R_PC, pc)
+            vm.set_u(jasm.mem.R_FP, fp)
+            vm.pending = exc
+            return false
+        }
+        let at = vm.method_at(pc - 8)
+        let .Some(m) = at else {
+            vm.fault = "lost frame"
+            vm.pending = exc
+            return false
+        }
+        let k = m.to_u64()
+        let locals = vm.u(vm.methods[k].ptr + M_LOCALS)
+        let here = pc - 8
+        for i in 0..vm.methods[k].traps.len() {
+            let t = vm.methods[k].traps[i]
+            if here >= t.from && here < t.to && (t.kind == NONE || vm.is_a(c, t.kind)) {
+                vm.set_u(jasm.mem.R_PC, t.target)
+                vm.set_u(jasm.mem.R_FP, fp)
+                vm.set_u(fp + locals + 12, exc)
+                return true
+            }
+        }
+        if vm.methods[k].flags & ACC_SYNC != 0 && vm.methods[k].native == NONE {
+            let lock = vm.u(fp + locals - 4)
+            vm.unlock(lock)
+        }
+        pc = vm.u(fp + locals)
+        // An initialiser returns to the instruction that triggered it, not past it.
+        if vm.classes[vm.methods[k].cls.to_u64()].clinit == m { pc += 8 }
+        fp = vm.u(fp + locals + 4)
+    }
+    false
+}
+
+/// Lays a frame for `m` at `at` that returns to `back`, and points the interpreter at it.
+/// The arguments must already be there.
+pub fn Vm.frame(mut vm: Vm, m: u32, at: u32, back: u32, up: u32) {
+    vm.compile(m)
+    let ptr = vm.methods[m.to_u64()].ptr
+    let sv = at + vm.u(ptr + M_LOCALS)
+    vm.set_u(sv, back)
+    vm.set_u(sv + 4, up)
+    vm.set_u(jasm.mem.R_PC, vm.u(ptr + M_CODE))
+    vm.set_u(jasm.mem.R_FP, at)
+}
+/// First free address above the running frame.
+pub fn Vm.above(vm: Vm) -> u32 {
+    let fp = vm.u(jasm.mem.R_FP)
+    if vm.method_at(vm.u(jasm.mem.R_PC) - 8) is .Some(m) {
+        fp + vm.u(vm.methods[m.to_u64()].ptr + M_FRAME)
+    } else {
+        fp + 256
+    }
+}
+
+/// From a native: has `m` run on this thread once the native returns. Its result is dropped.
+pub fn Vm.inject(mut vm: Vm, m: u32, args: [u32]) {
+    let at = vm.above()
+    for i in 0..args.len() { vm.set_u(at + i.to_u32() * 4, args[i]) }
+    let back = vm.u(jasm.mem.R_PC)
+    let up = vm.u(jasm.mem.R_FP)
+    vm.frame(m, at, back, up)
+}
+
+/// From a native: runs `m` to completion and answers the address of its result. An exception
+/// stays pending. Other threads do not run meanwhile, so this is for short callbacks.
+pub fn Vm.call(mut vm: Vm, m: u32, args: [u32]) -> u32 {
+    let at = vm.above()
+    let pc = vm.u(jasm.mem.R_PC)
+    let fp = vm.u(jasm.mem.R_FP)
+    if at + 4096 > vm.u(jasm.mem.R_LIMIT) || vm.nested > 40 {
+        vm.throw_new("java/lang/StackOverflowError", "")
+        return at
+    }
+    for i in 0..args.len() { vm.set_u(at + i.to_u32() * 4, args[i]) }
+    let exit = vm.stub_exit
+    vm.frame(m, at, exit, fp)
+    vm.nested += 1
+    let tries: u32 = 0
+    while true {
+        let left: u32 = 0x1000000
+        let r = vm.drive(mut left)
+        if r == Stop.Exit || r == Stop.Ended { break }
+        vm.park = false
+        tries += 1
+        if tries > 64 {
+            vm.fault = "a callback did not finish"
+            break
+        }
+    }
+    vm.nested -= 1
+    vm.set_u(jasm.mem.R_PC, pc)
+    vm.set_u(jasm.mem.R_FP, fp)
+    at
+}
+/// Runs any static initialisers `c` still needs, right now.
+pub fn Vm.ensure_init(mut vm: Vm, c: u32) {
+    let chain: Vec<u32> = []
+    let k = c
+    while k != NONE {
+        if vm.classes[k.to_u64()].state == 0 { chain.push(k) }
+        k = vm.classes[k.to_u64()].sup
+    }
+    let i = chain.len()
+    while i > 0 {
+        i -= 1
+        let n = chain[i].to_u64()
+        vm.classes[n].state = 2
+        vm.const_fields(chain[i])
+        let init = vm.classes[n].clinit
+        if init != NONE { let _ = vm.call(init, []) }
+        if vm.pending != 0 { return }
+    }
+}
+/// `new C()` from a native. Answers 0 when it threw.
+pub fn Vm.construct(mut vm: Vm, c: u32) -> u32 {
+    vm.ensure_init(c)
+    if vm.pending != 0 { return 0 }
+    let sel = vm.sel_named("<init>", "()V")
+    let init = vm.find_method(c, sel)
+    let flags = vm.classes[c.to_u64()].flags
+    if flags & (ACC_INTERFACE | ACC_ABSTRACT) != 0 || init is .None {
+        vm.throw_new("java/lang/InstantiationException", "")
+        return 0
+    }
+    let o = vm.new_object(c)
+    if o == 0 { return 0 }
+    // Keep it reachable while its constructor runs.
+    vm.pins.push(o)
+    let _ = vm.call(init ?? 0, [o])
+    vm.pins.retain({ p => p != o })
+    if vm.pending != 0 { 0 } else { o }
+}
+/// Calls the method of `o` that `sel` selects.
+pub fn Vm.call_virtual(mut vm: Vm, o: u32, sel: u32, args: [u32]) -> u32 {
+    if vm.find_virtual(vm.class_of(o), sel) is .Some(m) { return vm.call(m, args) }
+    vm.say("no method for a callback on ${vm.class_name(vm.class_of(o))}")
+    let at = vm.above()
+    vm.set_l(at, 0)
+    at
+}
+
+priv fn Vm.missing_type(vm: Vm, what: str) -> str {
+    if what.starts_with("abstract") { "java/lang/AbstractMethodError" }
+    else if what.starts_with("class") { "java/lang/NoClassDefFoundError" }
+    else { "java/lang/IncompatibleClassChangeError" }
+}
+
+/// Runs the current thread until it blocks, ends or uses up `left`.
+pub fn Vm.drive(mut vm: Vm, mut left: u32) -> Stop {
+    while true {
+        if vm.pending != 0 {
+            let e = vm.pending
+            vm.pending = 0
+            vm.park = false
+            if !vm.unwind(e) {
+                return if vm.u(jasm.mem.R_PC) == vm.stub_exit { Stop.Exit } else { Stop.Ended }
+            }
+        }
+        if left == 0 { return Stop.Budget }
+        if vm.want_gc && vm.nested == 0 { vm.collect() }
+        let why = jasm.exec.run(mut vm.mem, mut left)
+        let a = vm.u(jasm.mem.R_A)
+        let b = vm.u(jasm.mem.R_B)
+        let pc = vm.u(jasm.mem.R_PC)
+        match why {
+            .Budget => return Stop.Budget
+            .Native => {
+                vm.native_at(a, vm.u(jasm.mem.R_FP))
+                if vm.pending == 0 && vm.park {
+                    vm.park = false
+                    if vm.nested == 0 { return Stop.Parked }
+                }
+            }
+            .Compile => {
+                vm.compile(vm.u(a + M_INDEX))
+                vm.set_u(jasm.mem.R_PC, pc - 8)
+            }
+            .Alloc => {
+                vm.set_u(jasm.mem.R_PC, pc - 8)
+                if vm.used > vm.limit && vm.nested == 0 { vm.collect() }
+                if b > 0x3000000 || !vm.next_chunk(b) {
+                    if vm.nested == 0 { vm.collect() }
+                    if b > 0x3000000 || !vm.next_chunk(b) {
+                        vm.set_u(jasm.mem.R_PC, pc)
+                        vm.pending = vm.host.oom
+                    }
+                }
+            }
+            .Lookup => vm.lookup_line(a, b, pc)
+            .Init => vm.init_class(a, pc)
+            .Throw => vm.pending = a
+            .NullPointer => vm.npe()
+            .Bounds => vm.throw_new("java/lang/ArrayIndexOutOfBoundsException", "${a.to_i32()}")
+            .NegativeSize => vm.throw_new("java/lang/NegativeArraySizeException", "")
+            .Arithmetic => vm.throw_new("java/lang/ArithmeticException", "/ by zero")
+            .Cast => {
+                if !vm.is_a(vm.class_of(a), vm.u(b)) {
+                    vm.throw_new("java/lang/ClassCastException", vm.class_name(vm.class_of(a)).to_owned())
+                }
+            }
+            .ArrayStore => {
+                if vm.is_a(vm.class_of(a), vm.u(b)) {
+                    let w = vm.l(pc - 8).to_u64()
+                    let fp = vm.u(jasm.mem.R_FP)
+                    let arr = vm.u(fp + ((w >> 32) & 0xFFFF).to_u32() * 4)
+                    let i = vm.u(fp + (w >> 48).to_u32() * 4)
+                    vm.set_u(arr + ARR + i * 4, a)
+                } else {
+                    vm.throw_new("java/lang/ArrayStoreException", "")
+                }
+            }
+            .Instance => {
+                let yes = b != 0 && vm.is_a(vm.class_of(vm.u(a)), vm.u(b))
+                vm.set_b(a, yes)
+            }
+            .Overflow => vm.throw_new("java/lang/StackOverflowError", "")
+            .Multi => {
+                let w = vm.l(pc - 8).to_u64()
+                let fp = vm.u(jasm.mem.R_FP)
+                let ptr = vm.u(fp + (w >> 48).to_u32() * 4)
+                let o = vm.multi(vm.u(ptr), a, b)
+                vm.set_u(a, o)
+            }
+            .Enter => {
+                vm.set_u(jasm.mem.R_PC, pc - 8)
+                if vm.nested > 0 {
+                    vm.set_u(a + 4, 0)
+                } else {
+                    let t = vm.cur.to_u64()
+                    vm.threads[t].state = Run.Blocked
+                    vm.threads[t].on = a
+                    return Stop.Parked
+                }
+            }
+            .Leave => {}
+            .Link => {
+                let what: str = if a.to_u64() < vm.syms.len() { vm.name(a).to_owned() } else { "bad code" }
+                vm.say("missing ${what}")
+                vm.throw_new(vm.missing_type(what), what)
+            }
+            .Exit => return Stop.Exit
+            .ThreadEnd => return Stop.Ended
+        }
+    }
+    Stop.Budget
+}
+
+priv fn Vm.multi(mut vm: Vm, c: u32, at: u32, dims: u32) -> u32 {
+    for i in 0..dims {
+        if vm.i(at + i * 4) < 0 {
+            vm.throw_new("java/lang/NegativeArraySizeException", "")
+            return 0
+        }
+    }
+    vm.multi_level(c, at, dims)
+}
+priv fn Vm.multi_level(mut vm: Vm, c: u32, at: u32, dims: u32) -> u32 {
+    let n = vm.u(at)
+    let o = vm.new_array(c, n)
+    if o == 0 || dims <= 1 { return o }
+    let e = vm.classes[c.to_u64()].elem
+    if e == NONE { return o }
+    for i in 0..n {
+        let inner = vm.multi_level(e, at + 4, dims - 1)
+        if inner == 0 { return 0 }
+        vm.set_u(o + ARR + i * 4, inner)
+    }
+    o
+}
+
+priv fn Vm.lookup_line(mut vm: Vm, k: u32, sel: u32, pc: u32) {
+    if vm.find_virtual(vm.u(k), sel) is .Some(m) {
+        let base = jasm.mem.STACK_BASE + jasm.mem.STACK_COUNT * jasm.mem.STACK_SIZE - jasm.exec.LINES * 16
+        let h = ((k >> 3) ^ sel.wrapping_mul(31)) & (jasm.exec.LINES - 1)
+        let line = base + h * 16
+        vm.set_u(line, k)
+        vm.set_u(line + 4, sel)
+        vm.set_u(line + 8, vm.methods[m.to_u64()].ptr)
+        vm.set_u(jasm.mem.R_PC, pc - 8)
+    } else {
+        let (n, d) = vm.sels[sel.to_u64()]
+        let what = "${vm.class_name(vm.u(k))}.${vm.name(n)}${vm.name(d)}"
+        vm.say("missing method ${what}")
+        vm.throw_new("java/lang/AbstractMethodError", what)
+    }
+}
+
+/// Runs the static initialisers `c` still needs, superclass first, one per visit.
+priv fn Vm.init_class(mut vm: Vm, c: u32, pc: u32) {
+    let k = c
+    let next = NONE
+    while k != NONE {
+        if vm.classes[k.to_u64()].state == 0 { next = k }
+        k = vm.classes[k.to_u64()].sup
+    }
+    if next == NONE {
+        if vm.classes[c.to_u64()].state == 2 { vm.put_code(pc - 8, jasm.op.ins(jasm.op.NOP, 0, 0, 0)) }
+        return
+    }
+    let n = next.to_u64()
+    vm.classes[n].state = 1
+    vm.const_fields(next)
+    let init = vm.classes[n].clinit
+    // Come back here afterwards for the rest of the chain.
+    vm.set_u(jasm.mem.R_PC, pc - 8)
+    if init != NONE {
+        let up = vm.u(jasm.mem.R_FP)
+        let at = up + 256
+        if vm.method_at(pc - 8) is .Some(m) { at = up + vm.u(vm.methods[m.to_u64()].ptr + M_FRAME) }
+        vm.frame(init, at, pc - 8, up)
+    }
+    vm.classes[n].state = 2
+}
+
+/// Applies `ConstantValue` attributes.
+pub fn Vm.const_fields(mut vm: Vm, c: u32) {
+    let k = c.to_u64()
+    for i in 0..vm.classes[k].fields.len() {
+        let konst = vm.classes[k].fields[i].konst
+        if konst == 0 || vm.classes[k].pool.len() == 0 { continue }
+        let off = vm.classes[k].fields[i].off
+        let v = vm.classes[k].pool[konst.to_u64()]
+        match v.tag {
+            5 | 6 => vm.set_l(off, (v.a.to_u64() | (v.b.to_u64() << 32)).to_i64())
+            8 => {
+                let u = vm.classes[k].pool[v.a.to_u64()]
+                let bytes = vm.classes[k].data.view_of()[u.a.to_u64()..(u.a + u.b).to_u64()].to_vec()
+                let s = vm.string_const(bytes)
+                vm.set_u(off, s)
+            }
+            _ => vm.set_u(off, v.a)
+        }
+    }
+}
+
+// Threads.
+
+/// Starts a thread at `m`. Its first argument, if any, is `obj` when `obj` is not null.
+pub fn Vm.spawn(mut vm: Vm, obj: u32, m: u32, args: [u32]) -> Option<u32> {
+    let stack: u32 = 0
+    let slot: u64 = vm.threads.len()
+    for i in 0..vm.threads.len() {
+        if vm.threads[i].state == Run.Dead {
+            slot = i
+            break
+        }
+    }
+    if (try vm.stacks.pop()).ok() is .Some(s) { stack = s } else { return .None }
+    vm.serial += 1
+    let t = Thread { obj, state: Run.Ready, pc: 0, fp: stack, stack, wake: 0, on: 0, depth: 0, interrupted: false, serial: vm.serial }
+    if slot == vm.threads.len() { vm.threads.push(move t) } else { vm.threads[slot] = move t }
+    vm.enter_thread(slot, m, args)
+    .Some(slot.to_u32())
+}
+/// Points an idle thread at a new call.
+pub fn Vm.enter_thread(mut vm: Vm, slot: u64, m: u32, args: [u32]) {
+    let pc = vm.u(jasm.mem.R_PC)
+    let fp = vm.u(jasm.mem.R_FP)
+    let at = vm.threads[slot].stack
+    for i in 0..args.len() { vm.set_u(at + i.to_u32() * 4, args[i]) }
+    let end = vm.stub_end
+    vm.frame(m, at, end, at)
+    vm.threads[slot].pc = vm.u(jasm.mem.R_PC)
+    vm.threads[slot].fp = vm.u(jasm.mem.R_FP)
+    vm.threads[slot].state = Run.Ready
+    vm.set_u(jasm.mem.R_PC, pc)
+    vm.set_u(jasm.mem.R_FP, fp)
+}
+
+/// Whether thread `i` can run now; wakes it when its wait is over.
+priv fn Vm.ready(mut vm: Vm, i: u64) -> bool {
+    match vm.threads[i].state {
+        .Ready => true
+        .Sleeping => {
+            if vm.threads[i].wake > vm.clock { return false }
+            vm.threads[i].state = Run.Ready
+            true
+        }
+        .Blocked => {
+            let l = vm.u(vm.threads[i].on + 4)
+            if l != 0 && l & 0xFF != i.to_u32() + 1 { return false }
+            // A thread coming out of `wait` takes its monitor back at the depth it had.
+            if vm.threads[i].depth > 0 {
+                vm.set_u(vm.threads[i].on + 4, (i.to_u32() + 1) | (vm.threads[i].depth << 8))
+                vm.threads[i].depth = 0
+            }
+            vm.threads[i].on = 0
+            vm.threads[i].state = Run.Ready
+            true
+        }
+        .Waiting => {
+            if vm.threads[i].wake == 0 || vm.threads[i].wake > vm.clock { return false }
+            vm.threads[i].state = Run.Blocked
+            vm.ready(i)
+        }
+        .Parked | .Dead => false
+    }
+}
+
+priv fn Vm.finish_thread(mut vm: Vm, i: u64) {
+    if vm.pending != 0 {
+        let e = vm.pending
+        vm.pending = 0
+        vm.say("uncaught ${vm.describe(e)}${vm.text(vm.u(e + HDR + 4))}")
+    }
+    let o = vm.threads[i].obj
+    if vm.host.is_ui(i.to_u32()) {
+        vm.threads[i].state = Run.Parked
+        return
+    }
+    vm.threads[i].state = Run.Dead
+    vm.stacks.push(vm.threads[i].stack)
+    if o != 0 { vm.wake_all(o) }
+}
+/// Moves every waiter on `o` to its monitor queue.
+pub fn Vm.wake_all(mut vm: Vm, o: u32) {
+    for i in 0..vm.threads.len() {
+        if vm.threads[i].state == Run.Waiting && vm.threads[i].on == o { vm.threads[i].state = Run.Blocked }
+    }
+}
+
+/// Runs guest threads for about `budget` calls and loops. Answers the milliseconds until
+/// something is due: 0 when work is left, a large number when only the host can wake it.
+pub fn Vm.advance(mut vm: Vm, now: i64, budget: u32) -> i32 {
+    let left = budget
+    if now > vm.clock { vm.clock = now }
+    let clock = vm.clock
+    vm.audio.run(clock)
+    jasm.nat.hear_ends(mut vm)
+    let idle: u64 = 0
+    while left > 0 {
+        vm.pump()
+        let n = vm.threads.len()
+        if n == 0 { return 1000 }
+        let i = (vm.cur.to_u64() + 1) % n
+        vm.cur = i.to_u32()
+        if !vm.ready(i) {
+            idle += 1
+            if idle > n { break }
+            continue
+        }
+        idle = 0
+        vm.set_u(jasm.mem.R_PC, vm.threads[i].pc)
+        vm.set_u(jasm.mem.R_FP, vm.threads[i].fp)
+        vm.set_u(jasm.mem.R_TID, i.to_u32() + 1)
+        vm.set_u(jasm.mem.R_LIMIT, vm.threads[i].stack + jasm.mem.STACK_SIZE - 8192)
+        if vm.threads[i].interrupted {
+            vm.threads[i].interrupted = false
+            vm.throw_new("java/lang/InterruptedException", "")
+        }
+        let slice = std.num.min(left, QUANTUM)
+        let rest = slice
+        let why = vm.drive(mut rest)
+        // Leaving the loop costs something too, so a thread that only yields still ends the slice.
+        let spent = slice - rest + 20
+        left = if spent >= left { 0 } else { left - spent }
+        vm.threads[i].pc = vm.u(jasm.mem.R_PC)
+        vm.threads[i].fp = vm.u(jasm.mem.R_FP)
+        if why == Stop.Ended { vm.finish_thread(i) }
+        if vm.host.yielded {
+            vm.host.yielded = false
+            break
+        }
+    }
+    if left == 0 { return 0 }
+    vm.due()
+}
+
+/// Milliseconds until the next sleeper wakes.
+priv fn Vm.due(vm: Vm) -> i32 {
+    let best: i64 = 1000
+    for i in 0..vm.threads.len() {
+        match vm.threads[i].state {
+            .Ready => return 0
+            .Sleeping => best = std.num.min(best, vm.threads[i].wake - vm.clock)
+            .Waiting => if vm.threads[i].wake > 0 { best = std.num.min(best, vm.threads[i].wake - vm.clock) }
+            _ => {}
+        }
+    }
+    for j in vm.host.jobs { best = std.num.min(best, j.at - vm.clock) }
+    std.num.clamp(best, 0, 1000).to_i32()
+}

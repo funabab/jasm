@@ -1,0 +1,241 @@
+/// Allocation and collection.
+///
+/// The heap is a list of free runs. Objects are carved off the current run by moving a pointer,
+/// which the interpreter does by itself; this code only hands out runs and collects. Objects
+/// never move, so stacks can be scanned conservatively and natives may hold plain addresses.
+/// Collection happens only between instructions, never while a native is allocating.
+namespace jasm
+
+/// First word of a gap in the heap; the second is its size.
+priv const GAP: u32 = 1
+priv const CHUNK: u32 = 0x40000
+/// Class flag: the object's first field indexes host-side data to release with it.
+pub const ACC_PEER: u32 = 0x40000000
+
+pub fn Vm.heap_reset(mut vm: Vm) {
+    let words = ((jasm.mem.HEAP_END - jasm.mem.HEAP_BASE) / 256).to_u64() + 1
+    vm.bits = std.Vec.filled(words, 0)
+    vm.marks = std.Vec.filled(words, 0)
+    vm.runs = [(jasm.mem.HEAP_BASE, jasm.mem.HEAP_END - 16 - jasm.mem.HEAP_BASE)]
+    vm.next_run = 0
+    vm.set_u(jasm.mem.R_CUR, jasm.mem.HEAP_BASE)
+    vm.set_u(jasm.mem.R_END, jasm.mem.HEAP_BASE)
+    vm.gap(jasm.mem.HEAP_BASE, jasm.mem.HEAP_END - 16 - jasm.mem.HEAP_BASE)
+}
+
+priv fn Vm.gap(mut vm: Vm, at: u32, size: u32) {
+    if size >= 8 {
+        vm.set_u(at, GAP)
+        vm.set_u(at + 4, size)
+    }
+}
+
+priv fn wipe(mut m: [u8], from: u64, to: u64) {
+    let i = from
+    while i + 8 <= to {
+        std.bytes.store_u64_le_slice(mut m, i, 0)
+        i += 8
+    }
+}
+
+pub fn Vm.zero(mut vm: Vm, at: u32, size: u32) {
+    wipe(mut vm.mem, at.to_u64(), (at + size).to_u64())
+}
+
+/// Opens a run with room for `size` bytes. False when none is left.
+pub fn Vm.next_chunk(mut vm: Vm, size: u32) -> bool {
+    let cur = vm.u(jasm.mem.R_CUR)
+    let end = vm.u(jasm.mem.R_END)
+    vm.gap(cur, end - cur)
+    let i = vm.next_run
+    while i < vm.runs.len() {
+        let (at, room) = vm.runs[i]
+        if room >= size {
+            let take = std.num.max(size, std.num.min(room, CHUNK))
+            if take == room {
+                if i == vm.next_run { vm.next_run += 1 } else { vm.runs[i] = (at, 0) }
+            } else {
+                vm.runs[i] = (at + take, room - take)
+                vm.gap(at + take, room - take)
+            }
+            vm.zero(at, take)
+            vm.set_u(jasm.mem.R_CUR, at)
+            vm.set_u(jasm.mem.R_END, at + take)
+            vm.used += take
+            if vm.used > vm.limit { vm.want_gc = true }
+            return true
+        }
+        // Small leftovers at the front are not worth searching again.
+        if i == vm.next_run && room < 64 { vm.next_run += 1 }
+        i += 1
+    }
+    false
+}
+
+/// Zeroed storage for an object whose class record is `ptr`. Natives use this; it never
+/// collects, so addresses they already hold stay valid. Answers 0 when memory is gone.
+pub fn Vm.alloc(mut vm: Vm, ptr: u32, size: u32) -> u32 {
+    let n = (size + 7) & 0xFFFFFFF8
+    if vm.u(jasm.mem.R_CUR) + n > vm.u(jasm.mem.R_END) {
+        if n > 0x3000000 || !vm.next_chunk(n) {
+            vm.want_gc = true
+            if vm.pending == 0 { vm.pending = vm.oom() }
+            return 0
+        }
+    }
+    let at = vm.u(jasm.mem.R_CUR)
+    vm.set_u(jasm.mem.R_CUR, at + n)
+    vm.set_u(at, ptr)
+    at
+}
+priv fn Vm.oom(mut vm: Vm) -> u32 { vm.host.oom }
+
+pub fn Vm.new_object(mut vm: Vm, c: u32) -> u32 {
+    let ptr = vm.classes[c.to_u64()].ptr
+    vm.alloc(ptr, vm.u(ptr + C_SIZE))
+}
+pub fn Vm.new_named(mut vm: Vm, name: str) -> u32 {
+    let c = vm.class_named(name)
+    if c is .Some(k) { vm.new_object(k) } else { 0 }
+}
+/// A new array of class `c` with `n` elements.
+pub fn Vm.new_array(mut vm: Vm, c: u32, n: u32) -> u32 {
+    let ptr = vm.classes[c.to_u64()].ptr
+    if n > 0x1000000 {
+        vm.throw_new("java/lang/OutOfMemoryError", "")
+        return 0
+    }
+    let o = vm.alloc(ptr, ARR + (n << kind_shift(vm.classes[c.to_u64()].kind)))
+    if o != 0 { vm.set_u(o + 8, n) }
+    o
+}
+pub fn Vm.new_bytes(mut vm: Vm, d: [u8]) -> u32 {
+    let c = vm.known.bytes
+    let o = vm.new_array(c, d.len().to_u32())
+    if o != 0 { vm.mem.copy_from_slice((o + ARR).to_u64(), d, 0, d.len()) }
+    o
+}
+
+priv fn Vm.size_of(vm: Vm, o: u32) -> u32 {
+    let ptr = vm.u(o)
+    let c: view Class = vm.classes[vm.u(ptr).to_u64()]
+    if c.kind != 0 || c.elem != NONE {
+        (ARR + (vm.len(o) << kind_shift(c.kind)) + 7) & 0xFFFFFFF8
+    } else {
+        vm.u(ptr + C_SIZE)
+    }
+}
+
+@inline
+priv fn Vm.reach(mut vm: Vm, mut work: Vec<u32>, o: u32) {
+    if o < jasm.mem.HEAP_BASE || o >= jasm.mem.HEAP_END || o & 7 != 0 { return }
+    let i = (o - jasm.mem.HEAP_BASE) >> 3
+    let w = (i >> 5).to_u64()
+    let b: u32 = 1 << (i & 31)
+    if vm.bits[w] & b != 0 && vm.marks[w] & b == 0 {
+        vm.marks[w] |= b
+        work.push(o)
+    }
+}
+
+pub fn Vm.collect(mut vm: Vm) {
+    vm.want_gc = false
+    vm.collections += 1
+    let cur = vm.u(jasm.mem.R_CUR)
+    vm.gap(cur, vm.u(jasm.mem.R_END) - cur)
+    vm.set_u(jasm.mem.R_CUR, jasm.mem.HEAP_BASE)
+    vm.set_u(jasm.mem.R_END, jasm.mem.HEAP_BASE)
+    for i in 0..vm.bits.len() {
+        vm.bits[i] = 0
+        vm.marks[i] = 0
+    }
+    let stop = jasm.mem.HEAP_END - 16
+    let at = jasm.mem.HEAP_BASE
+    while at < stop {
+        if vm.u(at) == GAP {
+            at += vm.u(at + 4)
+        } else {
+            let i = (at - jasm.mem.HEAP_BASE) >> 3
+            vm.bits[(i >> 5).to_u64()] |= 1 << (i & 31)
+            at += vm.size_of(at)
+        }
+    }
+    let work: Vec<u32> = []
+    for a in vm.statics.clone() {
+        let o = vm.u(a)
+        vm.reach(mut work, o)
+    }
+    for o in vm.roots.clone() { vm.reach(mut work, o) }
+    for o in vm.pins.clone() { vm.reach(mut work, o) }
+    for o in vm.interned.values() { vm.reach(mut work, o) }
+    for o in vm.host_roots() { vm.reach(mut work, o) }
+    for i in 0..vm.threads.len() {
+        if vm.threads[i].state == Run.Dead { continue }
+        vm.reach(mut work, vm.threads[i].obj)
+        vm.reach(mut work, vm.threads[i].on)
+        let here = i == vm.cur.to_u64()
+        let fp = if here { vm.u(jasm.mem.R_FP) } else { vm.threads[i].fp }
+        let pc = if here { vm.u(jasm.mem.R_PC) } else { vm.threads[i].pc }
+        let top = fp + 256
+        if vm.method_at(pc) is .Some(m) { top = fp + vm.u(vm.methods[m.to_u64()].ptr + M_FRAME) + 64 }
+        let a = vm.threads[i].stack
+        while a < top {
+            let o = vm.u(a)
+            vm.reach(mut work, o)
+            a += 4
+        }
+    }
+    while work.len() > 0 {
+        let o = work[work.len() - 1]
+        work.truncate(work.len() - 1)
+        let c = vm.class_of(o).to_u64()
+        if vm.classes[c].elem != NONE {
+            for i in 0..vm.len(o) {
+                let e = vm.u(o + ARR + i * 4)
+                vm.reach(mut work, e)
+            }
+        } else if vm.classes[c].kind == 0 {
+            for r in 0..vm.classes[c].refs.len() {
+                let e = vm.u(o + vm.classes[c].refs[r])
+                vm.reach(mut work, e)
+            }
+        }
+    }
+    // Sweep: merge everything unmarked into runs.
+    vm.runs.clear()
+    vm.next_run = 0
+    vm.live = 0
+    let from: u32 = 0
+    let dead: Vec<(u32, u32)> = []
+    at = jasm.mem.HEAP_BASE
+    while at < stop {
+        let size: u32 = 0
+        let keep = false
+        if vm.u(at) == GAP {
+            size = vm.u(at + 4)
+        } else {
+            size = vm.size_of(at)
+            let i = (at - jasm.mem.HEAP_BASE) >> 3
+            keep = vm.marks[(i >> 5).to_u64()] & (1 << (i & 31)) != 0
+            if !keep && vm.u(vm.u(at) + C_FLAGS) & ACC_PEER != 0 { dead.push((vm.class_of(at), vm.u(at + 8))) }
+        }
+        if keep {
+            if from != 0 {
+                vm.runs.push((from, at - from))
+                vm.gap(from, at - from)
+                from = 0
+            }
+            vm.live += size
+        } else if from == 0 {
+            from = at
+        }
+        at += size
+    }
+    if from != 0 {
+        vm.runs.push((from, stop - from))
+        vm.gap(from, stop - from)
+    }
+    vm.used = 0
+    vm.limit = std.num.max(0x400000, std.num.min(vm.live, 0xC00000))
+    for (c, p) in dead { vm.release_peer(c, p) }
+}

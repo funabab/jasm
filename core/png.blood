@@ -1,0 +1,144 @@
+/// A forgiving PNG decoder. Games patch palettes in place and leave checksums stale, or cut files
+/// short, and phones never minded; neither does this. Pixels come out as ARGB words.
+namespace jasm.png
+
+pub struct Picture { w: i32, h: i32, px: Vec<u32>, opaque: bool }
+
+priv fn be(d: [u8], i: u64) -> u32 { if i + 4 <= d.len() { std.bytes.load_u32_be(d, i) } else { 0 } }
+
+pub fn is_png(d: [u8]) -> bool { d.len() > 24 && be(d, 0) == 0x89504E47 }
+
+pub fn decode(d: [u8]) -> Option<Picture> {
+    if !is_png(d) { return .None }
+    let at: u64 = 8
+    let w: u32 = 0
+    let h: u32 = 0
+    let depth: u32 = 8
+    let kind: u32 = 0
+    let laced = false
+    let pal: Vec<u32> = std.Vec.filled(256, 0xFF000000)
+    let key: Option<(u32, u32, u32)> = .None
+    let z = std.bytes.Bytes.new()
+    let trns: Vec<u8> = []
+    while at + 8 <= d.len() {
+        let n = be(d, at).to_u64()
+        let tag = be(d, at + 4)
+        let from = at + 8
+        let end = std.num.min(from + n, d.len())
+        match tag {
+            0x49484452 => {
+                w = be(d, from)
+                h = be(d, from + 4)
+                depth = d[from + 8].to_u32()
+                kind = d[from + 9].to_u32()
+                laced = from + 12 < d.len() && d[from + 12] == 1
+            }
+            0x504C5445 => {
+                for i in 0..std.num.min((end - from) / 3, 256) {
+                    let p = from + i * 3
+                    pal[i] = 0xFF000000 | (d[p].to_u32() << 16) | (d[p + 1].to_u32() << 8) | d[p + 2].to_u32()
+                }
+            }
+            0x74524E53 => trns = d[from..end].to_vec()
+            0x49444154 => z.push_bytes(d[from..end])
+            0x49454E44 => break
+            _ => {}
+        }
+        at = end + 4
+    }
+    if w == 0 || h == 0 || w > 8192 || h > 8192 { return .None }
+    let ch: u32 = match kind { 2 => 3, 4 => 2, 6 => 4, _ => 1 }
+    let bits = ch * depth
+    let limit = (w.to_u64() * bits.to_u64() / 8 + 8) * (h.to_u64() + 8) * 2 + 1024
+    let raw = inflate(z.view_of(), limit)
+    if kind == 3 {
+        for i in 0..std.num.min(trns.len(), 256) { pal[i] = (pal[i] & 0xFFFFFF) | (trns[i].to_u32() << 24) }
+    } else if kind == 0 && trns.len() >= 2 {
+        let v = (trns[0].to_u32() << 8) | trns[1].to_u32()
+        key = .Some((v, v, v))
+    } else if kind == 2 && trns.len() >= 6 {
+        key = .Some(((trns[0].to_u32() << 8) | trns[1].to_u32(), (trns[2].to_u32() << 8) | trns[3].to_u32(), (trns[4].to_u32() << 8) | trns[5].to_u32()))
+    }
+    let out: Vec<u32> = std.Vec.filled(w.to_u64() * h.to_u64(), 0)
+    let pos: u64 = 0
+    let passes: Vec<(u32, u32, u32, u32)> = [(0, 0, 1, 1)]
+    if laced { passes = [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)] }
+    let bpp = std.num.max(bits / 8, 1).to_u64()
+    for (x0, y0, dx, dy) in passes {
+        if x0 >= w || y0 >= h { continue }
+        let pw = (w - x0 + dx - 1) / dx
+        let ph = (h - y0 + dy - 1) / dy
+        let stride = ((pw * bits + 7) / 8).to_u64()
+        let prev: Vec<u8> = std.Vec.zeroed_u8(stride)
+        for y in 0..ph {
+            if pos + 1 + stride > raw.len() { break }
+            let line = raw.view_of()[pos + 1..pos + 1 + stride].to_vec()
+            unfilter(mut line, prev, raw[pos], bpp)
+            pos += 1 + stride
+            for x in 0..pw {
+                let c = sample(line, x, kind, depth, ch, pal, key)
+                out[((y0 + y * dy) * w + x0 + x * dx).to_u64()] = c
+            }
+            prev = move line
+        }
+    }
+    let opaque = true
+    for p in out { if p >> 24 != 255 { opaque = false } }
+    .Some(Picture { w: w.to_i32(), h: h.to_i32(), px: move out, opaque })
+}
+
+/// Zlib data, whatever its checksum says.
+pub fn inflate(z: [u8], limit: u64) -> Vec<u8> {
+    if z.len() < 3 { return [] }
+    let full = try std.compress.deflate.inflate_raw(z[2..], limit)
+    if full.ok() is .Some(v) { return v }
+    let again = try std.compress.deflate.inflate_raw(z, limit)
+    again.ok() ?? []
+}
+
+priv fn unfilter(mut line: Vec<u8>, prev: [u8], kind: u8, bpp: u64) {
+    let n = std.num.min(line.len(), prev.len())
+    match kind {
+        1 => for i in bpp..n { line[i] = line[i].wrapping_add(line[i - bpp]) }
+        2 => for i in 0..n { line[i] = line[i].wrapping_add(prev[i]) }
+        3 => for i in 0..n {
+            let a = if i >= bpp { line[i - bpp].to_u32() } else { 0 }
+            line[i] = line[i].wrapping_add(((a + prev[i].to_u32()) / 2).to_u8())
+        }
+        4 => for i in 0..n {
+            let a = if i >= bpp { line[i - bpp].to_i32() } else { 0 }
+            let b = prev[i].to_i32()
+            let c = if i >= bpp { prev[i - bpp].to_i32() } else { 0 }
+            let p = a + b - c
+            let pa = (p - a).abs()
+            let pb = (p - b).abs()
+            let pc = (p - c).abs()
+            let q = if pa <= pb && pa <= pc { a } else if pb <= pc { b } else { c }
+            line[i] = line[i].wrapping_add(q.to_u8())
+        }
+        _ => {}
+    }
+}
+
+/// One channel, `i` counted in samples, at the file's own depth.
+@inline
+priv fn chan(line: [u8], i: u32, depth: u32) -> u32 {
+    if depth == 8 { return line[i.to_u64()].to_u32() }
+    if depth == 16 { return (line[i.to_u64() * 2].to_u32() << 8) | line[i.to_u64() * 2 + 1].to_u32() }
+    let bit = i * depth
+    (line[(bit / 8).to_u64()].to_u32() >> (8 - depth - bit % 8)) & ((1 << depth) - 1)
+}
+priv fn to8(v: u32, depth: u32) -> u32 {
+    match depth { 8 => v, 16 => v >> 8, _ => v * 255 / ((1 << depth) - 1) }
+}
+priv fn sample(line: [u8], x: u32, kind: u32, depth: u32, ch: u32, pal: [u32], key: Option<(u32, u32, u32)>) -> u32 {
+    if kind == 3 { return pal[chan(line, x, depth).to_u64()] }
+    let i = x * ch
+    let r = chan(line, i, depth)
+    let g = if ch >= 3 { chan(line, i + 1, depth) } else { r }
+    let b = if ch >= 3 { chan(line, i + 2, depth) } else { r }
+    let a: u32 = 255
+    if ch == 4 || ch == 2 { a = to8(chan(line, i + ch - 1, depth), depth) }
+    if key is .Some(k) && k.0 == r && k.1 == g && k.2 == b { a = 0 }
+    (a << 24) | (to8(r, depth) << 16) | (to8(g, depth) << 8) | to8(b, depth)
+}

@@ -1,0 +1,561 @@
+/// The interpreter loop. It touches only guest memory; anything that needs the rest of the
+/// machine (loading, natives, exceptions, a full heap) leaves the loop with a reason, and
+/// `Vm.run_slice` deals with it and comes back.
+namespace jasm.exec
+
+@derive(Copy, Eq)
+pub enum Why {
+    Budget
+    /// R_A holds the method record that has no code yet.
+    Compile
+    /// R_A holds the native's id.
+    Native
+    /// R_A holds the class record, R_B the length or 0; the instruction runs again.
+    Alloc
+    /// R_A holds the receiver's class record, R_B the selector.
+    Lookup
+    Init
+    /// R_A holds the exception.
+    Throw
+    NullPointer
+    /// R_A holds the index.
+    Bounds
+    NegativeSize
+    Arithmetic
+    /// R_A holds the object, R_B the target class record.
+    Cast
+    ArrayStore
+    Overflow
+    Link
+    Multi
+    /// R_A holds the monitor.
+    Enter
+    Leave
+    Instance
+    Exit
+    ThreadEnd
+}
+
+/// Interface-call cache: selector and class record pick a line of (class, selector, method).
+pub const ICACHE: u32 = 0x40
+pub const LINES: u32 = 256
+
+@inline(always)
+priv fn is_sub(m: [u8], c: u32, target: u32) -> bool {
+    let d = jasm.mem.ru32(m, target + jasm.C_DEPTH)
+    d < jasm.CHAIN_LEN && jasm.mem.ru32(m, c + jasm.C_CHAIN + d * 4) == target
+}
+
+@inline(always)
+priv fn fcmp(x: f32, y: f32, nan: i32) -> i32 { if x < y { -1 } else if x == y { 0 } else if x > y { 1 } else { nan } }
+@inline(always)
+priv fn dcmp(x: f64, y: f64, nan: i32) -> i32 { if x < y { -1 } else if x == y { 0 } else if x > y { 1 } else { nan } }
+
+@overflow(wrap)
+pub fn run(mut m: [u8], mut budget: u32) -> Why {
+    if m.len() != jasm.mem.SIZE { return .Link }
+    let pc = jasm.mem.ru32(m, jasm.mem.R_PC)
+    let fp = jasm.mem.ru32(m, jasm.mem.R_FP)
+    let limit = jasm.mem.ru32(m, jasm.mem.R_LIMIT)
+    let left = budget
+    let ra: u32 = 0
+    let rb: u32 = 0
+    let icache = jasm.mem.STACK_BASE + jasm.mem.STACK_COUNT * jasm.mem.STACK_SIZE - LINES * 16
+    let why = loop {
+        let w = std.bytes.load_u64_le(m, (pc & 0x3FFFFF8).to_u64())
+        pc += 8
+        let a = fp + ((w.to_u32() >> 16) << 2)
+        let im = (w >> 32).to_u32()
+        let b = fp + ((im & 0xFFFF) << 2)
+        let c = fp + ((im >> 16) << 2)
+        match w.to_u32() & 0xFFFF {
+            jasm.op.NOP => {}
+            jasm.op.MOV => jasm.mem.w32(mut m, a, jasm.mem.r32(m, b))
+            jasm.op.MOV2 => jasm.mem.w64(mut m, a, jasm.mem.r64(m, b))
+            jasm.op.CONST => jasm.mem.wu32(mut m, a, im)
+            jasm.op.ADD => jasm.mem.w32(mut m, a, jasm.mem.r32(m, b) + jasm.mem.r32(m, c))
+            jasm.op.SUB => jasm.mem.w32(mut m, a, jasm.mem.r32(m, b) - jasm.mem.r32(m, c))
+            jasm.op.MUL => jasm.mem.w32(mut m, a, jasm.mem.r32(m, b) * jasm.mem.r32(m, c))
+            jasm.op.AND => jasm.mem.w32(mut m, a, jasm.mem.r32(m, b) & jasm.mem.r32(m, c))
+            jasm.op.OR => jasm.mem.w32(mut m, a, jasm.mem.r32(m, b) | jasm.mem.r32(m, c))
+            jasm.op.XOR => jasm.mem.w32(mut m, a, jasm.mem.r32(m, b) ^ jasm.mem.r32(m, c))
+            jasm.op.SHL => jasm.mem.w32(mut m, a, jasm.mem.r32(m, b) << (jasm.mem.r32(m, c) & 31))
+            jasm.op.SHR => jasm.mem.w32(mut m, a, jasm.mem.r32(m, b) >> (jasm.mem.r32(m, c) & 31))
+            jasm.op.USHR => jasm.mem.wu32(mut m, a, jasm.mem.ru32(m, b) >> (jasm.mem.ru32(m, c) & 31))
+            jasm.op.ADDI => jasm.mem.w32(mut m, a, jasm.mem.r32(m, b) + (im.to_i32() >> 16))
+            jasm.op.MULI => jasm.mem.w32(mut m, a, jasm.mem.r32(m, b) * (im.to_i32() >> 16))
+            jasm.op.ANDI => jasm.mem.w32(mut m, a, jasm.mem.r32(m, b) & (im.to_i32() >> 16))
+            jasm.op.SHLI => jasm.mem.w32(mut m, a, jasm.mem.r32(m, b) << ((im.to_i32() >> 16) & 31))
+            jasm.op.SHRI => jasm.mem.w32(mut m, a, jasm.mem.r32(m, b) >> ((im.to_i32() >> 16) & 31))
+            jasm.op.USHRI => jasm.mem.wu32(mut m, a, jasm.mem.ru32(m, b) >> ((im >> 16) & 31))
+            jasm.op.NEG => jasm.mem.w32(mut m, a, 0 - jasm.mem.r32(m, b))
+            jasm.op.DIV => {
+                let y = jasm.mem.r32(m, c)
+                let x = jasm.mem.r32(m, b)
+                if y == 0 { break Why.Arithmetic }
+                jasm.mem.w32(mut m, a, if y == -1 { 0 - x } else { x / y })
+            }
+            jasm.op.LDIV => {
+                let y = jasm.mem.r64(m, c)
+                let x = jasm.mem.r64(m, b)
+                if y == 0 { break Why.Arithmetic }
+                jasm.mem.w64(mut m, a, if y == -1 { 0 - x } else { x / y })
+            }
+            jasm.op.REM => {
+                let y = jasm.mem.r32(m, c)
+                let x = jasm.mem.r32(m, b)
+                if y == 0 { break Why.Arithmetic }
+                jasm.mem.w32(mut m, a, if y == -1 { 0 } else { x % y })
+            }
+            jasm.op.LREM => {
+                let y = jasm.mem.r64(m, c)
+                let x = jasm.mem.r64(m, b)
+                if y == 0 { break Why.Arithmetic }
+                jasm.mem.w64(mut m, a, if y == -1 { 0 } else { x % y })
+            }
+            jasm.op.LADD => jasm.mem.w64(mut m, a, jasm.mem.r64(m, b) + jasm.mem.r64(m, c))
+            jasm.op.LSUB => jasm.mem.w64(mut m, a, jasm.mem.r64(m, b) - jasm.mem.r64(m, c))
+            jasm.op.LMUL => jasm.mem.w64(mut m, a, jasm.mem.r64(m, b) * jasm.mem.r64(m, c))
+            jasm.op.LAND => jasm.mem.w64(mut m, a, jasm.mem.r64(m, b) & jasm.mem.r64(m, c))
+            jasm.op.LOR => jasm.mem.w64(mut m, a, jasm.mem.r64(m, b) | jasm.mem.r64(m, c))
+            jasm.op.LXOR => jasm.mem.w64(mut m, a, jasm.mem.r64(m, b) ^ jasm.mem.r64(m, c))
+            jasm.op.LSHL => jasm.mem.w64(mut m, a, jasm.mem.r64(m, b) << (jasm.mem.r32(m, c) & 63).to_i64())
+            jasm.op.LSHR => jasm.mem.w64(mut m, a, jasm.mem.r64(m, b) >> (jasm.mem.r32(m, c) & 63).to_i64())
+            jasm.op.LUSHR => jasm.mem.w64(mut m, a, (jasm.mem.r64(m, b).to_u64() >> (jasm.mem.ru32(m, c) & 63)).to_i64())
+            jasm.op.LNEG => jasm.mem.w64(mut m, a, 0 - jasm.mem.r64(m, b))
+            jasm.op.FADD => jasm.mem.wf32(mut m, a, jasm.mem.rf32(m, b) + jasm.mem.rf32(m, c))
+            jasm.op.DADD => jasm.mem.wf64(mut m, a, jasm.mem.rf64(m, b) + jasm.mem.rf64(m, c))
+            jasm.op.FSUB => jasm.mem.wf32(mut m, a, jasm.mem.rf32(m, b) - jasm.mem.rf32(m, c))
+            jasm.op.DSUB => jasm.mem.wf64(mut m, a, jasm.mem.rf64(m, b) - jasm.mem.rf64(m, c))
+            jasm.op.FMUL => jasm.mem.wf32(mut m, a, jasm.mem.rf32(m, b) * jasm.mem.rf32(m, c))
+            jasm.op.DMUL => jasm.mem.wf64(mut m, a, jasm.mem.rf64(m, b) * jasm.mem.rf64(m, c))
+            jasm.op.FDIV => jasm.mem.wf32(mut m, a, jasm.mem.rf32(m, b) / jasm.mem.rf32(m, c))
+            jasm.op.DDIV => jasm.mem.wf64(mut m, a, jasm.mem.rf64(m, b) / jasm.mem.rf64(m, c))
+            jasm.op.FREM => jasm.mem.wf32(mut m, a, jasm.num.rem(jasm.mem.rf32(m, b).to_f64(), jasm.mem.rf32(m, c).to_f64()).to_f32())
+            jasm.op.DREM => jasm.mem.wf64(mut m, a, jasm.num.rem(jasm.mem.rf64(m, b), jasm.mem.rf64(m, c)))
+            jasm.op.FNEG => jasm.mem.wu32(mut m, a, jasm.mem.ru32(m, b) ^ 0x80000000)
+            jasm.op.DNEG => jasm.mem.wf64(mut m, a, - jasm.mem.rf64(m, b))
+            jasm.op.I2L => jasm.mem.w64(mut m, a, jasm.mem.r32(m, b).to_i64())
+            jasm.op.I2F => jasm.mem.wf32(mut m, a, jasm.mem.r32(m, b).to_f32())
+            jasm.op.I2D => jasm.mem.wf64(mut m, a, jasm.mem.r32(m, b).to_f64())
+            jasm.op.L2I => jasm.mem.w32(mut m, a, jasm.mem.r32(m, b))
+            jasm.op.L2F => jasm.mem.wf32(mut m, a, jasm.mem.r64(m, b).to_f32())
+            jasm.op.L2D => jasm.mem.wf64(mut m, a, jasm.mem.r64(m, b).to_f64())
+            jasm.op.F2I => jasm.mem.w32(mut m, a, jasm.mem.rf32(m, b).to_i32())
+            jasm.op.F2L => jasm.mem.w64(mut m, a, jasm.mem.rf32(m, b).to_i64())
+            jasm.op.F2D => jasm.mem.wf64(mut m, a, jasm.mem.rf32(m, b).to_f64())
+            jasm.op.D2I => jasm.mem.w32(mut m, a, jasm.mem.rf64(m, b).to_i32())
+            jasm.op.D2L => jasm.mem.w64(mut m, a, jasm.mem.rf64(m, b).to_i64())
+            jasm.op.D2F => jasm.mem.wf32(mut m, a, jasm.mem.rf64(m, b).to_f32())
+            jasm.op.I2B => jasm.mem.w32(mut m, a, jasm.mem.r32(m, b).to_i8().to_i32())
+            jasm.op.I2C => jasm.mem.w32(mut m, a, jasm.mem.r32(m, b) & 0xFFFF)
+            jasm.op.I2S => jasm.mem.w32(mut m, a, jasm.mem.r32(m, b).to_i16().to_i32())
+            jasm.op.LCMP => {
+                let x = jasm.mem.r64(m, b)
+                let y = jasm.mem.r64(m, c)
+                jasm.mem.w32(mut m, a, if x < y { -1 } else if x == y { 0 } else { 1 })
+            }
+            jasm.op.FCMPL => jasm.mem.w32(mut m, a, fcmp(jasm.mem.rf32(m, b), jasm.mem.rf32(m, c), -1))
+            jasm.op.FCMPG => jasm.mem.w32(mut m, a, fcmp(jasm.mem.rf32(m, b), jasm.mem.rf32(m, c), 1))
+            jasm.op.DCMPL => jasm.mem.w32(mut m, a, dcmp(jasm.mem.rf64(m, b), jasm.mem.rf64(m, c), -1))
+            jasm.op.DCMPG => jasm.mem.w32(mut m, a, dcmp(jasm.mem.rf64(m, b), jasm.mem.rf64(m, c), 1))
+            jasm.op.JEQ => if jasm.mem.r32(m, a) == jasm.mem.r32(m, b) { pc += ((im.to_i32() >> 16) << 3).to_u32() }
+            jasm.op.JEQI => if jasm.mem.r32(m, a) == im.to_i16().to_i32() { pc += ((im.to_i32() >> 16) << 3).to_u32() }
+            jasm.op.JNE => if jasm.mem.r32(m, a) != jasm.mem.r32(m, b) { pc += ((im.to_i32() >> 16) << 3).to_u32() }
+            jasm.op.JNEI => if jasm.mem.r32(m, a) != im.to_i16().to_i32() { pc += ((im.to_i32() >> 16) << 3).to_u32() }
+            jasm.op.JLT => if jasm.mem.r32(m, a) < jasm.mem.r32(m, b) { pc += ((im.to_i32() >> 16) << 3).to_u32() }
+            jasm.op.JLTI => if jasm.mem.r32(m, a) < im.to_i16().to_i32() { pc += ((im.to_i32() >> 16) << 3).to_u32() }
+            jasm.op.JGE => if jasm.mem.r32(m, a) >= jasm.mem.r32(m, b) { pc += ((im.to_i32() >> 16) << 3).to_u32() }
+            jasm.op.JGEI => if jasm.mem.r32(m, a) >= im.to_i16().to_i32() { pc += ((im.to_i32() >> 16) << 3).to_u32() }
+            jasm.op.JGT => if jasm.mem.r32(m, a) > jasm.mem.r32(m, b) { pc += ((im.to_i32() >> 16) << 3).to_u32() }
+            jasm.op.JGTI => if jasm.mem.r32(m, a) > im.to_i16().to_i32() { pc += ((im.to_i32() >> 16) << 3).to_u32() }
+            jasm.op.JLE => if jasm.mem.r32(m, a) <= jasm.mem.r32(m, b) { pc += ((im.to_i32() >> 16) << 3).to_u32() }
+            jasm.op.JLEI => if jasm.mem.r32(m, a) <= im.to_i16().to_i32() { pc += ((im.to_i32() >> 16) << 3).to_u32() }
+            jasm.op.JMP => pc = im
+            jasm.op.JBACK => {
+                pc = im
+                left -= 1
+                if left == 0 { break Why.Budget }
+            }
+            jasm.op.LD8 => {
+                let o = jasm.mem.ru32(m, b)
+                if o == 0 { break Why.NullPointer }
+                let i = jasm.mem.ru32(m, c)
+                if i >= jasm.mem.ru32(m, o + 8) {
+                    ra = i
+                    break Why.Bounds
+                }
+                jasm.mem.w32(mut m, a, jasm.mem.r8(m, o + 12 + (i << 0)))
+            }
+            jasm.op.LD16 => {
+                let o = jasm.mem.ru32(m, b)
+                if o == 0 { break Why.NullPointer }
+                let i = jasm.mem.ru32(m, c)
+                if i >= jasm.mem.ru32(m, o + 8) {
+                    ra = i
+                    break Why.Bounds
+                }
+                jasm.mem.w32(mut m, a, jasm.mem.r16(m, o + 12 + (i << 1)))
+            }
+            jasm.op.LDU16 => {
+                let o = jasm.mem.ru32(m, b)
+                if o == 0 { break Why.NullPointer }
+                let i = jasm.mem.ru32(m, c)
+                if i >= jasm.mem.ru32(m, o + 8) {
+                    ra = i
+                    break Why.Bounds
+                }
+                jasm.mem.w32(mut m, a, jasm.mem.ru16(m, o + 12 + (i << 1)))
+            }
+            jasm.op.LD32 => {
+                let o = jasm.mem.ru32(m, b)
+                if o == 0 { break Why.NullPointer }
+                let i = jasm.mem.ru32(m, c)
+                if i >= jasm.mem.ru32(m, o + 8) {
+                    ra = i
+                    break Why.Bounds
+                }
+                jasm.mem.w32(mut m, a, jasm.mem.r32(m, o + 12 + (i << 2)))
+            }
+            jasm.op.LD64 => {
+                let o = jasm.mem.ru32(m, b)
+                if o == 0 { break Why.NullPointer }
+                let i = jasm.mem.ru32(m, c)
+                if i >= jasm.mem.ru32(m, o + 8) {
+                    ra = i
+                    break Why.Bounds
+                }
+                jasm.mem.w64(mut m, a, jasm.mem.r64(m, o + 12 + (i << 3)))
+            }
+            jasm.op.ST8 => {
+                let o = jasm.mem.ru32(m, b)
+                if o == 0 { break Why.NullPointer }
+                let i = jasm.mem.ru32(m, c)
+                if i >= jasm.mem.ru32(m, o + 8) {
+                    ra = i
+                    break Why.Bounds
+                }
+                jasm.mem.w8(mut m, o + 12 + (i << 0), jasm.mem.r32(m, a))
+            }
+            jasm.op.ST16 => {
+                let o = jasm.mem.ru32(m, b)
+                if o == 0 { break Why.NullPointer }
+                let i = jasm.mem.ru32(m, c)
+                if i >= jasm.mem.ru32(m, o + 8) {
+                    ra = i
+                    break Why.Bounds
+                }
+                jasm.mem.w16(mut m, o + 12 + (i << 1), jasm.mem.r32(m, a))
+            }
+            jasm.op.ST32 => {
+                let o = jasm.mem.ru32(m, b)
+                if o == 0 { break Why.NullPointer }
+                let i = jasm.mem.ru32(m, c)
+                if i >= jasm.mem.ru32(m, o + 8) {
+                    ra = i
+                    break Why.Bounds
+                }
+                jasm.mem.w32(mut m, o + 12 + (i << 2), jasm.mem.r32(m, a))
+            }
+            jasm.op.ST64 => {
+                let o = jasm.mem.ru32(m, b)
+                if o == 0 { break Why.NullPointer }
+                let i = jasm.mem.ru32(m, c)
+                if i >= jasm.mem.ru32(m, o + 8) {
+                    ra = i
+                    break Why.Bounds
+                }
+                jasm.mem.w64(mut m, o + 12 + (i << 3), jasm.mem.r64(m, a))
+            }
+            jasm.op.STA => {
+                let o = jasm.mem.ru32(m, b)
+                if o == 0 { break Why.NullPointer }
+                let i = jasm.mem.ru32(m, c)
+                if i >= jasm.mem.ru32(m, o + 8) {
+                    ra = i
+                    break Why.Bounds
+                }
+                let v = jasm.mem.ru32(m, a)
+                if v != 0 {
+                    let want = jasm.mem.ru32(m, jasm.mem.ru32(m, o) + jasm.C_ELEM)
+                    if !is_sub(m, jasm.mem.ru32(m, v), want) {
+                        ra = v
+                        rb = want
+                        break Why.ArrayStore
+                    }
+                }
+                jasm.mem.wu32(mut m, o + 12 + (i << 2), v)
+            }
+            jasm.op.LEN => {
+                let o = jasm.mem.ru32(m, b)
+                if o == 0 { break Why.NullPointer }
+                jasm.mem.w32(mut m, a, jasm.mem.r32(m, o + 8))
+            }
+            jasm.op.GET => {
+                let o = jasm.mem.ru32(m, b)
+                if o == 0 { break Why.NullPointer }
+                jasm.mem.w32(mut m, a, jasm.mem.r32(m, o + (im >> 16)))
+            }
+            jasm.op.GET2 => {
+                let o = jasm.mem.ru32(m, b)
+                if o == 0 { break Why.NullPointer }
+                jasm.mem.w64(mut m, a, jasm.mem.r64(m, o + (im >> 16)))
+            }
+            jasm.op.PUT => {
+                let o = jasm.mem.ru32(m, b)
+                if o == 0 { break Why.NullPointer }
+                jasm.mem.w32(mut m, o + (im >> 16), jasm.mem.r32(m, a))
+            }
+            jasm.op.PUT2 => {
+                let o = jasm.mem.ru32(m, b)
+                if o == 0 { break Why.NullPointer }
+                jasm.mem.w64(mut m, o + (im >> 16), jasm.mem.r64(m, a))
+            }
+            jasm.op.GETS => jasm.mem.w32(mut m, a, jasm.mem.r32(m, im))
+            jasm.op.GETS2 => jasm.mem.w64(mut m, a, jasm.mem.r64(m, im))
+            jasm.op.PUTS => jasm.mem.w32(mut m, im, jasm.mem.r32(m, a))
+            jasm.op.PUTS2 => jasm.mem.w64(mut m, im, jasm.mem.r64(m, a))
+            jasm.op.CALL => {
+                let mp = im
+                let code = jasm.mem.ru32(m, mp + jasm.M_CODE)
+                if code == 0 {
+                    ra = mp
+                    break Why.Compile
+                }
+                left -= 1
+                if left == 0 {
+                    pc -= 8
+                    break Why.Budget
+                }
+                if a + jasm.mem.ru32(m, mp + jasm.M_FRAME) > limit { break Why.Overflow }
+                let sv = a + jasm.mem.ru32(m, mp + jasm.M_LOCALS)
+                jasm.mem.wu32(mut m, sv, pc)
+                jasm.mem.wu32(mut m, sv + 4, fp)
+                fp = a
+                pc = code
+            }
+            jasm.op.CALLN => {
+                if jasm.mem.ru32(m, a) == 0 { break Why.NullPointer }
+                let mp = im
+                let code = jasm.mem.ru32(m, mp + jasm.M_CODE)
+                if code == 0 {
+                    ra = mp
+                    break Why.Compile
+                }
+                left -= 1
+                if left == 0 {
+                    pc -= 8
+                    break Why.Budget
+                }
+                if a + jasm.mem.ru32(m, mp + jasm.M_FRAME) > limit { break Why.Overflow }
+                let sv = a + jasm.mem.ru32(m, mp + jasm.M_LOCALS)
+                jasm.mem.wu32(mut m, sv, pc)
+                jasm.mem.wu32(mut m, sv + 4, fp)
+                fp = a
+                pc = code
+            }
+            jasm.op.CALLV => {
+                let o = jasm.mem.ru32(m, a)
+                if o == 0 { break Why.NullPointer }
+                let mp = jasm.mem.ru32(m, jasm.mem.ru32(m, o) + jasm.C_VTABLE + ((im & 0xFFFF) << 2))
+                let code = jasm.mem.ru32(m, mp + jasm.M_CODE)
+                if code == 0 {
+                    ra = mp
+                    break Why.Compile
+                }
+                left -= 1
+                if left == 0 {
+                    pc -= 8
+                    break Why.Budget
+                }
+                if a + jasm.mem.ru32(m, mp + jasm.M_FRAME) > limit { break Why.Overflow }
+                let sv = a + jasm.mem.ru32(m, mp + jasm.M_LOCALS)
+                jasm.mem.wu32(mut m, sv, pc)
+                jasm.mem.wu32(mut m, sv + 4, fp)
+                fp = a
+                pc = code
+            }
+            jasm.op.CALLI => {
+                let o = jasm.mem.ru32(m, a)
+                if o == 0 { break Why.NullPointer }
+                let k = jasm.mem.ru32(m, o)
+                let line = icache + (((k >> 3) ^ (im * 31)) & (LINES - 1)) * 16
+                if jasm.mem.ru32(m, line) != k || jasm.mem.ru32(m, line + 4) != im {
+                    ra = k
+                    rb = im
+                    break Why.Lookup
+                }
+                let mp = jasm.mem.ru32(m, line + 8)
+                let code = jasm.mem.ru32(m, mp + jasm.M_CODE)
+                if code == 0 {
+                    ra = mp
+                    break Why.Compile
+                }
+                left -= 1
+                if left == 0 {
+                    pc -= 8
+                    break Why.Budget
+                }
+                if a + jasm.mem.ru32(m, mp + jasm.M_FRAME) > limit { break Why.Overflow }
+                let sv = a + jasm.mem.ru32(m, mp + jasm.M_LOCALS)
+                jasm.mem.wu32(mut m, sv, pc)
+                jasm.mem.wu32(mut m, sv + 4, fp)
+                fp = a
+                pc = code
+            }
+            jasm.op.RET => {
+                let sv = fp + ((im >> 16) << 2)
+                pc = jasm.mem.ru32(m, sv)
+                fp = jasm.mem.ru32(m, sv + 4)
+            }
+            jasm.op.RET1 => {
+                let sv = fp + ((im >> 16) << 2)
+                let v = jasm.mem.r32(m, a)
+                let back = jasm.mem.ru32(m, sv)
+                let up = jasm.mem.ru32(m, sv + 4)
+                jasm.mem.w32(mut m, fp, v)
+                pc = back
+                fp = up
+            }
+            jasm.op.RET2 => {
+                let sv = fp + ((im >> 16) << 2)
+                let v = jasm.mem.r64(m, a)
+                let back = jasm.mem.ru32(m, sv)
+                let up = jasm.mem.ru32(m, sv + 4)
+                jasm.mem.w64(mut m, fp, v)
+                pc = back
+                fp = up
+            }
+            jasm.op.NATIVE => {
+                ra = im
+                break Why.Native
+            }
+            jasm.op.NEW => {
+                let size = jasm.mem.ru32(m, im + jasm.C_SIZE)
+                let at = jasm.mem.ru32(m, jasm.mem.R_CUR)
+                if at + size > jasm.mem.ru32(m, jasm.mem.R_END) {
+                    ra = im
+                    rb = size
+                    break Why.Alloc
+                }
+                jasm.mem.wu32(mut m, jasm.mem.R_CUR, at + size)
+                jasm.mem.wu32(mut m, at, im)
+                jasm.mem.wu32(mut m, a, at)
+            }
+            jasm.op.NEWA => {
+                let n = jasm.mem.ru32(m, a)
+                if n > 0x3000000 {
+                    if n.to_i32() < 0 { break Why.NegativeSize }
+                    ra = im
+                    rb = 0x7FFFFFF8
+                    break Why.Alloc
+                }
+                let size = ((n << jasm.mem.ru32(m, im + jasm.C_SHIFT)) + 19) & 0xFFFFFFF8
+                let at = jasm.mem.ru32(m, jasm.mem.R_CUR)
+                if at + size > jasm.mem.ru32(m, jasm.mem.R_END) {
+                    ra = im
+                    rb = size
+                    break Why.Alloc
+                }
+                jasm.mem.wu32(mut m, jasm.mem.R_CUR, at + size)
+                jasm.mem.wu32(mut m, at, im)
+                jasm.mem.wu32(mut m, at + 8, n)
+                jasm.mem.wu32(mut m, a, at)
+            }
+            jasm.op.MULTI => {
+                ra = a
+                rb = (im & 0xFFFF)
+                break Why.Multi
+            }
+            jasm.op.CAST => {
+                let o = jasm.mem.ru32(m, a)
+                if o != 0 && !is_sub(m, jasm.mem.ru32(m, o), im) {
+                    ra = o
+                    rb = im
+                    break Why.Cast
+                }
+            }
+            jasm.op.INST => {
+                let o = jasm.mem.ru32(m, a)
+                if o != 0 {
+                    if im != 0 && is_sub(m, jasm.mem.ru32(m, o), im) {
+                        jasm.mem.w32(mut m, a, 1)
+                    } else {
+                        ra = a
+                        rb = im
+                        break Why.Instance
+                    }
+                }
+            }
+            jasm.op.THROW => {
+                ra = jasm.mem.ru32(m, a)
+                if ra == 0 { break Why.NullPointer }
+                break Why.Throw
+            }
+            jasm.op.ENTER => {
+                let o = jasm.mem.ru32(m, a)
+                if o == 0 { break Why.NullPointer }
+                let me = jasm.mem.ru32(m, jasm.mem.R_TID)
+                let l = jasm.mem.ru32(m, o + 4)
+                if l == 0 {
+                    jasm.mem.wu32(mut m, o + 4, me | 0x100)
+                } else if l & 0xFF == me {
+                    jasm.mem.wu32(mut m, o + 4, l + 0x100)
+                } else {
+                    ra = o
+                    break Why.Enter
+                }
+            }
+            jasm.op.LEAVE => {
+                let o = jasm.mem.ru32(m, a)
+                if o == 0 { break Why.NullPointer }
+                let l = jasm.mem.ru32(m, o + 4)
+                if l & 0xFF == jasm.mem.ru32(m, jasm.mem.R_TID) {
+                    let rest = l - 0x100
+                    jasm.mem.wu32(mut m, o + 4, if rest < 0x100 { 0 } else { rest })
+                }
+            }
+            jasm.op.TSWITCH => {
+                let i = jasm.mem.ru32(m, a) - jasm.mem.ru32(m, im)
+                pc = if i < jasm.mem.ru32(m, im + 4) { jasm.mem.ru32(m, im + 12 + (i << 2)) } else { jasm.mem.ru32(m, im + 8) }
+            }
+            jasm.op.LSWITCH => {
+                let key = jasm.mem.r32(m, a)
+                let lo: u32 = 0
+                let hi = jasm.mem.ru32(m, im)
+                pc = jasm.mem.ru32(m, im + 4)
+                while lo < hi {
+                    let mid = (lo + hi) >> 1
+                    let v = jasm.mem.r32(m, im + 8 + (mid << 3))
+                    if v == key {
+                        pc = jasm.mem.ru32(m, im + 12 + (mid << 3))
+                        break
+                    }
+                    if v < key { lo = mid + 1 } else { hi = mid }
+                }
+            }
+            jasm.op.INIT => {
+                ra = im
+                break Why.Init
+            }
+            jasm.op.BAD => {
+                ra = im
+                break Why.Link
+            }
+            jasm.op.JSUB => {
+                jasm.mem.wu32(mut m, a, pc)
+                pc = im
+            }
+            jasm.op.RSUB => pc = jasm.mem.ru32(m, a)
+            jasm.op.EXIT => break Why.Exit
+            jasm.op.THREAD_END => break Why.ThreadEnd
+            _ => break Why.Link
+        }
+    }
+    budget = left
+    jasm.mem.wu32(mut m, jasm.mem.R_PC, pc)
+    jasm.mem.wu32(mut m, jasm.mem.R_FP, fp)
+    jasm.mem.wu32(mut m, jasm.mem.R_A, ra)
+    jasm.mem.wu32(mut m, jasm.mem.R_B, rb)
+    why
+}

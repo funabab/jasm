@@ -1,0 +1,417 @@
+# Record stores, media, connections and Nokia's additions.
+
+throwable javax/microedition/rms/RecordStoreException java/lang/Exception
+throwable javax/microedition/rms/RecordStoreNotFoundException javax/microedition/rms/RecordStoreException
+throwable javax/microedition/rms/RecordStoreNotOpenException javax/microedition/rms/RecordStoreException
+throwable javax/microedition/rms/RecordStoreFullException javax/microedition/rms/RecordStoreException
+throwable javax/microedition/rms/InvalidRecordIDException javax/microedition/rms/RecordStoreException
+interface javax/microedition/rms/RecordComparator
+  f static EQUIVALENT I = 0
+  f static FOLLOWS I = 1
+  f static PRECEDES I = -1
+  abstract compare([B[B)I
+interface javax/microedition/rms/RecordFilter
+  abstract matches([B)Z
+interface javax/microedition/rms/RecordListener
+  abstract recordAdded(Ljavax/microedition/rms/RecordStore;I)V
+  abstract recordChanged(Ljavax/microedition/rms/RecordStore;I)V
+  abstract recordDeleted(Ljavax/microedition/rms/RecordStore;I)V
+interface javax/microedition/rms/RecordEnumeration
+  abstract numRecords()I
+  abstract nextRecord()[B
+  abstract nextRecordId()I
+  abstract previousRecord()[B
+  abstract previousRecordId()I
+  abstract hasNextElement()Z
+  abstract hasPreviousElement()Z
+  abstract reset()V
+  abstract rebuild()V
+  abstract keepUpdated(Z)V
+  abstract isKeptUpdated()Z
+  abstract destroy()V
+class jasm/Records java/lang/Object javax/microedition/rms/RecordEnumeration
+  f store Ljavax/microedition/rms/RecordStore;
+  f ids [I
+  f at I
+  f filter Ljava/lang/Object;
+  f order Ljava/lang/Object;
+  f keep I
+  numRecords()I records_count
+  nextRecord()[B records_next
+  nextRecordId()I records_next_id
+  previousRecord()[B records_prev
+  previousRecordId()I records_prev_id
+  hasNextElement()Z records_more
+  hasPreviousElement()Z records_before
+  reset()V records_reset
+  rebuild()V records_rebuild
+  keepUpdated(Z)V records_keep
+  isKeptUpdated()Z records_kept
+  destroy()V records_destroy
+class javax/microedition/rms/RecordStore
+  f static AUTHMODE_PRIVATE I = 0
+  f static AUTHMODE_ANY I = 1
+  f id I
+  f open I
+  f listeners Ljava/util/Vector;
+  static openRecordStore(Ljava/lang/String;Z)Ljavax/microedition/rms/RecordStore; rms_open
+  static openRecordStore(Ljava/lang/String;ZIZ)Ljavax/microedition/rms/RecordStore; rms_open
+  static openRecordStore(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljavax/microedition/rms/RecordStore; rms_open_shared
+  static deleteRecordStore(Ljava/lang/String;)V rms_drop
+  static listRecordStores()[Ljava/lang/String; rms_list
+  closeRecordStore()V rms_close
+  getName()Ljava/lang/String; rms_name
+  getVersion()I rms_version
+  getNumRecords()I rms_count
+  getSize()I rms_size
+  getSizeAvailable()I rms_room
+  getLastModified()J rms_modified
+  getNextRecordID()I rms_next
+  addRecord([BII)I rms_add
+  setRecord(I[BII)V rms_set
+  deleteRecord(I)V rms_delete
+  getRecord(I)[B rms_get
+  getRecord(I[BI)I rms_get_into
+  getRecordSize(I)I rms_record_size
+  setMode(IZ)V .
+  addRecordListener(Ljavax/microedition/rms/RecordListener;)V rms_listen
+  removeRecordListener(Ljavax/microedition/rms/RecordListener;)V rms_unlisten
+  enumerateRecords(Ljavax/microedition/rms/RecordFilter;Ljavax/microedition/rms/RecordComparator;Z)Ljavax/microedition/rms/RecordEnumeration; rms_enumerate
+
+throwable javax/microedition/media/MediaException java/lang/Exception
+interface javax/microedition/media/Control
+interface javax/microedition/media/Controllable
+  abstract getControl(Ljava/lang/String;)Ljavax/microedition/media/Control;
+  abstract getControls()[Ljavax/microedition/media/Control;
+interface javax/microedition/media/TimeBase
+  abstract getTime()J
+interface javax/microedition/media/PlayerListener
+  f static CLOSED Ljava/lang/String; "closed"
+  f static STARTED Ljava/lang/String; "started"
+  f static STOPPED Ljava/lang/String; "stopped"
+  f static END_OF_MEDIA Ljava/lang/String; "endOfMedia"
+  f static ERROR Ljava/lang/String; "error"
+  f static DEVICE_AVAILABLE Ljava/lang/String; "deviceAvailable"
+  f static DEVICE_UNAVAILABLE Ljava/lang/String; "deviceUnavailable"
+  f static DURATION_UPDATED Ljava/lang/String; "durationUpdated"
+  f static STOPPED_AT_TIME Ljava/lang/String; "stoppedAtTime"
+  f static VOLUME_CHANGED Ljava/lang/String; "volumeChanged"
+  abstract playerUpdate(Ljavax/microedition/media/Player;Ljava/lang/String;Ljava/lang/Object;)V
+interface javax/microedition/media/Player javax/microedition/media/Controllable
+  f static CLOSED I = 0
+  f static UNREALIZED I = 100
+  f static REALIZED I = 200
+  f static PREFETCHED I = 300
+  f static STARTED I = 400
+  f static TIME_UNKNOWN J = -1
+  abstract realize()V
+  abstract prefetch()V
+  abstract start()V
+  abstract stop()V
+  abstract deallocate()V
+  abstract close()V
+  abstract getState()I
+  abstract getContentType()Ljava/lang/String;
+  abstract getDuration()J
+  abstract getMediaTime()J
+  abstract setMediaTime(J)J
+  abstract setLoopCount(I)V
+  abstract setTimeBase(Ljavax/microedition/media/TimeBase;)V
+  abstract getTimeBase()Ljavax/microedition/media/TimeBase;
+  abstract addPlayerListener(Ljavax/microedition/media/PlayerListener;)V
+  abstract removePlayerListener(Ljavax/microedition/media/PlayerListener;)V
+interface javax/microedition/media/control/VolumeControl javax/microedition/media/Control
+  abstract getLevel()I
+  abstract setLevel(I)I
+  abstract isMuted()Z
+  abstract setMute(Z)V
+interface javax/microedition/media/control/ToneControl javax/microedition/media/Control
+  f static VERSION B = -2
+  f static TEMPO B = -3
+  f static RESOLUTION B = -4
+  f static BLOCK_START B = -5
+  f static BLOCK_END B = -6
+  f static PLAY_BLOCK B = -7
+  f static SET_VOLUME B = -8
+  f static REPEAT B = -9
+  f static C4 B = 60
+  f static SILENCE B = -1
+  abstract setSequence([B)V
+interface javax/microedition/media/control/RateControl javax/microedition/media/Control
+  abstract getRate()I
+  abstract setRate(I)I
+  abstract getMaxRate()I
+  abstract getMinRate()I
+interface javax/microedition/media/control/TempoControl javax/microedition/media/control/RateControl
+  abstract getTempo()I
+  abstract setTempo(I)I
+interface javax/microedition/media/control/PitchControl javax/microedition/media/Control
+  abstract getPitch()I
+  abstract setPitch(I)I
+  abstract getMaxPitch()I
+  abstract getMinPitch()I
+interface javax/microedition/media/control/StopTimeControl javax/microedition/media/Control
+  f static RESET J = 0x7FFFFFFFFFFFFFFF
+  abstract getStopTime()J
+  abstract setStopTime(J)V
+interface javax/microedition/media/control/MIDIControl javax/microedition/media/Control
+  f static NOTE_ON I = 144
+  f static CONTROL_CHANGE I = 176
+  abstract getChannelVolume(I)I
+  abstract setChannelVolume(II)V
+  abstract setProgram(III)V
+  abstract shortMidiEvent(III)V
+  abstract longMidiEvent([BII)I
+  abstract isBankQuerySupported()Z
+interface javax/microedition/media/control/VideoControl javax/microedition/media/Control
+interface javax/microedition/media/control/RecordControl javax/microedition/media/Control
+interface javax/microedition/media/control/GUIControl javax/microedition/media/Control
+interface javax/microedition/media/control/FramePositioningControl javax/microedition/media/Control
+interface javax/microedition/media/control/MetaDataControl javax/microedition/media/Control
+  abstract getKeys()[Ljava/lang/String;
+  abstract getKeyValue(Ljava/lang/String;)Ljava/lang/String;
+class jasm/Clock java/lang/Object javax/microedition/media/TimeBase
+  getTime()J clock_time
+class jasm/Knobs java/lang/Object javax/microedition/media/control/VolumeControl,javax/microedition/media/control/ToneControl,javax/microedition/media/control/MIDIControl,javax/microedition/media/control/TempoControl,javax/microedition/media/control/PitchControl,javax/microedition/media/control/StopTimeControl
+  f player Ljavax/microedition/media/Player;
+  getLevel()I knob_level
+  setLevel(I)I knob_set_level
+  isMuted()Z knob_muted
+  setMute(Z)V knob_mute
+  setSequence([B)V knob_sequence
+  getRate()I knob_rate
+  setRate(I)I knob_set_rate
+  getMaxRate()I knob_max_rate
+  getMinRate()I knob_min_rate
+  getTempo()I knob_tempo
+  setTempo(I)I knob_tempo
+  getPitch()I knob_pitch
+  setPitch(I)I knob_set_pitch
+  getMaxPitch()I knob_max_pitch
+  getMinPitch()I knob_min_pitch
+  getStopTime()J knob_stop
+  setStopTime(J)V .
+  getChannelVolume(I)I knob_channel
+  setChannelVolume(II)V knob_set_channel
+  setProgram(III)V knob_program
+  shortMidiEvent(III)V knob_midi
+  longMidiEvent([BII)I .
+  isBankQuerySupported()Z .
+peer jasm/Player java/lang/Object javax/microedition/media/Player
+  f track I
+  f state I
+  f listeners Ljava/util/Vector;
+  f knobs Ljasm/Knobs;
+  f type Ljava/lang/String;
+  f clock Ljavax/microedition/media/TimeBase;
+  realize()V player_realize
+  prefetch()V player_prefetch
+  start()V player_start
+  stop()V player_stop
+  deallocate()V player_deallocate
+  close()V player_close
+  getState()I player_state
+  getContentType()Ljava/lang/String; player_type
+  getDuration()J player_duration
+  getMediaTime()J player_time
+  setMediaTime(J)J player_seek
+  setLoopCount(I)V player_loops
+  setTimeBase(Ljavax/microedition/media/TimeBase;)V .
+  getTimeBase()Ljavax/microedition/media/TimeBase; player_clock
+  addPlayerListener(Ljavax/microedition/media/PlayerListener;)V player_listen
+  removePlayerListener(Ljavax/microedition/media/PlayerListener;)V player_unlisten
+  getControl(Ljava/lang/String;)Ljavax/microedition/media/Control; player_control
+  getControls()[Ljavax/microedition/media/Control; player_controls
+class javax/microedition/media/Manager
+  f static TONE_DEVICE_LOCATOR Ljava/lang/String; "device://tone"
+  f static MIDI_DEVICE_LOCATOR Ljava/lang/String; "device://midi"
+  static createPlayer(Ljava/io/InputStream;Ljava/lang/String;)Ljavax/microedition/media/Player; media_from_stream
+  static createPlayer(Ljava/lang/String;)Ljavax/microedition/media/Player; media_from_locator
+  static playTone(III)V media_tone
+  static getSupportedContentTypes(Ljava/lang/String;)[Ljava/lang/String; media_types
+  static getSupportedProtocols(Ljava/lang/String;)[Ljava/lang/String; media_protocols
+  static getSystemTimeBase()Ljavax/microedition/media/TimeBase; media_clock
+
+throwable javax/microedition/io/ConnectionNotFoundException java/io/IOException
+interface javax/microedition/io/Connection
+  abstract close()V
+interface javax/microedition/io/InputConnection javax/microedition/io/Connection
+  abstract openInputStream()Ljava/io/InputStream;
+  abstract openDataInputStream()Ljava/io/DataInputStream;
+interface javax/microedition/io/OutputConnection javax/microedition/io/Connection
+  abstract openOutputStream()Ljava/io/OutputStream;
+  abstract openDataOutputStream()Ljava/io/DataOutputStream;
+interface javax/microedition/io/StreamConnection javax/microedition/io/InputConnection,javax/microedition/io/OutputConnection
+interface javax/microedition/io/StreamConnectionNotifier javax/microedition/io/Connection
+  abstract acceptAndOpen()Ljavax/microedition/io/StreamConnection;
+interface javax/microedition/io/SocketConnection javax/microedition/io/StreamConnection
+interface javax/microedition/io/ServerSocketConnection javax/microedition/io/StreamConnectionNotifier
+interface javax/microedition/io/SecureConnection javax/microedition/io/SocketConnection
+interface javax/microedition/io/DatagramConnection javax/microedition/io/Connection
+interface javax/microedition/io/UDPDatagramConnection javax/microedition/io/DatagramConnection
+interface javax/microedition/io/CommConnection javax/microedition/io/StreamConnection
+interface javax/microedition/io/Datagram
+interface javax/microedition/io/SecurityInfo
+interface javax/microedition/io/ContentConnection javax/microedition/io/StreamConnection
+  abstract getEncoding()Ljava/lang/String;
+  abstract getLength()J
+  abstract getType()Ljava/lang/String;
+interface javax/microedition/io/HttpConnection javax/microedition/io/ContentConnection
+  f static GET Ljava/lang/String; "GET"
+  f static POST Ljava/lang/String; "POST"
+  f static HEAD Ljava/lang/String; "HEAD"
+  f static HTTP_OK I = 200
+  f static HTTP_NOT_FOUND I = 404
+  abstract getURL()Ljava/lang/String;
+  abstract getHost()Ljava/lang/String;
+  abstract getPort()I
+  abstract getResponseCode()I
+  abstract getResponseMessage()Ljava/lang/String;
+  abstract getHeaderField(Ljava/lang/String;)Ljava/lang/String;
+  abstract getHeaderField(I)Ljava/lang/String;
+  abstract getHeaderFieldInt(Ljava/lang/String;I)I
+  abstract setRequestMethod(Ljava/lang/String;)V
+  abstract setRequestProperty(Ljava/lang/String;Ljava/lang/String;)V
+  abstract getRequestMethod()Ljava/lang/String;
+  abstract getRequestProperty(Ljava/lang/String;)Ljava/lang/String;
+interface javax/microedition/io/HttpsConnection javax/microedition/io/HttpConnection
+interface javax/microedition/io/file/FileConnection javax/microedition/io/StreamConnection
+  abstract exists()Z
+  abstract isDirectory()Z
+  abstract canRead()Z
+  abstract canWrite()Z
+  abstract create()V
+  abstract mkdir()V
+  abstract delete()V
+  abstract fileSize()J
+  abstract list()Ljava/util/Enumeration;
+  abstract list(Ljava/lang/String;Z)Ljava/util/Enumeration;
+  abstract getName()Ljava/lang/String;
+  abstract getPath()Ljava/lang/String;
+  abstract getURL()Ljava/lang/String;
+class javax/microedition/io/file/FileSystemRegistry
+  static listRoots()Ljava/util/Enumeration; roots_none
+throwable javax/microedition/io/file/ConnectionClosedException java/lang/RuntimeException
+class javax/microedition/io/PushRegistry
+  static listConnections(Z)[Ljava/lang/String; no_strings
+  static registerAlarm(Ljava/lang/String;J)J .
+class javax/microedition/io/Connector
+  f static READ I = 1
+  f static WRITE I = 2
+  f static READ_WRITE I = 3
+  static open(Ljava/lang/String;)Ljavax/microedition/io/Connection; net_open
+  static open(Ljava/lang/String;I)Ljavax/microedition/io/Connection; net_open
+  static open(Ljava/lang/String;IZ)Ljavax/microedition/io/Connection; net_open
+  static openInputStream(Ljava/lang/String;)Ljava/io/InputStream; net_open
+  static openDataInputStream(Ljava/lang/String;)Ljava/io/DataInputStream; net_open
+  static openOutputStream(Ljava/lang/String;)Ljava/io/OutputStream; net_open
+  static openDataOutputStream(Ljava/lang/String;)Ljava/io/DataOutputStream; net_open
+interface javax/wireless/messaging/Message
+  abstract setAddress(Ljava/lang/String;)V
+  abstract getAddress()Ljava/lang/String;
+  abstract getTimestamp()Ljava/util/Date;
+interface javax/wireless/messaging/TextMessage javax/wireless/messaging/Message
+  abstract setPayloadText(Ljava/lang/String;)V
+  abstract getPayloadText()Ljava/lang/String;
+interface javax/wireless/messaging/MessageConnection javax/microedition/io/Connection
+  f static TEXT_MESSAGE Ljava/lang/String; "text"
+  abstract newMessage(Ljava/lang/String;)Ljavax/wireless/messaging/Message;
+  abstract newMessage(Ljava/lang/String;Ljava/lang/String;)Ljavax/wireless/messaging/Message;
+  abstract send(Ljavax/wireless/messaging/Message;)V
+  abstract receive()Ljavax/wireless/messaging/Message;
+  abstract numberOfSegments(Ljavax/wireless/messaging/Message;)I
+
+class com/nokia/mid/ui/FullCanvas javax/microedition/lcdui/Canvas
+  f static KEY_UP_ARROW I = -1
+  f static KEY_DOWN_ARROW I = -2
+  f static KEY_LEFT_ARROW I = -3
+  f static KEY_RIGHT_ARROW I = -4
+  f static KEY_SOFTKEY1 I = -6
+  f static KEY_SOFTKEY2 I = -7
+  f static KEY_SOFTKEY3 I = -5
+  f static KEY_SEND I = -10
+  f static KEY_END I = -11
+  <init>()V full_new
+class com/nokia/mid/ui/DeviceControl
+  static setLights(II)V .
+  static flashLights(J)V .
+  static startVibra(IJ)V device_vibra
+  static stopVibra()V device_still
+class com/nokia/mid/ui/DirectUtils
+  static createImage([BII)Ljavax/microedition/lcdui/Image; image_bytes
+  static createImage(III)Ljavax/microedition/lcdui/Image; direct_image
+  static getDirectGraphics(Ljavax/microedition/lcdui/Graphics;)Lcom/nokia/mid/ui/DirectGraphics; direct_get
+  static getFont(III)Ljavax/microedition/lcdui/Font; font_get
+interface com/nokia/mid/ui/DirectGraphics
+  f static FLIP_HORIZONTAL I = 8192
+  f static FLIP_VERTICAL I = 16384
+  f static ROTATE_90 I = 90
+  f static ROTATE_180 I = 180
+  f static ROTATE_270 I = 270
+  f static TYPE_BYTE_1_GRAY I = 1
+  f static TYPE_BYTE_1_GRAY_VERTICAL I = -1
+  f static TYPE_BYTE_2_GRAY I = 2
+  f static TYPE_BYTE_4_GRAY I = 4
+  f static TYPE_BYTE_8_GRAY I = 8
+  f static TYPE_BYTE_332_RGB I = 332
+  f static TYPE_USHORT_4444_ARGB I = 4444
+  f static TYPE_USHORT_444_RGB I = 444
+  f static TYPE_USHORT_555_RGB I = 555
+  f static TYPE_USHORT_1555_ARGB I = 1555
+  f static TYPE_USHORT_565_RGB I = 565
+  f static TYPE_INT_888_RGB I = 888
+  f static TYPE_INT_8888_ARGB I = 8888
+  abstract setARGBColor(I)V
+  abstract getAlphaComponent()I
+  abstract getNativePixelFormat()I
+  abstract drawImage(Ljavax/microedition/lcdui/Image;IIII)V
+  abstract drawPixels([B[BIIIIIIII)V
+  abstract drawPixels([SZIIIIIIII)V
+  abstract drawPixels([IZIIIIIIII)V
+  abstract getPixels([B[BIIIIIII)V
+  abstract getPixels([SIIIIIII)V
+  abstract getPixels([IIIIIIII)V
+  abstract drawPolygon([II[IIII)V
+  abstract fillPolygon([II[IIII)V
+  abstract drawTriangle(IIIIIII)V
+  abstract fillTriangle(IIIIIII)V
+class jasm/Direct java/lang/Object com/nokia/mid/ui/DirectGraphics
+  f g Ljavax/microedition/lcdui/Graphics;
+  setARGBColor(I)V direct_color
+  getAlphaComponent()I direct_alpha
+  getNativePixelFormat()I direct_format
+  drawImage(Ljavax/microedition/lcdui/Image;IIII)V direct_draw
+  drawPixels([B[BIIIIIIII)V direct_bits
+  drawPixels([SZIIIIIIII)V direct_shorts
+  drawPixels([IZIIIIIIII)V direct_ints
+  getPixels([B[BIIIIIII)V direct_read_bits
+  getPixels([SIIIIIII)V direct_read_shorts
+  getPixels([IIIIIIII)V direct_read_ints
+  drawPolygon([II[IIII)V direct_poly
+  fillPolygon([II[IIII)V direct_fill_poly
+  drawTriangle(IIIIIII)V direct_tri
+  fillTriangle(IIIIIII)V direct_fill_tri
+interface com/nokia/mid/sound/SoundListener
+  abstract soundStateChanged(Lcom/nokia/mid/sound/Sound;I)V
+peer com/nokia/mid/sound/Sound
+  f static FORMAT_TONE I = 1
+  f static FORMAT_WAV I = 5
+  f static SOUND_PLAYING I = 0
+  f static SOUND_STOPPED I = 1
+  f static SOUND_UNINITIALIZED I = 3
+  f track I
+  f listener Lcom/nokia/mid/sound/SoundListener;
+  <init>([BI)V nsound_new
+  <init>(IJ)V nsound_new_tone
+  init([BI)V nsound_new
+  init(IJ)V nsound_new_tone
+  play(I)V nsound_play
+  resume()V nsound_resume
+  stop()V nsound_stop
+  release()V nsound_release
+  getState()I nsound_state
+  setGain(I)V nsound_set_gain
+  getGain()I nsound_gain
+  setSoundListener(Lcom/nokia/mid/sound/SoundListener;)V nsound_listen
+  static getConcurrentSoundCount(I)I yes
+  static getSupportedFormats()[I nsound_formats

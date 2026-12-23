@@ -1,0 +1,164 @@
+/// Headless host: runs a game on a virtual clock, feeds it scripted keys and records what it shows.
+namespace jasm.cli
+
+priv struct Options { jar: str, w: i32, h: i32, end: i64, every: i64, keys: str, frames: str, sound: str, save: str, check: bool, image: bool, dump: bool }
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    let args = std.os.args()
+    let o = Options { jar: "", w: 0, h: 0, end: 10000, every: 1000, keys: "", frames: "", sound: "", save: "", check: false, image: false, dump: false }
+    let i: u64 = 0
+    while i < args.len() {
+        let a: str = args[i].clone()
+        let v: str = if i + 1 < args.len() { args[i + 1].clone() } else { "" }
+        match a {
+            "--check" => o.check = true
+            "--dump" => o.dump = true
+            "--image" => o.image = true
+            "--size" => {
+                let x = v.split("x")
+                let n: u64 = 0
+                for p in x {
+                    if n == 0 { o.w = number(p).to_i32() } else { o.h = number(p).to_i32() }
+                    n += 1
+                }
+                i += 1
+            }
+            "--ms" => { o.end = number(v); i += 1 }
+            "--every" => { o.every = std.num.max(number(v), 1); i += 1 }
+            "--keys" => { o.keys = v; i += 1 }
+            "--frames" => { o.frames = v; i += 1 }
+            "--sound" => { o.sound = v; i += 1 }
+            "--save" => { o.save = v; i += 1 }
+            _ => o.jar = a
+        }
+        i += 1
+    }
+    if o.jar.len() == 0 {
+        std.sys.Stdio.eprintln("usage: jasm GAME.jar [--check] [--size WxH] [--ms 10000] [--keys '1000:-5 2000:+50 2500:-50']\n    [--every 1000 --frames OUT.raw] [--sound OUT.wav] [--save FILE] [--image] [--dump]")
+        return 2
+    }
+    let data = (try std.sys.Fs.read(o.jar)).ok() ?? []
+    if o.image {
+        // Decodes a picture to raw BGRA words, for comparing decoders.
+        let .Some(p) = jasm.decode_image(data) else { return 1 }
+        let out: Vec<u8> = []
+        for v in p.px { for s in 0u32..4 { out.push((v >> (s * 8)).to_u8()) } }
+        let _ = try std.sys.Fs.write(o.frames, out)
+        return 0
+    }
+    let made = try jasm.zip.Jar.open(move data)
+    let jar = match move made {
+        .Ok(j) => move j
+        .Err(_) => {
+            std.sys.Stdio.eprintln("not a JAR: ${o.jar}")
+            return 1
+        }
+    }
+    if o.w == 0 {
+        let (w, h) = jar.screen()
+        o.w = if w == 0 { 240 } else { w }
+        o.h = if w == 0 { 320 } else { h }
+    }
+    let vm = jasm.Vm.new(move jar)
+    if o.check { check(mut vm) } else { play(mut vm, o) }
+    if o.dump { vm.dump() }
+    for l in vm.log { std.sys.Stdio.eprintln(l) }
+    if vm.fault.len() > 0 { std.sys.Stdio.eprintln("fault: ${vm.fault}") }
+    0
+}
+priv fn number(s: str) -> i64 {
+    let v: i64 = 0
+    let neg = false
+    let d: [u8] = s
+    for c in d { if c == '-' { neg = true } else if c >= '0' && c <= '9' { v = v * 10 + (c - '0').to_i64() } }
+    if neg { 0 - v } else { v }
+}
+
+/// A key going down or up at some time; `t:code` alone is a short press.
+@derive(Copy)
+priv struct Press { at: i64, code: i32, down: bool }
+priv fn script(s: str) -> Vec<Press> {
+    let out: Vec<Press> = []
+    for w in s.split(" ") {
+        let .Some(c) = (try w.find(":")).ok() else { continue }
+        let at = number(w[0..c])
+        let rest: str = w[c + 1..].clone()
+        // `d` and `u` hold and let go; a bare code does both.
+        if rest.starts_with("d") { out.push(Press { at, code: number(rest).to_i32(), down: true }) }
+        else if rest.starts_with("u") { out.push(Press { at, code: number(rest).to_i32(), down: false }) }
+        else {
+            out.push(Press { at, code: number(rest).to_i32(), down: true })
+            out.push(Press { at: at + 90, code: number(rest).to_i32(), down: false })
+        }
+    }
+    out.sort_by({ a, b => a.at.cmp(b.at) })
+    out
+}
+
+priv fn play(mut vm: jasm.Vm, o: view Options) needs { std.sys.Host } {
+    let epoch: i64 = 1700000000000
+    vm.clock = epoch
+    if o.save.len() > 0 { if (try std.sys.Fs.read(o.save)).ok() is .Some(d) { let _ = vm.rms.load(d) } }
+    if !vm.start(o.w, o.h) { return }
+    let keys = script(o.keys)
+    let k: u64 = 0
+    let now: i64 = 0
+    let shot: i64 = 0
+    let frames: Vec<u8> = []
+    let sound: Vec<f32> = []
+    let ops: i64 = 0
+    let began = std.sys.Clock.now().to_i64()
+    while now <= o.end && !vm.host.done && vm.fault.len() == 0 {
+        while k < keys.len() && keys[k].at <= now {
+            vm.key(keys[k].code, keys[k].down)
+            k += 1
+        }
+        // Each step gives the game a limited amount of work, as a slow phone would.
+        let left: i32 = 12
+        while left > 0 {
+            left -= 1
+            ops += 1
+            if vm.advance(epoch + now, 100000) > 0 { break }
+        }
+        if o.frames.len() > 0 && now >= shot {
+            shot += o.every
+            for p in vm.ui.front { for s in 0u32..4 { frames.push((p >> (s * 8)).to_u8()) } }
+        }
+        if o.sound.len() > 0 { for x in vm.audio.out { sound.push(x) } }
+        vm.audio.out.clear()
+        now += 5
+    }
+    let spent = (std.sys.Clock.now().to_i64() - began) / 1000000
+    std.sys.Stdio.eprintln("${o.w}x${o.h} ${now} ms played in ${spent} ms, ${vm.ui.frame} frames, ${ops} slices, ${vm.collections} collections, ${vm.live / 1024} KB live, code ${vm.perm / 1024} KB")
+    if o.frames.len() > 0 { let _ = try std.sys.Fs.write(o.frames, frames) }
+    if o.sound.len() > 0 { let _ = try std.sys.Fs.write(o.sound, wav(sound)) }
+    if o.save.len() > 0 { let _ = try std.sys.Fs.write(o.save, vm.rms.save()) }
+}
+priv fn wav(s: [f32]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let n = (s.len() * 2).to_u32()
+    for v in [0x46464952u32, 36 + n, 0x45564157, 0x20746D66, 16, 0x00020001, 44100, 176400, 0x00100004, 0x61746164, n] { for i in 0u32..4 { out.push((v >> (i * 8)).to_u8()) } }
+    for x in s {
+        let v = (std.num.clamp(x, -1.0, 1.0) * 32767.0).to_i32().to_u32()
+        out.push((v & 255).to_u8())
+        out.push(((v >> 8) & 255).to_u8())
+    }
+    out
+}
+
+/// Loads every class and translates every method, which shows what a game needs before it runs.
+priv fn check(mut vm: jasm.Vm) needs { std.sys.Host } {
+    let names: Vec<str> = []
+    for e in vm.jar.entries { if e.name.ends_with(".class") { names.push(e.name[0..e.name.len() - 6].clone()) } }
+    let n: u32 = 0
+    let words: u32 = 0
+    for name in names { let _ = vm.class_named(name) }
+    for m in 0..vm.methods.len().to_u32() {
+        if vm.methods[m.to_u64()].code_len == 0 { continue }
+        let before = vm.perm
+        vm.compile(m)
+        n += 1
+        words += vm.perm - before
+    }
+    std.sys.Stdio.eprintln("${names.len()} classes, ${n} methods, ${words / 1024} KB of code, ${vm.fault}")
+}

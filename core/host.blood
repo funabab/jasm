@@ -1,0 +1,252 @@
+/// Host-side state behind the Java API, and the loader for the built-in classes.
+namespace jasm
+
+pub struct Host {
+    /// When a thread last waited of its own accord.
+    slept: i64
+   
+    /// Made at start-up, since there may be no room when it is needed.
+    oom: u32
+    yielded: bool
+    /// Clock reads since the host last moved it; a busy-waiting game must let go of the CPU.
+    spins: u32
+    ui: u32
+    thread_no: u32
+    done: bool
+    seed: i64
+    /// Local time minus UTC, in milliseconds.
+    zone: i32
+    /// The unfinished line of `System.out`.
+    out: str
+    jobs: Vec<Job>
+}
+
+/// A scheduled TimerTask, and the thread it last ran on.
+pub struct Job { timer: u32, task: u32, at: i64, period: i64, slot: u32, serial: u32 }
+
+pub fn Host.new() -> Host {
+    Host { slept: 0, oom: 0, yielded: false, spins: 0, ui: NONE, thread_no: 0, done: false, seed: 0x2545F4914F6CDD1D, zone: 0, out: "", jobs: [] }
+}
+pub fn Host.is_ui(h: Host, slot: u32) -> bool { h.ui == slot }
+
+pub fn Vm.host_roots(vm: Vm) -> Vec<u32> {
+    let v: Vec<u32> = [vm.host.oom, vm.three.instance]
+    vm.ui_roots(mut v)
+    for t in vm.audio.tracks { if t.playing { v.push(t.owner) } }
+    for t in vm.rms.stores { v.push(t.obj) }
+    for j in vm.host.jobs {
+        v.push(j.timer)
+        v.push(j.task)
+    }
+    v
+}
+pub fn Vm.release_peer(mut vm: Vm, c: u32, p: u32) {
+    if vm.class_name(c) == "javax/microedition/lcdui/Image" { vm.free_image(p) } else if p != 0 { vm.audio.drop(p) }
+}
+
+/// Reads `Name: value` lines, joining the ones a leading space continues.
+pub fn Vm.read_attributes(mut vm: Vm, d: [u8]) {
+    let text = std.text.from_utf8_lossy(d)
+    let name: str = ""
+    let value: str = ""
+    for raw in text.split("\n") {
+        let l = std.text.trim_end(raw)
+        if l.starts_with(" ") && name.len() > 0 {
+            value.push(l[1..])
+            continue
+        }
+        if name.len() > 0 { vm.manifest.insert(name.clone(), std.text.trim(value)) }
+        name = ""
+        if (try l.find(":")).ok() is .Some(i) {
+            name = std.text.trim(l[0..i])
+            value = l[i + 1..].clone()
+        }
+    }
+    if name.len() > 0 { vm.manifest.insert(name.clone(), std.text.trim(value)) }
+}
+pub fn Vm.read_manifest(mut vm: Vm) {
+    if vm.resource("META-INF/MANIFEST.MF") is .Some(d) { vm.read_attributes(d) }
+    // MIDlet-1: title, icon, class
+    if vm.manifest.lookup_str("MIDlet-1") is .Some(v) {
+        let parts = v.split(",")
+        let n: u64 = 0
+        for p in parts {
+            if n == 2 { vm.ui.main = std.text.trim(p) }
+            n += 1
+        }
+    }
+}
+/// Starts whatever the host side has due. Runs between thread switches.
+pub fn Vm.pump(mut vm: Vm) {
+    vm.serve()
+    let i: u64 = 0
+    while i < vm.host.jobs.len() {
+        if vm.host.jobs[i].at > vm.clock {
+            i += 1
+            continue
+        }
+        // One timer runs one task at a time.
+        let timer = vm.host.jobs[i].timer
+        let busy = false
+        for j in vm.host.jobs {
+            if j.timer == timer && j.slot != NONE {
+                let t: view Thread = vm.threads[j.slot.to_u64()]
+                if t.serial == j.serial && t.state != Run.Dead { busy = true }
+            }
+        }
+        let task = vm.host.jobs[i].task
+        let run = jasm.nat.run_method(mut vm, task)
+        if busy || run is .None {
+            i += 1
+            continue
+        }
+        let started = vm.spawn(0, run ?? 0, [task])
+        if started is .Some(slot) {
+            vm.set_l(task + HDR + 4, vm.host.jobs[i].at)
+            vm.host.jobs[i].slot = slot
+            vm.host.jobs[i].serial = vm.threads[slot.to_u64()].serial
+        }
+        if vm.host.jobs[i].period > 0 {
+            let next = vm.host.jobs[i].at + vm.host.jobs[i].period
+            vm.host.jobs[i].at = std.num.max(next, vm.clock - vm.host.jobs[i].period)
+            i += 1
+        } else {
+            vm.set_u(task + HDR, 2)
+            let _ = try vm.host.jobs.swap_remove(i)
+        }
+    }
+}
+
+/// Ends the game.
+pub fn Vm.quit(mut vm: Vm) {
+    vm.host.done = true
+    vm.host.yielded = true
+    vm.park = true
+}
+/// A file from the JAR. Names are tried as given and then without regard to case.
+pub fn Vm.resource(vm: Vm, name: str) -> Option<Vec<u8>> {
+    let key: str = if name.starts_with("/") { name[1..].clone() } else { name.clone() }
+    let hit = vm.jar.find(key)
+    if hit is .None {
+        let want = std.text.ascii_lower_str(key)
+        for i in 0..vm.jar.entries.len() {
+            if std.text.ascii_lower_str(vm.jar.entries[i].name) == want {
+                hit = .Some(i.to_u32())
+                break
+            }
+        }
+    }
+    if hit is .Some(i) { vm.jar.read(i) } else { .None }
+}
+pub fn Vm.system_property(vm: Vm, name: str) -> Option<str> {
+    if vm.props.lookup_str(name) is .Some(v) { return .Some(v) }
+    match name {
+        "microedition.platform" => .Some("Nokia6233/05.10")
+        "microedition.configuration" => .Some("CLDC-1.1")
+        "microedition.profiles" => .Some("MIDP-2.0")
+        "microedition.encoding" => .Some("ISO-8859-1")
+        "microedition.locale" => .Some("en-US")
+        "microedition.m3g.version" => .Some("1.1")
+        "microedition.media.version" => .Some("1.1")
+        "supports.mixing" => .Some("true")
+        "supports.audio.capture" | "supports.video.capture" | "supports.recording" => .Some("false")
+        "audio.encodings" => .Some("encoding=pcm")
+        "device.model" => .Some("6233")
+        _ => .None
+    }
+}
+
+pub fn Vm.unfinished(mut vm: Vm, name: str) { vm.say("unfinished native ${name}") }
+
+/// Finds where each built-in class starts in the table.
+pub fn Vm.index_api(mut vm: Vm) {
+    let d: [u8] = API
+    let i: u64 = 0
+    while i < d.len() {
+        let end = i
+        while end < d.len() && d[end] != 10 { end += 1 }
+        if d[i] == 'C' {
+            let w = Words { at: i + 2, end }
+            let _ = w.next(d)
+            vm.api.insert(w.next(d), i)
+        }
+        i = end + 1
+    }
+}
+
+priv struct Words { at: u64, end: u64 }
+priv fn Words.next(mut w: Words, d: [u8]) -> str {
+    let from = w.at
+    while w.at < w.end && d[w.at] != ' ' { w.at += 1 }
+    let s = std.text.from_utf8_lossy(d[from..w.at])
+    w.at += 1
+    s
+}
+priv fn number(s: str) -> i64 { std.text.parse_i64(s) ?? 0 }
+
+pub fn Vm.load_api(mut vm: Vm, s: u32, at: u64) -> Option<u32> {
+    let d: [u8] = API
+    let end = at
+    while d[end] != 10 { end += 1 }
+    let w = Words { at: at + 2, end }
+    let flags = number(w.next(d)).to_u32()
+    let name = w.next(d)
+    let sup_name = w.next(d)
+    let ifaces = w.next(d)
+    let sup: u32 = NONE
+    if sup_name != "-" { sup = vm.class_named(sup_name) ?? NONE }
+    let c = Class.blank(s, sup, flags)
+    if ifaces != "-" {
+        for f in ifaces.split(",") {
+            if vm.class_named(f) is .Some(x) { c.ifaces.push(x) }
+        }
+    }
+    if name == "java/lang/String" { c.kind = 5 }
+    let index = vm.classes.len().to_u32()
+    let i = end + 1
+    while i < d.len() && d[i] != 'C' {
+        end = i
+        while d[end] != 10 { end += 1 }
+        let m = Words { at: i + 2, end }
+        let mf = number(m.next(d)).to_u32()
+        let mname = m.next(d)
+        let mdesc = m.next(d)
+        let value = m.next(d)
+        let ns = vm.sym(mname)
+        let ds = vm.sym(mdesc)
+        if d[i] == 'F' {
+            // `konst` indexes the pool, which here is just the list of constants.
+            let konst: u32 = 0
+            if value != "-" {
+                if c.pool.len() == 0 { c.pool.push(Const { tag: 0, a: 0, b: 0 }) }
+                konst = c.pool.len().to_u32()
+                if value.starts_with("\"") {
+                    // Text goes in as a string constant whose bytes follow in the class data.
+                    let b: [u8] = value
+                    let from = c.data.len().to_u32()
+                    for k in 1..b.len() { c.data.push(b[k]) }
+                    c.pool.push(Const { tag: 8, a: konst + 1, b: 0 })
+                    c.pool.push(Const { tag: 1, a: from, b: b.len().to_u32() - 1 })
+                    c.fields.push(Field { name: ns, desc: ds, flags: mf, off: 0, konst })
+                    i = end + 1
+                    continue
+                }
+                let v = number(value)
+                let wide = mdesc == "J" || mdesc == "D"
+                c.pool.push(Const { tag: if wide { 5 } else { 3 }, a: v.to_u32(), b: (v >> 32).to_u32() })
+            }
+            c.fields.push(Field { name: ns, desc: ds, flags: mf, off: 0, konst })
+        } else {
+            let me = vm.blank_method(index, ns, ds, mf)
+            if value != "-" { me.native = number(value).to_u32() }
+            c.methods.push(vm.methods.len().to_u32())
+            vm.methods.push(move me)
+        }
+        i = end + 1
+    }
+    vm.classes.push(move c)
+    vm.class_index.insert(s, index)
+    vm.link(index)
+    vm.const_fields(index)
+    .Some(index)
+}

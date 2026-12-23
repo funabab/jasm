@@ -1,0 +1,28 @@
+/// Numeric helpers with Java semantics.
+namespace jasm.num
+
+/// Java's `%` on doubles: exact, with the sign of the dividend.
+pub fn rem(x: f64, y: f64) -> f64 {
+    if x.is_nan() || y.is_nan() || x.is_infinite() || y == 0.0 { return std.f64.from_bits(0x7FF8000000000000) }
+    if y.is_infinite() || x == 0.0 { return x }
+    let b = y.abs()
+    let r = x.abs()
+    if r < b { return x }
+    if r / b < 4503599627370496.0 {
+        r = r - (r / b).trunc() * b
+        if r < 0.0 { r += b }
+        if r >= b { r -= b }
+    } else {
+        // Reduce one binary digit at a time so the quotient never needs more than 53 bits.
+        while r >= b {
+            let t = b
+            while t + t <= r { t = t + t }
+            r -= t
+        }
+    }
+    if x < 0.0 { - r } else { r }
+}
+
+test "remainder follows the dividend" {
+    assert rem(5.5, 2.0) == 1.5 && rem(-5.5, 2.0) == -1.5 && rem(1.0, 0.0).is_nan()
+}

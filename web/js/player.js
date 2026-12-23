@@ -1,0 +1,111 @@
+// One running game: a worker, a canvas, sound and keys.
+import { CODE, Presser } from './keys.js';
+
+const here = new URL('..', import.meta.url).href;
+let audio; // one context for the page: browsers cap them, and it must start from a key or click
+
+export function sound() {
+  if (!audio) {
+    const ctx = new AudioContext({ sampleRate: 44100, latencyHint: 'interactive' }), gain = ctx.createGain();
+    gain.connect(ctx.destination);
+    audio = { ctx, gain, node: ctx.audioWorklet.addModule(here + 'js/speaker.js').then(() => { const n = new AudioWorkletNode(ctx, 'speaker', { outputChannelCount: [2] }); n.connect(gain); return n; }) };
+    const wake = () => { if (ctx.state === 'suspended' && !document.hidden) ctx.resume(); };
+    for (const e of ['pointerdown', 'keydown', 'touchend']) addEventListener(e, wake, true);
+    audio.wake = wake;
+  }
+  audio.wake();
+  return audio;
+}
+export function volume(v) { const a = sound(); a.gain.gain.setTargetAtTime(v * v, a.ctx.currentTime, 0.02); }
+
+export class Player extends EventTarget {
+  /** @param {{jar?: ArrayBuffer, width: number, height: number, save?: Uint8Array, attrs?: string, maker?: number, frameMs?: number, look?: object, state?: object, silent?: boolean}} game */
+  constructor(holder, game) {
+    super();
+    this.game = game; this.width = game.width; this.height = game.height;
+    this.canvas = document.createElement('canvas');
+    this.canvas.tabIndex = -1;
+    holder.replaceChildren(this.canvas);
+    this.asks = new Map(); this.n = 0; this.paused = false; this.info = {};
+    this.presser = new Presser((name, down) => { this.post('key', { code: CODE[name], down }); this.emit('press', { name, down }); });
+    this.worker = new Worker(here + 'js/worker.js', { type: 'module' });
+    this.worker.onmessage = ({ data }) => this.hear(data);
+    this.worker.onerror = (e) => this.emit('state', { fault: `The emulator stopped: ${e.message}` });
+    const off = this.canvas.transferControlToOffscreen();
+    this.worker.postMessage({ t: 'init', canvas: off, core: here + 'bin/jasm.wasm', models: here + 'models/' }, [off]);
+    this.look(game.look ?? {});
+    if (!game.silent) this.listen();
+    this.post('open', { jar: game.jar, save: game.save, attrs: game.attrs, width: game.width, height: game.height, maker: game.maker, frameMs: game.frameMs, state: game.state, zone: -new Date().getTimezoneOffset() * 60000 });
+    this.fit = new ResizeObserver(([e]) => {
+      const box = e.devicePixelContentBoxSize?.[0], r = devicePixelRatio;
+      const w = box ? box.inlineSize : Math.round(e.contentRect.width * r), h = box ? box.blockSize : Math.round(e.contentRect.height * r);
+      if (w && h) this.post('size', { w, h });
+    });
+    try { this.fit.observe(this.canvas, { box: 'device-pixel-content-box' }); } catch { this.fit.observe(this.canvas); }
+    this.touch();
+  }
+  emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
+  post(t, o = {}, move = []) { this.worker.postMessage({ t, ...o }, move); }
+  async listen() {
+    const { node } = sound(), n = await node, ch = new MessageChannel();
+    n.port.postMessage('flush');
+    n.port.postMessage({ port: ch.port1 }, [ch.port1]);
+    this.post('sound', { port: ch.port2 }, [ch.port2]);
+  }
+  ask(t) { const id = ++this.n; return new Promise((ok) => { this.asks.set(id, ok); this.post(t, { id }); }); }
+  hear(m) {
+    if (m.t === 'answer') { this.asks.get(m.id)?.(m.value); this.asks.delete(m.id); return; }
+    if (m.t === 'decode') { this.decode(m); return; }
+    if (m.t === 'state' || m.t === 'stats' || m.t === 'ready') Object.assign(this.info, m);
+    if (m.t === 'opened') { this.width = m.width; this.height = m.height; }
+    this.emit(m.t, m);
+  }
+  /** MP3, AAC and the like: the browser has decoders for them. */
+  async decode({ track, data }) {
+    let samples = new Int16Array(0), channels = 1, rate = 44100;
+    try {
+      const b = await sound().ctx.decodeAudioData(data.buffer);
+      channels = Math.min(b.numberOfChannels, 2); rate = b.sampleRate;
+      const ch = [...Array(channels)].map((_, i) => b.getChannelData(i));
+      samples = new Int16Array(b.length * channels);
+      for (let i = 0; i < b.length; i++) for (let c = 0; c < channels; c++) samples[i * channels + c] = Math.max(-1, Math.min(1, ch[c][i])) * 32767;
+    } catch { /* silence: AMR and others no browser plays */ }
+    this.post('fill', { track, samples, channels, rate }, [samples.buffer]);
+  }
+  press(name, by, down) { if (!this.paused || !down) this.presser.set(name, by, down); }
+  /** Typed characters, for text fields. */
+  type(ch) { const code = ch === '\b' ? -8 : ch.codePointAt(0); this.post('key', { code, down: true }); this.post('key', { code, down: false }); }
+  touch() {
+    const c = this.canvas;
+    const at = (e) => { const r = c.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * this.width, y: (e.clientY - r.top) / r.height * this.height }; };
+    let down = false;
+    c.addEventListener('pointerdown', (e) => { if (e.button) return; down = true; c.setPointerCapture(e.pointerId); this.post('pointer', { ...at(e), what: 0 }); });
+    c.addEventListener('pointermove', (e) => { if (down) this.post('pointer', { ...at(e), what: 2 }); });
+    const up = (e) => { if (down) { down = false; this.post('pointer', { ...at(e), what: 1 }); } };
+    c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
+  }
+  look(o) { this.post('look', { look: o }); }
+  tune(o) { this.post('tune', o); }
+  pause(on) {
+    if (this.paused === on) return;
+    this.paused = on;
+    if (on) this.presser.clear();
+    this.post('pause', { on });
+    this.emit('pause', { on });
+  }
+  async close() {
+    this.fit.disconnect();
+    this.presser.clear();
+    await Promise.race([this.ask('close'), new Promise((ok) => setTimeout(ok, 800))]);
+    this.worker.terminate();
+    this.canvas.remove();
+  }
+}
+/** A frame from `shot` as a canvas. */
+export function picture({ px, w, h }) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const im = new ImageData(w, h), d = im.data;
+  for (let i = 0; i < px.length; i += 4) { d[i] = px[i + 2]; d[i + 1] = px[i + 1]; d[i + 2] = px[i]; d[i + 3] = 255; }
+  c.getContext('2d').putImageData(im, 0, 0);
+  return c;
+}

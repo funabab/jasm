@@ -1,0 +1,161 @@
+/// Record stores, the only storage a MIDP game has. The host saves them as one block of bytes.
+namespace jasm.rms
+
+pub struct Record { id: u32, data: Vec<u8> }
+pub struct Store {
+    /// Stays the same while the store exists; 0 marks a deleted one.
+    id: u32
+    name: str
+    next: u32
+    version: u32
+    modified: i64
+    records: Vec<Record>
+    /// The Java object while the store is open, and how many times it was opened.
+    obj: u32
+    open: u32
+}
+pub struct Shelf { stores: Vec<Store>, serial: u32, changed: bool }
+
+pub fn Shelf.new() -> Shelf { Shelf { stores: [], serial: 1, changed: false } }
+pub fn Shelf.named(s: Shelf, name: str) -> Option<u64> {
+    for i in 0..s.stores.len() { if s.stores[i].id != 0 && s.stores[i].name == name { return .Some(i) } }
+    .None
+}
+pub fn Shelf.by_id(s: Shelf, id: u32) -> Option<u64> {
+    if id == 0 { return .None }
+    for i in 0..s.stores.len() { if s.stores[i].id == id { return .Some(i) } }
+    .None
+}
+pub fn Shelf.make(mut s: Shelf, name: str, now: i64) -> u64 {
+    let id = s.serial
+    s.serial += 1
+    s.changed = true
+    let fresh = Store { id, name: name.clone(), next: 1, version: 0, modified: now, records: [], obj: 0, open: 0 }
+    for i in 0..s.stores.len() {
+        if s.stores[i].id == 0 {
+            s.stores[i] = move fresh
+            return i
+        }
+    }
+    s.stores.push(move fresh)
+    s.stores.len() - 1
+}
+pub fn Shelf.drop(mut s: Shelf, i: u64) {
+    s.stores[i].id = 0
+    s.stores[i].name = ""
+    s.stores[i].records.clear()
+    s.stores[i].obj = 0
+    s.changed = true
+}
+/// Marks a change, which games can see as a new version.
+pub fn Shelf.touch(mut s: Shelf, i: u64, now: i64) {
+    s.stores[i].version += 1
+    s.stores[i].modified = now
+    s.changed = true
+}
+pub fn Store.find(s: Store, id: u32) -> Option<u64> {
+    // Ids only grow, so this is a binary search.
+    let lo: u64 = 0
+    let hi = s.records.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if s.records[mid].id < id { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < s.records.len() && s.records[lo].id == id { .Some(lo) } else { .None }
+}
+pub fn Store.forget(mut s: Store, at: u64) { let _ = try s.records.remove(at) }
+pub fn Store.size(s: Store) -> u32 {
+    let n: u64 = 0
+    for r in s.records { n += r.data.len() + 16 }
+    n.to_u32()
+}
+
+priv fn put(mut out: Vec<u8>, v: u32) { for i in 0u32..4 { out.push((v >> (i * 8)).to_u8()) } }
+/// Every store as bytes: a mark, a count, then name, next id, version, time and records of each.
+pub fn Shelf.save(s: Shelf) -> Vec<u8> {
+    let out: Vec<u8> = ['J', 'R', 'M', '1']
+    let n: u32 = 0
+    for t in s.stores { if t.id != 0 { n += 1 } }
+    put(mut out, n)
+    for t in s.stores {
+        if t.id == 0 { continue }
+        let name: [u8] = t.name
+        put(mut out, name.len().to_u32())
+        out.push_bytes(name)
+        put(mut out, t.next)
+        put(mut out, t.version)
+        put(mut out, t.modified.to_u32())
+        put(mut out, (t.modified >> 32).to_u32())
+        put(mut out, t.records.len().to_u32())
+        for r in t.records {
+            put(mut out, r.id)
+            put(mut out, r.data.len().to_u32())
+            out.push_bytes(r.data)
+        }
+    }
+    out
+}
+priv struct Reader { at: u64, bad: bool }
+priv fn Reader.word(mut r: Reader, d: [u8]) -> u32 {
+    if r.at + 4 > d.len() {
+        r.bad = true
+        return 0
+    }
+    let v = std.bytes.load_u32_le(d, r.at)
+    r.at += 4
+    v
+}
+priv fn Reader.take(mut r: Reader, d: [u8]) -> Vec<u8> {
+    let n = r.word(d).to_u64()
+    if r.at + n > d.len() {
+        r.bad = true
+        return []
+    }
+    let v = d[r.at..r.at + n].to_vec()
+    r.at += n
+    v
+}
+/// Reads back what `save` wrote. Damaged data keeps the stores before the damage.
+pub fn Shelf.load(mut s: Shelf, d: [u8]) -> bool {
+    if d.len() < 8 || d[0] != 'J' || d[1] != 'R' || d[2] != 'M' || d[3] != '1' { return false }
+    let r = Reader { at: 4, bad: false }
+    s.stores.clear()
+    let n = r.word(d)
+    for i in 0..n {
+        let name = std.text.from_utf8_lossy(r.take(d))
+        let next = r.word(d)
+        let version = r.word(d)
+        let lo = r.word(d)
+        let hi = r.word(d)
+        let count = r.word(d)
+        if r.bad { return false }
+        let k = s.make(name, (lo.to_u64() | (hi.to_u64() << 32)).to_i64())
+        s.stores[k].next = next
+        s.stores[k].version = version
+        for j in 0..count {
+            let id = r.word(d)
+            let data = r.take(d)
+            if r.bad { return false }
+            s.stores[k].records.push(Record { id, data: move data })
+        }
+    }
+    s.changed = false
+    true
+}
+
+test "stores survive a round trip" {
+    let s = Shelf.new()
+    let a = s.make("scores", 5)
+    s.stores[a].records.push(Record { id: 1, data: [1, 2, 3] })
+    s.stores[a].records.push(Record { id: 4, data: [] })
+    s.stores[a].next = 5
+    let b = s.make("gone", 5)
+    s.drop(b)
+    let d = s.save()
+    let t = Shelf.new()
+    assert t.load(d)
+    let i = t.named("scores") ?? 99
+    assert i != 99 && t.named("gone") is .None
+    assert t.stores[i].next == 5 && t.stores[i].find(4) is .Some(_) && t.stores[i].find(2) is .None
+    assert t.stores[i].records[0].data[2] == 3
+}

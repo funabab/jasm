@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bloody Jasm: J2ME games in the browser</title>
+<meta name="description" content="Plays the Java games phones ran from 2000 until smartphones took over, in a browser tab. Choose from more than a thousand on the Internet Archive or open your own JAR files.">
+<meta name="theme-color" content="#222021">
+<link rel="manifest" href="app.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="landing.css">
+<link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<script type="module" src="js/landing.js"></script>
+</head>
+<body>
+<nav><a class="mark" href="./"><i>Bloody</i> Jasm</a><a href="#games">Games</a><a href="#pad">Controllers</a><a href="#picture">Picture</a><a href="#own">Your games</a><a class="key" href="play/">Open the games</a></nav>
+
+<div class="desk">
+  <main>
+    <section class="pitch" id="top">
+      <h1>Your old phone’s games, running in this tab</h1>
+      <p>Bloody Jasm plays J2ME games: the .jar files phones ran from 2000 until smartphones took over. Pick one of <span class="total">1,036</span> on the Internet Archive or open your own.</p>
+      <p class="go"><a class="key red" href="play/">See the games</a><button class="key" id="sound" aria-pressed="false">Sound</button></p>
+      <p class="hint">The phone works. Its keys are yours to press, or use the arrow keys.</p>
+    </section>
+
+    <section class="picks" id="games">
+      <h2>Pick one and it starts on this phone</h2>
+      <p id="now">Your browser fetches it straight from the Internet Archive. Half the games there are smaller than 65 KB. Each title is also a link you can send to someone.</p>
+      <ul id="list"></ul>
+      <p class="go"><a class="key red" id="large" href="play/" hidden>Play it large</a><a class="key" href="play/">All <span class="total">1,036</span> games</a></p>
+    </section>
+
+    <section class="pads" id="pad">
+      <h2>Any controller, mapped to a phone keypad</h2>
+      <p id="padsays" class="pit">Connect a controller and press a button. The key it works lights up on the phone.</p>
+      <p>Left stick and D-pad are the arrows, the right stick is 2, 4, 6 and 8, and the shoulder buttons are the corner keys that many games use to jump sideways. Every button can be changed, for all games or for one.</p>
+      <p>When a game buzzes the phone, the controller rumbles.</p>
+    </section>
+  </main>
+
+  <div class="stand">
+    <div class="phone slab" aria-label="A phone running Red Route, a playable demo">
+      <div class="ear"></div>
+      <div class="glass screen">
+        <div id="live" tabindex="0" role="application" aria-label="Red Route. Steer with the arrow keys."></div>
+        <div id="boot" hidden><b></b><p></p></div>
+      </div>
+      <div class="nav"><div class="side"></div><div class="ring key"></div><div class="side"></div></div>
+      <div class="pad"></div>
+    </div>
+  </div>
+</div>
+
+<section class="picture" id="picture">
+  <div class="glass zoom"><canvas id="after" width="960" height="480"></canvas><canvas id="before" width="240" height="120"></canvas></div>
+  <label class="wipe"><span>Phone’s pixels</span><input id="wipe" type="range" min="0" max="100" value="50" step="0.1"><span>Redrawn</span></label>
+  <div class="cols">
+    <h2>240 × 320, redrawn for a large monitor</h2>
+    <div>
+      <p>Phone games were drawn for a screen four centimetres wide. Stretch one over a monitor and every pixel becomes a tile. The upscaler here is a small neural network that redraws each frame at 960 × 1280 on your graphics card, sixteen pixels for every one the game drew.</p>
+      <p>It learned from 1,700 frames of real J2ME games. Upscalers like it tend to polish pixel art into smooth blobs, so this one was taught to give back what it rubs out: the bricks, dither and single-pixel highlights of the original. If you would rather have squares, there is a setting for squares.</p>
+    </div>
+  </div>
+</section>
+
+<section class="own" id="own">
+  <h2>Bring your own games</h2>
+  <dl>
+    <div><dt>Files</dt><dd>Drop JARs on the games page. They stay in your browser and are never uploaded.</dd></div>
+    <div><dt>A folder</dt><dd>Point it at a folder of JARs and it reads them where they are. New ones appear next time.</dd></div>
+    <div><dt>Internet Archive</dt><dd>Paste the address of any item. JARs inside a ZIP are fetched one by one, so a 160 MB pack costs you only what you play.</dd></div>
+    <div><dt>GitHub</dt><dd>Paste a public repository, or a folder in one.</dd></div>
+    <div><dt>Your own list</dt><dd>A JSON file with titles and addresses, hosted anywhere. The built-in list is one of these.</dd></div>
+  </dl>
+</section>
+
+<section class="facts">
+  <h2>What is in it</h2>
+  <table class="pit">
+    <tr><th>Emulator</th><td>1.1 MB of WebAssembly, 0.4 MB to download. Written in <a href="https://blood-lang.org/">Blood</a>.</td></tr>
+    <tr><th>Tested on</th><td>1,654 JARs from the Archive’s pack, each played by an unattended script. 1,307 reached moving pictures, and the built-in list is made from those.</td></tr>
+    <tr><th>Phone features</th><td>MIDP 2.0, the Mobile 3D Graphics API, MIDI, WAV and tone sound, and the extras Nokia, Siemens, Samsung, Motorola and Vodafone added.</td></tr>
+    <tr><th>Saves</th><td>The game’s own saves, plus a snapshot of any moment with F5. All kept in your browser.</td></tr>
+    <tr><th>Not yet</th><td>Online play, Bluetooth, the camera, and games that need Mascot Capsule 3D.</td></tr>
+  </table>
+</section>
+
+<footer>
+  <a class="mark" href="play/"><i>Bloody</i> Jasm</a>
+  <p>A port of <a href="https://github.com/nikita36078/J2ME-Loader">J2ME-Loader</a> (Apache 2.0). The games belong to their makers. This site stores none of them: your browser fetches each one from the Internet Archive when you open it.</p>
+</footer>
+</body>
+</html>
