@@ -40,6 +40,25 @@ pub fn advance(h: u64, now: f64, budget: u32) -> i32 {
         if vm.fault.len() > 0 || vm.host.done { 1000 } else { vm.advance(now.to_i64(), budget) }
     }
 }
+/// Brings `out`, the BGRA picture the host showed last, up to date. Answers 1 when that changed
+/// anything, 0 when the picture is the same or `out` has the wrong size. Many games repaint the
+/// same picture over and over; a host that keeps `out` between calls then has nothing to draw.
+@export("jm_frame")
+pub fn frame(h: u64, mut out: [u8]) -> u32 {
+    std.hot.with_box_mut<jasm.Vm, u32>(h) { mut vm =>
+        let n = vm.ui.front.len()
+        if out.len() != n * 4 { return 0 }
+        // Skips what is the same, then copies the rest.
+        let i: u64 = 0
+        while i < n && std.bytes.load_u32_le(out, i * 4) == vm.ui.front[i] { i += 1 }
+        if i == n { return 0 }
+        while i < n {
+            std.bytes.store_u32_le_slice(mut out, i * 4, vm.ui.front[i])
+            i += 1
+        }
+        1
+    }
+}
 /// Copies the screen out as BGRA bytes.
 @export("jm_pixels")
 pub fn pixels(h: u64, mut out: [u8]) -> u32 {
@@ -57,20 +76,23 @@ pub fn key(h: u64, code: i32, down: i32) { std.hot.with_box_mut<jasm.Vm, ()>(h) 
 @export("jm_pointer")
 pub fn pointer(h: u64, x: i32, y: i32, what: i32) { std.hot.with_box_mut<jasm.Vm, ()>(h) { mut vm => vm.pointer(x, y, what) } }
 
-/// Takes finished sound as interleaved stereo 32-bit floats at 44100 Hz. Answers the bytes written.
+/// Takes finished sound as interleaved stereo 32-bit floats at 44100 Hz. Answers the bytes written:
+/// none while the game makes no sound, so that a host can let its output run dry and sleep.
 @export("jm_audio")
 pub fn audio(h: u64, mut out: [u8]) -> u32 {
     std.hot.with_box_mut<jasm.Vm, u32>(h) { mut vm =>
-        let n = std.num.min(out.len() / 4, vm.audio.out.len())
+        let n = if vm.audio.loud { std.num.min(out.len() / 4, vm.audio.out.len()) } else { 0 }
         for i in 0u64..n { std.bytes.store_u32_le_slice(mut out, i * 4, vm.audio.out[i].to_bits()) }
         vm.audio.out.clear()
+        vm.audio.loud = false
         (n * 4).to_u32()
     }
 }
 
 /// A number the host may want: 0 frames so far, 1 whether the game ended, 2 milliseconds to
 /// vibrate (reading clears it), 3 whether typing goes into a text field, 4 whether saves changed
-/// since `jm_save`, 5 KB of live objects, 6 collections, 7 the next track the host must decode.
+/// since `jm_save`, 5 KB of live objects, 6 collections, 7 the next track the host must decode,
+/// 8 whether the game is making sound.
 @export("jm_state")
 pub fn state(h: u64, what: u32) -> i32 {
     std.hot.with_box_mut<jasm.Vm, i32>(h) { mut vm =>
@@ -87,6 +109,7 @@ pub fn state(h: u64, what: u32) -> i32 {
             5 => (vm.live / 1024).to_i32()
             6 => vm.collections.to_i32()
             7 => vm.audio.next_foreign().to_i32()
+            8 => if vm.audio.busy { 1 } else { 0 }
             _ => 0
         }
     }

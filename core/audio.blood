@@ -49,7 +49,14 @@ pub struct Mixer {
     room: Room
     /// A slow average on each side, taken out so nothing pushes the speaker one way.
     lean: [f32; 2]
+    /// Whether `out` holds anything but silence, and whether the last block made did.
+    loud: bool
+    busy: bool
+    /// Blocks the room has run on nothing; after `TAIL` of them it has died away.
+    rest: u32
 }
+/// Three seconds of blocks: the room loses 60 dB a second.
+priv const TAIL: u32 = 3 * 44100 / 64
 
 /// A little space around the synthesiser: four combs and an all-pass on each side.
 pub struct Room { buf: Vec<f32>, at: Vec<u64>, damp: Vec<f32> }
@@ -84,7 +91,7 @@ priv fn Room.run(mut r: Room, dry: [f32], mut out: [f32], frames: u64) {
 }
 
 @overflow(wrap)
-pub fn Mixer.new() -> Mixer { Mixer { tracks: [], out: [], made: 0, from: 0, ended: [], room: Room.new(), lean: [0.0, 0.0] } }
+pub fn Mixer.new() -> Mixer { Mixer { tracks: [], out: [], made: 0, from: 0, ended: [], room: Room.new(), lean: [0.0, 0.0], loud: false, busy: false, rest: TAIL } }
 
 /// Recognises a sound by its content. Track numbers start at 1.
 @overflow(wrap)
@@ -215,14 +222,26 @@ pub fn Mixer.run(mut m: Mixer, clock: i64) {
     let wet: Vec<f32> = std.Vec.filled(jasm.synth.BLOCK * 2, 0.0)
     for b in 0..n {
         m.made += jasm.synth.BLOCK.to_i64()
+        // Most of a game's life nothing sounds; that costs no arithmetic.
+        if m.still() {
+            m.busy = false
+            for i in 0..wet.len() { m.out.push(0.0) }
+            continue
+        }
+        m.busy = true
+        m.loud = true
         let synth = false
+        let fed = false
         for i in 0..wet.len() {
             wet[i] = 0.0
             dry[i] = 0.0
         }
         for i in 0..m.tracks.len() {
             if !m.tracks[i].live { continue }
-            if m.tracks[i].kind == Kind.Notes { synth = true }
+            if m.tracks[i].kind == Kind.Notes {
+                synth = true
+                if m.tracks[i].playing || m.tracks[i].synth.busy() { fed = true }
+            }
             let end = m.length(i.to_u32() + 1).to_f64()
             if !block(mut m.tracks[i], mut dry, mut wet, end) { continue }
             // One pass is over.
@@ -236,6 +255,7 @@ pub fn Mixer.run(mut m: Mixer, clock: i64) {
                 m.tracks[i].at = end
             }
         }
+        m.rest = if fed { 0 } else if synth { std.num.min(m.rest + 1, TAIL) } else { m.rest }
         if synth {
             m.room.run(dry, mut wet, jasm.synth.BLOCK)
             for i in 0..wet.len() { wet[i] += dry[i] }
@@ -254,6 +274,22 @@ pub fn Mixer.run(mut m: Mixer, clock: i64) {
         let keep = m.out[m.out.len() - most..].to_vec()
         m.out = move keep
     }
+}
+/// Whether the next block is certain to be silence: nothing plays, no note rings on, the room
+/// has died away and the slow average has come to rest.
+@overflow(wrap)
+priv fn Mixer.still(m: Mixer) -> bool {
+    if m.lean[0].abs() > 0.0000001 || m.lean[1].abs() > 0.0000001 { return false }
+    let notes = false
+    for t in m.tracks {
+        if !t.live { continue }
+        if t.playing { return false }
+        if t.kind == Kind.Notes {
+            if t.synth.busy() { return false }
+            notes = true
+        }
+    }
+    !notes || m.rest >= TAIL
 }
 /// Adds one block of a track. True when it reached its end.
 @overflow(wrap)

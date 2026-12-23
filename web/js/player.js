@@ -2,6 +2,7 @@
 import { CODE, Presser } from './keys.js';
 
 const here = new URL('..', import.meta.url).href;
+const players = new Set(); // every game on the page, to tell them when the speaker goes and comes
 let audio; // one context for the page: browsers cap them, and it must start from a key or click
 
 export function sound() {
@@ -9,8 +10,17 @@ export function sound() {
     const ctx = new AudioContext({ sampleRate: 44100, latencyHint: 'interactive' }), gain = ctx.createGain();
     gain.connect(ctx.destination);
     audio = { ctx, gain, node: ctx.audioWorklet.addModule(here + 'js/speaker.js').then(() => { const n = new AudioWorkletNode(ctx, 'speaker', { outputChannelCount: [2] }); n.connect(gain); return n; }) };
-    const wake = () => { if (ctx.state === 'suspended' && !document.hidden) ctx.resume(); };
+    // A phone takes the speaker away for a call, an alarm or another app (Safari says
+    // `interrupted`); it comes back on the next touch, or by itself on returning to the page.
+    const wake = () => { if (ctx.state !== 'running' && !document.hidden) ctx.resume().catch(() => {}); };
     for (const e of ['pointerdown', 'keydown', 'touchend']) addEventListener(e, wake, true);
+    document.addEventListener('visibilitychange', wake);
+    // While nothing plays, games stop sending sound; what was queued before is old by then.
+    ctx.addEventListener('statechange', () => {
+      const on = ctx.state === 'running';
+      if (on) audio.node.then((n) => n.port.postMessage('flush'));
+      for (const p of players) p.post('sound', { on });
+    });
     audio.wake = wake;
   }
   audio.wake();
@@ -43,6 +53,11 @@ export class Player extends EventTarget {
     });
     try { this.fit.observe(this.canvas, { box: 'device-pixel-content-box' }); } catch { this.fit.observe(this.canvas); }
     this.touch();
+    // Out of sight a game stands still: no work, and what it saved is written out first.
+    this.sight = () => this.post('hide', { on: document.hidden });
+    document.addEventListener('visibilitychange', this.sight);
+    if (document.hidden) this.sight();
+    players.add(this);
   }
   emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
   post(t, o = {}, move = []) { this.worker.postMessage({ t, ...o }, move); }
@@ -50,7 +65,7 @@ export class Player extends EventTarget {
     const { node } = sound(), n = await node, ch = new MessageChannel();
     n.port.postMessage('flush');
     n.port.postMessage({ port: ch.port1 }, [ch.port1]);
-    this.post('sound', { port: ch.port2 }, [ch.port2]);
+    this.post('sound', { port: ch.port2, on: audio.ctx.state === 'running' }, [ch.port2]);
   }
   ask(t) { const id = ++this.n; return new Promise((ok) => { this.asks.set(id, ok); this.post(t, { id }); }); }
   hear(m) {
@@ -94,6 +109,8 @@ export class Player extends EventTarget {
     this.emit('pause', { on });
   }
   async close() {
+    players.delete(this);
+    document.removeEventListener('visibilitychange', this.sight);
     this.fit.disconnect();
     this.presser.clear();
     await Promise.race([this.ask('close'), new Promise((ok) => setTimeout(ok, 800))]);
