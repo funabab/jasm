@@ -41,14 +41,17 @@ pub const ICACHE: u32 = 0x40
 pub const LINES: u32 = 256
 
 @inline(always)
+@overflow(wrap)
 priv fn is_sub(m: [u8], c: u32, target: u32) -> bool {
     let d = jasm.mem.ru32(m, target + jasm.C_DEPTH)
     d < jasm.CHAIN_LEN && jasm.mem.ru32(m, c + jasm.C_CHAIN + d * 4) == target
 }
 
 @inline(always)
+@overflow(wrap)
 priv fn fcmp(x: f32, y: f32, nan: i32) -> i32 { if x < y { -1 } else if x == y { 0 } else if x > y { 1 } else { nan } }
 @inline(always)
+@overflow(wrap)
 priv fn dcmp(x: f64, y: f64, nan: i32) -> i32 { if x < y { -1 } else if x == y { 0 } else if x > y { 1 } else { nan } }
 
 @overflow(wrap)

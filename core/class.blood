@@ -100,20 +100,24 @@ pub const M_SIZE: u32 = 16
 
 /// Reads big-endian class-file values, answering zero past the end.
 pub struct Reader { at: u32 }
+@overflow(wrap)
 pub fn Reader.u1(mut r: Reader, d: [u8]) -> u32 {
     let i = r.at.to_u64()
     r.at += 1
     if i < d.len() { d[i].to_u32() } else { 0 }
 }
+@overflow(wrap)
 pub fn Reader.u2(mut r: Reader, d: [u8]) -> u32 {
     let hi = r.u1(d)
     (hi << 8) | r.u1(d)
 }
+@overflow(wrap)
 pub fn Reader.u4(mut r: Reader, d: [u8]) -> u32 {
     let hi = r.u2(d)
     (hi << 16) | r.u2(d)
 }
 
+@overflow(wrap)
 pub fn parse_pool(d: [u8], mut r: Reader) -> Vec<Const> {
     let n = r.u2(d)
     let pool: Vec<Const> = [Const { tag: 0, a: 0, b: 0 }]
@@ -143,6 +147,7 @@ pub fn parse_pool(d: [u8], mut r: Reader) -> Vec<Const> {
 }
 
 /// Words the arguments of `desc` take, without the receiver.
+@overflow(wrap)
 pub fn arg_words(desc: str) -> u32 {
     let d: [u8] = desc
     let i: u64 = 1
@@ -164,6 +169,7 @@ pub fn arg_words(desc: str) -> u32 {
 }
 
 /// Words taken by the type that starts at the end of `desc`'s argument list.
+@overflow(wrap)
 pub fn ret_words(desc: str) -> u32 {
     let d: [u8] = desc
     let i: u64 = 0

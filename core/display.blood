@@ -71,6 +71,7 @@ pub struct Phone {
     anim_at: i64
 }
 
+@overflow(wrap)
 pub fn Phone.new() -> Phone {
     Phone {
         images: [Image { w: 0, h: 0, px: [], opaque: true, free: false }]
@@ -86,6 +87,7 @@ pub fn Phone.new() -> Phone {
 
 // Images.
 
+@overflow(wrap)
 pub fn Vm.add_image(mut vm: Vm, w: i32, h: i32, move px: Vec<u32>, opaque: bool) -> u32 {
     // Pixels live outside the Java heap but still have to push the collector along.
     vm.used += (px.len() * 4).to_u32()
@@ -101,12 +103,14 @@ pub fn Vm.add_image(mut vm: Vm, w: i32, h: i32, move px: Vec<u32>, opaque: bool)
     vm.ui.images.push(move im)
     (vm.ui.images.len() - 1).to_u32()
 }
+@overflow(wrap)
 pub fn Vm.free_image(mut vm: Vm, i: u32) {
     if i == 0 || i.to_u64() >= vm.ui.images.len() || vm.ui.images[i.to_u64()].free { return }
     vm.ui.images[i.to_u64()] = Image { w: 0, h: 0, px: [], opaque: true, free: true }
     vm.ui.spare.push(i)
 }
 /// Pixels of an encoded image, recognised by its first bytes.
+@overflow(wrap)
 pub fn decode_image(d: [u8]) -> Option<jasm.png.Picture> {
     if jasm.png.is_png(d) { return jasm.png.decode(d) }
     if jasm.jpeg.is_jpeg(d) { return jasm.jpeg.decode(d) }
@@ -118,6 +122,7 @@ pub fn decode_image(d: [u8]) -> Option<jasm.png.Picture> {
 // Start-up.
 
 /// Assembles a method straight from register code.
+@overflow(wrap)
 priv fn Vm.thunk(mut vm: Vm, name: str, locals: u32, code: [u64]) -> u32 {
     let c = vm.class_named("jasm/Thunks") ?? 0
     let n = vm.sym(name)
@@ -135,12 +140,14 @@ priv fn Vm.thunk(mut vm: Vm, name: str, locals: u32, code: [u64]) -> u32 {
     vm.finish_method(k, at, code.len().to_u32())
     k.to_u32()
 }
+@overflow(wrap)
 priv fn Vm.native_id(mut vm: Vm, name: str) -> u32 {
     let c = vm.class_named("jasm/Thunks") ?? 0
     let sel = vm.sel_named(name, "()V")
     let m = vm.find_method(c, sel) ?? 0
     vm.methods[m.to_u64()].native
 }
+@overflow(wrap)
 pub fn Vm.slot_of(mut vm: Vm, c: u32, name: str, desc: str) -> u32 {
     let sel = vm.sel_named(name, desc)
     for i in 0..vm.classes[c.to_u64()].vsel.len() {
@@ -151,6 +158,7 @@ pub fn Vm.slot_of(mut vm: Vm, c: u32, name: str, desc: str) -> u32 {
 
 /// Sizes the screen and starts the MIDlet named by the manifest or, failing that, `main`.
 /// The first class that is a MIDlet, for JARs whose manifest does not say.
+@overflow(wrap)
 priv fn Vm.any_midlet(mut vm: Vm) -> Option<u32> {
     let base = vm.class_named("javax/microedition/midlet/MIDlet") ?? 0
     for i in 0..vm.jar.entries.len() {
@@ -162,6 +170,7 @@ priv fn Vm.any_midlet(mut vm: Vm) -> Option<u32> {
     }
     .None
 }
+@overflow(wrap)
 pub fn Vm.start(mut vm: Vm, w: i32, h: i32) -> bool {
     vm.ui.w = w
     vm.ui.h = h
@@ -220,6 +229,7 @@ pub fn Vm.start(mut vm: Vm, w: i32, h: i32) -> bool {
 // Input.
 
 /// The game action of a key code, 0 for none.
+@overflow(wrap)
 pub fn action_of(code: i32) -> i32 {
     match code {
         -1 | -59 | 50 => 1
@@ -234,6 +244,7 @@ pub fn action_of(code: i32) -> i32 {
         _ => 0
     }
 }
+@overflow(wrap)
 pub fn Vm.kind_of_screen(mut vm: Vm) -> Screen {
     let d = vm.ui.current
     if d == 0 { return .Nothing }
@@ -242,12 +253,14 @@ pub fn Vm.kind_of_screen(mut vm: Vm) -> Screen {
 @derive(Copy, Eq)
 pub enum Screen { Nothing, Canvas, Form }
 
+@overflow(wrap)
 pub fn Vm.post(mut vm: Vm, kind: Kind, a: i32, b: i32, o: u32, p: u32) {
     if vm.ui.queue.len() < 256 { vm.ui.queue.push(Event { kind, a, b, o, p }) }
 }
 
 /// A key changed. `code` is a MIDP key code.
 /// What a key sends on the phone the game was made for. Hosts always speak Nokia's codes.
+@overflow(wrap)
 pub fn Vm.code_on_phone(vm: Vm, code: i32) -> i32 {
     match vm.ui.maker {
         1 => match code { -1 => -59, -2 => -60, -3 => -61, -4 => -62, -5 => -26, -6 => -1, -7 => -4, -8 => -12, _ => code }
@@ -255,6 +268,7 @@ pub fn Vm.code_on_phone(vm: Vm, code: i32) -> i32 {
         _ => code
     }
 }
+@overflow(wrap)
 pub fn Vm.key(mut vm: Vm, code: i32, down: bool) {
     let a = action_of(code)
     let bit: u32 = if a > 0 { 1 << a.to_u32() } else { 0 }
@@ -271,6 +285,7 @@ pub fn Vm.key(mut vm: Vm, code: i32, down: bool) {
         vm.post(Kind.Release, code, 0, 0, 0)
     }
 }
+@overflow(wrap)
 pub fn Vm.pointer(mut vm: Vm, x: i32, y: i32, what: i32) {
     let kind = match what { 0 => Kind.PointDown, 1 => Kind.PointUp, _ => Kind.PointMove }
     // A fast finger should not fill the queue.
@@ -286,6 +301,7 @@ pub fn Vm.pointer(mut vm: Vm, x: i32, y: i32, what: i32) {
 }
 
 /// Asks for a repaint of part of the current Canvas or Screen.
+@overflow(wrap)
 pub fn Vm.repaint(mut vm: Vm, x: i32, y: i32, w: i32, h: i32) {
     let all = jasm.gfx.Clip { x0: 0, y0: 0, x1: vm.ui.w, y1: vm.ui.h }
     let r = all.cut(x, y, x.wrapping_add(w), y.wrapping_add(h))
@@ -302,6 +318,7 @@ pub fn Vm.repaint(mut vm: Vm, x: i32, y: i32, w: i32, h: i32) {
     }
 }
 
+@overflow(wrap)
 pub fn Vm.set_current(mut vm: Vm, d: u32) {
     let old = vm.ui.current
     if d == 0 || d == old { return }
@@ -320,6 +337,7 @@ pub fn Vm.set_current(mut vm: Vm, d: u32) {
 }
 
 /// Shows `image` on the screen, along with whatever the phone draws over a game.
+@overflow(wrap)
 pub fn Vm.present(mut vm: Vm, from: u32, c: jasm.gfx.Clip) {
     let w = vm.ui.w
     let i = from.to_u64()
@@ -355,6 +373,7 @@ pub fn Vm.present(mut vm: Vm, from: u32, c: jasm.gfx.Clip) {
 
 // Commands on the soft keys.
 
+@overflow(wrap)
 pub fn Vm.commands_of(vm: Vm, d: u32) -> Vec<u32> {
     let v = vm.u(d + D_COMMANDS)
     let out: Vec<u32> = []
@@ -373,8 +392,10 @@ pub fn Vm.commands_of(vm: Vm, d: u32) -> Vec<u32> {
     }
     out
 }
+@overflow(wrap)
 priv fn is_back(kind: i32) -> bool { kind == 2 || kind == 3 || kind == 6 || kind == 7 }
 /// The command on the right soft key, if any, and those behind the left one.
+@overflow(wrap)
 pub fn Vm.soft_keys(vm: Vm, d: u32) -> (u32, Vec<u32>) {
     let right: u32 = 0
     let left: Vec<u32> = []
@@ -383,12 +404,14 @@ pub fn Vm.soft_keys(vm: Vm, d: u32) -> (u32, Vec<u32>) {
     }
     (right, move left)
 }
+@overflow(wrap)
 pub fn Vm.fire_command(mut vm: Vm, c: u32) {
     let d = vm.ui.current
     if c == 0 || d == 0 { return }
     vm.post(Kind.Command, 0, 0, c, d)
 }
 /// Handles a soft key or a key while the menu is open. True when it was used up.
+@overflow(wrap)
 pub fn Vm.menu_key(mut vm: Vm, code: i32) -> bool {
     let d = vm.ui.current
     if d == 0 { return false }
@@ -433,6 +456,7 @@ pub fn Vm.menu_key(mut vm: Vm, code: i32) -> bool {
 // The UI thread.
 
 /// Hands the UI thread its next piece of work, if it is idle and there is some.
+@overflow(wrap)
 pub fn Vm.serve(mut vm: Vm) {
     let idle = vm.host.ui == NONE || vm.threads[vm.host.ui.to_u64()].state == Run.Parked
     if !idle { return }
@@ -454,6 +478,7 @@ pub fn Vm.serve(mut vm: Vm) {
     let _ = vm.paint_due()
 }
 /// Repaints what needs it. True when guest code is now running for it.
+@overflow(wrap)
 priv fn Vm.paint_due(mut vm: Vm) -> bool {
     if !vm.ui.dirty || vm.ui.current == 0 || vm.ui.painting { return false }
     if vm.kind_of_screen() == Screen.Canvas {
@@ -470,6 +495,7 @@ priv fn Vm.paint_due(mut vm: Vm) -> bool {
     false
 }
 /// Runs `m` on the UI thread, which must be idle.
+@overflow(wrap)
 priv fn Vm.on_ui(mut vm: Vm, m: u32, args: [u32]) {
     if vm.host.ui == NONE {
         if vm.spawn(0, m, args) is .Some(slot) { vm.host.ui = slot }
@@ -478,6 +504,7 @@ priv fn Vm.on_ui(mut vm: Vm, m: u32, args: [u32]) {
         vm.enter_thread(slot, m, args)
     }
 }
+@overflow(wrap)
 priv fn Vm.send(mut vm: Vm, o: u32, name: str, desc: str, args: [u32]) -> bool {
     let sel = vm.sel_named(name, desc)
     let .Some(m) = vm.find_virtual(vm.class_of(o), sel) else { return false }
@@ -487,6 +514,7 @@ priv fn Vm.send(mut vm: Vm, o: u32, name: str, desc: str, args: [u32]) -> bool {
     true
 }
 /// Delivers one event. True when guest code is now running for it.
+@overflow(wrap)
 priv fn Vm.deliver(mut vm: Vm, e: Event) -> bool {
     let d = vm.ui.current
     match e.kind {
@@ -547,10 +575,12 @@ priv fn Vm.deliver(mut vm: Vm, e: Event) -> bool {
     }
 }
 /// Whether a GameCanvas asked not to hear about this key.
+@overflow(wrap)
 priv fn Vm.quiet(mut vm: Vm, d: u32, code: i32) -> bool {
     if action_of(code) == 0 || !vm.is_named(d, "javax/microedition/lcdui/game/GameCanvas") { return false }
     vm.u(d + G_SUPPRESS) != 0
 }
+@overflow(wrap)
 pub fn Vm.ui_roots(vm: Vm, mut v: Vec<u32>) {
     v.push(vm.ui.pen)
     v.push(vm.ui.midlet)

@@ -2,6 +2,7 @@
 namespace jasm.num
 
 /// Java's `%` on doubles: exact, with the sign of the dividend.
+@overflow(wrap)
 pub fn rem(x: f64, y: f64) -> f64 {
     if x.is_nan() || y.is_nan() || x.is_infinite() || y == 0.0 { return std.f64.from_bits(0x7FF8000000000000) }
     if y.is_infinite() || x == 0.0 { return x }

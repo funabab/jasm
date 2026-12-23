@@ -29,15 +29,22 @@ priv const T_CELLS: u32 = 48
 priv const T_ANIM: u32 = 52
 priv const T_TILES: u32 = 56
 
+@overflow(wrap)
 pub fn layer_y(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + L_Y)) }
+@overflow(wrap)
 pub fn layer_w(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + L_W)) }
+@overflow(wrap)
 pub fn layer_h(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + L_H)) }
+@overflow(wrap)
 pub fn layer_visible(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + L_SHOWN)) }
+@overflow(wrap)
 pub fn layer_set_visible(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + L_SHOWN, vm.u(a + 4)) }
+@overflow(wrap)
 pub fn layer_set(mut vm: jasm.Vm, a: u32) {
     vm.set_u(vm.u(a) + L_X, vm.u(a + 4))
     vm.set_u(vm.u(a) + L_Y, vm.u(a + 8))
 }
+@overflow(wrap)
 pub fn layer_move(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     vm.set_i(o + L_X, vm.i(o + L_X).wrapping_add(vm.i(a + 4)))
@@ -47,6 +54,7 @@ pub fn layer_move(mut vm: jasm.Vm, a: u32) {
 // Sprite.
 
 /// Where frame pixel (x, y) lands once a `w` by `h` frame is turned.
+@overflow(wrap)
 priv fn turned(t: u32, w: i32, h: i32, x: i32, y: i32) -> (i32, i32) {
     match t {
         1 => (x, h - 1 - y)
@@ -60,6 +68,7 @@ priv fn turned(t: u32, w: i32, h: i32, x: i32, y: i32) -> (i32, i32) {
     }
 }
 /// The frame pixel drawn at (i, j) of the turned frame.
+@overflow(wrap)
 priv fn unturned(t: u32, w: i32, h: i32, i: i32, j: i32) -> (i32, i32) {
     match t {
         1 => (i, h - 1 - j)
@@ -72,14 +81,17 @@ priv fn unturned(t: u32, w: i32, h: i32, i: i32, j: i32) -> (i32, i32) {
         _ => (i, j)
     }
 }
+@overflow(wrap)
 priv fn sprite_ref(vm: jasm.Vm, o: u32) -> (i32, i32) {
     turned(vm.u(o + S_TURN), vm.i(o + S_FW), vm.i(o + S_FH), vm.i(o + S_RX), vm.i(o + S_RY))
 }
+@overflow(wrap)
 priv fn sprite_size(mut vm: jasm.Vm, o: u32) {
     let swap = vm.u(o + S_TURN) >= 4
     vm.set_i(o + L_W, if swap { vm.i(o + S_FH) } else { vm.i(o + S_FW) })
     vm.set_i(o + L_H, if swap { vm.i(o + S_FW) } else { vm.i(o + S_FH) })
 }
+@overflow(wrap)
 priv fn sheet(mut vm: jasm.Vm, o: u32, im: u32, fw: i32, fh: i32) -> bool {
     if im == 0 {
         vm.npe()
@@ -99,29 +111,35 @@ priv fn sheet(mut vm: jasm.Vm, o: u32, im: u32, fw: i32, fh: i32) -> bool {
     vm.set_i(o + S_RAW, (w / fw) * (h / fh))
     true
 }
+@overflow(wrap)
 priv fn whole_box(mut vm: jasm.Vm, o: u32) {
     vm.set_l(o + S_BX, 0)
     vm.set_u(o + S_BX + 8, vm.u(o + S_FW))
     vm.set_u(o + S_BX + 12, vm.u(o + S_FH))
 }
+@overflow(wrap)
 priv fn sprite_make(mut vm: jasm.Vm, o: u32, im: u32, fw: i32, fh: i32) {
     if !sheet(mut vm, o, im, fw, fh) { return }
     vm.set_u(o + L_SHOWN, 1)
     whole_box(mut vm, o)
     sprite_size(mut vm, o)
 }
+@overflow(wrap)
 pub fn sprite_new(mut vm: jasm.Vm, a: u32) {
     let im = vm.u(a + 4)
     if im == 0 { return vm.npe() }
     let k = image_id(vm, im)
     sprite_make(mut vm, vm.u(a), im, vm.ui.images[k].w, vm.ui.images[k].h)
 }
+@overflow(wrap)
 pub fn sprite_new_frames(mut vm: jasm.Vm, a: u32) { sprite_make(mut vm, vm.u(a), vm.u(a + 4), vm.i(a + 8), vm.i(a + 12)) }
+@overflow(wrap)
 pub fn sprite_new_copy(mut vm: jasm.Vm, a: u32) {
     let s = vm.u(a + 4)
     if s == 0 { return vm.npe() }
     copy(mut vm, s + L_X, vm.u(a) + L_X, S_BX + 16 - L_X)
 }
+@overflow(wrap)
 pub fn sprite_set_image(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let had = vm.i(o + S_RAW)
@@ -142,28 +160,37 @@ pub fn sprite_set_image(mut vm: jasm.Vm, a: u32) {
         vm.set_i(o + L_Y, vm.i(o + L_Y) + ry - ny)
     }
 }
+@overflow(wrap)
 priv fn seq_len(vm: jasm.Vm, o: u32) -> i32 { if vm.u(o + S_SEQ) == 0 { vm.i(o + S_RAW) } else { vm.i(vm.u(o + S_SEQ) + 8) } }
+@overflow(wrap)
 priv fn raw_frame(vm: jasm.Vm, o: u32) -> i32 {
     let at = vm.i(o + S_AT)
     if vm.u(o + S_SEQ) == 0 { at } else { vm.i(vm.u(o + S_SEQ) + ARR + at.to_u32() * 4) }
 }
+@overflow(wrap)
 pub fn sprite_set_frame(mut vm: jasm.Vm, a: u32) {
     let i = vm.i(a + 4)
     if i < 0 || i >= seq_len(vm, vm.u(a)) { return vm.throw_new(IOOB, "") }
     vm.set_i(vm.u(a) + S_AT, i)
 }
+@overflow(wrap)
 pub fn sprite_frame(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + S_AT)) }
+@overflow(wrap)
 pub fn sprite_next(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     vm.set_i(o + S_AT, (vm.i(o + S_AT) + 1) % std.num.max(seq_len(vm, o), 1))
 }
+@overflow(wrap)
 pub fn sprite_prev(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let i = vm.i(o + S_AT)
     vm.set_i(o + S_AT, if i == 0 { seq_len(vm, o) - 1 } else { i - 1 })
 }
+@overflow(wrap)
 pub fn sprite_raw(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + S_RAW)) }
+@overflow(wrap)
 pub fn sprite_length(mut vm: jasm.Vm, a: u32) { vm.set_i(a, seq_len(vm, vm.u(a))) }
+@overflow(wrap)
 pub fn sprite_set_sequence(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let s = vm.u(a + 4)
@@ -178,6 +205,7 @@ pub fn sprite_set_sequence(mut vm: jasm.Vm, a: u32) {
     copy(mut vm, s + ARR, own + ARR, n * 4)
     vm.set_u(o + S_SEQ, own)
 }
+@overflow(wrap)
 pub fn sprite_set_turn(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     if vm.u(a + 4) > 7 { return vm.throw_new(IAE, "") }
@@ -188,23 +216,30 @@ pub fn sprite_set_turn(mut vm: jasm.Vm, a: u32) {
     vm.set_i(o + L_Y, vm.i(o + L_Y) + y - ny)
     sprite_size(mut vm, o)
 }
+@overflow(wrap)
 pub fn sprite_define_ref(mut vm: jasm.Vm, a: u32) {
     vm.set_u(vm.u(a) + S_RX, vm.u(a + 4))
     vm.set_u(vm.u(a) + S_RY, vm.u(a + 8))
 }
+@overflow(wrap)
 pub fn sprite_set_ref(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let (x, y) = sprite_ref(vm, o)
     vm.set_i(o + L_X, vm.i(a + 4).wrapping_sub(x))
     vm.set_i(o + L_Y, vm.i(a + 8).wrapping_sub(y))
 }
+@overflow(wrap)
 pub fn sprite_ref_x(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.i(vm.u(a) + L_X) + sprite_ref(vm, vm.u(a)).0) }
+@overflow(wrap)
 pub fn sprite_ref_y(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.i(vm.u(a) + L_Y) + sprite_ref(vm, vm.u(a)).1) }
+@overflow(wrap)
 pub fn sprite_bounds(mut vm: jasm.Vm, a: u32) {
     if vm.i(a + 12) < 0 || vm.i(a + 16) < 0 { return vm.throw_new(IAE, "") }
     copy(mut vm, a + 4, vm.u(a) + S_BX, 16)
 }
+@overflow(wrap)
 pub fn sprite_paint(mut vm: jasm.Vm, a: u32) { paint_sprite(mut vm, vm.u(a), vm.u(a + 4)) }
+@overflow(wrap)
 priv fn paint_sprite(mut vm: jasm.Vm, o: u32, g: u32) {
     if g == 0 { return vm.npe() }
     let im = vm.u(o + L_IMAGE)
@@ -217,6 +252,7 @@ priv fn paint_sprite(mut vm: jasm.Vm, o: u32, g: u32) {
 }
 
 /// A sprite's collision box on screen, exclusive at its far end.
+@overflow(wrap)
 priv fn sprite_box(vm: jasm.Vm, o: u32) -> jasm.gfx.Clip {
     let t = vm.u(o + S_TURN)
     let w = vm.i(o + S_FW)
@@ -232,6 +268,7 @@ priv fn sprite_box(vm: jasm.Vm, o: u32) -> jasm.gfx.Clip {
     jasm.gfx.Clip { x0: x + std.num.min(x0, x1), y0: y + std.num.min(y0, y1), x1: x + std.num.max(x0, x1) + 1, y1: y + std.num.max(y0, y1) + 1 }
 }
 /// Whether the sprite has a solid pixel at a screen position.
+@overflow(wrap)
 priv fn sprite_solid(vm: jasm.Vm, o: u32, x: i32, y: i32) -> bool {
     let fw = vm.i(o + S_FW)
     let fh = vm.i(o + S_FH)
@@ -243,11 +280,13 @@ priv fn sprite_solid(vm: jasm.Vm, o: u32, x: i32, y: i32) -> bool {
     im.px[((f / cols * fh + fy) * im.w + f % cols * fw + fx).to_u64()] >> 24 != 0
 }
 /// The part of a pixel test both kinds of layer share: only the frames themselves count.
+@overflow(wrap)
 priv fn frame_box(vm: jasm.Vm, o: u32) -> jasm.gfx.Clip {
     let x = vm.i(o + L_X)
     let y = vm.i(o + L_Y)
     jasm.gfx.Clip { x0: x, y0: y, x1: x + vm.i(o + L_W), y1: y + vm.i(o + L_H) }
 }
+@overflow(wrap)
 pub fn sprite_hits_sprite(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let p = vm.u(a + 4)
@@ -266,6 +305,7 @@ pub fn sprite_hits_sprite(mut vm: jasm.Vm, a: u32) {
     }
     vm.set_b(a, hit)
 }
+@overflow(wrap)
 pub fn sprite_hits_image(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let im = vm.u(a + 4)
@@ -287,6 +327,7 @@ pub fn sprite_hits_image(mut vm: jasm.Vm, a: u32) {
     }
     vm.set_b(a, hit)
 }
+@overflow(wrap)
 pub fn sprite_hits_tiles(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let t = vm.u(a + 4)
@@ -322,6 +363,7 @@ pub fn sprite_hits_tiles(mut vm: jasm.Vm, a: u32) {
 // TiledLayer.
 
 /// The static tile shown in a cell, 0 for none.
+@overflow(wrap)
 priv fn tile_at(vm: jasm.Vm, o: u32, col: i32, row: i32) -> i32 {
     let v = vm.i(vm.u(o + T_CELLS) + ARR + (row * vm.i(o + T_COLS) + col).to_u32() * 4)
     if v >= 0 { return v }
@@ -330,6 +372,7 @@ priv fn tile_at(vm: jasm.Vm, o: u32, col: i32, row: i32) -> i32 {
     let i = (0 - v - 1).to_u32()
     if i < vm.u(t + HDR + 4) { vm.i(vm.u(t + HDR) + ARR + i * 4) } else { 0 }
 }
+@overflow(wrap)
 pub fn tiles_new(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let cols = vm.i(a + 4)
@@ -343,6 +386,7 @@ pub fn tiles_new(mut vm: jasm.Vm, a: u32) {
     vm.set_u(o + L_SHOWN, 1)
     tile_sheet(mut vm, o, vm.u(a + 12), vm.i(a + 16), vm.i(a + 20))
 }
+@overflow(wrap)
 priv fn tile_sheet(mut vm: jasm.Vm, o: u32, im: u32, tw: i32, th: i32) {
     if im == 0 { return vm.npe() }
     let k = image_id(vm, im)
@@ -363,7 +407,9 @@ priv fn tile_sheet(mut vm: jasm.Vm, o: u32, im: u32, tw: i32, th: i32) {
     vm.set_i(o + L_W, tw * vm.i(o + T_COLS))
     vm.set_i(o + L_H, th * vm.i(o + T_ROWS))
 }
+@overflow(wrap)
 pub fn tiles_set_image(mut vm: jasm.Vm, a: u32) { tile_sheet(mut vm, vm.u(a), vm.u(a + 4), vm.i(a + 8), vm.i(a + 12)) }
+@overflow(wrap)
 pub fn tiles_animate(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     if vm.u(a + 4) > vm.u(o + T_TILES) { return vm.throw_new(IOOB, "") }
@@ -371,6 +417,7 @@ pub fn tiles_animate(mut vm: jasm.Vm, a: u32) {
     list_add(mut vm, o + T_ANIM, vm.u(a + 4))
     vm.set_i(a, 0 - vm.i(vm.u(o + T_ANIM) + HDR + 4))
 }
+@overflow(wrap)
 priv fn anim_slot(mut vm: jasm.Vm, a: u32) -> u32 {
     let t = vm.u(vm.u(a) + T_ANIM)
     let i = 0 - vm.i(a + 4) - 1
@@ -380,14 +427,17 @@ priv fn anim_slot(mut vm: jasm.Vm, a: u32) -> u32 {
     }
     vm.u(t + HDR) + ARR + i.to_u32() * 4
 }
+@overflow(wrap)
 pub fn tiles_set_animated(mut vm: jasm.Vm, a: u32) {
     let at = anim_slot(mut vm, a)
     if at != 0 { vm.set_u(at, vm.u(a + 8)) }
 }
+@overflow(wrap)
 pub fn tiles_animated(mut vm: jasm.Vm, a: u32) {
     let at = anim_slot(mut vm, a)
     if at != 0 { vm.set_u(a, vm.u(at)) }
 }
+@overflow(wrap)
 priv fn cell_slot(mut vm: jasm.Vm, a: u32) -> u32 {
     let o = vm.u(a)
     let col = vm.u(a + 4)
@@ -398,16 +448,19 @@ priv fn cell_slot(mut vm: jasm.Vm, a: u32) -> u32 {
     }
     vm.u(o + T_CELLS) + ARR + (row * vm.u(o + T_COLS) + col) * 4
 }
+@overflow(wrap)
 pub fn tiles_set(mut vm: jasm.Vm, a: u32) {
     let at = cell_slot(mut vm, a)
     if at == 0 { return }
     if vm.i(a + 12) > vm.i(vm.u(a) + T_TILES) { return vm.throw_new(IOOB, "") }
     vm.set_u(at, vm.u(a + 12))
 }
+@overflow(wrap)
 pub fn tiles_get(mut vm: jasm.Vm, a: u32) {
     let at = cell_slot(mut vm, a)
     if at != 0 { vm.set_u(a, vm.u(at)) }
 }
+@overflow(wrap)
 pub fn tiles_fill(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let col = vm.i(a + 4)
@@ -419,11 +472,17 @@ pub fn tiles_fill(mut vm: jasm.Vm, a: u32) {
     let cells = vm.u(o + T_CELLS) + ARR
     for j in row..row + h { for i in col..col + w { vm.set_u(cells + (j * cols + i).to_u32() * 4, vm.u(a + 20)) } }
 }
+@overflow(wrap)
 pub fn tiles_tw(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + T_TW)) }
+@overflow(wrap)
 pub fn tiles_th(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + T_TH)) }
+@overflow(wrap)
 pub fn tiles_cols(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + T_COLS)) }
+@overflow(wrap)
 pub fn tiles_rows(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + T_ROWS)) }
+@overflow(wrap)
 pub fn tiles_paint(mut vm: jasm.Vm, a: u32) { paint_tiles(mut vm, vm.u(a), vm.u(a + 4)) }
+@overflow(wrap)
 priv fn paint_tiles(mut vm: jasm.Vm, o: u32, g: u32) {
     if g == 0 { return vm.npe() }
     let im = vm.u(o + L_IMAGE)
@@ -447,21 +506,25 @@ priv fn paint_tiles(mut vm: jasm.Vm, o: u32, g: u32) {
 
 // LayerManager: a vector of layers, the top one first, and the view window.
 
+@overflow(wrap)
 pub fn manager_new(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     vm.set_u(o + HDR, vm.new_named("java/util/Vector"))
     vm.set_i(o + HDR + 12, WHOLE)
     vm.set_i(o + HDR + 16, WHOLE)
 }
+@overflow(wrap)
 pub fn manager_remove(mut vm: jasm.Vm, a: u32) {
     let at = vm.u(a) + HDR
     if vm.u(a + 4) == 0 { return vm.npe() }
     if list_has(vm, at, vm.u(a + 4)) is .Some(i) { vec_close(mut vm, vm.u(at), i) }
 }
+@overflow(wrap)
 pub fn manager_append(mut vm: jasm.Vm, a: u32) {
     manager_remove(mut vm, a)
     if vm.pending == 0 { list_add(mut vm, vm.u(a) + HDR, vm.u(a + 4)) }
 }
+@overflow(wrap)
 pub fn manager_insert(mut vm: jasm.Vm, a: u32) {
     manager_remove(mut vm, a)
     if vm.pending != 0 { return }
@@ -470,15 +533,19 @@ pub fn manager_insert(mut vm: jasm.Vm, a: u32) {
     if i > vm.u(v + HDR + 4) { return vm.throw_new(IOOB, "") }
     if vec_open(mut vm, v, i) { vm.set_u(vm.u(v + HDR) + ARR + i * 4, vm.u(a + 4)) }
 }
+@overflow(wrap)
 pub fn manager_at(mut vm: jasm.Vm, a: u32) {
     let at = vec_slot(mut vm, vm.u(vm.u(a) + HDR), vm.u(a + 4))
     if at != 0 { vm.set_u(a, vm.u(at)) }
 }
+@overflow(wrap)
 pub fn manager_size(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(vm.u(a) + HDR) + HDR + 4)) }
+@overflow(wrap)
 pub fn manager_window(mut vm: jasm.Vm, a: u32) {
     if vm.i(a + 12) < 0 || vm.i(a + 16) < 0 { return vm.throw_new(IAE, "") }
     copy(mut vm, a + 4, vm.u(a) + HDR + 4, 16)
 }
+@overflow(wrap)
 pub fn manager_paint(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let g = vm.u(a + 4)

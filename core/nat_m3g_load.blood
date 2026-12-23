@@ -6,6 +6,7 @@ priv const KINDS: [str; 23] = ["", "AnimationController", "AnimationTrack", "App
 
 /// Little-endian reading with a flag for running off the end.
 priv struct Feed { d: Vec<u8>, at: u64, bad: bool }
+@overflow(wrap)
 priv fn Feed.b(mut f: Feed) -> u32 {
     if f.at >= f.d.len() {
         f.bad = true
@@ -14,16 +15,22 @@ priv fn Feed.b(mut f: Feed) -> u32 {
     f.at += 1
     f.d[f.at - 1].to_u32()
 }
+@overflow(wrap)
 priv fn Feed.h(mut f: Feed) -> u32 { let l = f.b(); l | (f.b() << 8) }
+@overflow(wrap)
 priv fn Feed.u(mut f: Feed) -> u32 { let l = f.h(); l | (f.h() << 16) }
+@overflow(wrap)
 priv fn Feed.f(mut f: Feed) -> u32 { f.u() }
+@overflow(wrap)
 priv fn Feed.rgb(mut f: Feed) -> u32 {
     let r = f.b()
     let g = f.b()
     (r << 16) | (g << 8) | f.b()
 }
+@overflow(wrap)
 priv fn Feed.rgba(mut f: Feed) -> u32 { let c = f.rgb(); c | (f.b() << 24) }
 /// A count that cannot exceed the bytes left.
+@overflow(wrap)
 priv fn Feed.count(mut f: Feed, size: u64) -> u32 {
     let n = f.u()
     if n.to_u64() * size > f.d.len() - f.at {
@@ -35,18 +42,21 @@ priv fn Feed.count(mut f: Feed, size: u64) -> u32 {
 
 priv struct Load { objs: Vec<u32>, used: Vec<bool>, name: str, depth: u32 }
 
+@overflow(wrap)
 pub fn m3_load_name(mut vm: jasm.Vm, a: u32) {
     if vm.u(a) == 0 { return vm.npe() }
     let name = vm.text(vm.u(a))
     let .Some(d) = vm.resource(name) else { return vm.throw_new("java/io/IOException", name) }
     load_all(mut vm, a, d, name, 0)
 }
+@overflow(wrap)
 pub fn m3_load_bytes(mut vm: jasm.Vm, a: u32) {
     if vm.u(a) == 0 { return vm.npe() }
     let d = bytes_of(vm, vm.u(a))
     let from = std.num.clamp(vm.i(a + 4), 0, d.len().to_i32()).to_u64()
     load_all(mut vm, a, d[from..].to_vec(), "", 0)
 }
+@overflow(wrap)
 priv fn load_all(mut vm: jasm.Vm, a: u32, d: Vec<u8>, name: str, depth: u32) {
     let v = load(mut vm, d, name, depth)
     if vm.pending != 0 { return }
@@ -54,6 +64,7 @@ priv fn load_all(mut vm: jasm.Vm, a: u32, d: Vec<u8>, name: str, depth: u32) {
     vm.set_u(a, objects_of(mut vm, "Object3D", v))
 }
 /// The objects of a file that no other object in it refers to.
+@overflow(wrap)
 priv fn load(mut vm: jasm.Vm, d: Vec<u8>, name: str, depth: u32) -> Vec<u32> {
     let none: Vec<u32> = []
     if d.len() < 12 { return none }
@@ -96,6 +107,7 @@ priv fn load(mut vm: jasm.Vm, d: Vec<u8>, name: str, depth: u32) -> Vec<u32> {
     for i in 2..l.objs.len() { if !l.used[i] { out.push(l.objs[i]) } }
     out
 }
+@overflow(wrap)
 priv fn load_picture(mut vm: jasm.Vm, d: [u8]) -> Vec<u32> {
     let im = image_from(mut vm, d)
     if im == 0 { return [] }
@@ -105,6 +117,7 @@ priv fn load_picture(mut vm: jasm.Vm, d: [u8]) -> Vec<u32> {
     [o]
 }
 /// The object behind a reference, none for 0.
+@overflow(wrap)
 priv fn take_ref(mut l: Load, mut f: Feed) -> u32 {
     let i = f.u().to_u64()
     if i == 0 { return 0 }
@@ -115,20 +128,25 @@ priv fn take_ref(mut l: Load, mut f: Feed) -> u32 {
     l.used[i] = true
     l.objs[i]
 }
+@overflow(wrap)
 priv fn take_refs(mut l: Load, mut f: Feed) -> Vec<u32> {
     let v: Vec<u32> = []
     for i in 0..f.count(4) { v.push(take_ref(mut l, mut f)) }
     v
 }
+@overflow(wrap)
 priv fn take_matrix(mut vm: jasm.Vm, mut f: Feed, at: u32) {
     let m: [f32; 16] = [0.0; 16]
     for i in 0u64..16 { m[i] = std.f32.from_bits(f.f()) }
     put_matrix(mut vm, at, m)
 }
 /// Copies `n` words into fields that lie side by side.
+@overflow(wrap)
 priv fn words(mut vm: jasm.Vm, mut f: Feed, at: u32, n: u32) { for i in 0..n { vm.set_u(at + i * 4, f.u()) } }
+@overflow(wrap)
 priv fn flag(mut vm: jasm.Vm, mut f: Feed, at: u32) { vm.set_u(at, f.b()) }
 
+@overflow(wrap)
 priv fn read_base(mut vm: jasm.Vm, mut l: Load, mut f: Feed, o: u32) {
     vm.set_u(o + jasm.at.OBJECT3D_USERID, f.u())
     for t in take_refs(mut l, mut f) { if t != 0 { list_add(mut vm, o + jasm.at.OBJECT3D_TRACKS, t) } }
@@ -152,6 +170,7 @@ priv fn read_base(mut vm: jasm.Vm, mut l: Load, mut f: Feed, o: u32) {
         map_put(mut vm, at)
     }
 }
+@overflow(wrap)
 priv fn read_xf(mut vm: jasm.Vm, mut l: Load, mut f: Feed, o: u32) {
     read_base(mut vm, mut l, mut f, o)
     if f.b() != 0 {
@@ -163,6 +182,7 @@ priv fn read_xf(mut vm: jasm.Vm, mut l: Load, mut f: Feed, o: u32) {
     }
     if f.b() != 0 { take_matrix(mut vm, mut f, o + jasm.at.TRANSFORMABLE_M) }
 }
+@overflow(wrap)
 priv fn read_node(mut vm: jasm.Vm, mut l: Load, mut f: Feed, o: u32) {
     read_xf(mut vm, mut l, mut f, o)
     flag(mut vm, mut f, o + jasm.at.NODE_SHOWN)
@@ -176,6 +196,7 @@ priv fn read_node(mut vm: jasm.Vm, mut l: Load, mut f: Feed, o: u32) {
         vm.set_u(o + jasm.at.NODE_YREF, take_ref(mut l, mut f))
     }
 }
+@overflow(wrap)
 priv fn read_mesh(mut vm: jasm.Vm, mut l: Load, mut f: Feed, o: u32) {
     read_node(mut vm, mut l, mut f, o)
     vm.set_u(o + jasm.at.MESH_VERTICES, take_ref(mut l, mut f))
@@ -190,16 +211,19 @@ priv fn read_mesh(mut vm: jasm.Vm, mut l: Load, mut f: Feed, o: u32) {
     let q = objects_of(mut vm, "Appearance", ls)
     vm.set_u(o + jasm.at.MESH_LOOKS, q)
 }
+@overflow(wrap)
 priv fn adopt_ref(mut vm: jasm.Vm, o: u32, n: u32) {
     if n == 0 { return }
     vec_push(mut vm, vm.u(o + jasm.at.GROUP_CHILDREN), n)
     vm.set_u(n + jasm.at.NODE_PARENT, o)
 }
+@overflow(wrap)
 priv fn read_ints(mut vm: jasm.Vm, v: [u32]) -> u32 {
     let arr = vm.new_array(vm.known.ints, v.len().to_u32())
     if arr != 0 { for i in 0..v.len() { vm.set_u(arr + ARR + i.to_u32() * 4, v[i]) } }
     arr
 }
+@overflow(wrap)
 priv fn read_external(mut vm: jasm.Vm, mut l: Load, mut f: Feed) -> u32 {
     let name: Vec<u8> = []
     while !f.bad {
@@ -216,6 +240,7 @@ priv fn read_external(mut vm: jasm.Vm, mut l: Load, mut f: Feed) -> u32 {
 }
 
 /// Reads one object, 0 when the file makes no sense.
+@overflow(wrap)
 priv fn read_object(mut vm: jasm.Vm, mut l: Load, kind: u32, mut f: Feed) -> u32 {
     if kind == 255 { return read_external(mut vm, mut l, mut f) }
     if kind == 0 || kind > 22 { return 0 }
@@ -452,7 +477,9 @@ priv fn read_object(mut vm: jasm.Vm, mut l: Load, kind: u32, mut f: Feed) -> u32
     }
     if f.bad { 0 } else { o }
 }
+@overflow(wrap)
 priv fn sign8(b: u32) -> i32 { if b > 127 { b.to_i32() - 256 } else { b.to_i32() } }
+@overflow(wrap)
 priv fn read_keys(mut vm: jasm.Vm, mut l: Load, mut f: Feed, o: u32) {
     read_base(mut vm, mut l, mut f, o)
     let mode = f.b().to_i32()

@@ -47,8 +47,10 @@ pub struct Paint {
     cw: bool
     perspective: bool
 }
+@overflow(wrap)
 pub fn no_tex() -> Tex { Tex { base: 0, w: 0, h: 0, format: 0, func: 0, color: 0, wrap_s: true, wrap_t: true, smooth: false } }
 
+@overflow(wrap)
 priv fn mix(a: Vert, b: Vert, t: f32) -> Vert {
     let r = a
     r.x += (b.x - a.x) * t
@@ -60,6 +62,7 @@ priv fn mix(a: Vert, b: Vert, t: f32) -> Vert {
 }
 /// Distance inside clip plane `k`: near, far, left, right, bottom, top.
 @inline
+@overflow(wrap)
 priv fn inside(v: Vert, k: u32) -> f32 {
     match k {
         0 => v.w + v.z
@@ -71,12 +74,14 @@ priv fn inside(v: Vert, k: u32) -> f32 {
     }
 }
 /// Whether the triangle faces the viewer, given its winding.
+@overflow(wrap)
 pub fn facing(a: Vert, b: Vert, c: Vert, cw: bool) -> bool {
     // The sign of the determinant of x, y and w works for vertices behind the eye too.
     let d = a.x * (b.y * c.w - c.y * b.w) - b.x * (a.y * c.w - c.y * a.w) + c.x * (a.y * b.w - b.y * a.w)
     if cw { d < 0.0 } else { d > 0.0 }
 }
 /// Draws one triangle given in clip space.
+@overflow(wrap)
 pub fn triangle(mut t: Target, m: [u8], p: Paint, a: Vert, b: Vert, c: Vert) {
     if p.cull != 162 && facing(a, b, c, p.cw) != (p.cull == 160) { return }
     let code: u32 = 0
@@ -109,6 +114,7 @@ pub fn triangle(mut t: Target, m: [u8], p: Paint, a: Vert, b: Vert, c: Vert) {
 priv struct Slope { z: f32, zx: f32, zy: f32, q: f32, qx: f32, qy: f32, at: [f32; 9], ax: [f32; 9], ay: [f32; 9] }
 
 /// Draws a triangle that lies in front of the viewer.
+@overflow(wrap)
 priv fn flat(mut t: Target, m: [u8], p: Paint, a: Vert, b: Vert, c: Vert) {
     if a.w <= 0.0 || b.w <= 0.0 || c.w <= 0.0 { return }
     let (qa, qb, qc) = (1.0 / a.w, 1.0 / b.w, 1.0 / c.w)
@@ -163,6 +169,7 @@ priv fn flat(mut t: Target, m: [u8], p: Paint, a: Vert, b: Vert, c: Vert) {
     }
 }
 @inline
+@overflow(wrap)
 priv fn cross(x0: f32, y0: f32, x1: f32, y1: f32, y: f32, mut lo: f32, mut hi: f32) {
     if (y0 <= y) == (y1 <= y) { return }
     let x = x0 + (y - y0) * (x1 - x0) / (y1 - y0)
@@ -172,6 +179,7 @@ priv fn cross(x0: f32, y0: f32, x1: f32, y1: f32, y: f32, mut lo: f32, mut hi: f
 
 priv const STEP: i32 = 16
 @inline
+@overflow(wrap)
 priv fn fixed(v: f32) -> i32 { std.num.clamp(v * 65536.0, -2.0e9, 2.0e9).to_i32() }
 
 @overflow(wrap)
@@ -218,6 +226,7 @@ priv fn row(mut t: Target, m: [u8], p: Paint, s: Slope, x0: i32, x1: i32, y: i32
     }
 }
 @inline
+@overflow(wrap)
 priv fn level(v: i32) -> u32 { std.num.clamp(v >> 16, 0, 255).to_u32() }
 /// Part `t` of 256 of `b`, the rest of `a`, in all four channels.
 @inline
@@ -229,11 +238,13 @@ priv fn lerp(a: u32, b: u32, t: u32) -> u32 {
     (rb & 0xFF00FF) | (ag & 0xFF00FF00)
 }
 @inline
+@overflow(wrap)
 priv fn times(a: u32, b: u32) -> u32 {
     let p = a * b + 128
     (p + (p >> 8)) >> 8
 }
 @inline
+@overflow(wrap)
 priv fn all_times(a: u32, b: u32) -> u32 {
     (times(a >> 24, b >> 24) << 24) | (times((a >> 16) & 255, (b >> 16) & 255) << 16) | (times((a >> 8) & 255, (b >> 8) & 255) << 8) | times(a & 255, b & 255)
 }
@@ -258,6 +269,7 @@ priv fn fetch(m: [u8], x: Tex, u: i32, v: i32) -> u32 {
 }
 /// Combines the color so far with a texel. Formats without color or alpha leave that part alone.
 @inline
+@overflow(wrap)
 priv fn blend_tex(c: u32, x: u32, t: Tex) -> u32 {
     let has_alpha = t.format == 96 || t.format == 98 || t.format == 100
     let has_color = t.format != 96
@@ -287,6 +299,7 @@ priv fn blend_tex(c: u32, x: u32, t: Tex) -> u32 {
         }
     }
 }
+@overflow(wrap)
 @inline priv fn blended(c: u32, x: u32, k: u32) -> u32 { std.num.min(times(c, 255 - x) + times(k, x), 255) }
 @inline priv fn sum(a: u32, b: u32) -> u32 { std.num.min(a + b, 255) }
 @inline

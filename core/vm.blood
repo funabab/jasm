@@ -108,6 +108,7 @@ pub struct Known {
     floats: u32
 }
 
+@overflow(wrap)
 pub fn Vm.new(move jar: jasm.zip.Jar) -> Vm {
     let vm = Vm {
         mem: std.Vec.zeroed_u8(jasm.mem.SIZE)
@@ -187,6 +188,7 @@ pub fn Vm.new(move jar: jasm.zip.Jar) -> Vm {
     vm
 }
 
+@overflow(wrap)
 priv fn Vm.must(mut vm: Vm, name: str) -> u32 {
     let c = vm.class_named(name)
     assert c is .Some(_)
@@ -195,6 +197,7 @@ priv fn Vm.must(mut vm: Vm, name: str) -> u32 {
 
 // Typed guest access for natives. `a` is always a byte address.
 
+@overflow(wrap)
 @inline pub fn Vm.i(vm: Vm, a: u32) -> i32 { jasm.mem.r32(vm.mem, a) }
 @inline pub fn Vm.u(vm: Vm, a: u32) -> u32 { jasm.mem.ru32(vm.mem, a) }
 @inline pub fn Vm.l(vm: Vm, a: u32) -> i64 { jasm.mem.r64(vm.mem, a) }
@@ -207,12 +210,16 @@ priv fn Vm.must(mut vm: Vm, name: str) -> u32 {
 @inline pub fn Vm.set_d(mut vm: Vm, a: u32, v: f64) { jasm.mem.wf64(mut vm.mem, a, v) }
 @inline pub fn Vm.set_b(mut vm: Vm, a: u32, v: bool) { jasm.mem.w32(mut vm.mem, a, if v { 1 } else { 0 }) }
 /// Length of the array or string at `o`.
+@overflow(wrap)
 @inline pub fn Vm.len(vm: Vm, o: u32) -> u32 { jasm.mem.ru32(vm.mem, o + 8) }
 /// Class index of a non-null object.
+@overflow(wrap)
 @inline pub fn Vm.class_of(vm: Vm, o: u32) -> u32 { jasm.mem.ru32(vm.mem, jasm.mem.ru32(vm.mem, o)) }
 
+@overflow(wrap)
 pub fn Vm.put_code(mut vm: Vm, at: u32, w: u64) { jasm.mem.w64(mut vm.mem, at, w.to_i64()) }
 
+@overflow(wrap)
 pub fn Vm.perm_alloc(mut vm: Vm, bytes: u32) -> u32 {
     let at = vm.perm
     vm.perm += (bytes + 7) & 0xFFFFFFF8
@@ -224,6 +231,7 @@ pub fn Vm.perm_alloc(mut vm: Vm, bytes: u32) -> u32 {
     at
 }
 
+@overflow(wrap)
 pub fn Vm.sym(mut vm: Vm, s: str) -> u32 {
     if vm.sym_index.lookup_str(s) is .Some(i) { return i }
     let i = vm.syms.len().to_u32()
@@ -231,9 +239,12 @@ pub fn Vm.sym(mut vm: Vm, s: str) -> u32 {
     vm.sym_index.insert(s.clone(), i)
     i
 }
+@overflow(wrap)
 pub fn Vm.name(vm: Vm, s: u32) -> view str { vm.syms[s.to_u64()] }
+@overflow(wrap)
 pub fn Vm.class_name(vm: Vm, c: u32) -> view str { vm.syms[vm.classes[c.to_u64()].name.to_u64()] }
 
+@overflow(wrap)
 pub fn Vm.sel(mut vm: Vm, name: u32, desc: u32) -> u32 {
     let key = (name.to_u64() << 32) | desc.to_u64()
     if vm.sel_index.lookup(key) is .Some(i) { return i }
@@ -242,24 +253,28 @@ pub fn Vm.sel(mut vm: Vm, name: u32, desc: u32) -> u32 {
     vm.sel_index.insert(key, i)
     i
 }
+@overflow(wrap)
 pub fn Vm.sel_named(mut vm: Vm, name: str, desc: str) -> u32 {
     let n = vm.sym(name)
     let d = vm.sym(desc)
     vm.sel(n, d)
 }
 
+@overflow(wrap)
 pub fn Vm.say(mut vm: Vm, move s: str) {
     if vm.log.len() < 400 { vm.log.push(move s) }
 }
 
 // Classes.
 
+@overflow(wrap)
 pub fn Vm.class_named(mut vm: Vm, name: str) -> Option<u32> {
     let s = vm.sym(name)
     vm.find_class(s)
 }
 
 /// Finds, or loads and links, the class called `s`. Platform classes win over copies in the JAR.
+@overflow(wrap)
 pub fn Vm.find_class(mut vm: Vm, s: u32) -> Option<u32> {
     if vm.class_index.lookup(s) is .Some(c) { return .Some(c) }
     if vm.missing.contains(s) { return .None }
@@ -277,6 +292,7 @@ pub fn Vm.find_class(mut vm: Vm, s: u32) -> Option<u32> {
     .None
 }
 
+@overflow(wrap)
 pub fn Class.blank(name: u32, sup: u32, flags: u32) -> Class {
     Class {
         name, sup, flags, ifaces: [], fields: [], methods: [], pool: [], data: [], ptr: 0, size: HDR,
@@ -286,16 +302,20 @@ pub fn Class.blank(name: u32, sup: u32, flags: u32) -> Class {
 }
 
 /// Byte shift of an element of `newarray` kind `k`; references (0) are words.
+@overflow(wrap)
 pub fn kind_shift(k: u32) -> u32 {
     match k { 4 | 8 => 0, 5 | 9 => 1, 7 | 11 => 3, _ => 2 }
 }
+@overflow(wrap)
 priv fn kind_of(c: u8) -> u32 {
     match c { 'Z' => 4, 'C' => 5, 'F' => 6, 'D' => 7, 'B' => 8, 'S' => 9, 'I' => 10, 'J' => 11, _ => 0 }
 }
+@overflow(wrap)
 pub fn kind_name(k: u32) -> str {
     match k { 4 => "[Z", 5 => "[C", 6 => "[F", 7 => "[D", 8 => "[B", 9 => "[S", 10 => "[I", _ => "[J" }
 }
 
+@overflow(wrap)
 priv fn Vm.array_class(mut vm: Vm, s: u32, name: str) -> Option<u32> {
     let d: [u8] = name
     let kind = if d.len() == 2 { kind_of(d[1]) } else { 0 }
@@ -320,6 +340,7 @@ priv fn Vm.array_class(mut vm: Vm, s: u32, name: str) -> Option<u32> {
 }
 
 /// The class of arrays whose elements are class `elem`.
+@overflow(wrap)
 pub fn Vm.array_of(mut vm: Vm, elem: u32) -> u32 {
     let known = vm.classes[elem.to_u64()].array
     if known != NONE { return known }
@@ -329,10 +350,12 @@ pub fn Vm.array_of(mut vm: Vm, elem: u32) -> u32 {
 }
 
 /// Siemens shipped two MIDP 2.0 packages early, under names of its own.
+@overflow(wrap)
 priv fn alias(s: str) -> str {
     std.text.replace(std.text.replace(s, "com/siemens/mp/color_game/", "javax/microedition/lcdui/game/"), "com/siemens/mp/media/", "javax/microedition/media/")
 }
 
+@overflow(wrap)
 pub fn Vm.pool_utf(mut vm: Vm, d: [u8], pool: [Const], i: u32) -> u32 {
     if i.to_u64() >= pool.len() { return vm.sym("") }
     let c = pool[i.to_u64()]
@@ -350,6 +373,7 @@ pub fn Vm.pool_utf(mut vm: Vm, d: [u8], pool: [Const], i: u32) -> u32 {
     vm.sym(s)
 }
 
+@overflow(wrap)
 pub fn Vm.class_utf(mut vm: Vm, c: u32, i: u32) -> u32 {
     let pool = std.mem.replace(mut vm.classes[c.to_u64()].pool, [])
     let data = std.mem.replace(mut vm.classes[c.to_u64()].data, [])
@@ -359,6 +383,7 @@ pub fn Vm.class_utf(mut vm: Vm, c: u32, i: u32) -> u32 {
     r
 }
 
+@overflow(wrap)
 priv fn Vm.load_class(mut vm: Vm, s: u32, move d: Vec<u8>) -> Option<u32> {
     let r = Reader { at: 0 }
     if r.u4(d) != 0xCAFEBABE { return .None }
@@ -444,6 +469,7 @@ priv fn Vm.load_class(mut vm: Vm, s: u32, move d: Vec<u8>) -> Option<u32> {
     .Some(index)
 }
 
+@overflow(wrap)
 pub fn Vm.blank_method(mut vm: Vm, cls: u32, name: u32, desc: u32, flags: u32) -> Method {
     let nargs = arg_words(vm.name(desc)) + (if flags & ACC_STATIC == 0 { 1 } else { 0 })
     let ret = ret_words(vm.name(desc))
@@ -454,10 +480,13 @@ pub fn Vm.blank_method(mut vm: Vm, cls: u32, name: u32, desc: u32, flags: u32) -
     }
 }
 
+@overflow(wrap)
 priv fn is_ref(desc: str) -> bool { desc.starts_with("L") || desc.starts_with("[") }
+@overflow(wrap)
 priv fn is_wide(desc: str) -> bool { desc == "J" || desc == "D" }
 
 /// Lays out fields, builds the vtable and writes the guest-visible record.
+@overflow(wrap)
 pub fn Vm.link(mut vm: Vm, c: u32) {
     let k = c.to_u64()
     let sup = vm.classes[k].sup

@@ -18,9 +18,12 @@ pub struct Jar {
 
 pub struct Bad { why: str }
 
+@overflow(wrap)
 priv fn u16_at(d: [u8], i: u64) -> u64 { if i + 2 <= d.len() { std.bytes.load_u16_le(d, i).to_u64() } else { 0 } }
+@overflow(wrap)
 priv fn u32_at(d: [u8], i: u64) -> u64 { if i + 4 <= d.len() { std.bytes.load_u32_le(d, i).to_u64() } else { 0 } }
 
+@overflow(wrap)
 priv fn add(mut j: Jar, move name: str, method: u64, at: u64, packed: u64, size: u64) {
     let key: str = if name.starts_with("/") { name[1..].clone() } else { name.clone() }
     j.index.insert(move key, j.entries.len().to_u32())
@@ -28,8 +31,10 @@ priv fn add(mut j: Jar, move name: str, method: u64, at: u64, packed: u64, size:
 }
 
 /// Offset of an entry's data, past its local header.
+@overflow(wrap)
 priv fn body_at(d: [u8], local: u64) -> u64 { local + 30 + u16_at(d, local + 26) + u16_at(d, local + 28) }
 
+@overflow(wrap)
 priv fn find_end(d: [u8]) -> Option<u64> {
     if d.len() < 22 { return .None }
     let i: u64 = d.len() - 22
@@ -42,6 +47,7 @@ priv fn find_end(d: [u8]) -> Option<u64> {
     .None
 }
 
+@overflow(wrap)
 pub fn Jar.open(move data: Vec<u8>) -> Jar fails { Bad } {
     let j = Jar { data: [], entries: [], index: Map.new() }
     if find_end(data) is .Some(end) {
@@ -75,8 +81,10 @@ pub fn Jar.open(move data: Vec<u8>) -> Jar fails { Bad } {
     j
 }
 
+@overflow(wrap)
 pub fn Jar.find(j: Jar, name: str) -> Option<u32> { j.index.lookup_str(name) }
 
+@overflow(wrap)
 pub fn Jar.read(j: Jar, i: u32) -> Option<Vec<u8>> {
     let e: view Entry = j.entries[i.to_u64()]
     if e.at + e.packed > j.data.len() { return .None }
@@ -88,13 +96,16 @@ pub fn Jar.read(j: Jar, i: u32) -> Option<Vec<u8>> {
 }
 
 /// A JAR with nothing in it.
+@overflow(wrap)
 pub fn Jar.empty() -> Jar { Jar { data: [], entries: [], index: Map.new() } }
 /// A file by name, empty when missing.
+@overflow(wrap)
 pub fn Jar.file(j: Jar, name: str) -> Vec<u8> {
     let .Some(i) = j.find(name) else { return [] }
     j.read(i) ?? []
 }
 /// The suite's icon: the one its manifest names, for the suite or for its first MIDlet.
+@overflow(wrap)
 pub fn Jar.icon(j: Jar) -> Vec<u8> {
     let text = std.text.from_utf8_lossy(j.file("META-INF/MANIFEST.MF"))
     let own: str = ""
@@ -122,6 +133,7 @@ pub fn Jar.icon(j: Jar) -> Vec<u8> {
 /// Screens phones really had, most common first.
 priv const SCREENS: [(i32, i32); 18] = [(240, 320), (176, 220), (176, 208), (128, 160), (128, 128), (320, 240), (240, 400), (360, 640), (132, 176), (208, 208), (240, 260), (352, 416), (240, 432), (480, 800), (320, 480), (101, 80), (96, 65), (120, 160)]
 /// Two numbers from a manifest value like `240,320` or `240x320`.
+@overflow(wrap)
 priv fn two(v: str) -> (i32, i32) {
     let n: [i32; 2] = [0; 2]
     let k: u64 = 0
@@ -140,6 +152,7 @@ priv fn two(v: str) -> (i32, i32) {
 }
 /// The screen the game was made for, as far as its manifest and pictures tell; 0 by 0 when they
 /// do not.
+@overflow(wrap)
 pub fn Jar.screen(j: Jar) -> (i32, i32) {
     let text = std.text.from_utf8_lossy(j.file("META-INF/MANIFEST.MF"))
     for raw in text.split("\n") {

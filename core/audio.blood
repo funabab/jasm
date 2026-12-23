@@ -55,7 +55,9 @@ pub struct Mixer {
 pub struct Room { buf: Vec<f32>, at: Vec<u64>, damp: Vec<f32> }
 priv const COMBS: [u64; 10] = [1557, 1617, 1491, 1422, 1277, 1580, 1640, 1514, 1445, 1300]
 priv const LINE: u64 = 2048
+@overflow(wrap)
 priv fn Room.new() -> Room { Room { buf: std.Vec.filled(LINE * 10, 0.0), at: std.Vec.filled(10, 0), damp: std.Vec.filled(10, 0.0) } }
+@overflow(wrap)
 priv fn Room.run(mut r: Room, dry: [f32], mut out: [f32], frames: u64) {
     for i in 0u64..frames {
         let x = (dry[i * 2] + dry[i * 2 + 1]) * 0.06
@@ -81,9 +83,11 @@ priv fn Room.run(mut r: Room, dry: [f32], mut out: [f32], frames: u64) {
     }
 }
 
+@overflow(wrap)
 pub fn Mixer.new() -> Mixer { Mixer { tracks: [], out: [], made: 0, from: 0, ended: [], room: Room.new(), lean: [0.0, 0.0] } }
 
 /// Recognises a sound by its content. Track numbers start at 1.
+@overflow(wrap)
 pub fn Mixer.add(mut m: Mixer, d: [u8]) -> u32 {
     if jasm.midi.parse(d) is .Some(s) { return m.add_song(s) }
     let t = m.fresh()
@@ -97,17 +101,20 @@ pub fn Mixer.add(mut m: Mixer, d: [u8]) -> u32 {
     }
     t
 }
+@overflow(wrap)
 pub fn Mixer.add_song(mut m: Mixer, s: view jasm.midi.Song) -> u32 {
     let t = m.fresh()
     m.set_song(t, s)
     t
 }
+@overflow(wrap)
 priv fn blank() -> Track {
     Track {
         live: false, owner: 0, playing: false, loops: 1, left: 1, level: 100, muted: false, at: 0.0, speed: 1.0, kind: .Empty
         wave: Wave { data: [], channels: 1, rate: 8000 }, events: [], frames: 0, next: 0, synth: jasm.synth.Synth.none(), raw: [], asked: false
     }
 }
+@overflow(wrap)
 priv fn Mixer.fresh(mut m: Mixer) -> u32 {
     let k = m.tracks.len()
     for i in 0..m.tracks.len() {
@@ -120,6 +127,7 @@ priv fn Mixer.fresh(mut m: Mixer) -> u32 {
     m.tracks[k].live = true
     k.to_u32() + 1
 }
+@overflow(wrap)
 pub fn Mixer.set_song(mut m: Mixer, t: u32, s: view jasm.midi.Song) {
     let i = t.to_u64() - 1
     m.tracks[i].kind = .Notes
@@ -130,6 +138,7 @@ pub fn Mixer.set_song(mut m: Mixer, t: u32, s: view jasm.midi.Song) {
     m.tracks[i].synth = jasm.synth.Synth.new()
 }
 /// Samples the host decoded for a Foreign track.
+@overflow(wrap)
 pub fn Mixer.fill(mut m: Mixer, t: u32, move data: Vec<i16>, channels: u32, rate: i32) {
     if t == 0 || t.to_u64() > m.tracks.len() || m.tracks[t.to_u64() - 1].kind != Kind.Foreign { return }
     let i = t.to_u64() - 1
@@ -137,11 +146,13 @@ pub fn Mixer.fill(mut m: Mixer, t: u32, move data: Vec<i16>, channels: u32, rate
     m.tracks[i].wave = Wave { data: move data, channels, rate }
     m.tracks[i].raw = []
 }
+@overflow(wrap)
 pub fn Mixer.drop(mut m: Mixer, t: u32) {
     if t == 0 || t.to_u64() > m.tracks.len() { return }
     let i = t.to_u64() - 1
     m.tracks[i] = blank()
 }
+@overflow(wrap)
 pub fn Mixer.play(mut m: Mixer, t: u32) {
     let i = t.to_u64() - 1
     if m.tracks[i].playing { return }
@@ -149,12 +160,14 @@ pub fn Mixer.play(mut m: Mixer, t: u32) {
     m.tracks[i].left = m.tracks[i].loops
     m.tracks[i].playing = true
 }
+@overflow(wrap)
 pub fn Mixer.stop(mut m: Mixer, t: u32) {
     let i = t.to_u64() - 1
     m.tracks[i].playing = false
     m.tracks[i].synth.hush()
 }
 /// Length in output frames; a sound nobody can decode counts as a short silence.
+@overflow(wrap)
 pub fn Mixer.length(m: Mixer, t: u32) -> i64 {
     let k: view Track = m.tracks[t.to_u64() - 1]
     match k.kind {
@@ -164,8 +177,10 @@ pub fn Mixer.length(m: Mixer, t: u32) -> i64 {
         .Foreign => RATE
     }
 }
+@overflow(wrap)
 pub fn Mixer.is_foreign(m: Mixer, t: u32) -> bool { m.tracks[t.to_u64() - 1].kind == Kind.Foreign }
 /// Moves to a frame. Notes before it are skipped, but not their program and volume changes.
+@overflow(wrap)
 pub fn Mixer.seek(mut m: Mixer, t: u32, frame: i64) {
     let i = t.to_u64() - 1
     let to = std.num.clamp(frame, 0, std.num.max(m.length(t), 0))
@@ -182,6 +197,7 @@ pub fn Mixer.seek(mut m: Mixer, t: u32, frame: i64) {
 }
 
 /// Makes sound up to `clock` milliseconds.
+@overflow(wrap)
 pub fn Mixer.run(mut m: Mixer, clock: i64) {
     if m.from == 0 || clock < m.from { 
         m.from = clock
@@ -240,6 +256,7 @@ pub fn Mixer.run(mut m: Mixer, clock: i64) {
     }
 }
 /// Adds one block of a track. True when it reached its end.
+@overflow(wrap)
 priv fn block(mut t: Track, mut dry: [f32], mut wet: [f32], end: f64) -> bool {
     let n = jasm.synth.BLOCK
     let gain = if t.muted { 0.0 } else { t.level.to_f32() / 100.0 }
@@ -283,14 +300,18 @@ priv fn block(mut t: Track, mut dry: [f32], mut wet: [f32], end: f64) -> bool {
 
 // RIFF WAVE: plain samples, mu-law, A-law and the two common ADPCM kinds.
 
+@overflow(wrap)
 priv fn le16(d: [u8], at: u64) -> i32 { if at + 2 <= d.len() { std.bytes.load_u16_le(d, at).to_i32() } else { 0 } }
+@overflow(wrap)
 priv fn le32(d: [u8], at: u64) -> u32 { if at + 4 <= d.len() { std.bytes.load_u32_le(d, at) } else { 0 } }
 priv const STEPS: [i32; 89] = [
     7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767
 ]
 priv const TURNS: [i32; 8] = [-1, -1, -1, -1, 2, 4, 6, 8]
+@overflow(wrap)
 priv fn clip16(v: i32) -> i16 { std.num.clamp(v, -32768, 32767).to_i16() }
 /// One 4-bit IMA code.
+@overflow(wrap)
 priv fn ima(mut last: i32, mut index: i32, code: i32) -> i16 {
     let s = STEPS[index.to_u64()]
     let d = s >> 3
@@ -301,6 +322,7 @@ priv fn ima(mut last: i32, mut index: i32, code: i32) -> i16 {
     index = std.num.clamp(index + TURNS[(code & 7).to_u64()], 0, 88)
     last.to_i16()
 }
+@overflow(wrap)
 pub fn wav(d: [u8]) -> Option<Wave> {
     if d.len() < 20 || le32(d, 0) != 0x46464952 || le32(d, 8) != 0x45564157 { return .None }
     let format: i32 = 1
@@ -398,6 +420,7 @@ test "wav samples come out as they went in" {
 }
 
 /// The next track waiting for the host to decode it, 0 for none. Each is named once.
+@overflow(wrap)
 pub fn Mixer.next_foreign(mut m: Mixer) -> u32 {
     for i in 0..m.tracks.len() {
         if m.tracks[i].kind == Kind.Foreign && !m.tracks[i].asked {
@@ -407,6 +430,7 @@ pub fn Mixer.next_foreign(mut m: Mixer) -> u32 {
     }
     0
 }
+@overflow(wrap)
 pub fn Mixer.raw_of(m: Mixer, t: u32) -> Vec<u8> {
     if t == 0 || t.to_u64() > m.tracks.len() { [] } else { m.tracks[t.to_u64() - 1].raw.clone() }
 }

@@ -6,6 +6,7 @@ priv const NOT_OPEN: str = "javax/microedition/rms/RecordStoreNotOpenException"
 priv const BAD_ID: str = "javax/microedition/rms/InvalidRecordIDException"
 
 /// The open store behind a RecordStore object, or an exception.
+@overflow(wrap)
 priv fn shelf_of(mut vm: jasm.Vm, o: u32) -> Option<u64> {
     if vm.u(o + HDR + 4) != 0 {
         if vm.rms.by_id(vm.u(o + HDR)) is .Some(i) { return .Some(i) }
@@ -13,6 +14,7 @@ priv fn shelf_of(mut vm: jasm.Vm, o: u32) -> Option<u64> {
     vm.throw_new(NOT_OPEN, "")
     .None
 }
+@overflow(wrap)
 pub fn rms_open(mut vm: jasm.Vm, a: u32) {
     if vm.u(a) == 0 { return vm.npe() }
     let name = vm.text(vm.u(a))
@@ -33,10 +35,12 @@ pub fn rms_open(mut vm: jasm.Vm, a: u32) {
     vm.set_u(o + HDR + 4, vm.u(o + HDR + 4) + 1)
     vm.set_u(a, o)
 }
+@overflow(wrap)
 pub fn rms_open_shared(mut vm: jasm.Vm, a: u32) {
     vm.set_u(a + 4, 0)
     rms_open(mut vm, a)
 }
+@overflow(wrap)
 pub fn rms_drop(mut vm: jasm.Vm, a: u32) {
     if vm.u(a) == 0 { return vm.npe() }
     let name = vm.text(vm.u(a))
@@ -45,6 +49,7 @@ pub fn rms_drop(mut vm: jasm.Vm, a: u32) {
     vm.rms.drop(i)
 }
 /// A String[] of `names`.
+@overflow(wrap)
 pub fn strings(mut vm: jasm.Vm, names: [str]) -> u32 {
     let c = vm.class_named("java/lang/String") ?? 0
     let k = vm.array_of(c)
@@ -56,12 +61,15 @@ pub fn strings(mut vm: jasm.Vm, names: [str]) -> u32 {
     }
     arr
 }
+@overflow(wrap)
 pub fn no_strings(mut vm: jasm.Vm, a: u32) { vm.set_u(a, strings(mut vm, [])) }
+@overflow(wrap)
 pub fn rms_list(mut vm: jasm.Vm, a: u32) {
     let names: Vec<str> = []
     for s in vm.rms.stores { if s.id != 0 { names.push(s.name.clone()) } }
     vm.set_u(a, if names.len() == 0 { 0 } else { strings(mut vm, names) })
 }
+@overflow(wrap)
 pub fn rms_close(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let .Some(i) = shelf_of(mut vm, o) else { return }
@@ -72,20 +80,28 @@ pub fn rms_close(mut vm: jasm.Vm, a: u32) {
         vm.set_u(o + HDR + 8, 0)
     }
 }
+@overflow(wrap)
 pub fn rms_name(mut vm: jasm.Vm, a: u32) {
     let .Some(i) = shelf_of(mut vm, vm.u(a)) else { return }
     let name: str = vm.rms.stores[i].name.clone()
     let s = vm.string(name)
     vm.set_u(a, s)
 }
+@overflow(wrap)
 pub fn rms_version(mut vm: jasm.Vm, a: u32) { if shelf_of(mut vm, vm.u(a)) is .Some(i) { vm.set_u(a, vm.rms.stores[i].version) } }
+@overflow(wrap)
 pub fn rms_count(mut vm: jasm.Vm, a: u32) { if shelf_of(mut vm, vm.u(a)) is .Some(i) { vm.set_u(a, vm.rms.stores[i].records.len().to_u32()) } }
+@overflow(wrap)
 pub fn rms_size(mut vm: jasm.Vm, a: u32) { if shelf_of(mut vm, vm.u(a)) is .Some(i) { vm.set_u(a, vm.rms.stores[i].size()) } }
+@overflow(wrap)
 pub fn rms_room(mut vm: jasm.Vm, a: u32) { if shelf_of(mut vm, vm.u(a)) is .Some(_) { vm.set_u(a, 0x400000) } }
+@overflow(wrap)
 pub fn rms_modified(mut vm: jasm.Vm, a: u32) { if shelf_of(mut vm, vm.u(a)) is .Some(i) { vm.set_l(a, vm.rms.stores[i].modified) } }
+@overflow(wrap)
 pub fn rms_next(mut vm: jasm.Vm, a: u32) { if shelf_of(mut vm, vm.u(a)) is .Some(i) { vm.set_u(a, vm.rms.stores[i].next) } }
 
 /// The bytes a caller hands over as array, offset and length.
+@overflow(wrap)
 priv fn handed(mut vm: jasm.Vm, a: u32) -> Option<Vec<u8>> {
     let arr = vm.u(a)
     let n = vm.i(a + 8)
@@ -97,6 +113,7 @@ priv fn handed(mut vm: jasm.Vm, a: u32) -> Option<Vec<u8>> {
     if !span(mut vm, vm.len(arr), vm.i(a + 4), n, AIOOB) { return .None }
     .Some(slice_of(vm, arr, vm.u(a + 4), vm.u(a + 8)))
 }
+@overflow(wrap)
 priv fn tell(mut vm: jasm.Vm, o: u32, id: u32, what: str) {
     let v = vm.u(o + HDR + 8)
     let sel = vm.sel_named(what, "(Ljavax/microedition/rms/RecordStore;I)V")
@@ -107,6 +124,7 @@ priv fn tell(mut vm: jasm.Vm, o: u32, id: u32, what: str) {
         i += 1
     }
 }
+@overflow(wrap)
 pub fn rms_add(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let .Some(i) = shelf_of(mut vm, o) else { return }
@@ -119,11 +137,13 @@ pub fn rms_add(mut vm: jasm.Vm, a: u32) {
     tell(mut vm, o, id, "recordAdded")
 }
 /// Index of a record, or an exception.
+@overflow(wrap)
 priv fn record_at(mut vm: jasm.Vm, i: u64, id: u32) -> Option<u64> {
     let k = vm.rms.stores[i].find(id)
     if k is .None { vm.throw_new(BAD_ID, "${id}") }
     k
 }
+@overflow(wrap)
 pub fn rms_set(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let id = vm.u(a + 4)
@@ -134,6 +154,7 @@ pub fn rms_set(mut vm: jasm.Vm, a: u32) {
     vm.rms.touch(i, vm.clock)
     tell(mut vm, o, id, "recordChanged")
 }
+@overflow(wrap)
 pub fn rms_delete(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let id = vm.u(a + 4)
@@ -143,16 +164,19 @@ pub fn rms_delete(mut vm: jasm.Vm, a: u32) {
     vm.rms.touch(i, vm.clock)
     tell(mut vm, o, id, "recordDeleted")
 }
+@overflow(wrap)
 priv fn record_bytes(mut vm: jasm.Vm, o: u32, id: u32) -> Option<Vec<u8>> {
     let .Some(i) = shelf_of(mut vm, o) else { return .None }
     let .Some(k) = record_at(mut vm, i, id) else { return .None }
     .Some(vm.rms.stores[i].records[k].data.clone())
 }
+@overflow(wrap)
 pub fn rms_get(mut vm: jasm.Vm, a: u32) {
     let .Some(d) = record_bytes(mut vm, vm.u(a), vm.u(a + 4)) else { return }
     let arr = if d.len() == 0 { 0 } else { vm.new_bytes(d) }
     vm.set_u(a, arr)
 }
+@overflow(wrap)
 pub fn rms_get_into(mut vm: jasm.Vm, a: u32) {
     let .Some(d) = record_bytes(mut vm, vm.u(a), vm.u(a + 4)) else { return }
     let arr = vm.u(a + 8)
@@ -163,11 +187,14 @@ pub fn rms_get_into(mut vm: jasm.Vm, a: u32) {
     for i in 0..d.len() { vm.mem[to + i] = d[i] }
     vm.set_u(a, n)
 }
+@overflow(wrap)
 pub fn rms_record_size(mut vm: jasm.Vm, a: u32) {
     let .Some(d) = record_bytes(mut vm, vm.u(a), vm.u(a + 4)) else { return }
     vm.set_u(a, d.len().to_u32())
 }
+@overflow(wrap)
 pub fn rms_listen(mut vm: jasm.Vm, a: u32) { if vm.u(a + 4) != 0 { list_add(mut vm, vm.u(a) + HDR + 8, vm.u(a + 4)) } }
+@overflow(wrap)
 pub fn rms_unlisten(mut vm: jasm.Vm, a: u32) {
     let at = vm.u(a) + HDR + 8
     if list_has(vm, at, vm.u(a + 4)) is .Some(i) { vec_close(mut vm, vm.u(at), i) }
@@ -175,6 +202,7 @@ pub fn rms_unlisten(mut vm: jasm.Vm, a: u32) {
 
 // RecordEnumeration: store, ids, position, filter, order, kept up to date.
 
+@overflow(wrap)
 pub fn rms_enumerate(mut vm: jasm.Vm, a: u32) {
     if shelf_of(mut vm, vm.u(a)) is .None { return }
     let e = vm.new_named("jasm/Records")
@@ -189,6 +217,7 @@ pub fn rms_enumerate(mut vm: jasm.Vm, a: u32) {
     if vm.pending == 0 { vm.set_u(a, e) }
 }
 /// Fills an enumeration with the ids its filter lets through, in its comparator's order.
+@overflow(wrap)
 priv fn gather(mut vm: jasm.Vm, e: u32) {
     let store = vm.u(e + HDR)
     let .Some(i) = shelf_of(mut vm, store) else { return }
@@ -233,14 +262,17 @@ priv fn gather(mut vm: jasm.Vm, e: u32) {
     vm.set_u(e + HDR + 4, arr)
     vm.set_u(e + HDR + 8, 0)
 }
+@overflow(wrap)
 priv fn rows_of(vm: jasm.Vm, e: u32) -> u32 { if vm.u(e + HDR + 4) == 0 { 0 } else { vm.len(vm.u(e + HDR + 4)) } }
 /// Keeps a kept enumeration in step with its store before each move.
+@overflow(wrap)
 priv fn refresh(mut vm: jasm.Vm, e: u32) {
     if vm.u(e + HDR + 20) == 0 { return }
     let at = vm.u(e + HDR + 8)
     gather(mut vm, e)
     vm.set_u(e + HDR + 8, std.num.min(at, rows_of(vm, e)))
 }
+@overflow(wrap)
 priv fn step(mut vm: jasm.Vm, e: u32, back: bool) -> Option<u32> {
     refresh(mut vm, e)
     if vm.pending != 0 { return .None }
@@ -262,6 +294,7 @@ priv fn step(mut vm: jasm.Vm, e: u32, back: bool) -> Option<u32> {
     vm.set_u(e + HDR + 8, at + 1)
     .Some(vm.u(vm.u(e + HDR + 4) + ARR + at * 4))
 }
+@overflow(wrap)
 priv fn step_bytes(mut vm: jasm.Vm, a: u32, back: bool) {
     let e = vm.u(a)
     let .Some(id) = step(mut vm, e, back) else { return }
@@ -269,24 +302,36 @@ priv fn step_bytes(mut vm: jasm.Vm, a: u32, back: bool) {
     let arr = vm.new_bytes(d)
     vm.set_u(a, arr)
 }
+@overflow(wrap)
 pub fn records_count(mut vm: jasm.Vm, a: u32) {
     refresh(mut vm, vm.u(a))
     vm.set_u(a, rows_of(vm, vm.u(a)))
 }
+@overflow(wrap)
 pub fn records_next(mut vm: jasm.Vm, a: u32) { step_bytes(mut vm, a, false) }
+@overflow(wrap)
 pub fn records_prev(mut vm: jasm.Vm, a: u32) { step_bytes(mut vm, a, true) }
+@overflow(wrap)
 pub fn records_next_id(mut vm: jasm.Vm, a: u32) { if step(mut vm, vm.u(a), false) is .Some(id) { vm.set_u(a, id) } }
+@overflow(wrap)
 pub fn records_prev_id(mut vm: jasm.Vm, a: u32) { if step(mut vm, vm.u(a), true) is .Some(id) { vm.set_u(a, id) } }
+@overflow(wrap)
 pub fn records_more(mut vm: jasm.Vm, a: u32) {
     refresh(mut vm, vm.u(a))
     vm.set_i(a, if vm.u(vm.u(a) + HDR + 8) < rows_of(vm, vm.u(a)) { 1 } else { 0 })
 }
+@overflow(wrap)
 pub fn records_before(mut vm: jasm.Vm, a: u32) {
     let at = vm.u(vm.u(a) + HDR + 8)
     vm.set_i(a, if rows_of(vm, vm.u(a)) > 0 && at != 1 { 1 } else { 0 })
 }
+@overflow(wrap)
 pub fn records_reset(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + HDR + 8, 0) }
+@overflow(wrap)
 pub fn records_rebuild(mut vm: jasm.Vm, a: u32) { gather(mut vm, vm.u(a)) }
+@overflow(wrap)
 pub fn records_keep(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + HDR + 20, vm.u(a + 4)) }
+@overflow(wrap)
 pub fn records_kept(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + HDR + 20)) }
+@overflow(wrap)
 pub fn records_destroy(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + HDR + 4, 0) }

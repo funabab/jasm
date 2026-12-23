@@ -24,11 +24,14 @@ pub struct Host {
 /// A scheduled TimerTask, and the thread it last ran on.
 pub struct Job { timer: u32, task: u32, at: i64, period: i64, slot: u32, serial: u32 }
 
+@overflow(wrap)
 pub fn Host.new() -> Host {
     Host { slept: 0, oom: 0, yielded: false, spins: 0, ui: NONE, thread_no: 0, done: false, seed: 0x2545F4914F6CDD1D, zone: 0, out: "", jobs: [] }
 }
+@overflow(wrap)
 pub fn Host.is_ui(h: Host, slot: u32) -> bool { h.ui == slot }
 
+@overflow(wrap)
 pub fn Vm.host_roots(vm: Vm) -> Vec<u32> {
     let v: Vec<u32> = [vm.host.oom, vm.three.instance]
     vm.ui_roots(mut v)
@@ -40,11 +43,13 @@ pub fn Vm.host_roots(vm: Vm) -> Vec<u32> {
     }
     v
 }
+@overflow(wrap)
 pub fn Vm.release_peer(mut vm: Vm, c: u32, p: u32) {
     if vm.class_name(c) == "javax/microedition/lcdui/Image" { vm.free_image(p) } else if p != 0 { vm.audio.drop(p) }
 }
 
 /// Reads `Name: value` lines, joining the ones a leading space continues.
+@overflow(wrap)
 pub fn Vm.read_attributes(mut vm: Vm, d: [u8]) {
     let text = std.text.from_utf8_lossy(d)
     let name: str = ""
@@ -64,6 +69,7 @@ pub fn Vm.read_attributes(mut vm: Vm, d: [u8]) {
     }
     if name.len() > 0 { vm.manifest.insert(name.clone(), std.text.trim(value)) }
 }
+@overflow(wrap)
 pub fn Vm.read_manifest(mut vm: Vm) {
     if vm.resource("META-INF/MANIFEST.MF") is .Some(d) { vm.read_attributes(d) }
     // MIDlet-1: title, icon, class
@@ -77,6 +83,7 @@ pub fn Vm.read_manifest(mut vm: Vm) {
     }
 }
 /// Starts whatever the host side has due. Runs between thread switches.
+@overflow(wrap)
 pub fn Vm.pump(mut vm: Vm) {
     vm.serve()
     let i: u64 = 0
@@ -118,12 +125,14 @@ pub fn Vm.pump(mut vm: Vm) {
 }
 
 /// Ends the game.
+@overflow(wrap)
 pub fn Vm.quit(mut vm: Vm) {
     vm.host.done = true
     vm.host.yielded = true
     vm.park = true
 }
 /// A file from the JAR. Names are tried as given and then without regard to case.
+@overflow(wrap)
 pub fn Vm.resource(vm: Vm, name: str) -> Option<Vec<u8>> {
     let key: str = if name.starts_with("/") { name[1..].clone() } else { name.clone() }
     let hit = vm.jar.find(key)
@@ -138,6 +147,7 @@ pub fn Vm.resource(vm: Vm, name: str) -> Option<Vec<u8>> {
     }
     if hit is .Some(i) { vm.jar.read(i) } else { .None }
 }
+@overflow(wrap)
 pub fn Vm.system_property(vm: Vm, name: str) -> Option<str> {
     if vm.props.lookup_str(name) is .Some(v) { return .Some(v) }
     match name {
@@ -156,9 +166,11 @@ pub fn Vm.system_property(vm: Vm, name: str) -> Option<str> {
     }
 }
 
+@overflow(wrap)
 pub fn Vm.unfinished(mut vm: Vm, name: str) { vm.say("unfinished native ${name}") }
 
 /// Finds where each built-in class starts in the table.
+@overflow(wrap)
 pub fn Vm.index_api(mut vm: Vm) {
     let d: [u8] = API
     let i: u64 = 0
@@ -175,6 +187,7 @@ pub fn Vm.index_api(mut vm: Vm) {
 }
 
 priv struct Words { at: u64, end: u64 }
+@overflow(wrap)
 priv fn Words.next(mut w: Words, d: [u8]) -> str {
     let from = w.at
     while w.at < w.end && d[w.at] != ' ' { w.at += 1 }
@@ -182,8 +195,10 @@ priv fn Words.next(mut w: Words, d: [u8]) -> str {
     w.at += 1
     s
 }
+@overflow(wrap)
 priv fn number(s: str) -> i64 { std.text.parse_i64(s) ?? 0 }
 
+@overflow(wrap)
 pub fn Vm.load_api(mut vm: Vm, s: u32, at: u64) -> Option<u32> {
     let d: [u8] = API
     let end = at

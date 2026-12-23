@@ -4,14 +4,17 @@ namespace jasm.nat
 priv const EOF: str = "java/io/EOFException"
 
 /// Follows data-stream wrappers down to the stream that holds the bytes.
+@overflow(wrap)
 priv fn source(vm: jasm.Vm, s: u32) -> u32 {
     let o = s
     while o != 0 && vm.class_name(vm.class_of(o)) == "java/io/DataInputStream" { o = vm.u(o + HDR) }
     o
 }
+@overflow(wrap)
 priv fn is_plain(vm: jasm.Vm, s: u32) -> bool { vm.class_name(vm.class_of(s)) == "java/io/ByteArrayInputStream" }
 
 /// One byte from any stream, -1 at its end.
+@overflow(wrap)
 priv fn pull(mut vm: jasm.Vm, s: u32) -> i32 {
     let o = source(vm, s)
     if o == 0 {
@@ -29,6 +32,7 @@ priv fn pull(mut vm: jasm.Vm, s: u32) -> i32 {
     if vm.pending != 0 { -1 } else { vm.i(at) }
 }
 /// Up to `n` bytes into `arr`; -1 at the end of the stream.
+@overflow(wrap)
 priv fn pull_into(mut vm: jasm.Vm, s: u32, arr: u32, from: u32, n: u32) -> i32 {
     if n == 0 { return 0 }
     let o = source(vm, s)
@@ -49,14 +53,17 @@ priv fn pull_into(mut vm: jasm.Vm, s: u32, arr: u32, from: u32, n: u32) -> i32 {
     let at = vm.call_virtual(o, sel, [o, arr, from, n])
     if vm.pending != 0 { -1 } else { vm.i(at) }
 }
+@overflow(wrap)
 priv fn read_part(mut vm: jasm.Vm, a: u32, s: u32, arr: u32, from: i32, n: i32) {
     if arr == 0 { return vm.npe() }
     if span(mut vm, vm.len(arr), from, n, IOOB) { vm.set_i(a, pull_into(mut vm, s, arr, from.to_u32(), n.to_u32())) }
 }
+@overflow(wrap)
 priv fn whole(vm: jasm.Vm, arr: u32) -> i32 { if arr == 0 { 0 } else { vm.i(arr + 8) } }
 
 // InputStream itself: the bulk reads fall back to the subclass's read().
 
+@overflow(wrap)
 pub fn in_read_part(mut vm: jasm.Vm, a: u32) {
     let s = vm.u(a)
     let arr = vm.u(a + 4)
@@ -74,6 +81,7 @@ pub fn in_read_part(mut vm: jasm.Vm, a: u32) {
     }
     vm.set_i(a, if k == 0 && n > 0 { -1 } else { k })
 }
+@overflow(wrap)
 pub fn in_read_all(mut vm: jasm.Vm, a: u32) {
     let s = vm.u(a)
     let arr = vm.u(a + 4)
@@ -82,6 +90,7 @@ pub fn in_read_all(mut vm: jasm.Vm, a: u32) {
     let at = vm.call_virtual(s, sel, [s, arr, 0, vm.len(arr)])
     vm.set_i(a, vm.i(at))
 }
+@overflow(wrap)
 priv fn skip(mut vm: jasm.Vm, s: u32, want: i64) -> i64 {
     let o = source(vm, s)
     if o == 0 || want <= 0 { return 0 }
@@ -95,17 +104,21 @@ priv fn skip(mut vm: jasm.Vm, s: u32, want: i64) -> i64 {
     while k < want && pull(mut vm, o) >= 0 { k += 1 }
     k
 }
+@overflow(wrap)
 pub fn in_skip(mut vm: jasm.Vm, a: u32) { vm.set_l(a, skip(mut vm, vm.u(a), vm.l(a + 4))) }
+@overflow(wrap)
 pub fn in_no_reset(mut vm: jasm.Vm, a: u32) { vm.throw_new("java/io/IOException", "mark not supported") }
 
 // ByteArrayInputStream: buf, pos, count, mark.
 
+@overflow(wrap)
 pub fn bin_new(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     if vm.u(a + 4) == 0 { return vm.npe() }
     vm.set_u(o + HDR, vm.u(a + 4))
     vm.set_u(o + HDR + 8, vm.len(vm.u(a + 4)))
 }
+@overflow(wrap)
 pub fn bin_new_part(mut vm: jasm.Vm, a: u32) {
     bin_new(mut vm, a)
     if vm.pending != 0 { return }
@@ -116,23 +129,35 @@ pub fn bin_new_part(mut vm: jasm.Vm, a: u32) {
     vm.set_u(o + HDR + 12, from)
     vm.set_u(o + HDR + 8, from + std.num.min(vm.u(a + 12), n - from))
 }
+@overflow(wrap)
 pub fn bin_read(mut vm: jasm.Vm, a: u32) { vm.set_i(a, pull(mut vm, vm.u(a))) }
+@overflow(wrap)
 pub fn bin_read_all(mut vm: jasm.Vm, a: u32) { read_part(mut vm, a, vm.u(a), vm.u(a + 4), 0, whole(vm, vm.u(a + 4))) }
+@overflow(wrap)
 pub fn bin_read_part(mut vm: jasm.Vm, a: u32) { read_part(mut vm, a, vm.u(a), vm.u(a + 4), vm.i(a + 8), vm.i(a + 12)) }
+@overflow(wrap)
 pub fn bin_skip(mut vm: jasm.Vm, a: u32) { in_skip(mut vm, a) }
+@overflow(wrap)
 pub fn bin_available(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     vm.set_u(a, vm.u(o + HDR + 8) - vm.u(o + HDR + 4))
 }
+@overflow(wrap)
 pub fn bin_mark(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + HDR + 12, vm.u(vm.u(a) + HDR + 4)) }
+@overflow(wrap)
 pub fn bin_reset(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + HDR + 4, vm.u(vm.u(a) + HDR + 12)) }
 
 // DataInputStream.
 
+@overflow(wrap)
 pub fn din_new(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + HDR, vm.u(a + 4)) }
+@overflow(wrap)
 pub fn din_read(mut vm: jasm.Vm, a: u32) { vm.set_i(a, pull(mut vm, vm.u(vm.u(a) + HDR))) }
+@overflow(wrap)
 pub fn din_read_all(mut vm: jasm.Vm, a: u32) { read_part(mut vm, a, vm.u(vm.u(a) + HDR), vm.u(a + 4), 0, whole(vm, vm.u(a + 4))) }
+@overflow(wrap)
 pub fn din_read_part(mut vm: jasm.Vm, a: u32) { read_part(mut vm, a, vm.u(vm.u(a) + HDR), vm.u(a + 4), vm.i(a + 8), vm.i(a + 12)) }
+@overflow(wrap)
 priv fn fully(mut vm: jasm.Vm, a: u32, from: i32, n: i32) {
     let s = vm.u(vm.u(a) + HDR)
     let arr = vm.u(a + 4)
@@ -146,11 +171,16 @@ priv fn fully(mut vm: jasm.Vm, a: u32, from: i32, n: i32) {
         k += got
     }
 }
+@overflow(wrap)
 pub fn din_fully(mut vm: jasm.Vm, a: u32) { fully(mut vm, a, 0, whole(vm, vm.u(a + 4))) }
+@overflow(wrap)
 pub fn din_fully_part(mut vm: jasm.Vm, a: u32) { fully(mut vm, a, vm.i(a + 8), vm.i(a + 12)) }
+@overflow(wrap)
 pub fn din_skip(mut vm: jasm.Vm, a: u32) { vm.set_l(a, skip(mut vm, vm.u(vm.u(a) + HDR), vm.l(a + 4))) }
+@overflow(wrap)
 pub fn din_skip_bytes(mut vm: jasm.Vm, a: u32) { vm.set_i(a, skip(mut vm, vm.u(vm.u(a) + HDR), vm.i(a + 4).to_i64()).to_i32()) }
 /// Forwards a call with no arguments to the wrapped stream; the result lands in `a`.
+@overflow(wrap)
 priv fn forward(mut vm: jasm.Vm, a: u32, name: str, desc: str) {
     let s = vm.u(vm.u(a) + HDR)
     if s == 0 { return }
@@ -158,11 +188,16 @@ priv fn forward(mut vm: jasm.Vm, a: u32, name: str, desc: str) {
     let at = vm.call_virtual(s, sel, [s, vm.u(a + 4)])
     if desc.ends_with("I") { vm.set_u(a, vm.u(at)) }
 }
+@overflow(wrap)
 pub fn din_available(mut vm: jasm.Vm, a: u32) { forward(mut vm, a, "available", "()I") }
+@overflow(wrap)
 pub fn din_close(mut vm: jasm.Vm, a: u32) { forward(mut vm, a, "close", "()V") }
+@overflow(wrap)
 pub fn din_mark(mut vm: jasm.Vm, a: u32) { forward(mut vm, a, "mark", "(I)V") }
+@overflow(wrap)
 pub fn din_reset(mut vm: jasm.Vm, a: u32) { forward(mut vm, a, "reset", "()V") }
 /// `n` big-endian bytes; throws at the end of the stream.
+@overflow(wrap)
 priv fn big(mut vm: jasm.Vm, a: u32, n: u32) -> i64 {
     let s = vm.u(vm.u(a) + HDR)
     let v: i64 = 0
@@ -176,13 +211,21 @@ priv fn big(mut vm: jasm.Vm, a: u32, n: u32) -> i64 {
     }
     v
 }
+@overflow(wrap)
 pub fn din_bool(mut vm: jasm.Vm, a: u32) { vm.set_b(a, big(mut vm, a, 1) != 0) }
+@overflow(wrap)
 pub fn din_byte(mut vm: jasm.Vm, a: u32) { vm.set_i(a, big(mut vm, a, 1).to_i8().to_i32()) }
+@overflow(wrap)
 pub fn din_ubyte(mut vm: jasm.Vm, a: u32) { vm.set_i(a, big(mut vm, a, 1).to_i32()) }
+@overflow(wrap)
 pub fn din_short(mut vm: jasm.Vm, a: u32) { vm.set_i(a, big(mut vm, a, 2).to_i16().to_i32()) }
+@overflow(wrap)
 pub fn din_ushort(mut vm: jasm.Vm, a: u32) { vm.set_i(a, big(mut vm, a, 2).to_i32()) }
+@overflow(wrap)
 pub fn din_int(mut vm: jasm.Vm, a: u32) { vm.set_i(a, big(mut vm, a, 4).to_i32()) }
+@overflow(wrap)
 pub fn din_long(mut vm: jasm.Vm, a: u32) { vm.set_l(a, big(mut vm, a, 8)) }
+@overflow(wrap)
 pub fn din_utf(mut vm: jasm.Vm, a: u32) {
     let n = big(mut vm, a, 2)
     let s = vm.u(vm.u(a) + HDR)
@@ -216,12 +259,15 @@ priv fn put(mut vm: jasm.Vm, s: u32, d: [u8]) {
     let _ = vm.call_virtual(o, sel, [o, arr, 0, d.len().to_u32()])
     vm.pins.retain({ p => p != arr })
 }
+@overflow(wrap)
 priv fn slice_of(vm: jasm.Vm, arr: u32, from: u32, n: u32) -> Vec<u8> {
     let at = (arr + ARR + from).to_u64()
     vm.mem.view_of()[at..at + n.to_u64()].to_vec()
 }
 /// Contents of a guest byte array.
+@overflow(wrap)
 pub fn bytes_of(vm: jasm.Vm, arr: u32) -> Vec<u8> { if arr == 0 { [] } else { slice_of(vm, arr, 0, vm.len(arr)) } }
+@overflow(wrap)
 pub fn out_write_part(mut vm: jasm.Vm, a: u32) {
     let s = vm.u(a)
     let arr = vm.u(a + 4)
@@ -233,6 +279,7 @@ pub fn out_write_part(mut vm: jasm.Vm, a: u32) {
         if vm.pending != 0 { return }
     }
 }
+@overflow(wrap)
 pub fn out_write_all(mut vm: jasm.Vm, a: u32) {
     let s = vm.u(a)
     let arr = vm.u(a + 4)
@@ -240,15 +287,18 @@ pub fn out_write_all(mut vm: jasm.Vm, a: u32) {
     let sel = vm.sel_named("write", "([BII)V")
     let _ = vm.call_virtual(s, sel, [s, arr, 0, vm.len(arr)])
 }
+@overflow(wrap)
 pub fn bout_new(mut vm: jasm.Vm, a: u32) {
     let c = vm.known.bytes
     vm.set_u(vm.u(a) + HDR, vm.new_array(c, 32))
 }
+@overflow(wrap)
 pub fn bout_new_cap(mut vm: jasm.Vm, a: u32) {
     if vm.i(a + 4) < 0 { return vm.throw_new("java/lang/IllegalArgumentException", "") }
     let c = vm.known.bytes
     vm.set_u(vm.u(a) + HDR, vm.new_array(c, std.num.min(vm.u(a + 4), 0x100000)))
 }
+@overflow(wrap)
 priv fn bout_room(mut vm: jasm.Vm, o: u32, n: u32) -> bool {
     let v = vm.u(o + HDR)
     let used = vm.u(o + HDR + 4)
@@ -260,6 +310,7 @@ priv fn bout_room(mut vm: jasm.Vm, o: u32, n: u32) -> bool {
     vm.set_u(o + HDR, w)
     true
 }
+@overflow(wrap)
 pub fn bout_write(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     if !bout_room(mut vm, o, 1) { return }
@@ -268,26 +319,33 @@ pub fn bout_write(mut vm: jasm.Vm, a: u32) {
     jasm.mem.w8(mut vm.mem, at, v)
     vm.set_u(o + HDR + 4, vm.u(o + HDR + 4) + 1)
 }
+@overflow(wrap)
 pub fn bout_write_part(mut vm: jasm.Vm, a: u32) {
     let arr = vm.u(a + 4)
     if arr == 0 { return vm.npe() }
     if span(mut vm, vm.len(arr), vm.i(a + 8), vm.i(a + 12), IOOB) { put(mut vm, vm.u(a), slice_of(vm, arr, vm.u(a + 8), vm.u(a + 12))) }
 }
+@overflow(wrap)
 pub fn bout_bytes(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     vm.set_u(a, vm.new_bytes(slice_of(vm, vm.u(o + HDR), 0, vm.u(o + HDR + 4))))
 }
+@overflow(wrap)
 pub fn bout_string(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let n = vm.u(o + HDR + 4)
     let e = default_enc(vm, vm.u(o + HDR), 0, n)
     vm.set_u(a, decode(mut vm, vm.u(o + HDR), 0, n, e))
 }
+@overflow(wrap)
 pub fn bout_size(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + HDR + 4)) }
+@overflow(wrap)
 pub fn bout_reset(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + HDR + 4, 0) }
 
+@overflow(wrap)
 pub fn dout_new(mut vm: jasm.Vm, a: u32) { din_new(mut vm, a) }
 /// Writes the low `n` bytes of `v`, big end first.
+@overflow(wrap)
 priv fn emit(mut vm: jasm.Vm, a: u32, v: i64, n: u32) {
     let d: Vec<u8> = []
     let i = n
@@ -297,21 +355,28 @@ priv fn emit(mut vm: jasm.Vm, a: u32, v: i64, n: u32) {
     }
     put(mut vm, vm.u(vm.u(a) + HDR), d)
 }
+@overflow(wrap)
 pub fn dout_byte(mut vm: jasm.Vm, a: u32) { emit(mut vm, a, vm.i(a + 4).to_i64(), 1) }
+@overflow(wrap)
 pub fn dout_short(mut vm: jasm.Vm, a: u32) { emit(mut vm, a, vm.i(a + 4).to_i64(), 2) }
+@overflow(wrap)
 pub fn dout_int(mut vm: jasm.Vm, a: u32) { emit(mut vm, a, vm.i(a + 4).to_i64(), 4) }
+@overflow(wrap)
 pub fn dout_long(mut vm: jasm.Vm, a: u32) { emit(mut vm, a, vm.l(a + 4), 8) }
+@overflow(wrap)
 pub fn dout_write_part(mut vm: jasm.Vm, a: u32) {
     let arr = vm.u(a + 4)
     if arr == 0 { return vm.npe() }
     if span(mut vm, vm.len(arr), vm.i(a + 8), vm.i(a + 12), IOOB) { put(mut vm, vm.u(vm.u(a) + HDR), slice_of(vm, arr, vm.u(a + 8), vm.u(a + 12))) }
 }
+@overflow(wrap)
 pub fn dout_chars(mut vm: jasm.Vm, a: u32) {
     if vm.u(a + 4) == 0 { return vm.npe() }
     let d = std.bytes.Bytes.new()
     for c in vm.units(vm.u(a + 4)) { d.push_u16_be(c) }
     put(mut vm, vm.u(vm.u(a) + HDR), d.view_of())
 }
+@overflow(wrap)
 pub fn dout_utf(mut vm: jasm.Vm, a: u32) {
     if vm.u(a + 4) == 0 { return vm.npe() }
     let d = std.bytes.Bytes.new()
@@ -320,11 +385,14 @@ pub fn dout_utf(mut vm: jasm.Vm, a: u32) {
     emit(mut vm, a, d.len().to_i64(), 2)
     put(mut vm, vm.u(vm.u(a) + HDR), d.view_of())
 }
+@overflow(wrap)
 pub fn dout_flush(mut vm: jasm.Vm, a: u32) { forward(mut vm, a, "flush", "()V") }
+@overflow(wrap)
 pub fn dout_close(mut vm: jasm.Vm, a: u32) { forward(mut vm, a, "close", "()V") }
 
 // PrintStream writes to the emulator's log, a line at a time.
 
+@overflow(wrap)
 priv fn out(mut vm: jasm.Vm, s: str, ln: bool) {
     if vm.host.out.len() < 4096 { vm.host.out.push(s) }
     if ln {
@@ -332,34 +400,56 @@ priv fn out(mut vm: jasm.Vm, s: str, ln: bool) {
         vm.say(move line)
     }
 }
+@overflow(wrap)
 priv fn out_obj(mut vm: jasm.Vm, a: u32, ln: bool) {
     let s = string_of(mut vm, vm.u(a + 4))
     let t = vm.text(s)
     out(mut vm, t, ln)
 }
+@overflow(wrap)
 priv fn out_chars(mut vm: jasm.Vm, a: u32, ln: bool) {
     let t = vm.text(vm.u(a + 4))
     out(mut vm, t, ln)
 }
+@overflow(wrap)
 priv fn bool_text(vm: jasm.Vm, a: u32) -> str { if vm.i(a + 4) != 0 { "true" } else { "false" } }
+@overflow(wrap)
 pub fn ps_ln(mut vm: jasm.Vm, a: u32) { out(mut vm, "", true) }
+@overflow(wrap)
 pub fn ps_str(mut vm: jasm.Vm, a: u32) { out_obj(mut vm, a, false) }
+@overflow(wrap)
 pub fn ps_str_ln(mut vm: jasm.Vm, a: u32) { out_obj(mut vm, a, true) }
+@overflow(wrap)
 pub fn ps_obj(mut vm: jasm.Vm, a: u32) { out_obj(mut vm, a, false) }
+@overflow(wrap)
 pub fn ps_obj_ln(mut vm: jasm.Vm, a: u32) { out_obj(mut vm, a, true) }
+@overflow(wrap)
 pub fn ps_chars(mut vm: jasm.Vm, a: u32) { out_chars(mut vm, a, false) }
+@overflow(wrap)
 pub fn ps_chars_ln(mut vm: jasm.Vm, a: u32) { out_chars(mut vm, a, true) }
+@overflow(wrap)
 pub fn ps_bool(mut vm: jasm.Vm, a: u32) { out(mut vm, bool_text(vm, a), false) }
+@overflow(wrap)
 pub fn ps_bool_ln(mut vm: jasm.Vm, a: u32) { out(mut vm, bool_text(vm, a), true) }
+@overflow(wrap)
 pub fn ps_char(mut vm: jasm.Vm, a: u32) { out(mut vm, jasm.text_of([vm.i(a + 4).to_u16()]), false) }
+@overflow(wrap)
 pub fn ps_char_ln(mut vm: jasm.Vm, a: u32) { out(mut vm, jasm.text_of([vm.i(a + 4).to_u16()]), true) }
+@overflow(wrap)
 pub fn ps_int(mut vm: jasm.Vm, a: u32) { out(mut vm, "${vm.i(a + 4)}", false) }
+@overflow(wrap)
 pub fn ps_int_ln(mut vm: jasm.Vm, a: u32) { out(mut vm, "${vm.i(a + 4)}", true) }
+@overflow(wrap)
 pub fn ps_long(mut vm: jasm.Vm, a: u32) { out(mut vm, "${vm.l(a + 4)}", false) }
+@overflow(wrap)
 pub fn ps_long_ln(mut vm: jasm.Vm, a: u32) { out(mut vm, "${vm.l(a + 4)}", true) }
+@overflow(wrap)
 pub fn ps_float(mut vm: jasm.Vm, a: u32) { out(mut vm, text_f(vm.f(a + 4)), false) }
+@overflow(wrap)
 pub fn ps_float_ln(mut vm: jasm.Vm, a: u32) { out(mut vm, text_f(vm.f(a + 4)), true) }
+@overflow(wrap)
 pub fn ps_double(mut vm: jasm.Vm, a: u32) { out(mut vm, text_d(vm.d(a + 4)), false) }
+@overflow(wrap)
 pub fn ps_double_ln(mut vm: jasm.Vm, a: u32) { out(mut vm, text_d(vm.d(a + 4)), true) }
 
 // Readers and writers.
@@ -374,6 +464,7 @@ pub fn reader_read(mut vm: jasm.Vm, a: u32) {
     vm.pins.retain({ p => p != arr })
     vm.set_i(a, if vm.i(at) <= 0 { -1 } else { jasm.mem.ru16(vm.mem, arr + ARR) })
 }
+@overflow(wrap)
 pub fn reader_read_all(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let arr = vm.u(a + 4)
@@ -382,12 +473,15 @@ pub fn reader_read_all(mut vm: jasm.Vm, a: u32) {
     let at = vm.call_virtual(o, sel, [o, arr, 0, vm.len(arr)])
     vm.set_i(a, vm.i(at))
 }
+@overflow(wrap)
 pub fn isr_new(mut vm: jasm.Vm, a: u32) { din_new(mut vm, a) }
+@overflow(wrap)
 pub fn isr_new_enc(mut vm: jasm.Vm, a: u32) {
     din_new(mut vm, a)
     let e = std.text.ascii_lower_str(vm.text(vm.u(a + 8)))
     vm.set_u(vm.u(a) + HDR + 4, if e.contains("16") { 2 } else if e.contains("utf") { 1 } else { 0 })
 }
+@overflow(wrap)
 priv fn read_char(mut vm: jasm.Vm, o: u32) -> i32 {
     let s = vm.u(o + HDR)
     let kind = vm.u(o + HDR + 4)
@@ -399,7 +493,9 @@ priv fn read_char(mut vm: jasm.Vm, o: u32) -> i32 {
     let x = pull(mut vm, s) & 63
     ((c & 15) << 12) | (x << 6) | (pull(mut vm, s) & 63)
 }
+@overflow(wrap)
 pub fn isr_read(mut vm: jasm.Vm, a: u32) { vm.set_i(a, read_char(mut vm, vm.u(a))) }
+@overflow(wrap)
 pub fn isr_read_part(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let arr = vm.u(a + 4)
@@ -417,17 +513,22 @@ pub fn isr_read_part(mut vm: jasm.Vm, a: u32) {
     }
     vm.set_i(a, if k == 0 && n > 0 { -1 } else { k })
 }
+@overflow(wrap)
 pub fn isr_close(mut vm: jasm.Vm, a: u32) { din_close(mut vm, a) }
+@overflow(wrap)
 pub fn osw_new(mut vm: jasm.Vm, a: u32) { din_new(mut vm, a) }
+@overflow(wrap)
 pub fn osw_char(mut vm: jasm.Vm, a: u32) {
     let d = std.bytes.Bytes.new()
     jasm.push_unit(mut d, vm.u(a + 4) & 0xFFFF)
     put(mut vm, vm.u(vm.u(a) + HDR), d.view_of())
 }
+@overflow(wrap)
 pub fn osw_str(mut vm: jasm.Vm, a: u32) {
     let t = vm.text(vm.u(a + 4))
     put(mut vm, vm.u(vm.u(a) + HDR), t)
 }
+@overflow(wrap)
 pub fn osw_str_part(mut vm: jasm.Vm, a: u32) {
     if vm.u(a + 4) == 0 { return vm.npe() }
     let u = vm.units(vm.u(a + 4))
@@ -436,6 +537,7 @@ pub fn osw_str_part(mut vm: jasm.Vm, a: u32) {
     let t = jasm.text_of(u[from..from + vm.u(a + 12).to_u64()])
     put(mut vm, vm.u(vm.u(a) + HDR), t)
 }
+@overflow(wrap)
 pub fn osw_chars(mut vm: jasm.Vm, a: u32) {
     let arr = vm.u(a + 4)
     if arr == 0 { return vm.npe() }
@@ -445,4 +547,5 @@ pub fn osw_chars(mut vm: jasm.Vm, a: u32) {
     let t = jasm.text_of(u)
     put(mut vm, vm.u(vm.u(a) + HDR), t)
 }
+@overflow(wrap)
 pub fn osw_close(mut vm: jasm.Vm, a: u32) { din_close(mut vm, a) }

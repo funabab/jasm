@@ -1,11 +1,15 @@
 /// com.nokia.mid.ui.
 namespace jasm.nat
 
+@overflow(wrap)
 pub fn full_new(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + jasm.D_FULL, 1) }
+@overflow(wrap)
 pub fn device_vibra(mut vm: jasm.Vm, a: u32) { vm.ui.vibrate = if vm.i(a) > 0 { std.num.clamp(vm.l(a + 4), 0, 10000).to_i32() } else { 0 } }
+@overflow(wrap)
 pub fn device_still(mut vm: jasm.Vm, a: u32) { vm.ui.vibrate = 0 }
 
 /// A mutable image filled with one ARGB color.
+@overflow(wrap)
 pub fn direct_image(mut vm: jasm.Vm, a: u32) {
     let w = vm.i(a)
     let h = vm.i(a + 4)
@@ -15,6 +19,7 @@ pub fn direct_image(mut vm: jasm.Vm, a: u32) {
     let id = vm.add_image(w, h, move px, color >> 24 == 255)
     vm.set_u(a, wrap_image(mut vm, id, true))
 }
+@overflow(wrap)
 pub fn direct_get(mut vm: jasm.Vm, a: u32) {
     if vm.u(a) == 0 { return vm.npe() }
     let d = vm.new_named("jasm/Direct")
@@ -22,19 +27,25 @@ pub fn direct_get(mut vm: jasm.Vm, a: u32) {
     vm.set_u(d + HDR, vm.u(a))
     vm.set_u(a, d)
 }
+@overflow(wrap)
 priv fn pen_of(vm: jasm.Vm, a: u32) -> u32 { vm.u(vm.u(a) + HDR) }
+@overflow(wrap)
 pub fn direct_color(mut vm: jasm.Vm, a: u32) { vm.set_u(pen_of(vm, a) + G_COLOR, vm.u(a + 4)) }
+@overflow(wrap)
 pub fn direct_alpha(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(pen_of(vm, a) + G_COLOR) >> 24) }
+@overflow(wrap)
 pub fn direct_format(mut vm: jasm.Vm, a: u32) { vm.set_i(a, 565) }
 
 priv const TURNS: [u8; 16] = [0, 6, 3, 5, 2, 7, 1, 4, 1, 4, 2, 7, 3, 5, 0, 6]
 /// The MIDP transform for a Nokia manipulation: a rotation, then flips. 8 when there is none.
+@overflow(wrap)
 priv fn turn_of(m: i32) -> u32 {
     let flip = m >> 13
     let quarter = (m & 0x1FFF) / 90
     if flip < 0 || flip > 3 || (m & 0x1FFF) % 90 != 0 || quarter > 3 { return 8 }
     TURNS[(flip * 4 + quarter).to_u64()].to_u32()
 }
+@overflow(wrap)
 pub fn direct_draw(mut vm: jasm.Vm, a: u32) {
     let im = vm.u(a + 4)
     if im == 0 { return vm.npe() }
@@ -52,6 +63,7 @@ pub fn direct_draw(mut vm: jasm.Vm, a: u32) {
 @derive(Copy)
 priv struct Block { arr: u32, off: i64, scan: i64, x: i32, y: i32, w: i32, h: i32, turn: u32, format: i32 }
 /// Reads the arguments from `b` on; `bits` is how many elements an array entry holds.
+@overflow(wrap)
 priv fn block_of(mut vm: jasm.Vm, arr: u32, b: u32, draws: bool, bits: i64) -> Option<Block> {
     if arr == 0 {
         vm.npe()
@@ -70,6 +82,7 @@ priv fn block_of(mut vm: jasm.Vm, arr: u32, b: u32, draws: bool, bits: i64) -> O
     }
     .Some(k)
 }
+@overflow(wrap)
 priv fn put_block(mut vm: jasm.Vm, a: u32, k: Block, px: [u32]) {
     let g = pen_of(vm, a)
     let i = vm.u(g + G_ID).to_u64()
@@ -79,6 +92,7 @@ priv fn put_block(mut vm: jasm.Vm, a: u32, k: Block, px: [u32]) {
     let y = k.y + vm.i(g + G_TY)
     jasm.gfx.blit(mut vm.ui.images[i].px, w, c, px, k.w, 0, 0, k.w, k.h, k.turn, x, y, false)
 }
+@overflow(wrap)
 priv fn wide(v: u32, format: i32) -> u32 {
     match format {
         4444 => {
@@ -96,6 +110,7 @@ priv fn wide(v: u32, format: i32) -> u32 {
         _ => 0xFF000000 | ((v & 0xF800) << 8) | ((v & 0xE000) << 3) | ((v & 0x7E0) << 5) | ((v & 0x600) >> 1) | ((v & 31) << 3) | ((v & 28) >> 2)
     }
 }
+@overflow(wrap)
 priv fn narrow(c: u32, format: i32) -> u32 {
     match format {
         4444 => ((c >> 16) & 0xF000) | ((c >> 12) & 0xF00) | ((c >> 8) & 0xF0) | ((c >> 4) & 15)
@@ -104,6 +119,7 @@ priv fn narrow(c: u32, format: i32) -> u32 {
         _ => ((c >> 8) & 0xF800) | ((c >> 5) & 0x7E0) | ((c >> 3) & 31)
     }
 }
+@overflow(wrap)
 pub fn direct_shorts(mut vm: jasm.Vm, a: u32) {
     let .Some(k) = block_of(mut vm, vm.u(a + 4), a + 12, true, 1) else { return }
     let px: Vec<u32> = Vec.with_capacity((k.w * k.h).to_u64())
@@ -113,6 +129,7 @@ pub fn direct_shorts(mut vm: jasm.Vm, a: u32) {
     }
     put_block(mut vm, a, k, px)
 }
+@overflow(wrap)
 pub fn direct_ints(mut vm: jasm.Vm, a: u32) {
     let .Some(k) = block_of(mut vm, vm.u(a + 4), a + 12, true, 1) else { return }
     let solid: u32 = if k.format == 888 || vm.i(a + 8) == 0 { 0xFF000000 } else { 0 }
@@ -124,6 +141,7 @@ pub fn direct_ints(mut vm: jasm.Vm, a: u32) {
     put_block(mut vm, a, k, px)
 }
 /// Index and shift of pixel (i, j) in a one-bit block, whose bytes run across or down.
+@overflow(wrap)
 priv fn bit_at(k: Block, i: i32, j: i32) -> (u32, i32) {
     let n = k.off + k.scan * j.to_i64() + i.to_i64()
     if k.format == -1 && k.scan > 0 {
@@ -132,6 +150,7 @@ priv fn bit_at(k: Block, i: i32, j: i32) -> (u32, i32) {
     }
     ((n / 8).to_u32(), (7 - (n & 7)).to_i32())
 }
+@overflow(wrap)
 pub fn direct_bits(mut vm: jasm.Vm, a: u32) {
     let .Some(k) = block_of(mut vm, vm.u(a + 4), a + 12, true, 8) else { return }
     if k.format != 1 && k.format != -1 { return vm.throw_new(IAE, "") }
@@ -148,6 +167,7 @@ pub fn direct_bits(mut vm: jasm.Vm, a: u32) {
     put_block(mut vm, a, k, px)
 }
 /// The color under pixel (i, j) of a block, 0 outside the image.
+@overflow(wrap)
 priv fn peek(vm: jasm.Vm, a: u32, k: Block, i: i32, j: i32) -> u32 {
     let g = pen_of(vm, a)
     let im: view jasm.Image = vm.ui.images[vm.u(g + G_ID).to_u64()]
@@ -155,6 +175,7 @@ priv fn peek(vm: jasm.Vm, a: u32, k: Block, i: i32, j: i32) -> u32 {
     let y = k.y + vm.i(g + G_TY) + j
     if x < 0 || y < 0 || x >= im.w || y >= im.h { 0 } else { im.px[(y * im.w + x).to_u64()] }
 }
+@overflow(wrap)
 pub fn direct_read_shorts(mut vm: jasm.Vm, a: u32) {
     let .Some(k) = block_of(mut vm, vm.u(a + 4), a + 8, false, 1) else { return }
     for j in 0..k.h {
@@ -165,6 +186,7 @@ pub fn direct_read_shorts(mut vm: jasm.Vm, a: u32) {
         }
     }
 }
+@overflow(wrap)
 pub fn direct_read_ints(mut vm: jasm.Vm, a: u32) {
     let .Some(k) = block_of(mut vm, vm.u(a + 4), a + 8, false, 1) else { return }
     for j in 0..k.h {
@@ -175,6 +197,7 @@ pub fn direct_read_ints(mut vm: jasm.Vm, a: u32) {
         }
     }
 }
+@overflow(wrap)
 pub fn direct_read_bits(mut vm: jasm.Vm, a: u32) {
     let .Some(k) = block_of(mut vm, vm.u(a + 4), a + 12, false, 8) else { return }
     let mask = vm.u(a + 8)
@@ -188,6 +211,7 @@ pub fn direct_read_bits(mut vm: jasm.Vm, a: u32) {
         }
     }
 }
+@overflow(wrap)
 priv fn set_bit(mut vm: jasm.Vm, at: u32, shift: i32, on: bool) {
     let v = jasm.mem.ru8(vm.mem, at)
     let b: i32 = 1 << shift
@@ -195,6 +219,7 @@ priv fn set_bit(mut vm: jasm.Vm, at: u32, shift: i32, on: bool) {
 }
 
 /// Corner points of a polygon call, moved into device space.
+@overflow(wrap)
 priv fn corners(mut vm: jasm.Vm, a: u32) -> Vec<i32> {
     let out: Vec<i32> = []
     let xs = vm.u(a + 4)
@@ -212,6 +237,7 @@ priv fn corners(mut vm: jasm.Vm, a: u32) -> Vec<i32> {
     }
     out
 }
+@overflow(wrap)
 priv fn outline(mut vm: jasm.Vm, a: u32, p: [i32], color: u32, fill: bool) {
     let g = pen_of(vm, a)
     vm.set_u(g + G_COLOR, color)
@@ -225,14 +251,17 @@ priv fn outline(mut vm: jasm.Vm, a: u32, p: [i32], color: u32, fill: bool) {
         jasm.gfx.line(mut vm.ui.images[i].px, w, c, p[k * 2], p[k * 2 + 1], p[q * 2], p[q * 2 + 1], color, false)
     }
 }
+@overflow(wrap)
 pub fn direct_poly(mut vm: jasm.Vm, a: u32) {
     let p = corners(mut vm, a)
     if p.len() > 0 { outline(mut vm, a, p, vm.u(a + 24), false) }
 }
+@overflow(wrap)
 pub fn direct_fill_poly(mut vm: jasm.Vm, a: u32) {
     let p = corners(mut vm, a)
     if p.len() > 0 { outline(mut vm, a, p, vm.u(a + 24), true) }
 }
+@overflow(wrap)
 priv fn three(vm: jasm.Vm, a: u32) -> Vec<i32> {
     let g = pen_of(vm, a)
     let out: Vec<i32> = []
@@ -242,10 +271,12 @@ priv fn three(vm: jasm.Vm, a: u32) -> Vec<i32> {
     }
     out
 }
+@overflow(wrap)
 pub fn direct_tri(mut vm: jasm.Vm, a: u32) {
     let p = three(vm, a)
     outline(mut vm, a, p, vm.u(a + 28), false)
 }
+@overflow(wrap)
 pub fn direct_fill_tri(mut vm: jasm.Vm, a: u32) {
     let p = three(vm, a)
     outline(mut vm, a, p, vm.u(a + 28), true)

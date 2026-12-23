@@ -4,10 +4,12 @@
 namespace jasm.op
 
 @inline
+@overflow(wrap)
 pub fn ins(o: u32, a: u32, b: u32, c: u32) -> u64 {
     o.to_u64() | ((a & 0xFFFF).to_u64() << 16) | ((b & 0xFFFF).to_u64() << 32) | ((c & 0xFFFF).to_u64() << 48)
 }
 @inline
+@overflow(wrap)
 pub fn imm(o: u32, a: u32, v: u32) -> u64 { o.to_u64() | ((a & 0xFFFF).to_u64() << 16) | (v.to_u64() << 32) }
 
 pub const NOP: u32 = 0
