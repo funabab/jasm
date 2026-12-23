@@ -14,6 +14,8 @@ import java.util.TimerTask;
 import javax.microedition.io.Connector;
 import javax.microedition.io.HttpConnection;
 import javax.microedition.io.HttpsConnection;
+import javax.microedition.io.file.FileConnection;
+import javax.microedition.io.file.FileSystemRegistry;
 import javax.microedition.io.InputConnection;
 import javax.microedition.lcdui.Canvas;
 import javax.microedition.lcdui.Command;
@@ -63,6 +65,7 @@ public class Checks extends MIDlet implements Runnable {
         try { properties(); } catch (Throwable t) { fail("properties", t); }
         try { timers(); } catch (Throwable t) { fail("timers", t); }
         try { web(); } catch (Throwable t) { fail("web", t); }
+        try { files(); } catch (Throwable t) { fail("files", t); }
         try { aside(); } catch (Throwable t) { fail("aside", t); }
         System.out.println("done");
         notifyDestroyed();
@@ -80,6 +83,9 @@ public class Checks extends MIDlet implements Runnable {
         check("index.message", e.getMessage() != null && e.getMessage().indexOf('7') >= 0);
         new Command(null, Command.OK, 1);
         check("command.null", true);
+        ByteArrayOutputStream sub = new ByteArrayOutputStream() { };
+        sub.write(new byte[] { 1, 2, 3 }, 0, 3);
+        check("stream.subclass", sub.size() == 3);
     }
 
     void resources() throws Exception {
@@ -209,6 +215,67 @@ public class Checks extends MIDlet implements Runnable {
         check("http.data", Connector.openDataInputStream("http://echo/a").readUnsignedByte() == 'G');
         HttpsConnection s = (HttpsConnection) Connector.open("https://echo/");
         check("https.port", s.getPort() == 443 && "https".equals(s.getProtocol()) && "TLS".equals(s.getSecurityInfo().getProtocolName()));
+    }
+
+    // The same host keeps files in memory, on the drives c: and e:.
+    void files() throws Exception {
+        java.util.Enumeration roots = FileSystemRegistry.listRoots();
+        check("file.roots", "c:/".equals(roots.nextElement()) && "e:/".equals(roots.nextElement()) && !roots.hasMoreElements());
+        check("file.version", "1.0".equals(System.getProperty("microedition.io.file.FileConnection.version")));
+        FileConnection dir = (FileConnection) Connector.open("file:///c:/saves/");
+        check("file.names", "saves/".equals(dir.getName()) && "/c:/".equals(dir.getPath()) && "file:///c:/saves/".equals(dir.getURL()));
+        check("file.absent", !dir.exists() && !dir.isDirectory());
+        dir.mkdir();
+        check("file.mkdir", dir.exists() && dir.isDirectory());
+        FileConnection f = (FileConnection) Connector.open("file:///c:/saves/one.dat");
+        check("file.new", !f.exists());
+        f.create();
+        boolean twice = false;
+        try { f.create(); } catch (Exception e) { twice = e instanceof IOException; }
+        check("file.create", f.exists() && !f.isDirectory() && f.fileSize() == 0 && twice && f.canRead() && f.canWrite());
+        DataOutputStream out = f.openDataOutputStream();
+        out.writeInt(0x01020304);
+        out.writeUTF("saved");
+        boolean busy = false;
+        try { f.openOutputStream(); } catch (Exception e) { busy = e instanceof IOException; }
+        out.close();
+        check("file.write", f.fileSize() == 11 && busy && f.lastModified() > 0);
+        DataInputStream in = f.openDataInputStream();
+        check("file.read", in.readInt() == 0x01020304 && "saved".equals(in.readUTF()) && in.read() == -1);
+        OutputStream more = f.openOutputStream(2);
+        more.write(new byte[] { 9, 9 });
+        more.close();
+        byte[] all = new byte[11];
+        new DataInputStream(f.openInputStream()).readFully(all);
+        check("file.offset", all[0] == 1 && all[1] == 2 && all[2] == 9 && all[3] == 9 && all[4] == 0 && f.fileSize() == 11);
+        f.truncate(4);
+        check("file.truncate", f.fileSize() == 4);
+        ((FileConnection) Connector.open("file:///c:/saves/two.txt")).create();
+        ((FileConnection) Connector.open("file:///c:/saves/Deep/")).mkdir();
+        java.util.Enumeration e = dir.list();
+        check("file.list", "Deep/".equals(e.nextElement()) && "one.dat".equals(e.nextElement()) && "two.txt".equals(e.nextElement()) && !e.hasMoreElements());
+        e = dir.list("*.txt", false);
+        check("file.filter", "two.txt".equals(e.nextElement()) && !e.hasMoreElements());
+        check("file.sizes", dir.directorySize(false) == 4 && dir.totalSize() > dir.availableSize() && dir.availableSize() > 0);
+        f.rename("uno.dat");
+        check("file.rename", "uno.dat".equals(f.getName()) && f.exists() && !((FileConnection) Connector.open("file:///c:/saves/one.dat")).exists());
+        dir.setFileConnection("uno.dat");
+        check("file.into", "uno.dat".equals(dir.getName()) && "/c:/saves/".equals(dir.getPath()) && dir.fileSize() == 4);
+        dir.setFileConnection("..");
+        check("file.up", "saves/".equals(dir.getName()) && "/c:/".equals(dir.getPath()) && dir.isDirectory());
+        f.delete();
+        check("file.delete", !f.exists());
+        f.close();
+        boolean closed = false;
+        try { f.exists(); } catch (RuntimeException x) { closed = true; }
+        check("file.closed", closed && !f.isOpen());
+        boolean bad = false;
+        try { Connector.open("file:///c:/../etc/passwd"); } catch (IllegalArgumentException x) { bad = true; }
+        check("file.escape", bad);
+        OutputStream direct = Connector.openOutputStream("file:///e:/note.txt");
+        direct.write("hi".getBytes());
+        direct.close();
+        check("file.direct", "hi".equals(text(Connector.openInputStream("file:///e:/note.txt"))));
     }
 
     // tools/selftest.py puts the game aside at 1.5 s and brings it back at 2.5 s.

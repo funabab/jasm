@@ -245,14 +245,7 @@ priv fn put(mut vm: jasm.Vm, s: u32, d: [u8]) {
     let o = s
     while o != 0 && vm.class_name(vm.class_of(o)) == "java/io/DataOutputStream" { o = vm.u(o + HDR) }
     if o == 0 { return vm.npe() }
-    if vm.class_name(vm.class_of(o)) == "java/io/ByteArrayOutputStream" {
-        let n = d.len().to_u32()
-        if bout_room(mut vm, o, n) {
-            vm.mem.copy_from_slice((vm.u(o + HDR) + ARR + vm.u(o + HDR + 4)).to_u64(), d, 0, d.len())
-            vm.set_u(o + HDR + 4, vm.u(o + HDR + 4) + n)
-        }
-        return
-    }
+    if vm.class_name(vm.class_of(o)) == "java/io/ByteArrayOutputStream" { return bout_put(mut vm, o, d) }
     let arr = vm.new_bytes(d)
     vm.pins.push(arr)
     let sel = vm.sel_named("write", "([BII)V")
@@ -310,6 +303,15 @@ priv fn bout_room(mut vm: jasm.Vm, o: u32, n: u32) -> bool {
     vm.set_u(o + HDR, w)
     true
 }
+/// Appends `d` to what ByteArrayOutputStream `o` holds.
+@overflow(wrap)
+priv fn bout_put(mut vm: jasm.Vm, o: u32, d: [u8]) {
+    let n = d.len().to_u32()
+    if bout_room(mut vm, o, n) {
+        vm.mem.copy_from_slice((vm.u(o + HDR) + ARR + vm.u(o + HDR + 4)).to_u64(), d, 0, d.len())
+        vm.set_u(o + HDR + 4, vm.u(o + HDR + 4) + n)
+    }
+}
 @overflow(wrap)
 pub fn bout_write(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
@@ -323,7 +325,8 @@ pub fn bout_write(mut vm: jasm.Vm, a: u32) {
 pub fn bout_write_part(mut vm: jasm.Vm, a: u32) {
     let arr = vm.u(a + 4)
     if arr == 0 { return vm.npe() }
-    if span(mut vm, vm.len(arr), vm.i(a + 8), vm.i(a + 12), IOOB) { put(mut vm, vm.u(a), slice_of(vm, arr, vm.u(a + 8), vm.u(a + 12))) }
+    // A subclass lands here too, so the bytes go in directly: `put` would call this again for ever.
+    if span(mut vm, vm.len(arr), vm.i(a + 8), vm.i(a + 12), IOOB) { bout_put(mut vm, vm.u(a), slice_of(vm, arr, vm.u(a + 8), vm.u(a + 12))) }
 }
 @overflow(wrap)
 pub fn bout_bytes(mut vm: jasm.Vm, a: u32) {

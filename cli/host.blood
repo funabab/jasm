@@ -4,9 +4,11 @@
 namespace jasm.cli
 
 priv struct Due { id: u32, status: i32, data: Vec<u8> }
-pub struct Mock { due: Vec<Due> }
+/// A file or folder by its whole name, without a slash at the end: `c:/saves/one.dat`.
+priv struct Node { name: str, folder: bool, data: Vec<u8> }
+pub struct Mock { due: Vec<Due>, nodes: Vec<Node> }
 
-pub fn Mock.new() -> Mock { Mock { due: [] } }
+pub fn Mock.new() -> Mock { Mock { due: [], nodes: [Node { name: "c:", folder: true, data: [] }, Node { name: "e:", folder: true, data: [] }] } }
 
 @overflow(wrap)
 priv fn word(d: [u8], at: u64) -> u32 { std.bytes.load_u32_le(d, at) }
@@ -34,6 +36,7 @@ pub fn Mock.serve(mut m: Mock, mut vm: jasm.Vm) {
 priv fn Mock.reply(mut m: Mock, what: u32, a: i32, b: i32, name: str, data: [u8]) -> (i32, Vec<u8>) {
     match what {
         jasm.ASK_HTTP => web(name, data)
+        x if x >= 20 && x <= 29 => m.file(what, a, b, name, data)
         _ => (jasm.FAILED, bytes("not something this host does"))
     }
 }
@@ -49,4 +52,81 @@ priv fn web(name: str, data: [u8]) -> (i32, Vec<u8>) {
     let out = bytes("OK\nContent-Type: text/plain\nDate: Sun, 06 Nov 1994 08:49:37 GMT\nX-Count: 7\n\n${name}\n")
     for c in data { out.push(c) }
     (200, move out)
+}
+
+priv fn eight(v: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for k in 0u64..8 { out.push((v >> (k * 8)).to_u8()) }
+    out
+}
+priv fn Mock.find(m: Mock, name: str) -> Option<u64> {
+    for i in 0..m.nodes.len() { if m.nodes[i].name == name { return .Some(i) } }
+    .None
+}
+/// Whether `name` lies in folder `dir`, directly or with `deep` anywhere under it.
+priv fn inside(name: str, dir: str, deep: bool) -> bool {
+    if name.len() <= dir.len() + 1 || !name.starts_with("${dir}/") { return false }
+    deep || !std.text.contains(name[dir.len() + 1..], "/")
+}
+/// Files kept in memory, on the drives `c:` and `e:`.
+@overflow(wrap)
+priv fn Mock.file(mut m: Mock, what: u32, a: i32, b: i32, full: str, data: [u8]) -> (i32, Vec<u8>) {
+    let name: str = if full.ends_with("/") { full[..full.len() - 1].clone() } else { full.clone() }
+    let at = m.find(name)
+    let none: Vec<u8> = []
+    match what {
+        jasm.ASK_FILE_STAT => {
+            let .Some(i) = at else { return (0, none) }
+            let out = eight(m.nodes[i].data.len())
+            for c in eight(1700000000000) { out.push(c) }
+            (if m.nodes[i].folder { 15 } else { 13 }, move out)
+        }
+        jasm.ASK_FILE_LOAD => {
+            let .Some(i) = at else { return (jasm.ABSENT, bytes("no such file")) }
+            if m.nodes[i].folder { return (jasm.FAILED, bytes("Unable to open Stream on directory")) }
+            (0, m.nodes[i].data.clone())
+        }
+        jasm.ASK_FILE_SAVE => {
+            let i = at ?? m.nodes.len()
+            if at is .None { m.nodes.push(Node { name: name.clone(), folder: false, data: [] }) }
+            let from = a.to_u64()
+            while m.nodes[i].data.len() < from + data.len() { m.nodes[i].data.push(0) }
+            for k in 0..data.len() { m.nodes[i].data[from + k] = data[k] }
+            if b != 0 { m.nodes[i].data.truncate(from + data.len()) }
+            (0, none)
+        }
+        jasm.ASK_FILE_MAKE => {
+            if at is .Some(_) { return (jasm.FAILED, bytes("File already exists")) }
+            m.nodes.push(Node { name: name.clone(), folder: a != 0, data: [] })
+            (0, none)
+        }
+        jasm.ASK_FILE_DROP => {
+            let .Some(i) = at else { return (jasm.ABSENT, bytes("Unable to delete")) }
+            let _ = try m.nodes.remove(i)
+            (0, none)
+        }
+        jasm.ASK_FILE_LIST => {
+            if !(at is .Some(i) && m.nodes[i].folder) { return (jasm.FAILED, bytes("Not a directory")) }
+            let out: str = ""
+            for n in m.nodes { if inside(n.name, name, false) { out = "${out}${n.name[name.len() + 1..]}${if n.folder { "/" } else { "" }}\n" } }
+            (0, bytes(out))
+        }
+        jasm.ASK_FILE_MOVE => {
+            let .Some(i) = at else { return (jasm.ABSENT, bytes("Unable to rename")) }
+            let cut = (try std.text.rfind(name, "/")).ok() ?? 0
+            m.nodes[i].name = "${name[..cut]}/${std.text.from_utf8_lossy(data)}"
+            (0, none)
+        }
+        jasm.ASK_FILE_CUT => {
+            let .Some(i) = at else { return (jasm.ABSENT, none) }
+            m.nodes[i].data.truncate(a.to_u64())
+            (0, none)
+        }
+        jasm.ASK_FILE_ROOM => {
+            let sum: u64 = 0
+            for n in m.nodes { if inside(n.name, name, a == 3) { sum += n.data.len() } }
+            (0, eight(if a == 0 { 0x100000 } else if a == 1 { 0x1000000 } else { sum }))
+        }
+        _ => (0, none)
+    }
 }

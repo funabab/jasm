@@ -26,6 +26,26 @@ pub const BUILT: u32 = if std.os.target() is .Wasm { CAN_FILE | CAN_CAMERA } els
 /// What is asked. `a`, `b`, `name` and `data` mean what each line says; an answer is a status,
 /// negative when it failed, and bytes.
 pub const ASK_HTTP: u32 = 1
+/// Files. The name is the file as the game names it after `file://host/`, such as
+/// `c:/saves/one.dat`; a host decides where its drives really are.
+/// STAT answers bits (1 it exists, 2 a folder, 4 readable, 8 writable, 16 hidden) with the size
+/// and the time it was last changed as two 64-bit numbers. LOAD answers the contents. SAVE puts
+/// the data at byte `a`, and with `b` 1 ends the file after it. MAKE makes a file, or with `a` 1
+/// a folder, and fails when it is there already. DROP deletes. LIST answers the names in a
+/// folder, a line each and folders with a slash at the end; `a` 1 includes hidden ones. MOVE
+/// renames to the name in the data. CUT ends the file at byte `a`. ROOM answers a 64-bit count
+/// of bytes: `a` 0 free on the drive, 1 its size, 2 the files in the folder, 3 with the folders
+/// under it. MODE sets readable (`a` 0), writable (1) or hidden (2) to `b`.
+pub const ASK_FILE_STAT: u32 = 20
+pub const ASK_FILE_LOAD: u32 = 21
+pub const ASK_FILE_SAVE: u32 = 22
+pub const ASK_FILE_MAKE: u32 = 23
+pub const ASK_FILE_DROP: u32 = 24
+pub const ASK_FILE_LIST: u32 = 25
+pub const ASK_FILE_MOVE: u32 = 26
+pub const ASK_FILE_CUT: u32 = 27
+pub const ASK_FILE_ROOM: u32 = 28
+pub const ASK_FILE_MODE: u32 = 29
 
 /// Statuses below zero: it failed, there is no such thing, or the player said no.
 pub const FAILED: i32 = -1

@@ -49,3 +49,56 @@ class jasm/Secure java/lang/Object javax/microedition/io/SecurityInfo
   getCipherSuite()Ljava/lang/String; secure_suite
   getServerCertificate()Ljava/lang/Object; null
 needs -
+
+needs file
+# What `file:` opens. `host` is the part between `file://` and the next slash, `root` the drive
+# with its slash (`c:/`), `path` the folders under it and `name` the last part. `ins` and `outs`
+# count the streams that are open.
+class jasm/File java/lang/Object javax/microedition/io/file/FileConnection
+  f host Ljava/lang/String;
+  f root Ljava/lang/String;
+  f path Ljava/lang/String;
+  f name Ljava/lang/String;
+  f shut I
+  f out Ljava/lang/Object;
+  isOpen()Z fc_is_open
+  openInputStream()Ljava/io/InputStream; fc_in
+  openDataInputStream()Ljava/io/DataInputStream; fc_data_in
+  openOutputStream()Ljava/io/OutputStream; fc_out
+  openOutputStream(J)Ljava/io/OutputStream; fc_out_at
+  openDataOutputStream()Ljava/io/DataOutputStream; fc_data_out
+  totalSize()J fc_total
+  availableSize()J fc_free
+  usedSize()J fc_used
+  directorySize(Z)J fc_folder_size
+  fileSize()J fc_size
+  canRead()Z fc_can_read
+  canWrite()Z fc_can_write
+  isHidden()Z fc_hidden
+  setReadable(Z)V fc_set_readable
+  setWritable(Z)V fc_set_writable
+  setHidden(Z)V fc_set_hidden
+  list()Ljava/util/Enumeration; fc_list
+  list(Ljava/lang/String;Z)Ljava/util/Enumeration; fc_list_some
+  create()V fc_create
+  mkdir()V fc_mkdir
+  exists()Z fc_exists
+  isDirectory()Z fc_is_folder
+  delete()V fc_delete
+  rename(Ljava/lang/String;)V fc_rename
+  truncate(J)V fc_truncate
+  setFileConnection(Ljava/lang/String;)V fc_move_to
+  getName()Ljava/lang/String; get:name
+  getPath()Ljava/lang/String; fc_path
+  getURL()Ljava/lang/String; fc_url
+  lastModified()J fc_modified
+  close()V fc_close
+# What a file is written through: bytes gather here and go to the host when the stream is
+# flushed or closed. `at` is where in the file the next of them belongs.
+class jasm/FileOut java/io/ByteArrayOutputStream
+  f file Ljava/lang/String;
+  f owner Ljava/lang/Object;
+  f at J
+  flush()V fcout_flush
+  close()V fcout_close
+needs -

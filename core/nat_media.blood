@@ -394,16 +394,3 @@ pub fn nsound_formats(mut vm: jasm.Vm, a: u32) {
     vm.set_u(a, arr)
 }
 
-// Connections: there is no network, and games cope with that as they did in a tunnel.
-
-@overflow(wrap)
-pub fn net_open(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a) == 0 { return vm.throw_new(IAE, "") }
-    let name = vm.text(vm.u(a))
-    vm.throw_new("javax/microedition/io/ConnectionNotFoundException", name)
-}
-@overflow(wrap)
-pub fn roots_none(mut vm: jasm.Vm, a: u32) {
-    let v = objects(mut vm, 0)
-    vm.set_u(a, enumerate(mut vm, v, 0))
-}

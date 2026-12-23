@@ -379,21 +379,42 @@ interface javax/microedition/io/HttpConnection javax/microedition/io/ContentConn
 interface javax/microedition/io/HttpsConnection javax/microedition/io/HttpConnection
   abstract getSecurityInfo()Ljavax/microedition/io/SecurityInfo;
 interface javax/microedition/io/file/FileConnection javax/microedition/io/StreamConnection
-  abstract exists()Z
-  abstract isDirectory()Z
+  abstract isOpen()Z
+  abstract openOutputStream(J)Ljava/io/OutputStream;
+  abstract totalSize()J
+  abstract availableSize()J
+  abstract usedSize()J
+  abstract directorySize(Z)J
+  abstract fileSize()J
   abstract canRead()Z
   abstract canWrite()Z
-  abstract create()V
-  abstract mkdir()V
-  abstract delete()V
-  abstract fileSize()J
+  abstract isHidden()Z
+  abstract setReadable(Z)V
+  abstract setWritable(Z)V
+  abstract setHidden(Z)V
   abstract list()Ljava/util/Enumeration;
   abstract list(Ljava/lang/String;Z)Ljava/util/Enumeration;
+  abstract create()V
+  abstract mkdir()V
+  abstract exists()Z
+  abstract isDirectory()Z
+  abstract delete()V
+  abstract rename(Ljava/lang/String;)V
+  abstract truncate(J)V
+  abstract setFileConnection(Ljava/lang/String;)V
   abstract getName()Ljava/lang/String;
   abstract getPath()Ljava/lang/String;
   abstract getURL()Ljava/lang/String;
+  abstract lastModified()J
+interface javax/microedition/io/file/FileSystemListener
+  f static ROOT_ADDED I = 0
+  f static ROOT_REMOVED I = 1
+  abstract rootChanged(ILjava/lang/String;)V
 class javax/microedition/io/file/FileSystemRegistry
-  static listRoots()Ljava/util/Enumeration; roots_none
+  static listRoots()Ljava/util/Enumeration; fc_roots
+  static addFileSystemListener(Ljavax/microedition/io/file/FileSystemListener;)Z no
+  static removeFileSystemListener(Ljavax/microedition/io/file/FileSystemListener;)Z no
+throwable javax/microedition/io/file/IllegalModeException java/lang/RuntimeException
 throwable javax/microedition/io/file/ConnectionClosedException java/lang/RuntimeException
 class javax/microedition/io/PushRegistry
   static listConnections(Z)[Ljava/lang/String; no_strings
@@ -407,8 +428,8 @@ class javax/microedition/io/Connector
   static open(Ljava/lang/String;IZ)Ljavax/microedition/io/Connection; net_connect
   static openInputStream(Ljava/lang/String;)Ljava/io/InputStream; net_in
   static openDataInputStream(Ljava/lang/String;)Ljava/io/DataInputStream; net_data_in
-  static openOutputStream(Ljava/lang/String;)Ljava/io/OutputStream; net_open
-  static openDataOutputStream(Ljava/lang/String;)Ljava/io/DataOutputStream; net_open
+  static openOutputStream(Ljava/lang/String;)Ljava/io/OutputStream; net_out
+  static openDataOutputStream(Ljava/lang/String;)Ljava/io/DataOutputStream; net_data_out
 interface javax/wireless/messaging/Message
   abstract setAddress(Ljava/lang/String;)V
   abstract getAddress()Ljava/lang/String;

@@ -183,6 +183,7 @@ pub fn Vm.system_property(vm: Vm, name: str) -> Option<str> {
         "microedition.m3g.version" => .Some("1.1")
         "microedition.media.version" => .Some("1.0")
         "supports.mixing" => .Some("true")
+        "microedition.io.file.FileConnection.version" => if vm.can(CAN_FILE) { .Some("1.0") } else { .None }
         // J2ME-Loader says true to these three, having a microphone and a camera; here there are none.
         "supports.audio.capture" | "supports.video.capture" | "supports.recording" => .Some("false")
         "device.model" => .Some("6233")
