@@ -131,10 +131,25 @@ pub fn Vm.quit(mut vm: Vm) {
     vm.host.yielded = true
     vm.park = true
 }
-/// A file from the JAR. Names are tried as given and then without regard to case.
+/// `a\\b//c` and `/a/b/c` as `a/b/c`.
+@overflow(wrap)
+pub fn tidy_path(name: [u8]) -> str {
+    let out: str = ""
+    let slash = true
+    for i in 0..name.len() {
+        let c = if name[i] == 92 { 47u8 } else { name[i] }
+        if c == 47 && slash { continue }
+        slash = c == 47
+        out.push_byte(c)
+    }
+    out
+}
+/// A file from the JAR. As on the phones and in J2ME-Loader a backslash is a slash, several
+/// slashes are one and a leading one is dropped. Names are tried as given and then without
+/// regard to case.
 @overflow(wrap)
 pub fn Vm.resource(vm: Vm, name: str) -> Option<Vec<u8>> {
-    let key: str = if name.starts_with("/") { name[1..].clone() } else { name.clone() }
+    let key: str = jasm.tidy_path(name)
     let hit = vm.jar.find(key)
     if hit is .None {
         let want = std.text.ascii_lower_str(key)
@@ -157,11 +172,19 @@ pub fn Vm.system_property(vm: Vm, name: str) -> Option<str> {
         "microedition.encoding" => .Some("ISO-8859-1")
         "microedition.locale" => .Some("en-US")
         "microedition.m3g.version" => .Some("1.1")
-        "microedition.media.version" => .Some("1.1")
+        "microedition.media.version" => .Some("1.0")
         "supports.mixing" => .Some("true")
+        // J2ME-Loader says true to these three, having a microphone and a camera; here there are none.
         "supports.audio.capture" | "supports.video.capture" | "supports.recording" => .Some("false")
-        "audio.encodings" => .Some("encoding=pcm")
         "device.model" => .Some("6233")
+        "device.imei" | "com.siemens.IMEI" => .Some("000000000000000")
+        "com.sonyericsson.imei" => .Some("IMEI 00460101-501594-5-00")
+        "com.siemens.OSVersion" => .Some("11")
+        "com.siemens.mp.systemfolder.ringingtone" => .Some("fs/MyStuff/Ringtones")
+        "com.siemens.mp.systemfolder.pictures" => .Some("fs/MyStuff/Pictures")
+        "com.nokia.mid.impl.isa.visual_radio_operator_id" | "com.nokia.mid.impl.isa.visual_radio_channel_freq" => .Some("0")
+        "com.nokia.mid.ui.DirectGraphics.PIXEL_FORMAT" => .Some("565")
+        "wireless.messaging.sms.smsc" => .Some("+8613800010000")
         _ => .None
     }
 }

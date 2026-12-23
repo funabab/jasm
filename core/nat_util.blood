@@ -648,6 +648,12 @@ pub fn timer_date(mut vm: jasm.Vm, a: u32) {
     if vm.u(a + 8) == 0 { return vm.npe() }
     timer_add(mut vm, a, vm.l(vm.u(a + 8) + HDR), 0)
 }
+@overflow(wrap)
+pub fn timer_date_repeat(mut vm: jasm.Vm, a: u32) {
+    if vm.u(a + 8) == 0 { return vm.npe() }
+    if vm.l(a + 12) <= 0 { return vm.throw_new("java/lang/IllegalArgumentException", "") }
+    timer_add(mut vm, a, vm.l(vm.u(a + 8) + HDR), vm.l(a + 12))
+}
 pub fn timer_cancel(mut vm: jasm.Vm, a: u32) {
     let timer = vm.u(a)
     vm.set_u(timer + HDR + 4, 1)

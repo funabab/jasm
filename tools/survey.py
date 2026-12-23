@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs every JAR below a directory and reports what stops them.
 
-    survey.py JASM DIR OUT.json [--ms 40000] [--limit N] [--skip N] [--step N] [--frames DIR]
+    survey.py JASM DIR OUT.json [--ms 40000] [--limit N] [--skip N] [--step N] [--frames DIR] [--work N]
               [--jobs 6] [--timeout 25] [--only NAMES.txt]
 
 Each game gets a scripted player that presses soft keys, fire and arrows. Every result is
@@ -31,7 +31,7 @@ def run(a, path):
     raw = os.path.join(a.tmp, hashlib.md5(path.encode()).hexdigest())
     r = {'path': os.path.relpath(path, a.dir), 'md5': hashlib.md5(d).hexdigest(), 'size': len(d)}
     try:
-        p = subprocess.run([a.jasm, path, '--ms', str(a.ms), '--keys', keys(a.ms), '--every', '2000', '--frames', raw] + size,
+        p = subprocess.run([a.jasm, path, '--ms', str(a.ms), '--keys', keys(a.ms), '--every', '2000', '--frames', raw] + size + (['--work', str(a.work)] if a.work else []),
                            capture_output=True, timeout=a.timeout)
         e = p.stderr.decode('utf8', 'replace')
         r['code'] = p.returncode
@@ -74,6 +74,7 @@ if __name__ == '__main__':
     q.add_argument('--ms', type=int, default=40000); q.add_argument('--limit', type=int, default=0); q.add_argument('--frames'); q.add_argument('--step', type=int, default=1)
     q.add_argument('--skip', type=int, default=0); q.add_argument('--jobs', type=int, default=6); q.add_argument('--timeout', type=int, default=25)
     q.add_argument('--only'); q.add_argument('--report', action='store_true')
+    q.add_argument('--work', type=int, default=0, help='calls and loops allowed per millisecond; the web player allows 20000')
     a = q.parse_args(); a.tmp = tempfile.mkdtemp()
     part, done = a.out + '.part', {}
     for f in (a.out, part):

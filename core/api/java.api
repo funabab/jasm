@@ -342,6 +342,7 @@ throwable java/lang/IllegalStateException java/lang/RuntimeException
 throwable java/lang/IllegalThreadStateException java/lang/IllegalArgumentException
 throwable java/lang/IndexOutOfBoundsException java/lang/RuntimeException
 throwable java/lang/ArrayIndexOutOfBoundsException java/lang/IndexOutOfBoundsException
+  <init>(I)V throw_init_index
 throwable java/lang/StringIndexOutOfBoundsException java/lang/IndexOutOfBoundsException
 throwable java/lang/NegativeArraySizeException java/lang/RuntimeException
 throwable java/lang/NullPointerException java/lang/RuntimeException
@@ -366,7 +367,34 @@ throwable java/io/UTFDataFormatException java/io/IOException
 throwable java/io/UnsupportedEncodingException java/io/IOException
 
 interface java/io/DataInput
+  abstract readFully([B)V
+  abstract readFully([BII)V
+  abstract skipBytes(I)I
+  abstract readBoolean()Z
+  abstract readByte()B
+  abstract readUnsignedByte()I
+  abstract readShort()S
+  abstract readUnsignedShort()I
+  abstract readChar()C
+  abstract readInt()I
+  abstract readLong()J
+  abstract readFloat()F
+  abstract readDouble()D
+  abstract readUTF()Ljava/lang/String;
 interface java/io/DataOutput
+  abstract write(I)V
+  abstract write([B)V
+  abstract write([BII)V
+  abstract writeBoolean(Z)V
+  abstract writeByte(I)V
+  abstract writeShort(I)V
+  abstract writeChar(I)V
+  abstract writeInt(I)V
+  abstract writeLong(J)V
+  abstract writeFloat(F)V
+  abstract writeDouble(D)V
+  abstract writeChars(Ljava/lang/String;)V
+  abstract writeUTF(Ljava/lang/String;)V
 class java/io/InputStream
   <init>()V .
   abstract read()I
@@ -419,6 +447,7 @@ class java/io/DataInputStream java/io/InputStream java/io/DataInput
   readFloat()F din_int
   readDouble()D din_long
   readUTF()Ljava/lang/String; din_utf
+  static readUTF(Ljava/io/DataInput;)Ljava/lang/String; din_utf_of
 class java/io/OutputStream
   <init>()V .
   abstract write(I)V
@@ -479,6 +508,10 @@ class java/io/PrintStream java/io/OutputStream
   println(D)V ps_double_ln
 class java/io/Reader
   <init>()V .
+  <init>(Ljava/lang/Object;)V .
+  skip(J)J reader_skip
+  ready()Z .
+  markSupported()Z .
   abstract read([CII)I
   read()I reader_read
   read([C)I reader_read_all
@@ -644,6 +677,8 @@ class java/util/Timer
   schedule(Ljava/util/TimerTask;J)V timer_once
   schedule(Ljava/util/TimerTask;JJ)V timer_repeat
   schedule(Ljava/util/TimerTask;Ljava/util/Date;)V timer_date
+  schedule(Ljava/util/TimerTask;Ljava/util/Date;J)V timer_date_repeat
+  scheduleAtFixedRate(Ljava/util/TimerTask;Ljava/util/Date;J)V timer_date_repeat
   scheduleAtFixedRate(Ljava/util/TimerTask;JJ)V timer_repeat
   cancel()V timer_cancel
 class java/lang/ref/Reference

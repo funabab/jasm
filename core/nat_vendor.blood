@@ -243,8 +243,7 @@ pub fn ext_show(mut vm: jasm.Vm, a: u32) {
     let (x, y) = (vm.i(a + 4), vm.i(a + 8))
     jasm.gfx.blit(mut vm.ui.front, w, clip, src, sw, 0, 0, sw, sh, 0, x, y, true)
     vm.ui.images[k].px = move src
-    vm.ui.frame += 1
-    vm.host.spins = 0
+    vm.shown()
 }
 @overflow(wrap)
 pub fn ext_clear(mut vm: jasm.Vm, a: u32) {

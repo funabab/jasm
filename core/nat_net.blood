@@ -1,0 +1,197 @@
+/// Connections a game opens by name. There is no network behind them; text messages go the
+/// way they go in J2ME-Loader, which is nowhere.
+namespace jasm.nat
+
+priv const SMS_ADDRESS: u32 = 8
+priv const SMS_LISTENER: u32 = 12
+priv const SMS_TAKEN: u32 = 16
+priv const SMS_CLOSED: u32 = 20
+priv const NOTE_BODY: u32 = 12
+priv const NOTE_WHEN: u32 = 16
+
+// `resource:` names a file in the JAR. Siemens phones spelt it without the slashes, and their
+// streams answered 0 instead of -1 at the end, which games written for them count on.
+
+priv const RES_SIEMENS: u32 = 12
+priv const RES_OPENED: u32 = 16
+@overflow(wrap)
+priv fn res_new(mut vm: jasm.Vm, name: str) -> u32 {
+    let o = vm.new_named("jasm/Res")
+    if o == 0 { return 0 }
+    vm.pins.push(o)
+    let plain = name.starts_with("resource://")
+    let path: str = if plain { name[11..].clone() } else { name[9..].clone() }
+    let s = vm.string(path)
+    vm.pins.truncate(vm.pins.len() - 1)
+    vm.set_u(o + HDR, s)
+    vm.set_u(o + RES_SIEMENS, if plain { 0 } else { 1 })
+    o
+}
+/// The stream of connection `o`, 0 with an exception thrown when there is none to give.
+@overflow(wrap)
+priv fn res_open(mut vm: jasm.Vm, o: u32) -> u32 {
+    if vm.u(o + RES_OPENED) != 0 {
+        vm.throw_new("java/io/IOException", "InputStream already opened")
+        return 0
+    }
+    let s = open_resource(mut vm, vm.text(vm.u(o + HDR)))
+    if s == 0 {
+        vm.throw_new("java/io/IOException", "File not found")
+        return 0
+    }
+    vm.set_u(o + RES_OPENED, 1)
+    if vm.u(o + RES_SIEMENS) == 0 { return s }
+    wrap_stream(mut vm, s, "jasm/Lenient")
+}
+/// A new `class` object around stream `s`, which it keeps in its first field.
+@overflow(wrap)
+priv fn wrap_stream(mut vm: jasm.Vm, s: u32, class: str) -> u32 {
+    if s == 0 { return 0 }
+    vm.pins.push(s)
+    let w = vm.new_named(class)
+    vm.pins.truncate(vm.pins.len() - 1)
+    if w != 0 { vm.set_u(w + HDR, s) }
+    w
+}
+@overflow(wrap)
+pub fn res_stream(mut vm: jasm.Vm, a: u32) { vm.set_u(a, res_open(mut vm, vm.u(a))) }
+@overflow(wrap)
+pub fn res_data(mut vm: jasm.Vm, a: u32) {
+    let s = res_open(mut vm, vm.u(a))
+    vm.set_u(a, wrap_stream(mut vm, s, "java/io/DataInputStream"))
+}
+@overflow(wrap)
+pub fn res_close(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + RES_OPENED, 0) }
+@overflow(wrap)
+pub fn lenient_part(mut vm: jasm.Vm, a: u32) {
+    let arr = vm.u(a + 4)
+    if arr == 0 { return vm.npe() }
+    if !span(mut vm, vm.len(arr), vm.i(a + 8), vm.i(a + 12), IOOB) { return }
+    let n = pull_into(mut vm, vm.u(vm.u(a) + HDR), arr, vm.u(a + 8), vm.u(a + 12))
+    vm.set_i(a, std.num.max(n, 0))
+}
+/// `Connector.openInputStream` and `openDataInputStream`: only a resource can be read.
+@overflow(wrap)
+pub fn net_in(mut vm: jasm.Vm, a: u32) {
+    if vm.u(a) == 0 { return vm.throw_new(IAE, "") }
+    let name = vm.text(vm.u(a))
+    if !name.starts_with("resource:") { return vm.throw_new("javax/microedition/io/ConnectionNotFoundException", name) }
+    let o = res_new(mut vm, name)
+    if o == 0 { return }
+    vm.pins.push(o)
+    let s = res_open(mut vm, o)
+    vm.pins.truncate(vm.pins.len() - 1)
+    vm.set_u(a, s)
+}
+@overflow(wrap)
+pub fn net_data_in(mut vm: jasm.Vm, a: u32) {
+    net_in(mut vm, a)
+    if vm.pending == 0 { vm.set_u(a, wrap_stream(mut vm, vm.u(a), "java/io/DataInputStream")) }
+}
+
+/// The value of a string of digits, which may be empty and with `plus` may begin with one;
+/// -1 when it is anything else. Values past a port number all count as 65536.
+@overflow(wrap)
+priv fn number(s: [u8], plus: bool) -> i32 {
+    let v: i32 = 0
+    for i in 0..s.len() {
+        let c = s[i]
+        if i == 0 && plus && c == 43 { continue }
+        if c < 48 || c > 57 { return -1 }
+        v = std.num.min(v * 10 + (c - 48).to_i32(), 65536)
+    }
+    v
+}
+/// `Connector.open`: `sms://` gives a connection, everything else is out of reach.
+@overflow(wrap)
+pub fn net_connect(mut vm: jasm.Vm, a: u32) {
+    if vm.u(a) == 0 { return vm.throw_new(IAE, "") }
+    let name = vm.text(vm.u(a))
+    if name.starts_with("resource:") { return vm.set_u(a, res_new(mut vm, name)) }
+    if !name.starts_with("sms://") { return vm.throw_new("javax/microedition/io/ConnectionNotFoundException", name) }
+    let address: str = name[6..].clone()
+    // A number, with a plus in front if it likes, and a port up to 65535.
+    let host: str = address.clone()
+    let port: str = ""
+    if (try std.text.rfind(address, ":")).ok() is .Some(k) {
+        host = address[..k].clone()
+        port = address[k + 1..].clone()
+    }
+    let value = number(port, false)
+    let good = number(host, true) >= 0 && value >= 0
+    if !good || value > 65535 { return vm.throw_new(IAE, "Invalid SMS number or port") }
+    vm.set_u(a, sms_new(mut vm, address))
+}
+@overflow(wrap)
+priv fn sms_new(mut vm: jasm.Vm, address: str) -> u32 {
+    let o = vm.new_named("jasm/Sms")
+    if o == 0 { return 0 }
+    vm.pins.push(o)
+    let s = vm.string(address)
+    vm.set_u(o + SMS_ADDRESS, s)
+    vm.pins.truncate(vm.pins.len() - 1)
+    o
+}
+@overflow(wrap)
+priv fn note_new(mut vm: jasm.Vm, a: u32, address: u32) {
+    if vm.u(a + 4) == 0 { return vm.npe() }
+    let kind = vm.text(vm.u(a + 4))
+    if kind != "text" && kind != "binary" { return vm.throw_new(IAE, "Message type is invalid: ${kind}") }
+    let o = vm.new_named(if kind == "text" { "jasm/Note" } else { "jasm/Blob" })
+    if o == 0 { return }
+    vm.set_u(o + HDR, address)
+    vm.set_u(a, o)
+}
+@overflow(wrap)
+pub fn sms_message(mut vm: jasm.Vm, a: u32) { note_new(mut vm, a, vm.u(vm.u(a) + SMS_ADDRESS)) }
+@overflow(wrap)
+pub fn sms_message_to(mut vm: jasm.Vm, a: u32) { note_new(mut vm, a, vm.u(a + 8)) }
+/// Nothing leaves the phone. A listener is told of a message, which a fresh connection then gives it.
+@overflow(wrap)
+pub fn sms_send(mut vm: jasm.Vm, a: u32) {
+    if vm.u(a + 4) == 0 { return vm.npe() }
+    let o = vm.u(a)
+    let listener = vm.u(o + SMS_LISTENER)
+    if listener == 0 { return }
+    let other = sms_new(mut vm, vm.text(vm.u(o + SMS_ADDRESS)))
+    if other == 0 { return }
+    vm.pins.push(other)
+    let sel = vm.sel_named("notifyIncomingMessage", "(Ljavax/wireless/messaging/MessageConnection;)V")
+    let _ = vm.call_virtual(listener, sel, [listener, other])
+    vm.pins.truncate(vm.pins.len() - 1)
+}
+/// The first call answers at once with the message "sms"; after that nothing ever arrives, so
+/// the caller sleeps, an hour at a time.
+@overflow(wrap)
+pub fn sms_receive(mut vm: jasm.Vm, a: u32) {
+    let o = vm.u(a)
+    if vm.u(o + SMS_TAKEN) != 0 && vm.u(o + SMS_CLOSED) == 0 && vm.nested == 0 {
+        let t = vm.cur.to_u64()
+        vm.threads[t].wake = vm.clock + 3600000
+        vm.threads[t].state = .Sleeping
+        vm.park = true
+    }
+    vm.set_u(o + SMS_TAKEN, 1)
+    let note = vm.new_named("jasm/Note")
+    if note == 0 { return }
+    vm.pins.push(note)
+    let body = vm.string("sms")
+    vm.pins.truncate(vm.pins.len() - 1)
+    let o = vm.u(a)
+    vm.set_u(note + HDR, vm.u(o + SMS_ADDRESS))
+    vm.set_u(note + NOTE_BODY, body)
+    vm.set_l(note + NOTE_WHEN, vm.clock)
+    vm.set_u(a, note)
+}
+@overflow(wrap)
+pub fn sms_close(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + SMS_CLOSED, 1) }
+/// When a message was made; never, for one the game wrote itself.
+@overflow(wrap)
+pub fn note_when(mut vm: jasm.Vm, a: u32) {
+    let when = vm.l(vm.u(a) + NOTE_WHEN)
+    if when == 0 { return vm.set_u(a, 0) }
+    let d = vm.new_named("java/util/Date")
+    if d == 0 { return }
+    vm.set_l(d + HDR, when)
+    vm.set_u(a, d)
+}

@@ -11,7 +11,7 @@ priv fn source(vm: jasm.Vm, s: u32) -> u32 {
     o
 }
 @overflow(wrap)
-priv fn is_plain(vm: jasm.Vm, s: u32) -> bool { vm.class_name(vm.class_of(s)) == "java/io/ByteArrayInputStream" }
+priv fn is_plain(vm: jasm.Vm, s: u32) -> bool { vm.class_of(s) == vm.known.plain }
 
 /// One byte from any stream, -1 at its end.
 @overflow(wrap)
@@ -453,6 +453,41 @@ pub fn ps_double(mut vm: jasm.Vm, a: u32) { out(mut vm, text_d(vm.d(a + 4)), fal
 pub fn ps_double_ln(mut vm: jasm.Vm, a: u32) { out(mut vm, text_d(vm.d(a + 4)), true) }
 
 // Readers and writers.
+
+/// Reads and drops up to that many characters, one at a time through the reader's own `read`.
+@overflow(wrap)
+pub fn reader_skip(mut vm: jasm.Vm, a: u32) {
+    let o = vm.u(a)
+    let want = vm.l(a + 4)
+    if want < 0 { return vm.throw_new("java/lang/IllegalArgumentException", "") }
+    let sel = vm.sel_named("read", "()I")
+    let n: i64 = 0
+    while n < want {
+        let at = vm.call_virtual(o, sel, [o])
+        if vm.pending != 0 { return }
+        if vm.i(at) < 0 { break }
+        n += 1
+    }
+    vm.set_l(a, n)
+}
+/// `DataInputStream.readUTF(in)`: the string comes through the interface, byte by byte.
+@overflow(wrap)
+pub fn din_utf_of(mut vm: jasm.Vm, a: u32) {
+    let o = vm.u(a)
+    if o == 0 { return vm.npe() }
+    let ushort = vm.sel_named("readUnsignedShort", "()I")
+    let byte = vm.sel_named("readByte", "()B")
+    let at = vm.call_virtual(o, ushort, [o])
+    if vm.pending != 0 { return }
+    let n = vm.i(at)
+    let d: Vec<u8> = []
+    for _ in 0..n {
+        let at = vm.call_virtual(o, byte, [o])
+        if vm.pending != 0 { return }
+        d.push(vm.i(at).to_u8())
+    }
+    vm.set_u(a, vm.new_string(jasm.decode_mutf(d)))
+}
 
 pub fn reader_read(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)

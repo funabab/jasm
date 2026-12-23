@@ -189,6 +189,7 @@ peer javax/microedition/lcdui/Image
   static createImage(II)Ljavax/microedition/lcdui/Image; image_new
   static createImage(Ljava/lang/String;)Ljavax/microedition/lcdui/Image; image_load
   static createImage([BII)Ljavax/microedition/lcdui/Image; image_bytes
+  static createImageFromBitmap([BII)Ljavax/microedition/lcdui/Image; smn_bits
   static createImage(Ljava/io/InputStream;)Ljavax/microedition/lcdui/Image; image_stream
   static createImage(Ljavax/microedition/lcdui/Image;)Ljavax/microedition/lcdui/Image; image_copy
   static createImage(Ljavax/microedition/lcdui/Image;IIIII)Ljavax/microedition/lcdui/Image; image_part
@@ -314,6 +315,7 @@ class javax/microedition/lcdui/game/Sprite javax/microedition/lcdui/game/Layer
   getRefPixelX()I sprite_ref_x
   getRefPixelY()I sprite_ref_y
   defineCollisionRectangle(IIII)V sprite_bounds
+  setCollisionRectangle(IIII)V sprite_bounds
   collidesWith(Ljavax/microedition/lcdui/game/Sprite;Z)Z sprite_hits_sprite
   collidesWith(Ljavax/microedition/lcdui/game/TiledLayer;Z)Z sprite_hits_tiles
   collidesWith(Ljavax/microedition/lcdui/Image;IIZ)Z sprite_hits_image

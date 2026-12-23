@@ -163,10 +163,36 @@ interface javax/microedition/media/control/MIDIControl javax/microedition/media/
   abstract shortMidiEvent(III)V
   abstract longMidiEvent([BII)I
   abstract isBankQuerySupported()Z
-interface javax/microedition/media/control/VideoControl javax/microedition/media/Control
-interface javax/microedition/media/control/RecordControl javax/microedition/media/Control
 interface javax/microedition/media/control/GUIControl javax/microedition/media/Control
+  f static USE_GUI_PRIMITIVE I = 0
+  abstract initDisplayMode(ILjava/lang/Object;)Ljava/lang/Object;
+interface javax/microedition/media/control/VideoControl javax/microedition/media/control/GUIControl
+  f static USE_DIRECT_VIDEO I = 1
+  abstract setDisplayLocation(II)V
+  abstract getDisplayX()I
+  abstract getDisplayY()I
+  abstract setVisible(Z)V
+  abstract setDisplaySize(II)V
+  abstract setDisplayFullScreen(Z)V
+  abstract getSourceWidth()I
+  abstract getSourceHeight()I
+  abstract getDisplayWidth()I
+  abstract getDisplayHeight()I
+  abstract getSnapshot(Ljava/lang/String;)[B
+interface javax/microedition/media/control/RecordControl javax/microedition/media/Control
+  abstract setRecordStream(Ljava/io/OutputStream;)V
+  abstract setRecordLocation(Ljava/lang/String;)V
+  abstract getContentType()Ljava/lang/String;
+  abstract startRecord()V
+  abstract stopRecord()V
+  abstract commit()V
+  abstract setRecordSizeLimit(I)I
+  abstract reset()V
 interface javax/microedition/media/control/FramePositioningControl javax/microedition/media/Control
+  abstract seek(I)I
+  abstract skip(I)I
+  abstract mapFrameToTime(I)J
+  abstract mapTimeToFrame(J)I
 interface javax/microedition/media/control/MetaDataControl javax/microedition/media/Control
   abstract getKeys()[Ljava/lang/String;
   abstract getKeyValue(Ljava/lang/String;)Ljava/lang/String;
@@ -245,12 +271,40 @@ interface javax/microedition/io/StreamConnection javax/microedition/io/InputConn
 interface javax/microedition/io/StreamConnectionNotifier javax/microedition/io/Connection
   abstract acceptAndOpen()Ljavax/microedition/io/StreamConnection;
 interface javax/microedition/io/SocketConnection javax/microedition/io/StreamConnection
+  f static DELAY B = 0
+  f static LINGER B = 1
+  f static KEEPALIVE B = 2
+  f static RCVBUF B = 3
+  f static SNDBUF B = 4
+  abstract setSocketOption(BI)V
+  abstract getSocketOption(B)I
+  abstract getLocalAddress()Ljava/lang/String;
+  abstract getLocalPort()I
+  abstract getAddress()Ljava/lang/String;
+  abstract getPort()I
 interface javax/microedition/io/ServerSocketConnection javax/microedition/io/StreamConnectionNotifier
 interface javax/microedition/io/SecureConnection javax/microedition/io/SocketConnection
 interface javax/microedition/io/DatagramConnection javax/microedition/io/Connection
+  abstract getMaximumLength()I
+  abstract getNominalLength()I
+  abstract send(Ljavax/microedition/io/Datagram;)V
+  abstract receive(Ljavax/microedition/io/Datagram;)V
+  abstract newDatagram(I)Ljavax/microedition/io/Datagram;
+  abstract newDatagram(ILjava/lang/String;)Ljavax/microedition/io/Datagram;
+  abstract newDatagram([BI)Ljavax/microedition/io/Datagram;
+  abstract newDatagram([BILjava/lang/String;)Ljavax/microedition/io/Datagram;
 interface javax/microedition/io/UDPDatagramConnection javax/microedition/io/DatagramConnection
 interface javax/microedition/io/CommConnection javax/microedition/io/StreamConnection
-interface javax/microedition/io/Datagram
+interface javax/microedition/io/Datagram java/io/DataInput,java/io/DataOutput
+  abstract getAddress()Ljava/lang/String;
+  abstract getData()[B
+  abstract getLength()I
+  abstract getOffset()I
+  abstract setAddress(Ljava/lang/String;)V
+  abstract setAddress(Ljavax/microedition/io/Datagram;)V
+  abstract setLength(I)V
+  abstract setData([BII)V
+  abstract reset()V
 interface javax/microedition/io/SecurityInfo
 interface javax/microedition/io/ContentConnection javax/microedition/io/StreamConnection
   abstract getEncoding()Ljava/lang/String;
@@ -261,7 +315,52 @@ interface javax/microedition/io/HttpConnection javax/microedition/io/ContentConn
   f static POST Ljava/lang/String; "POST"
   f static HEAD Ljava/lang/String; "HEAD"
   f static HTTP_OK I = 200
+  f static HTTP_CREATED I = 201
+  f static HTTP_ACCEPTED I = 202
+  f static HTTP_NOT_AUTHORITATIVE I = 203
+  f static HTTP_NO_CONTENT I = 204
+  f static HTTP_RESET I = 205
+  f static HTTP_PARTIAL I = 206
+  f static HTTP_MULT_CHOICE I = 300
+  f static HTTP_MOVED_PERM I = 301
+  f static HTTP_MOVED_TEMP I = 302
+  f static HTTP_SEE_OTHER I = 303
+  f static HTTP_NOT_MODIFIED I = 304
+  f static HTTP_USE_PROXY I = 305
+  f static HTTP_TEMP_REDIRECT I = 307
+  f static HTTP_BAD_REQUEST I = 400
+  f static HTTP_UNAUTHORIZED I = 401
+  f static HTTP_PAYMENT_REQUIRED I = 402
+  f static HTTP_FORBIDDEN I = 403
   f static HTTP_NOT_FOUND I = 404
+  f static HTTP_BAD_METHOD I = 405
+  f static HTTP_NOT_ACCEPTABLE I = 406
+  f static HTTP_PROXY_AUTH I = 407
+  f static HTTP_CLIENT_TIMEOUT I = 408
+  f static HTTP_CONFLICT I = 409
+  f static HTTP_GONE I = 410
+  f static HTTP_LENGTH_REQUIRED I = 411
+  f static HTTP_PRECON_FAILED I = 412
+  f static HTTP_ENTITY_TOO_LARGE I = 413
+  f static HTTP_REQ_TOO_LONG I = 414
+  f static HTTP_UNSUPPORTED_TYPE I = 415
+  f static HTTP_UNSUPPORTED_RANGE I = 416
+  f static HTTP_EXPECT_FAILED I = 417
+  f static HTTP_INTERNAL_ERROR I = 500
+  f static HTTP_NOT_IMPLEMENTED I = 501
+  f static HTTP_BAD_GATEWAY I = 502
+  f static HTTP_UNAVAILABLE I = 503
+  f static HTTP_GATEWAY_TIMEOUT I = 504
+  f static HTTP_VERSION I = 505
+  abstract getProtocol()Ljava/lang/String;
+  abstract getFile()Ljava/lang/String;
+  abstract getRef()Ljava/lang/String;
+  abstract getQuery()Ljava/lang/String;
+  abstract getHeaderFieldKey(I)Ljava/lang/String;
+  abstract getHeaderFieldDate(Ljava/lang/String;J)J
+  abstract getDate()J
+  abstract getExpiration()J
+  abstract getLastModified()J
   abstract getURL()Ljava/lang/String;
   abstract getHost()Ljava/lang/String;
   abstract getPort()I
@@ -299,11 +398,11 @@ class javax/microedition/io/Connector
   f static READ I = 1
   f static WRITE I = 2
   f static READ_WRITE I = 3
-  static open(Ljava/lang/String;)Ljavax/microedition/io/Connection; net_open
-  static open(Ljava/lang/String;I)Ljavax/microedition/io/Connection; net_open
-  static open(Ljava/lang/String;IZ)Ljavax/microedition/io/Connection; net_open
-  static openInputStream(Ljava/lang/String;)Ljava/io/InputStream; net_open
-  static openDataInputStream(Ljava/lang/String;)Ljava/io/DataInputStream; net_open
+  static open(Ljava/lang/String;)Ljavax/microedition/io/Connection; net_connect
+  static open(Ljava/lang/String;I)Ljavax/microedition/io/Connection; net_connect
+  static open(Ljava/lang/String;IZ)Ljavax/microedition/io/Connection; net_connect
+  static openInputStream(Ljava/lang/String;)Ljava/io/InputStream; net_in
+  static openDataInputStream(Ljava/lang/String;)Ljava/io/DataInputStream; net_data_in
   static openOutputStream(Ljava/lang/String;)Ljava/io/OutputStream; net_open
   static openDataOutputStream(Ljava/lang/String;)Ljava/io/DataOutputStream; net_open
 interface javax/wireless/messaging/Message
@@ -313,13 +412,64 @@ interface javax/wireless/messaging/Message
 interface javax/wireless/messaging/TextMessage javax/wireless/messaging/Message
   abstract setPayloadText(Ljava/lang/String;)V
   abstract getPayloadText()Ljava/lang/String;
+interface javax/wireless/messaging/BinaryMessage javax/wireless/messaging/Message
+  abstract setPayloadData([B)V
+  abstract getPayloadData()[B
+interface javax/wireless/messaging/MessageListener
+  abstract notifyIncomingMessage(Ljavax/wireless/messaging/MessageConnection;)V
 interface javax/wireless/messaging/MessageConnection javax/microedition/io/Connection
   f static TEXT_MESSAGE Ljava/lang/String; "text"
+  f static BINARY_MESSAGE Ljava/lang/String; "binary"
+  f static MULTIPART_MESSAGE Ljava/lang/String; "multipart"
+  abstract setMessageListener(Ljavax/wireless/messaging/MessageListener;)V
   abstract newMessage(Ljava/lang/String;)Ljavax/wireless/messaging/Message;
   abstract newMessage(Ljava/lang/String;Ljava/lang/String;)Ljavax/wireless/messaging/Message;
   abstract send(Ljavax/wireless/messaging/Message;)V
   abstract receive()Ljavax/wireless/messaging/Message;
   abstract numberOfSegments(Ljavax/wireless/messaging/Message;)I
+# What `resource:` opens: a file in the JAR. `Lenient` is the stream of Siemens' spelling.
+class jasm/Res java/lang/Object javax/microedition/io/InputConnection
+  f path Ljava/lang/String;
+  f siemens I
+  f opened I
+  openInputStream()Ljava/io/InputStream; res_stream
+  openDataInputStream()Ljava/io/DataInputStream; res_data
+  close()V res_close
+class jasm/Lenient java/io/InputStream
+  f in Ljava/io/InputStream;
+  read()I din_read
+  read([BII)I lenient_part
+# What `sms://` opens. As in J2ME-Loader nothing is sent, and the game is handed one message.
+class jasm/Sms java/lang/Object javax/wireless/messaging/MessageConnection
+  f address Ljava/lang/String;
+  f listener Ljavax/wireless/messaging/MessageListener;
+  f taken I
+  f closed I
+  newMessage(Ljava/lang/String;)Ljavax/wireless/messaging/Message; sms_message
+  newMessage(Ljava/lang/String;Ljava/lang/String;)Ljavax/wireless/messaging/Message; sms_message_to
+  send(Ljavax/wireless/messaging/Message;)V sms_send
+  receive()Ljavax/wireless/messaging/Message; sms_receive
+  numberOfSegments(Ljavax/wireless/messaging/Message;)I yes
+  setMessageListener(Ljavax/wireless/messaging/MessageListener;)V set:listener
+  close()V sms_close
+class jasm/Note java/lang/Object javax/wireless/messaging/TextMessage
+  f address Ljava/lang/String;
+  f text Ljava/lang/String;
+  f when J
+  setAddress(Ljava/lang/String;)V set:address
+  getAddress()Ljava/lang/String; get:address
+  getTimestamp()Ljava/util/Date; note_when
+  setPayloadText(Ljava/lang/String;)V set:text
+  getPayloadText()Ljava/lang/String; get:text
+class jasm/Blob java/lang/Object javax/wireless/messaging/BinaryMessage
+  f address Ljava/lang/String;
+  f data [B
+  f when J
+  setAddress(Ljava/lang/String;)V set:address
+  getAddress()Ljava/lang/String; get:address
+  getTimestamp()Ljava/util/Date; note_when
+  setPayloadData([B)V set:data
+  getPayloadData()[B get:data
 
 class com/nokia/mid/ui/FullCanvas javax/microedition/lcdui/Canvas
   f static KEY_UP_ARROW I = -1

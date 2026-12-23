@@ -128,7 +128,7 @@ pub fn class_for_name(mut vm: jasm.Vm, a: u32) {
 pub fn class_resource(mut vm: jasm.Vm, a: u32) {
     if vm.u(a + 4) == 0 { return vm.npe() }
     let name = vm.text(vm.u(a + 4))
-    if !name.starts_with("/") {
+    if !name.starts_with("/") && !name.starts_with("\\") {
         // A relative name is looked up beside the class.
         let cls: str = vm.class_name(mirrored(vm, a)).to_owned()
         if (try cls.rfind("/")).ok() is .Some(i) { name = "${cls[0..i]}/${name}" }
@@ -1290,6 +1290,16 @@ pub fn throw_init(mut vm: jasm.Vm, a: u32) { vm.fill_trace(vm.u(a)) }
 pub fn throw_init_msg(mut vm: jasm.Vm, a: u32) {
     vm.set_u(vm.u(a) + HDR, vm.u(a + 4))
     vm.fill_trace(vm.u(a))
+}
+/// `ArrayIndexOutOfBoundsException(int)`: the index is the message.
+@overflow(wrap)
+pub fn throw_init_index(mut vm: jasm.Vm, a: u32) {
+    let o = vm.u(a)
+    vm.pins.push(o)
+    let s = vm.string("${vm.i(a + 4)}")
+    vm.pins.truncate(vm.pins.len() - 1)
+    vm.set_u(o + HDR, s)
+    vm.fill_trace(o)
 }
 @overflow(wrap)
 pub fn throw_message(mut vm: jasm.Vm, a: u32) { box_i(mut vm, a) }

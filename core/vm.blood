@@ -106,6 +106,8 @@ pub struct Known {
     ints: u32
     shorts: u32
     floats: u32
+    /// `ByteArrayInputStream`, which natives read without calling into Java.
+    plain: u32
 }
 
 @overflow(wrap)
@@ -184,6 +186,7 @@ pub fn Vm.new(move jar: jasm.zip.Jar) -> Vm {
     vm.known.ints = vm.must("[I")
     vm.known.shorts = vm.must("[S")
     vm.known.floats = vm.must("[F")
+    vm.known.plain = vm.must("java/io/ByteArrayInputStream")
     vm.read_manifest()
     vm
 }

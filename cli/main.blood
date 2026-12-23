@@ -1,11 +1,11 @@
 /// Headless host: runs a game on a virtual clock, feeds it scripted keys and records what it shows.
 namespace jasm.cli
 
-priv struct Options { jar: str, w: i32, h: i32, end: i64, every: i64, keys: str, frames: str, sound: str, save: str, check: bool, image: bool, dump: bool }
+priv struct Options { jar: str, w: i32, h: i32, end: i64, every: i64, keys: str, frames: str, sound: str, save: str, check: bool, image: bool, dump: bool, work: i64 }
 
 pub fn main() -> u8 needs { std.sys.Host } {
     let args = std.os.args()
-    let o = Options { jar: "", w: 0, h: 0, end: 10000, every: 1000, keys: "", frames: "", sound: "", save: "", check: false, image: false, dump: false }
+    let o = Options { jar: "", w: 0, h: 0, end: 10000, every: 1000, keys: "", frames: "", sound: "", save: "", check: false, image: false, dump: false, work: 240000 }
     let i: u64 = 0
     while i < args.len() {
         let a: str = args[i].clone()
@@ -25,6 +25,7 @@ pub fn main() -> u8 needs { std.sys.Host } {
             }
             "--ms" => { o.end = number(v); i += 1 }
             "--every" => { o.every = std.num.max(number(v), 1); i += 1 }
+            "--work" => { o.work = std.num.clamp(number(v), 1000, 100000000); i += 1 }
             "--keys" => { o.keys = v; i += 1 }
             "--frames" => { o.frames = v; i += 1 }
             "--sound" => { o.sound = v; i += 1 }
@@ -34,7 +35,7 @@ pub fn main() -> u8 needs { std.sys.Host } {
         i += 1
     }
     if o.jar.len() == 0 {
-        std.sys.Stdio.eprintln("usage: jasm GAME.jar [--check] [--size WxH] [--ms 10000] [--keys '1000:-5 2000:+50 2500:-50']\n    [--every 1000 --frames OUT.raw] [--sound OUT.wav] [--save FILE] [--image] [--dump]")
+        std.sys.Stdio.eprintln("usage: jasm GAME.jar [--check] [--size WxH] [--ms 10000] [--work 240000] [--keys '1000:-5 2000:+50 2500:-50']\n    [--every 1000 --frames OUT.raw] [--sound OUT.wav] [--save FILE] [--image] [--dump]")
         return 2
     }
     let data = (try std.sys.Fs.read(o.jar)).ok() ?? []
@@ -113,12 +114,13 @@ priv fn play(mut vm: jasm.Vm, o: view Options) needs { std.sys.Host } {
             vm.key(keys[k].code, keys[k].down)
             k += 1
         }
-        // Each step gives the game a limited amount of work, as a slow phone would.
-        let left: i32 = 12
+        // Each step gives the game a limited amount of work, as a slow phone would: `--work`
+        // calls and loops for every millisecond. The web player allows 20000.
+        let left = o.work * 5
         while left > 0 {
-            left -= 1
+            left -= 100000
             ops += 1
-            if vm.advance(epoch + now, 100000) > 0 { break }
+            if vm.advance(epoch + now, std.num.min(left + 100000, 100000).to_u32()) > 0 { break }
         }
         if o.frames.len() > 0 && now >= shot {
             shot += o.every

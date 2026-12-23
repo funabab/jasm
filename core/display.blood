@@ -347,26 +347,28 @@ pub fn Vm.present(mut vm: Vm, from: u32, c: jasm.gfx.Clip) {
     jasm.gfx.blit(mut vm.ui.front, w, c, src, sw, 0, 0, sw, sh, 0, 0, 0, true)
     vm.ui.images[i].px = move src
     if vm.ui.menu { vm.draw_menu() }
+    vm.shown()
+}
+/// A picture went to the screen: counts it and holds back a thread that draws too soon.
+@overflow(wrap)
+pub fn Vm.shown(mut vm: Vm) {
     vm.ui.frame += 1
     vm.host.spins = 0
     vm.host.yielded = true
     if vm.nested == 0 {
         vm.park = true
-        // A frame limit holds back the thread that drew too soon.
         // Left alone, a game that paces itself gets up to 60 frames a second. One that draws as
         // fast as it can was held back by the phone, so 30 has to do.
         let own = vm.clock - vm.host.slept < 500
         let limit = if vm.ui.frame_ms > 0 { vm.ui.frame_ms.to_i64() } else if own { 16 } else { 33 }
-        if limit > 0 {
-            let due = vm.ui.last_frame + limit
-            if vm.clock < due {
-                let t = vm.cur.to_u64()
-                vm.threads[t].wake = due
-                vm.threads[t].state = Run.Sleeping
-                vm.ui.last_frame = due
-            } else {
-                vm.ui.last_frame = vm.clock
-            }
+        let due = vm.ui.last_frame + limit
+        if vm.clock < due {
+            let t = vm.cur.to_u64()
+            vm.threads[t].wake = due
+            vm.threads[t].state = Run.Sleeping
+            vm.ui.last_frame = due
+        } else {
+            vm.ui.last_frame = vm.clock
         }
     }
 }

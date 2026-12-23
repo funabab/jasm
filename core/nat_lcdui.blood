@@ -168,10 +168,10 @@ pub fn disp_shown(mut vm: jasm.Vm, a: u32) { vm.set_b(a, vm.u(a) == vm.ui.curren
 pub fn disp_width(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.ui.w) }
 @overflow(wrap)
 pub fn disp_height(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.ui.h) }
+// A command may have no label; J2ME-Loader takes one, and some games make them.
 @overflow(wrap)
 pub fn command_new(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    if vm.u(a + 4) == 0 { return vm.npe() }
     vm.set_u(o + HDR, vm.u(a + 4))
     vm.set_u(o + HDR + 4, vm.u(a + 8))
     vm.set_u(o + HDR + 8, vm.u(a + 12))
@@ -179,7 +179,6 @@ pub fn command_new(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 pub fn command_new_long(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    if vm.u(a + 4) == 0 { return vm.npe() }
     vm.set_u(o + HDR, vm.u(a + 4))
     vm.set_u(o + HDR + 12, vm.u(a + 8))
     vm.set_u(o + HDR + 4, vm.u(a + 12))
