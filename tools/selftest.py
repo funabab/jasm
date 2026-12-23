@@ -50,7 +50,7 @@ for f in sorted(os.listdir(os.path.join(root, 'core', 'api'))):
         else:
             m = re.match(r'\s*((?:\w+ )*)([\w<>$]+)\((.*?)\)(\S+)', line)
             if m and m[2] != '<clinit>': cur['body'].append(((m[1], m[2], types(m[3]), types(m[4])[0]), None))
-def known(t): return t[0] in PRIM.values() or t[0].startswith('java/') or t[0] in classes and '$' not in t[0]
+def known(t): return t[0] in PRIM.values() or t[0].startswith('java/') or t[0] in classes and '$' not in t[0] and not t[0].startswith('jasm/')
 def source(name, c):
     pkg, short = name.rsplit('/', 1)
     face = c['kind'] == 'interface'
