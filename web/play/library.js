@@ -134,9 +134,9 @@ function railing() {
   rail.append(cap, ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ#'.split('').map((l) => h('button', { tabIndex: -1, 'data-l': l }, l)));
   let down = false;
   const go = (e) => {
-    const all = [...rail.querySelectorAll('button:not(:disabled)')], gap = (b) => { const r = b.getBoundingClientRect(); return Math.abs((r.left + r.right) / 2 - e.clientX); };
+    const all = [...rail.querySelectorAll('button:not(:disabled)')], up = upright(), gap = (b) => { const r = b.getBoundingClientRect(); return up ? Math.abs((r.top + r.bottom) / 2 - e.clientY) : Math.abs((r.left + r.right) / 2 - e.clientX); };
     const l = all.reduce((a, b) => (gap(b) < gap(a) ? b : a)).dataset.l, s = document.querySelector(`#list [data-l="${l}"]`);
-    if (s) scrollTo({ top: s.getBoundingClientRect().top + scrollY - rail.getBoundingClientRect().bottom - 14, behavior: 'instant' });
+    if (s) scrollTo({ top: s.getBoundingClientRect().top + scrollY - line() - 14, behavior: 'instant' });
     // Reaching the bottom can leave a late letter below the top line, so the cap goes where the finger is.
     place(l);
   };
@@ -146,14 +146,16 @@ function railing() {
   addEventListener('scroll', () => { $('shelf').classList.toggle('moved', scrollY > 8); if (!down) follow(); }, { passive: true });
   addEventListener('resize', follow);
 }
+const upright = () => getComputedStyle($('rail')).flexDirection === 'column';
+const line = () => (upright() ? document.querySelector('.mast').offsetHeight : $('rail').getBoundingClientRect().bottom);
 function place(l) {
   const b = $('rail').querySelector(`button[data-l="${l}"]`); if (!b) return;
-  cap.style.translate = `${b.offsetLeft + b.offsetWidth / 2 - cap.offsetWidth / 2}px 0`; cap.textContent = l;
+  cap.style.translate = upright() ? `0 ${b.offsetTop + b.offsetHeight / 2 - cap.offsetHeight / 2}px` : `${b.offsetLeft + b.offsetWidth / 2 - cap.offsetWidth / 2}px 0`; cap.textContent = l;
 }
 function follow() {
   if ($('rail').hidden) return;
-  const line = $('rail').getBoundingClientRect().bottom + 40;
-  let l; for (const s of $('list').children) { if (!l || s.getBoundingClientRect().top <= line) l = s.dataset.l; else break; }
+  const top = line() + 40;
+  let l; for (const s of $('list').children) { if (!l || s.getBoundingClientRect().top <= top) l = s.dataset.l; else break; }
   if (l) place(l);
 }
 

@@ -33,10 +33,16 @@ class PlainScreen {
     this.draw();
   }
   draw() {
-    if (!this.small) return;
+    if (!this.small || !this.canvas.width) return;
+    const { width: W, height: H } = this.canvas, k = Math.ceil(W / this.w);
+    let from = this.small;
+    // Whole-number squares first, then smoothed down to size: texel edges stay one pixel wide.
+    if (this.look !== 'pixels' && k > 1 && k < 9) {
+      if (this.mid?.width !== this.w * k || this.mid.height !== this.hh * k) { this.mid = new OffscreenCanvas(this.w * k, this.hh * k); this.mg = this.mid.getContext('2d', { alpha: false }); this.mg.imageSmoothingEnabled = false; }
+      this.mg.drawImage(this.small, 0, 0, this.w * k, this.hh * k); from = this.mid;
+    }
     this.g.imageSmoothingEnabled = this.look !== 'pixels';
-    this.g.imageSmoothingQuality = 'high';
-    this.g.drawImage(this.small, 0, 0, this.canvas.width, this.canvas.height);
+    this.g.drawImage(from, 0, 0, W, H);
   }
 }
 
@@ -46,6 +52,7 @@ class Screen {
   strength = 1;
   split = 0;
   tier = 'auto';
+  light = false;
   costs = {};
   constructor(canvas, g, models) {
     Object.assign(this, { canvas, models });
@@ -95,9 +102,19 @@ class Screen {
       { binding: 2, resource: this.linear }, { binding: 3, resource: { buffer: this.knobs } }] });
     for (const n of Object.values(this.nets)) n.size?.(w, h, this.small, this.large);
   }
-  /** The network to use now: the better one while the GPU keeps up with it. */
+  /** Which network to use now. Phones begin with the small one and move up only with room to spare;
+   *  when even that is too slow it rests, and is tried again later. */
+  pick() {
+    if (this.tier !== 'auto') return this.tier;
+    const c = this.costs, now = performance.now();
+    if (this.off) { if (now < this.off) return null; this.off = 0; delete c.fast; }
+    if (c.fast > 26) { this.off = now + 30000; return null; }
+    if (this.light) return c.high === undefined ? (c.fast < 2 ? 'high' : 'fast') : c.high > 14 ? 'fast' : 'high';
+    return c.high > 24 ? 'fast' : 'high';
+  }
   net() {
-    const want = this.tier === 'auto' ? (this.costs.high > 24 ? 'fast' : 'high') : this.tier;
+    const want = this.pick();
+    if (!want) { this.using = 'off'; return null; }
     const have = this.nets[want];
     if (have === undefined) {
       this.nets[want] = null;

@@ -49,6 +49,7 @@ export function fromFile(path) {
 export async function fetched(url, how) {
   let r;
   try { r = await fetch(url, how); } catch { throw new Error(`Could not reach ${new URL(url, location.href).hostname}. It may be down, or it may not allow other sites to read it.`); }
+  if (r.status === 403 && r.headers.get('x-ratelimit-remaining') === '0') throw new Error(`GitHub lists 60 repositories an hour for each connection, and that is used up. Try again after ${new Date(r.headers.get('x-ratelimit-reset') * 1000).toLocaleTimeString([], { timeStyle: 'short' })}.`);
   if (!r.ok) throw new Error(`${new URL(r.url || url, location.href).hostname} answered ${r.status} for ${decodeURIComponent(url.split('/').pop())}.`);
   return r;
 }

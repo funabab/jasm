@@ -90,6 +90,7 @@ function input(name, down, pad) {
   const menu = down && (name === 'b16' || (held.has('b8') && held.has('b9')));
   if (stage.game && menu) { stage.player?.presser.clear(); stage.panel($('panel').hidden); return; }
   if (stage.player && $('panel').hidden && !stage.player.over) {
+    if (down) stage.byPad(true);
     if (down && pad !== input.pad) { input.pad = pad; stage.hints(pad); }
     play(name, down); return;
   }

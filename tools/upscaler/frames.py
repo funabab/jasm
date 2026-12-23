@@ -24,5 +24,5 @@ def go(p):
     if os.path.exists(raw): os.remove(raw)
     return p, n
 ps = [p for d in dirs for p in sorted(glob.glob(d + '/*.jar'))]
-with cf.ThreadPoolExecutor(8) as x: r = list(x.map(go, ps))
+with cf.ThreadPoolExecutor(int(os.environ.get('JOBS', 8))) as x: r = list(x.map(go, ps))
 print(len(ps), 'games', sum(n for _, n in r), 'frames')

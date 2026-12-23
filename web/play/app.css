@@ -153,4 +153,42 @@ progress::-webkit-progress-bar { background: linear-gradient(90deg, transparent,
 .states { display: grid; grid-template-columns: 1fr 1fr; gap: 1.3rem; margin-top: 1.4rem; }
 .states div { position: relative; } .states .glass { margin: 5px; } .states img { width: 100%; aspect-ratio: 3/4; object-fit: cover; }
 .states button.load { width: 100%; text-align: left; font-size: .875rem; line-height: 1.8; } .states button.gone { position: absolute; right: .8rem; top: .8rem; padding: .25rem .65rem; border-radius: 99px; font-size: .75rem; z-index: 1; }
-@media (max-width: 62rem) { .page { grid-template-columns: minmax(0, 1fr); } #look { display: none; } .mast { grid-template-columns: 1fr auto; } .find { grid-row: 2; grid-column: 1 / -1; } #rail { display: none; } #list h2 { top: 8rem; } #stage.tuning { --side: 0px; } #panel { width: auto; left: 1rem; } }
+/* Held in the hand: keys below the picture, or on both sides of it. */
+#stage { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+#stage.touch { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; } #stage.touch #panel { touch-action: pan-y; }
+#stage.touch :is(#title, #stats) { display: none; }
+#stage.touch #holder { inset: var(--over) 0 var(--under); }
+#stage.touch.idle :is(#dock, #phone) { opacity: 1; }
+#stage.touch #dock { background: none; box-shadow: none; padding: 0; gap: 0; } #stage.touch #dock [data-tip]::after { display: none; } #stage.touch #dock hr { display: none; }
+#stage.touch #dock button { width: 2.875rem; height: 2.75rem; font-size: 1.25rem; }
+#stage.tall #dock { top: calc(env(safe-area-inset-top) + .25rem); left: .5rem; right: .5rem; translate: none; flex-direction: row; justify-content: space-between; }
+#stage.touch #phone { background: none; box-shadow: none; width: auto; border-radius: 0; }
+#stage.tall #phone { inset: auto 0 0; translate: none; padding: .75rem .875rem calc(env(safe-area-inset-bottom) + .875rem); display: grid; grid-template-columns: 9.75rem minmax(0, 1fr); gap: .625rem 1rem; align-items: center; }
+#stage.tall #phone .head { grid-column: 1 / -1; margin: 0; grid-template-columns: 1fr 1fr; gap: 1rem; } #stage.touch #phone .head .key { height: 2.75rem; font-size: .9375rem; } #stage.touch #phone :is(.head small, .k-star, .k-hash) { display: none; }
+#stage.touch #phone .ring { width: 9.75rem; margin: 0; } #stage.touch #phone .pad { gap: 7px; } #stage.touch #phone .pad .key { height: 2.75rem; }
+#stage.flat #phone { inset: 0; translate: none; padding: 0; pointer-events: none; } #stage.flat #phone > * { position: absolute; pointer-events: auto; }
+#stage.flat #phone .ring { left: calc(env(safe-area-inset-left) + .75rem); bottom: calc(env(safe-area-inset-bottom) + 1rem); }
+#stage.flat #phone .pad { right: calc(env(safe-area-inset-right) + .75rem); bottom: calc(env(safe-area-inset-bottom) + 1rem); width: 10.75rem; } #stage.flat #phone .pad small { font-size: .625rem; }
+#stage.flat #phone .head { inset: auto 0 calc(env(safe-area-inset-bottom) + 13.75rem); display: block; margin: 0; height: 0; pointer-events: none; }
+#stage.flat #phone .head .key { position: absolute; bottom: 0; width: 6.5rem; pointer-events: auto; } #stage.flat #phone .head .key:first-child { left: calc(env(safe-area-inset-left) + 2.35rem); } #stage.flat #phone .head .key:last-child { right: calc(env(safe-area-inset-right) + 2.6rem); }
+#stage.flat #dock { top: calc(env(safe-area-inset-top) + .5rem); right: auto; left: calc(env(safe-area-inset-left) + .5rem); translate: none; flex-flow: row wrap; width: 9.9rem; justify-content: center; } #stage.flat #dock button { width: 3.1rem; }
+#stage.flat.bare #dock { flex-direction: column; width: auto; }
+#stage.touch #panel { inset: calc(env(safe-area-inset-top) + .5rem) .5rem calc(env(safe-area-inset-bottom) + .5rem) auto; width: min(26rem, 100% - 1rem); z-index: 3; }
+#stage.touch .said { top: calc(env(safe-area-inset-top) + 3.5rem); } #stage.touch.tuning .said { top: auto; bottom: calc(env(safe-area-inset-bottom) + 1.5rem); z-index: 4; }
+@media (hover: none) { .title:hover:not([aria-current=true]) { background: none; } .title:active { background: #1b191a !important; } .game:hover .art { translate: none; } }
+
+@media (max-width: 62rem) {
+  .page { grid-template-columns: minmax(0, 1fr); } #look { display: none; } #stage.tuning { --side: 0px; } #panel { width: auto; left: 1rem; }
+  .mast { grid-template-columns: 1fr auto; gap: .8rem; padding-top: calc(env(safe-area-inset-top) + .8rem); } .find { grid-row: 2; grid-column: 1 / -1; } .mast::before { bottom: -1rem; }
+  .title[aria-current=true] { background: none; box-shadow: none; } .run { display: none; } .title { padding-right: 1rem; }
+  /* The letters stand along the edge, under the thumb. */
+  main { padding-right: 1.6rem; } #list section:first-child { padding-top: 0; }
+  #rail { position: fixed; right: calc(env(safe-area-inset-right) + .625rem); top: calc(env(safe-area-inset-top) + 12.5rem); bottom: calc(env(safe-area-inset-bottom) + 1.25rem); width: 1.75rem; height: auto; flex-direction: column; padding: .5rem 0; }
+  #rail button { min-height: 0; font-size: .6875rem; line-height: 1; } .cap { left: -.375rem; top: 0; width: 2.5rem; height: 2.5rem; }
+  #list section { grid-template-columns: 2.1rem minmax(0, 1fr); } #list h2 { top: 8.5rem; font-size: 1.375rem; }
+}
+@media (max-width: 36rem) {
+  .bar h1, #by { white-space: nowrap; } #count { display: none; } .bar h1 { font-size: 1.5rem; } .bar h1, #from, #heading { min-width: 0; overflow: hidden; text-overflow: ellipsis; } #by { max-width: 11rem; } #maker { overflow: hidden; text-overflow: ellipsis; }
+  .tools .key { padding: 0 1rem 0 .8rem; } .ways { grid-template-columns: 1fr; } dialog { padding: 1.4rem 1.25rem 1.5rem; } dialog input[type=text] { font-size: 1rem; }
+}
+@media (max-height: 30rem) and (max-width: 62rem) { #rail { top: 4.5rem; } #rail button { font-size: .625rem; } #rail button:nth-child(odd of button) { visibility: hidden; } .mast { grid-template-columns: auto 1fr auto; } .find { grid-row: 1; grid-column: 2; } #list h2 { top: 5rem; } }

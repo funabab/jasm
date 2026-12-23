@@ -27,7 +27,7 @@ for (const d of ['up', 'down', 'left', 'right']) cells[d].lastChild.remove();
 one('.phone .pad').append(...'123456789'.split('').map((d) => key(d, 'key', d, LETTERS[d] ?? '')), key('star', 'key', '*'), key('0', 'key', '0'), key('hash', 'key', '#'));
 
 // Red Route runs on it until another game is picked.
-const demo = new Player($('live'), { jar: await fetch('demo/red-route.jar').then((r) => r.arrayBuffer()), width: 240, height: 320, silent: true });
+const demo = new Player($('live'), { jar: await fetch('demo/red-route.jar').then((r) => r.arrayBuffer()), width: 240, height: 320, silent: true, look: { light: matchMedia('(pointer: coarse)').matches } });
 let on = demo, loud = false;
 demo.addEventListener('buzz', (e) => pads.rumble(e.detail.ms));
 function press(name, by, down) { cells[name]?.classList.toggle('on', down); on.press(name, by, down); }
@@ -79,6 +79,7 @@ $('list').replaceChildren(...some.map((g) => {
 }));
 async function put(g, a) {
   const n = ++turn, off = () => n !== turn, [title, note] = $('boot').children;
+  if (!inView) one('.stand').scrollIntoView({ behavior: 'smooth' });
   for (const x of $('list').querySelectorAll('a')) x.classList.toggle('on', x === a);
   $('large').href = a.href; $('large').hidden = false; $('large').textContent = `Play ${g.title} large`;
   title.textContent = g.title; note.textContent = 'Fetching from the Internet Archive'; $('boot').hidden = false;
@@ -88,7 +89,7 @@ async function put(g, a) {
     const [width, height] = (g.screen ?? probe(jar).screen ?? '240x320').split('x').map(Number);
     if (off()) return;
     if (on === demo) demo.pause(true); else on.close();
-    const p = on = new Player($('live'), { jar, width, height, silent: !loud }); p.heard = loud;
+    const p = on = new Player($('live'), { jar, width, height, silent: !loud, look: { light: matchMedia('(pointer: coarse)').matches } }); p.heard = loud;
     const lit = () => { if (!off()) $('boot').hidden = true; };
     p.addEventListener('lively', lit); setTimeout(lit, 9000);
     p.addEventListener('state', ({ detail: s }) => { if ((s.fault || s.ended) && !off()) { note.textContent = s.fault ? 'This one stopped.' : 'The game has ended.'; $('boot').hidden = false; } });

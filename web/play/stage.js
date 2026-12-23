@@ -28,21 +28,64 @@ export function setup(p, leave) {
   $('loud').onclick = () => { conf.set('volume', cfg.volume ? 0 : 0.8); apply('volume'); if (!$('panel').hidden) fill(); };
   for (const [id, key] of [['softl', 'softl'], ['softr', 'softr']]) hold($(id), key);
   const LETTERS = { 2: 'abc', 3: 'def', 4: 'ghi', 5: 'jkl', 6: 'mno', 7: 'pqrs', 8: 'tuv', 9: 'wxyz' };
-  const b = (n) => hold(h('button.key', { 'aria-label': LABEL[n] }, { star: '*', hash: '#', fire: 'OK' }[n] ?? n, h('small', { className: 'k-' + n }, LETTERS[n] ?? '')), n);
-  const way = (n) => { const e = hold(h('button.way.' + n, { 'aria-label': LABEL[n], title: LABEL[n] }), n); return e; };
+  const b = (n, bare) => (bare ? named : hold)(h('button.key', { 'aria-label': LABEL[n] }, { star: '*', hash: '#', fire: 'OK' }[n] ?? n, h('small', { className: 'k-' + n }, LETTERS[n] ?? '')), n);
+  const way = (n) => { const e = h('button.way.' + n, { 'aria-label': LABEL[n], tabIndex: -1 }); e.dataset.key = n; return e; };
   const ok = b('fire'); ok.classList.add('ok'); ok.lastChild.remove();
   const soft = (n) => hold(h('button.key', { 'aria-label': LABEL[n] }, h('span', { 'data-soft': n }), h('small', { className: 'k-' + n })), n);
   $('phone').append(h('div.head', null, soft('softl'), soft('softr')), h('div.ring.key', null, way('up'), way('down'), way('left'), way('right'), ok),
-    h('div.pad', null, ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'star', '0', 'hash'].map((n) => b(n))));
+    h('div.pad', null, ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'star', '0', 'hash'].map((n) => { const e = b(n, true); return e; })));
+  steer(document.querySelector('#phone .ring')); glide(document.querySelector('#phone .pad'));
+  if (!document.fullscreenEnabled) $('full').remove();
+  $('stage').addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') byPad(false); });
+  $('stage').addEventListener('contextmenu', (e) => { if (touch.matches) e.preventDefault(); });
+  touch.addEventListener('change', () => layout());
   $('stage').addEventListener('pointermove', stir);
   addEventListener('resize', () => layout());
   document.addEventListener('visibilitychange', () => { if (document.hidden) { if (player && !player.paused) { player.pause(true); player.hid = true; } } else if (player?.hid) { player.hid = false; if ($('panel').hidden) player.pause(false); } });
   addEventListener('pagehide', () => { player?.pause(true); remember(); });
 }
+const touch = matchMedia('(pointer: coarse)');
+const named = (el, name) => { el.dataset.key = name; el.tabIndex = -1; return el; };
+const tick = () => { if (cfg.tick && touch.matches) navigator.vibrate?.(8); };
+/** The ring: a thumb can roll from one direction to the next, and between two for a diagonal. */
+function steer(ring) {
+  const on = new Map(), ALL = ['right', 'down', 'left', 'up'];
+  const point = (e) => {
+    const r = ring.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2;
+    if (Math.hypot(x, y) < r.width * 0.13) return []; // the middle, when a thumb crosses it
+    const t = Math.atan2(y, x) / (Math.PI / 2), near = Math.round(t), off = t - near, dirs = [ALL[(near + 4) % 4]];
+    if (cfg.diagonals !== 'off' && Math.abs(off) > 0.3) dirs.push(ALL[(near + Math.sign(off) + 4) % 4]);
+    if (dirs.length < 2 || cfg.diagonals !== 'numbers') return dirs;
+    return [{ 'up-left': '1', 'up-right': '3', 'down-left': '7', 'down-right': '9' }[`${dirs.find((d) => /up|down/.test(d))}-${dirs.find((d) => /left|right/.test(d))}`]];
+  };
+  const put = (id, dirs) => {
+    const was = on.get(id) ?? [];
+    for (const d of was) if (!dirs.includes(d)) player?.press(d, 'ring' + id, false);
+    for (const d of dirs) if (!was.includes(d)) { player?.press(d, 'ring' + id, true); tick(); }
+    dirs.length ? on.set(id, dirs) : on.delete(id);
+  };
+  ring.addEventListener('pointerdown', (e) => { if (e.target.closest('.ok')) return; e.preventDefault(); ring.setPointerCapture(e.pointerId); on.set(e.pointerId, []); put(e.pointerId, point(e)); on.has(e.pointerId) || on.set(e.pointerId, []); });
+  ring.addEventListener('pointermove', (e) => { if (!on.has(e.pointerId)) return; const d = point(e); if (d.length) put(e.pointerId, d); });
+  for (const t of ['pointerup', 'pointercancel']) ring.addEventListener(t, (e) => put(e.pointerId, []));
+}
+/** The digits: sliding onto the next key presses it. */
+function glide(pad) {
+  const on = new Map();
+  const put = (id, key) => { const was = on.get(id); if (was === key) return; if (was) player?.press(was, 'glide' + id, false); if (key) { player?.press(key, 'glide' + id, true); tick(); } on.set(id, key); };
+  const at = (e) => { const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('#phone .pad [data-key]'); return el?.dataset.key; };
+  pad.addEventListener('pointerdown', (e) => { e.preventDefault(); pad.setPointerCapture(e.pointerId); put(e.pointerId, at(e)); });
+  pad.addEventListener('pointermove', (e) => { if (on.has(e.pointerId)) { const k = at(e); if (k) put(e.pointerId, k); } });
+  for (const t of ['pointerup', 'pointercancel']) pad.addEventListener(t, (e) => { put(e.pointerId, undefined); on.delete(e.pointerId); });
+}
+/** On a phone with a controller the drawn keys make way, until the glass is touched. */
+let padded = false;
+export function byPad(yes) { if (padded === yes || !touch.matches) return; padded = yes; layout(); }
+/** Keeps the display from sleeping while a controller is all that moves. */
+let awake;
+async function wake(on) { try { if (on && !awake) { awake = await navigator.wakeLock?.request('screen'); awake?.addEventListener('release', () => { awake = null; }); } else if (!on) await awake?.release(); } catch { /* low battery */ } }
 function hold(el, name) {
-  el.dataset.key = name;
-  el.tabIndex = -1;
-  el.addEventListener('pointerdown', (e) => { e.preventDefault(); el.setPointerCapture(e.pointerId); player?.press(name, 'screen', true); });
+  named(el, name);
+  el.addEventListener('pointerdown', (e) => { e.preventDefault(); el.setPointerCapture(e.pointerId); player?.press(name, 'screen', true); tick(); });
   for (const t of ['pointerup', 'pointercancel']) el.addEventListener(t, () => player?.press(name, 'screen', false));
   return el;
 }
@@ -85,7 +128,7 @@ async function run(state) {
   const auto = game.screen || probe(jar).screen || '240x320';
   size = cfg.screen === 'auto' ? auto : cfg.screen;
   const [width, height] = size.split('x').map(Number);
-  player = new Player($('holder'), { jar, width, height, state, save: await store.get('saves', game.id), maker: +cfg.maker, frameMs: cfg.frameMs, look: { look: cfg.look, strength: cfg.strength, tier: cfg.tier } });
+  player = new Player($('holder'), { jar, width, height, state, save: await store.get('saves', game.id), maker: +cfg.maker, frameMs: cfg.frameMs, look: { look: cfg.look, strength: cfg.strength, tier: cfg.tier, light: touch.matches } });
   volume(cfg.volume); loud(); softs();
   $('stage').classList.remove('held'); reicon($('hush'), 'pause'); $('hush').dataset.tip = 'Pause';
   player.tune({ speed: cfg.speed });
@@ -93,9 +136,9 @@ async function run(state) {
   const p = player;
   p.addEventListener('save', (e) => { store.put('saves', game.id, e.detail.data); store.settle(); });
   p.addEventListener('opened', () => layout());
-  p.addEventListener('pause', (e) => { reicon($('hush'), e.detail.on ? 'play' : 'pause'); $('hush').dataset.tip = e.detail.on ? 'Resume' : 'Pause'; $('stage').classList.toggle('held', e.detail.on); stir(); });
+  p.addEventListener('pause', (e) => { reicon($('hush'), e.detail.on ? 'play' : 'pause'); $('hush').dataset.tip = e.detail.on ? 'Resume' : 'Pause'; $('stage').classList.toggle('held', e.detail.on); wake(!e.detail.on); stir(); });
   p.addEventListener('press', ({ detail: { name, down } }) => { for (const b of document.querySelectorAll(`#stage [data-key="${name}"]`)) b.classList.toggle('on', down); });
-  p.addEventListener('buzz', (e) => { if (cfg.rumble) { pads.rumble(e.detail.ms); } });
+  p.addEventListener('buzz', (e) => { if (cfg.rumble) { pads.rumble(e.detail.ms); if (touch.matches) navigator.vibrate?.(e.detail.ms); } });
   p.addEventListener('ready', (e) => { if (e.detail.graphics === '2d') say('No WebGPU in this browser, so the detail upscaler is off.', 5000); });
   p.addEventListener('state', (e) => {
     const s = e.detail;
@@ -104,7 +147,7 @@ async function run(state) {
   });
   p.addEventListener('stats', (e) => { const s = e.detail; $('stats').textContent = cfg.stats ? `${Math.round(s.fps)} fps, ${Math.round(s.load * 100)}% busy${s.cost ? `, upscaler ${s.using} ${s.cost.toFixed(1)} ms` : ''}` : ''; });
   p.addEventListener('url', (e) => { if (/^https?:/.test(e.detail.url)) say(`The game wanted to open ${e.detail.url}`, 5000); });
-  layout(); stir();
+  layout(); stir(); wake(true);
   if (!$('panel').hidden) fill();
   if (document.hidden) { p.pause(true); p.hid = true; }
 }
@@ -123,7 +166,7 @@ export async function stop() {
   clearTimeout(idle);
   if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
   if (player) { await remember(); await player.close(); player = null; }
-  panel(false); game = null; jar = null;
+  wake(false); panel(false); game = null; jar = null;
   softs();
   $('holder').replaceChildren(); $('stage').hidden = true; $('shelf').inert = false; document.body.style.overflow = '';
   await conf.choose(null);
@@ -145,15 +188,22 @@ const live = () => player;
 /** Sizes the picture: as large as fits, or the largest whole number of screen pixels per game pixel. */
 export function layout(of) {
   const player = of?.width ? of : live(); if (!player) return;
-  const st = $('stage'), side = $('panel').hidden || innerWidth < 992 ? 0 : 432, W = innerWidth - side, H = innerHeight;
+  const st = $('stage'), hand = touch.matches, tall = innerHeight > innerWidth, keys = cfg.keypad && !padded;
+  st.classList.toggle('touch', hand); st.classList.toggle('tall', hand && tall); st.classList.toggle('flat', hand && !tall); st.classList.toggle('bare', !keys);
+  const side = hand || $('panel').hidden || innerWidth < 992 ? 0 : 432;
+  // On a phone the keys and the dock have their own room, and the picture gets the rest.
+  const css = getComputedStyle(st), edge = (n) => parseFloat(css.getPropertyValue('padding-' + n)) || 0;
+  const over = hand && tall ? 52 + edge('top') : 0, under = hand && tall ? (keys ? $('phone').offsetHeight : edge('bottom')) : 0, beside = hand && !tall ? (keys ? Math.max(176, innerWidth * 0.21) + Math.max(edge('left'), edge('right')) : 60 + Math.max(edge('left'), edge('right'))) : 0;
+  st.style.setProperty('--over', over + 'px'); st.style.setProperty('--under', under + 'px');
+  const W = innerWidth - side - beside * 2, H = innerHeight - over - under;
   let k = Math.min(W / player.width, H / player.height);
   if (cfg.fit === 'whole') { const r = devicePixelRatio; k = Math.max(1, Math.floor(k * r)) / r; }
   if (cfg.fit === 'half') k *= 0.6;
   const w = player.width * k;
   st.style.setProperty('--w', w + 'px'); st.style.setProperty('--h', player.height * k + 'px'); st.style.setProperty('--half', w / 2 + 'px');
   const gutter = (W - w) / 2;
-  st.classList.toggle('small', !cfg.keypad || gutter < 262);
-  st.classList.toggle('tight', gutter < 92);
+  st.classList.toggle('small', !keys || (!hand && gutter < 262));
+  st.classList.toggle('tight', !hand && gutter < 92);
 }
 
 // Settings.
@@ -193,7 +243,7 @@ const TABS = {
     set('Upscaling', pick('look', { detail: 'Detail', crisp: 'Smooth', pixels: 'Pixels', lcd: 'LCD' }),
       h('p', null, { detail: 'A neural network redraws every frame at four times the size. It adds edges and texture, and gives back any speck of the original it would have lost.', crisp: 'Scales the picture without inventing anything. Pixel edges are softened by one screen pixel.', pixels: 'The exact pixels the game drew, as squares.', lcd: 'The stripes and grid of a phone screen, seen close up.' }[cfg.look])),
     cfg.look === 'detail' && slide('strength', 'Amount', 0, 1, 0.05, (v) => Math.round(v * 100) + '%'),
-    cfg.look === 'detail' && set('Network', pick('tier', { auto: 'Automatic', high: 'Large', fast: 'Small' }), h('p', null, player?.info.using ? `Using the ${player.info.using === 'high' ? 'large' : 'small'} one${player.info.cost ? `, ${player.info.cost.toFixed(1)} ms a frame on this computer` : ''}.` : 'Automatic takes the large one if this computer can keep up.')),
+    cfg.look === 'detail' && set('Network', pick('tier', { auto: 'Automatic', high: 'Large', fast: 'Small' }), h('p', null, player?.info.using === 'off' ? 'Off for now: this device cannot keep up with it. The picture is scaled without it.' : player?.info.using ? `Using the ${player.info.using === 'high' ? 'large' : 'small'} one${player.info.cost ? `, ${player.info.cost.toFixed(1)} ms a frame on this device` : ''}.` : 'Automatic takes the large one if this device can keep up.')),
     cfg.look !== 'pixels' && h('fieldset', null, h('div.name', null, 'Compare with the original pixels'), h('input', { type: 'range', min: 0, max: 1, step: 0.005, value: player?.split ?? 0, 'aria-label': 'Compare', oninput: (e) => { if (player) { player.split = +e.target.value; player.look({ split: player.split }); } } })),
     set('Size', pick('fit', { fill: 'Fill', whole: 'Whole pixels', half: 'Small' })),
     toggle('keypad', 'Show the phone keys'), toggle('stats', 'Show frame rate'),
@@ -219,7 +269,8 @@ const TABS = {
       h('fieldset', null, h('p', null, p ? `Connected: ${p.id.replace(/\s*\(.*/, '')}` : 'No controller found. Connect one and press a button on it.')),
       set('Stick diagonals', pick('diagonals', { arrows: 'Two arrows', numbers: '1 3 7 9', off: 'None' }), h('p', null, 'Many games jump or strafe on the number keys. Pick 1 3 7 9 for those.')),
       slide('dead', 'Stick travel before it counts', 0.1, 0.8, 0.05, (v) => Math.round(v * 100) + '%'),
-      toggle('rumble', 'Rumble when the phone would vibrate'),
+      toggle('rumble', touch.matches ? 'Vibrate when the game does' : 'Rumble when the phone would vibrate'),
+      touch.matches && navigator.vibrate && toggle('tick', 'Tick when a key is pressed'),
       h('table.map', null, h('thead', null, h('tr', null, h('th', null, 'Phone key'), h('th', null, 'Keyboard'), h('th', null, 'Controller'))),
         h('tbody', null, KEYS.map(([n, , l]) => h('tr', null, h('th', null, l), cell('keyboard', n, 'key'), cell('pad', n, 'button'))))),
       h('p', null, 'Click a cell and press what should work it. Delete clears it.'),

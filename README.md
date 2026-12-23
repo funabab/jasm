@@ -1,6 +1,6 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# bloody-jasm
+# Bloody Jasm
 
 Plays J2ME games in a browser tab. A port of [J2ME-Loader](https://github.com/nikita36078/J2ME-Loader) to [Blood](https://blood-lang.org/), compiled to WebAssembly for the web and to a C library for native apps.
 
@@ -30,7 +30,7 @@ Written for Blood 0.0.19. The browser build also needs `wasm-ld` (`brew install 
 - `wasm/abi.blood`: the 15 functions every host calls. `native/mac.m` is the shortest full example of a host.
 - `web/js/`: the browser host. One worker per game, sound in an AudioWorklet, the picture in WebGPU.
 - `web/play/`: the games page and the player. `web/index.html` is the landing page.
-- `tools/upscaler/`: how the upscaler was trained.
+- `tools/upscaler/`: how the upscaler was trained. `frames.py` plays games and keeps pictures, `pack.sh` puts them in one zip with the scripts, and `colab.ipynb` trains both networks from that zip.
 
 ## Change where games come from
 
