@@ -535,7 +535,7 @@ priv fn tex_of(vm: jasm.Vm, t: u32) -> jasm.raster.Tex {
 priv fn paint_of(vm: jasm.Vm, look: u32) -> jasm.raster.Paint {
     let p = jasm.raster.Paint {
         tex0: jasm.raster.no_tex(), tex1: jasm.raster.no_tex(), tinted: true, foggy: false, fog: 0, blend: 68, threshold: 0
-        depth_test: true, write_depth: true, write_color: true, offset_factor: 0.0, offset_units: 0.0, cull: 160, cw: false, perspective: true
+        depth_test: true, write_depth: true, write_color: true, offset_factor: 0.0, offset_units: 0.0, cull: 160, cw: false, perspective: true, less: false, lit: 0
     }
     let mix = vm.u(look + jasm.at.APPEARANCE_MIX)
     if mix != 0 {
