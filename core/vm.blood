@@ -86,6 +86,7 @@ pub struct Vm {
     audio: jasm.audio.Mixer
     rms: jasm.rms.Shelf
     three: jasm.nat.Three
+    micro: jasm.nat.Micro
     /// The track for melodies and beeps, and the files Siemens games have open.
     beep: u32
     files: Vec<jasm.nat.Handle>
@@ -160,6 +161,7 @@ pub fn Vm.new(move jar: jasm.zip.Jar) -> Vm {
         audio: jasm.audio.Mixer.new()
         rms: jasm.rms.Shelf.new()
         three: jasm.nat.Three.new()
+        micro: jasm.nat.Micro.new()
         beep: 0
         files: []
         manifest: Map.new()
@@ -372,6 +374,16 @@ pub fn Vm.pool_utf(mut vm: Vm, d: [u8], pool: [Const], i: u32) -> u32 {
     if s.contains("com/siemens/mp/") {
         vm.ui.maker = 1
         return vm.sym(alias(s))
+    }
+    // Micro3D went by three more names, each with an older Graphics3D that is an interface of
+    // Graphics; the classes are otherwise those of version 3.
+    if s.contains("/graphics/j3d/") {
+        vm.micro.old = true
+        let t: str = s
+        for from in ["com/vodafone/v10/graphics/j3d/", "com/motorola/graphics/j3d/", "com/jblend/graphics/j3d/"] {
+            t = std.text.replace(std.text.replace(t, "${from}Graphics3D", "jasm/J3D"), from, "com/mascotcapsule/micro3d/v3/")
+        }
+        return vm.sym(t)
     }
     // Phones had no StringBuilder, but games compiled by newer tools ask for it.
     if s.contains("java/lang/StringBuilder") { return vm.sym(std.text.replace(s, "java/lang/StringBuilder", "java/lang/StringBuffer")) }

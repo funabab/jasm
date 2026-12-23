@@ -199,7 +199,7 @@ peer javax/microedition/lcdui/Image
   getHeight()I image_height
   isMutable()Z image_mutable
   getRGB([IIIIIII)V image_get_rgb
-class javax/microedition/lcdui/Graphics
+class javax/microedition/lcdui/Graphics java/lang/Object jasm/J3D
   f image Ljavax/microedition/lcdui/Image;
   f id I
   f tx I
@@ -258,6 +258,13 @@ class javax/microedition/lcdui/Graphics
   drawRegion(Ljavax/microedition/lcdui/Image;IIIIIIII)V g_region
   drawRGB([IIIIIIIZ)V g_rgb
   copyArea(IIIIIII)V g_copy
+# Micro3D's older Graphics3D, which Graphics implements.
+  drawCommandList([Lcom/mascotcapsule/micro3d/v3/Texture;IILcom/mascotcapsule/micro3d/v3/FigureLayout;Lcom/mascotcapsule/micro3d/v3/Effect3D;[I)V j3_list_many
+  drawCommandList(Lcom/mascotcapsule/micro3d/v3/Texture;IILcom/mascotcapsule/micro3d/v3/FigureLayout;Lcom/mascotcapsule/micro3d/v3/Effect3D;[I)V j3_list_one
+  drawFigure(Lcom/mascotcapsule/micro3d/v3/Figure;IILcom/mascotcapsule/micro3d/v3/FigureLayout;Lcom/mascotcapsule/micro3d/v3/Effect3D;)V j3_draw
+  flush()V j3_flush
+  renderFigure(Lcom/mascotcapsule/micro3d/v3/Figure;IILcom/mascotcapsule/micro3d/v3/FigureLayout;Lcom/mascotcapsule/micro3d/v3/Effect3D;)V j3_render
+  renderPrimitives(Lcom/mascotcapsule/micro3d/v3/Texture;IILcom/mascotcapsule/micro3d/v3/FigureLayout;Lcom/mascotcapsule/micro3d/v3/Effect3D;II[I[I[I[I)V j3_primitives
 
 class javax/microedition/lcdui/game/Layer
   f x I

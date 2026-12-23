@@ -50,6 +50,7 @@ for path in sorted(glob.glob(os.path.join(root, 'api', '*.api'))):
                 own[w[0]] = own.get('', 8)
                 own[''] = own[w[0]] + (8 if w[1] in 'JD' else 4)
                 if 'm3g' in path or 'vendor' in path: consts.append((name.split('/')[-1], w[0], own[w[0]]))
+                elif 'micro3d' in path: consts.append(('MC_' + name.split('/')[-1], w[0], own[w[0]]))
             out.append(f'F {flags} {w[0]} {w[1]} {value}')
         else:
             flags = 1
