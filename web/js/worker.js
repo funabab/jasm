@@ -24,15 +24,15 @@ const handlers = {
     screen = await openScreen(canvas, (tier) => fetch(`${models}${tier}.bin`).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }));
     say('ready', { graphics: screen.kind });
   },
-  open(o) {
-    machine?.close();
+  async open(o) {
+    machine?.close(); machine = null;
     seen = -1; saved = 0; state = ''; lively = false; loud = false;
     if (o.state) {
       machine = Machine.restore(o.state);
       clock = o.state.clock;
     } else {
       clock = Date.now();
-      machine = new Machine({ jar: o.jar, width: o.width, height: o.height, now: clock, zone: o.zone, save: o.save, attrs: o.attrs });
+      machine = await Machine.open({ jar: o.jar, width: o.width, height: o.height, now: clock, zone: o.zone, save: o.save, attrs: o.attrs });
       if (o.maker) machine.maker = o.maker;
     }
     machine.frameMs = o.frameMs ?? 0;
@@ -66,12 +66,14 @@ const handlers = {
   log({ id }) { say('answer', { id, value: machine?.log ?? '' }); },
   close({ id }) { keep(); machine?.close(); machine = null; say('answer', { id, value: true }); },
 };
-// Messages wait their turn behind `init`, which has to fetch the emulator first.
-let turn = Promise.resolve(), open = false;
+// Messages are done one at a time, in the order they came, each when the one before is finished:
+// `init` has to fetch the emulator first, and `open` takes a moment to bring a game up.
+let turn = Promise.resolve(), dead = false;
 onmessage = ({ data }) => {
-  if (open) { handlers[data.t]?.(data); return; }
-  turn = turn.then(() => handlers[data.t]?.(data));
-  if (data.t === 'init') turn.then(() => { setTimeout(() => { open = true; }); }, (e) => say('state', { fault: `The emulator did not load: ${e.message}` }));
+  turn = turn.then(() => dead ? undefined : handlers[data.t]?.(data)).catch((e) => {
+    if (data.t === 'init') { dead = true; say('state', { fault: `The emulator did not load: ${e.message}` }); }
+    else setTimeout(() => { throw e; }); // as if thrown from the message itself, so the page hears of it
+  });
 };
 
 /**

@@ -27,8 +27,10 @@ const PAGE = `<!doctype html><meta charset="utf-8"><div id="h" style="width:240p
 // The worker's code on this thread: Chrome's throttling does not reach real workers.
 const there = new MessageChannel(), back = new MessageChannel();
 self.postMessage = (m, t) => back.port2.postMessage(m, Array.isArray(t) ? t : []);
+const Real = window.Worker;
 window.Worker = class {
-  constructor(url) { this.ready = import(url); back.port1.onmessage = (e) => this.onmessage?.(e); there.port1.onmessage = (e) => window.onmessage?.(e); }
+  constructor(url, o) { if (!String(url).endsWith('/worker.js')) return new Real(url, o); // the helper that opens a game stays a real worker
+    this.ready = import(url); back.port1.onmessage = (e) => this.onmessage?.(e); there.port1.onmessage = (e) => window.onmessage?.(e); }
   postMessage(m, t) { this.ready.then(() => there.port2.postMessage(m, t ?? [])); }
   terminate() {}
 };

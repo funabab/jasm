@@ -3,12 +3,12 @@
 
 let module; // compiled once; every game gets an instance and memory of its own
 
-/** Compiles the module. `source` is a Response, a promise of one, or bytes. */
+/** Compiles the module. `source` is a Response, a promise of one, bytes, or a module compiled elsewhere. */
 export async function load(source) {
   if (module) return;
   source = await source;
-  module = source instanceof ArrayBuffer || ArrayBuffer.isView(source)
-    ? await WebAssembly.compile(source)
+  module = source instanceof WebAssembly.Module ? source
+    : source instanceof ArrayBuffer || ArrayBuffer.isView(source) ? await WebAssembly.compile(source)
     : await WebAssembly.compileStreaming(source);
 }
 
@@ -66,9 +66,10 @@ function pack(all) {
   }
   return out;
 }
-function unpack(b, all) {
+/** Lays a packed snapshot into `all`, whose bytes from `had` on are new and so hold nothing. */
+function unpack(b, all, had) {
   const head = new DataView(b.buffer, b.byteOffset, b.length);
-  all.fill(0);
+  all.fill(0, 0, had); // writing to the rest would only make the browser count it as used
   for (let at = 8; at < b.length;) {
     const p = head.getUint32(at, true), n = head.getUint32(at + 4, true);
     all.set(b.subarray(at + 8, at + 8 + n * PAGE), p * PAGE);
@@ -101,18 +102,44 @@ export class Machine {
     this.soundRoom = 44100;
     this.sound = wasm.blood_alloc(this.soundRoom * 8, 16);
   }
+  /**
+   * Opens a game as `new Machine(o)` does, in a memory that holds only what the game uses.
+   *
+   * Opening fills the game's 64 MB of guest memory with zeros, and a browser counts a page as
+   * used once it is written, whatever was written: about 100 MB for a game that touches 30. Pages
+   * of a new memory that nobody wrote cost nothing. So the game is opened in a worker of its own,
+   * comes back as a snapshot without its empty pages, and that worker is ended, which gives its
+   * memory back at once. The machine is the same to the last byte. Where there are no workers
+   * (Node), or one cannot be started, the game is opened here and moved, and the first memory
+   * goes when the garbage collector gets to it.
+   * @returns {Promise<Machine>}
+   */
+  static open(o) {
+    const here = () => { const m = new Machine(o); m.move(); return m; };
+    if (typeof Worker === 'undefined') return Promise.resolve().then(here);
+    return new Promise((ok, no) => {
+      let w, done = false;
+      const end = (f) => { if (done) return; done = true; w?.terminate(); try { ok(f()); } catch (e) { no(e); } };
+      try { w = new Worker(new URL('./opener.js', import.meta.url), { type: 'module' }); } catch { end(here); return; }
+      w.onmessage = ({ data }) => end(data.machine ? () => Object.assign(Machine.restore(data.machine), { stale: false }) : here);
+      w.onerror = (e) => { e.preventDefault?.(); end(here); };
+      w.postMessage({ module, game: o });
+    });
+  }
+  /** Moves the machine into a new instance, leaving its empty pages behind. */
+  move() { Object.assign(this, Machine.restore(this.snapshot()), { stale: false }); }
   /** The whole machine as it stands, without its empty pages. Only the build that made a snapshot can bring it back. */
   snapshot() {
     const { width, height, h, px, sound } = this;
     return { width, height, h, px, sound, memory: pack(new Uint8Array(this.x.memory.buffer)) };
   }
   static restore(s) {
-    const m = new Memory(), it = Object.create(Machine.prototype);
+    const m = new Memory(), it = Object.create(Machine.prototype), had = m.x.memory.buffer.byteLength;
     const packed = isPacked(s.memory), size = packed ? new Uint32Array(s.memory.buffer, s.memory.byteOffset, 2)[1] * PAGE : s.memory.length;
     const lack = size - m.x.memory.buffer.byteLength;
     if (lack > 0) m.x.memory.grow(Math.ceil(lack / 65536));
     const all = new Uint8Array(m.x.memory.buffer);
-    if (packed) unpack(s.memory, all); else all.set(s.memory);
+    if (packed) unpack(s.memory, all, had); else all.set(s.memory);
     return Object.assign(it, { m, x: m.x, width: s.width, height: s.height, h: s.h, px: s.px, sound: s.sound, size: s.width * s.height * 4, soundRoom: 44100, stale: true });
   }
   /** Lets go of the instance; the browser frees its memory. */
