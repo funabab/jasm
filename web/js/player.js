@@ -11,19 +11,24 @@ export function sound() {
   if (!audio) {
     const ctx = new AudioContext({ sampleRate: 44100, latencyHint: 'interactive' }), gain = ctx.createGain();
     gain.connect(ctx.destination);
-    audio = { ctx, gain, node: ctx.audioWorklet.addModule(here + 'js/speaker.js').then(() => { const n = new AudioWorkletNode(ctx, 'speaker', { outputChannelCount: [2] }); n.connect(gain); return n; }) };
+    // Sound that is on costs a phone a fifth of a processor, heard or not. So it goes off when
+    // nothing has played for a while, and a game that has something to play again says so.
+    const idle = () => { audio.idle = true; ctx.suspend(); for (const p of players) p.post('sound', { idle: true }); };
+    audio = { ctx, gain, idle: false, since: 0, node: ctx.audioWorklet.addModule(here + 'js/speaker.js').then(() => { const n = new AudioWorkletNode(ctx, 'speaker', { outputChannelCount: [2] }); n.connect(gain); n.port.onmessage = idle; return n; }) };
     // A phone takes the speaker away for a call, an alarm or another app (Safari says
     // `interrupted`); it comes back on the next touch, or by itself on returning to the page.
-    const wake = () => { if (ctx.state !== 'running' && !document.hidden) ctx.resume().catch(() => {}); };
+    const wake = () => { if (ctx.state !== 'running' && !audio.idle && !document.hidden) ctx.resume().catch(() => {}); };
     for (const e of ['pointerdown', 'keydown', 'touchend']) addEventListener(e, wake, true);
     document.addEventListener('visibilitychange', wake);
     // While nothing plays, games stop sending sound; what was queued before is old by then.
     ctx.addEventListener('statechange', () => {
       const on = ctx.state === 'running';
-      if (on) audio.node.then((n) => n.port.postMessage('flush'));
+      if (audio.idle) return;
+      if (on && performance.now() - audio.since > 500) audio.node.then((n) => n.port.postMessage('flush'));
       for (const p of players) p.post('sound', { on });
     });
     audio.wake = wake;
+    audio.loud = () => { if (audio.idle) { audio.idle = false; audio.since = performance.now(); ctx.resume().catch(() => {}); } };
   }
   audio.wake();
   return audio;
@@ -94,12 +99,13 @@ export class Player extends EventTarget {
     const { node } = sound(), n = await node, ch = new MessageChannel();
     n.port.postMessage('flush');
     n.port.postMessage({ port: ch.port1 }, [ch.port1]);
-    this.post('sound', { port: ch.port2, on: audio.ctx.state === 'running' }, [ch.port2]);
+    this.post('sound', { port: ch.port2, on: audio.ctx.state === 'running' || audio.idle, idle: audio.idle }, [ch.port2]);
   }
   ask(t) { const id = ++this.n; return new Promise((ok) => { this.asks.set(id, ok); this.post(t, { id }); }); }
   hear(m) {
     if (m.t === 'answer') { this.asks.get(m.id)?.(m.value); this.asks.delete(m.id); return; }
     if (m.t === 'decode') { this.decode(m); return; }
+    if (m.t === 'loud') { audio?.loud(); return; }
     // The game asks for the camera, which only the page has.
     if (m.t === 'ask') { (this.camera ??= new Camera()).serve(m.q).then(([status, data]) => { if (m.q.id) this.post('told', { id: m.q.id, of: m.of, status, data }, data ? [data.buffer] : []); }); return; }
     if (m.t === 'state' || m.t === 'stats' || m.t === 'ready') Object.assign(this.info, m);

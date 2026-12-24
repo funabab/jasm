@@ -15,7 +15,7 @@ const WORK = 20000, LEAST = 50, MOST = 1e6, SHARE = 0.1, ALL = 0.8;
 // A slice of work gives way to waiting messages after SLICE milliseconds. With nothing due the
 // worker sleeps, NAP at the longest, or BEAT while sound has to be fetched for the speaker.
 const SLICE = 12, NAP = 250, BEAT = 12;
-let machine, screen, port, clock = 0, speed = 1, paused = true, hidden = false, heard = false, last = 0, slept = 0, plan = 0, seen = -1, shown = 0, polled = 0, saved = 0, state = '', lively, loud = false, tell = true;
+let machine, screen, port, clock = 0, speed = 1, paused = true, hidden = false, heard = false, last = 0, slept = 0, plan = 0, seen = -1, shown = 0, polled = 0, saved = 0, state = '', lively, loud = false, idle = false, tell = true;
 let busy = 0, wakes = 0, worst = 0, done = 0, portion = LEAST, swift = false;
 // `away`: the page is out of sight. `background`: the game runs on all the same. `era` counts the
 // games opened, so that an answer for an earlier one is known. `files` is this game's drive.
@@ -55,8 +55,9 @@ const handlers = {
   tune(o) { if (machine) { if ('frameMs' in o) machine.frameMs = o.frameMs; } if ('speed' in o) speed = o.speed; if ('swift' in o) swift = o.swift; if ('background' in o) sight(away, !!o.background); },
   look(o) { screen?.set(o.look); },
   size({ w, h }) { screen?.resize(w, h); },
-  /** `port` leads to the speaker; `on` tells whether anything is listening at its other end. */
-  sound(o) { if (o.port) port = o.port; if ('on' in o) heard = o.on; },
+  /** `port` leads to the speaker; `on` tells whether anything is listening at its other end,
+   *  `idle` that it was switched off for want of sound. */
+  sound(o) { if (o.port) port = o.port; if ('on' in o) heard = o.on; if ('idle' in o) idle = o.idle; },
   // A game asleep until its next frame still answers a key at once.
   key({ code, down }) { if (!paused) { machine?.key(code, down); next(-1); } },
   pointer({ x, y, what }) { if (!paused) { machine?.pointer(x, y, what); next(-1); } },
@@ -152,7 +153,8 @@ function slice() {
       if (t - was < 0.6) portion = Math.min(portion * 2, MOST); else if (t - was > 2) portion = Math.max(portion >> 1, LEAST);
     } while (wait <= 0 && t - now < (had < WORK ? ALL : share) * (clock + 1 - from) / speed);
     done += had;
-    const at = clock + Math.max(wait, 1);
+    // While it is busy the phone's clock keeps up with the real one, even if a portion took longer than its millisecond.
+    const at = wait > 0 ? clock + wait : Math.max(clock + 1, Math.min(from + (t - now) * speed, clock + 5));
     if (at >= until) { ahead = at - until; clock = until; break; }
     clock = at;
     if (t - now > SLICE) { ahead = -1; break; } // too slow for real time: the game runs late rather than jumping
@@ -171,7 +173,7 @@ function slice() {
     }
   }
   const sound = machine.audio(), sounding = machine.sounding && heard && speed <= 1.01;
-  if (sound && port && heard && speed <= 1.01) { port.postMessage(sound, [sound.buffer]); loud = true; } else if (loud && !sounding) { loud = false; port?.postMessage('rest'); }
+  if (sound && port && heard && speed <= 1.01) { if (idle) { idle = false; say('loud'); } port.postMessage(sound, [sound.buffer]); loud = true; } else if (loud && !sounding) { loud = false; port?.postMessage('rest'); }
   const buzz = machine.vibrate;
   if (buzz > 0) say('buzz', { ms: buzz });
   if (now - polled > 200) poll(now);

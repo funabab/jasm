@@ -1,0 +1,68 @@
+// Plays the same games in each web emulator with the same keys and keeps pictures of what comes.
+// usage: node tools/rivals/compat.mjs GAMES.txt OUTDIR --only ID [--part 0/4] [--secs 25]
+//
+// GAMES.txt has a line `WIDTHxHEIGHT PATH` for each game. OUTDIR/ID.jsonl gets a line per game: how
+// long its first picture took, how many different pictures it showed, the most colors in one of
+// them, and what the page complained of; OUTDIR/ID/NAME-1.png to -3.png are its screen after a
+// third, two thirds and all of the time. `sheet.py` puts those side by side to be judged by eye.
+import fs from 'node:fs';
+import path from 'node:path';
+import { launch } from './chrome.mjs';
+import { emulators } from './emulators.mjs';
+const opt = { only: '', part: '0/1', secs: '25' }, rest = [];
+for (let a = process.argv.slice(2), i = 0; i < a.length; i++) if (a[i].startsWith('--')) opt[a[i].slice(2)] = a[++i]; else rest.push(path.resolve(a[i]));
+const [list, out] = rest, id = opt.only, e = emulators[id], [k, n] = opt.part.split('/').map(Number), file = `${out}/${id}.jsonl`;
+fs.mkdirSync(`${out}/${id}`, { recursive: true });
+const done = new Set(fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l).game) : []);
+const KEYS = ['fire', 'left', 'five', 'fire', 'down', 'left', 'fire', 'east', 'fire', 'up', 'five', 'west'];
+
+/** In the page: how many different pictures the game's canvas has shown, and the most colors in one. */
+const watch = (view) => {
+  if (window.seen) return;
+  const c = new OffscreenCanvas(60, 80), g = c.getContext('2d', { willReadFrequently: true }), w = window.seen = { kinds: 0, colors: 0, first: 0 }, all = new Set();
+  g.imageSmoothingEnabled = false;
+  const look = () => {
+    requestAnimationFrame(look);
+    const v = window.gameCanvas(view);
+    if (!v?.width) return;
+    try { g.drawImage(v, 0, 0, 60, 80); } catch { return; }
+    const px = new Uint32Array(g.getImageData(0, 0, 60, 80).data.buffer);
+    let h = 0; for (const x of px) h = Math.imul(h ^ x, 0x01000193) + (h >>> 15);
+    if (all.has(h) || all.size > 999) return;
+    all.add(h);
+    const colors = new Set(px).size;
+    if (!w.first && colors > 3) w.first = Date.now();
+    w.kinds = all.size; w.colors = Math.max(w.colors, colors);
+  };
+  look();
+};
+const games = fs.readFileSync(list, 'utf8').trim().split('\n').filter((_, i) => i % n === k);
+for (const line of games) {
+  const size = line.slice(0, line.indexOf(' ')), jar = line.slice(size.length + 1), game = path.basename(jar, '.jar');
+  if (done.has(game)) continue;
+  const { page: p, close } = await launch(), said = [], r = { game, size };
+  p.on('console', (m) => { if (said.length < 200 && /error|exception|fault|not found|unsupported|unimplemented|panic/i.test(m.text())) said.push(m.text().slice(0, 200)); });
+  p.on('pageerror', (x) => said.push(x.message.slice(0, 200)));
+  p.on('dialog', (d) => { said.push(d.message().slice(0, 200)); d.dismiss().catch(() => {}); });
+  try {
+    await p.addInitScript(watch, e.view);
+    await p.goto(e.page, { timeout: 90000 });
+    await e.ready?.(p);
+    const t0 = await e.open(p, jar, { size });
+    for (let i = 0; i < 900 && !r.first; i++) { await p.waitForTimeout(100); const f = await p.evaluate(() => window.seen?.first ?? 0).catch(() => 0); if (f) r.first = f - t0; }
+    const end = Date.now() + opt.secs * 1000;
+    let shot = 0;
+    const picture = async () => { shot++; const v = await p.evaluateHandle((s) => window.gameCanvas(s), e.view); await (v.asElement() ?? p).screenshot({ path: `${out}/${id}/${game}-${shot}.png`, timeout: 5000 }); };
+    for (let i = 0; Date.now() < end; i++) {
+      await p.waitForTimeout(900);
+      await p.keyboard.down(e.keys[KEYS[i % KEYS.length]]); await p.waitForTimeout(100); await p.keyboard.up(e.keys[KEYS[i % KEYS.length]]);
+      if (Date.now() > end - opt.secs * 1000 * (1 - (shot + 1) / 3)) await picture().catch(() => {});
+    }
+    while (shot < 3) await picture().catch(() => {});
+    Object.assign(r, await p.evaluate(() => ({ kinds: window.seen?.kinds, colors: window.seen?.colors })).catch(() => ({})));
+  } catch (x) { r.failed = x.message.slice(0, 200); await p.screenshot({ path: `${out}/${id}/${game}-3.png` }).catch(() => {}); }
+  r.said = [...new Set(said)].slice(0, 6);
+  fs.appendFileSync(file, JSON.stringify(r) + '\n');
+  console.log(id, JSON.stringify(r).slice(0, 200));
+  await close().catch(() => {});
+}

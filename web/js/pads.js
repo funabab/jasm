@@ -25,9 +25,15 @@ export class Pads {
   constructor(on, changed) {
     this.on = on; this.changed = changed; this.last = new Map(); this.sticks = new Map();
     this.dead = 0.35; this.diagonals = true;
-    addEventListener('gamepadconnected', () => this.list());
+    addEventListener('gamepadconnected', () => { this.watch(); this.list(); });
     addEventListener('gamepaddisconnected', (e) => { this.drop(e.gamepad.index); this.list(); });
-    const loop = () => { this.poll(); requestAnimationFrame(loop); };
+    if (this.connected().length) this.watch();
+  }
+  /** Reads the controllers at every picture of the display, for as long as there is one. */
+  watch() {
+    if (this.watching) return;
+    this.watching = true;
+    const loop = () => { if (this.connected().length) { this.poll(); requestAnimationFrame(loop); } else this.watching = false; };
     requestAnimationFrame(loop);
   }
   connected() { return [...(navigator.getGamepads?.() ?? [])].filter((p) => p?.connected); }

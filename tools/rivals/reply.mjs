@@ -1,5 +1,6 @@
 // How long a key takes to change the picture in each web emulator, and how evenly pictures come,
-// with the MIDlet tests/Reply.java. usage: node tools/rivals/reply.mjs REPLY.jar OUT.json [--only a,b] [--look pixels]
+// with the MIDlet tests/Reply.java. While it shows its 30 pictures a second the processor time and the
+// memory of the browser are taken as well, and the watching stops for that. usage: node tools/rivals/reply.mjs REPLY.jar OUT.json [--only a,b] [--look pixels]
 import fs from 'node:fs';
 import path from 'node:path';
 import { launch } from './chrome.mjs';
@@ -16,6 +17,7 @@ const watch = (view) => {
   addEventListener('keydown', () => w.keys.push(performance.now()), true);
   let lit = null, was = -1;
   const look = () => {
+    if (w.off) { setTimeout(look, 200); return; }
     requestAnimationFrame(look);
     const v = window.gameCanvas(view);
     if (!v?.width) return;
@@ -29,7 +31,7 @@ const watch = (view) => {
 };
 for (const [id, e] of Object.entries(emulators)) {
   if (only.length && !only.includes(id)) continue;
-  const { page: p, close } = await launch();
+  const { page: p, cost, close } = await launch();
   try {
     await p.addInitScript(watch, e.view);
     await p.goto(e.page, { timeout: 90000 });
@@ -39,6 +41,10 @@ for (const [id, e] of Object.entries(emulators)) {
     await p.waitForTimeout(3000);
     const from = await p.evaluate(() => performance.now()); await p.waitForTimeout(10000);
     const moves = await p.evaluate((t) => noted.moves.filter((x) => x > t && x < t + 10000), from), gaps = moves.slice(1).map((x, i) => x - moves[i]);
+    await p.evaluate(() => { noted.off = true; }); await cost(); await p.waitForTimeout(1000);
+    const a = await cost(), t = Date.now(); await p.waitForTimeout(12000);
+    const b = await cost(), load = +((b.cpu - a.cpu) / ((Date.now() - t) / 1000)).toFixed(3), memory = b.memory(), own = b.memory(['renderer']);
+    await p.evaluate(() => { noted.off = false; }); await p.waitForTimeout(500);
     const waits = [];
     for (let i = 0; i < 30; i++) {
       const n = await p.evaluate(() => { noted.keys.length = noted.flips.length = 0; });
@@ -47,7 +53,7 @@ for (const [id, e] of Object.entries(emulators)) {
       const w = await p.evaluate(() => noted.flips[0] - noted.keys[0]); if (w > 0) waits.push(w);
       await p.waitForTimeout(150 + i * 7 % 40);
     }
-    all[id] = { pictures: moves.length / 10, gap: at(gaps, 0.5), gap99: at(gaps, 0.99), longest: at(gaps, 1), key: at(waits, 0.5), key90: at(waits, 0.9), presses: waits.length, when: new Date().toISOString() };
+    all[id] = { pictures: moves.length / 10, gap: at(gaps, 0.5), gap99: at(gaps, 0.99), longest: at(gaps, 1), key: at(waits, 0.5), key90: at(waits, 0.9), presses: waits.length, load, memory, page: own, when: new Date().toISOString() };
     console.log(id.padEnd(9), JSON.stringify(all[id])); fs.writeFileSync(out, JSON.stringify(all, null, 1));
   } catch (x) { console.log(id, 'failed', x.message.slice(0, 200)); }
   await p.screenshot({ path: `${out.replace(/\.json$/, '')}-${id}.png` }).catch(() => {});

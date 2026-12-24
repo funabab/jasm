@@ -38,7 +38,7 @@ export const emulators = {
     name: 'freej2me-web', page: 'https://zb3.me/freej2me-web/web/', view: '#display',
     keys: { fire: 'Enter', left: 'q', right: 'w', up: 'ArrowUp', down: 'ArrowDown', west: 'ArrowLeft', east: 'ArrowRight', five: '5' },
     ready: (p) => p.waitForSelector('#main', { state: 'visible', timeout: 90000 }),
-    async open(p, jar) {
+    async open(p, jar, o) {
       const games = () => p.$$eval('a', (a) => a.map((x) => x.href).filter((h) => /run\?app/.test(h)));
       const had = await games();
       await p.setInputFiles('#game-file-input', jar);
@@ -48,6 +48,10 @@ export const emulators = {
         await p.waitForSelector('#add-save-button', { state: 'visible' });
       }
       await wait(p, 500);
+      await p.evaluate((size) => {
+        const e = document.getElementById('screenSize');
+        if ([...e.options].some((x) => x.value === size)) { e.value = size; e.dispatchEvent(new Event('change')); }
+      }, o.size);
       await p.evaluate(() => document.getElementById('add-save-button').click());
       let h;
       for (let i = 0; i < 100 && !h; i++) { await wait(p, 200); h = (await games()).find((x) => !had.includes(x)); }

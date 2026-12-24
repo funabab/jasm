@@ -16,9 +16,13 @@ const all = fs.existsSync(out) ? JSON.parse(fs.readFileSync(out)) : {};
 for (const [id, e] of Object.entries(emulators)) {
   if (only.length && !only.includes(id)) continue;
   const { page: p, close } = await launch(), tests = {}, errors = [];
-  let done = false;
+  let done = false, last = 0;
   p.on('console', (m) => {
-    for (const [, n, v, ok] of m.text().matchAll(/BENCH (\w+) ([\d.]+) (.*)/g)) { tests[n] = { rate: +v, ok: ok.trim() }; console.log(id.padEnd(9), n.padEnd(8), v, ok); }
+    for (const [, n, v, ok] of m.text().matchAll(/BENCH (\w+) ([\d.]+) (.*)/g)) {
+      // Three measurements of a second each: an emulator whose clock runs slow would seem fast.
+      const now = Date.now(), real = last ? (now - last) / 1000 : 0; last = now;
+      tests[n] = { rate: +v, ok: ok.trim(), real }; console.log(id.padEnd(9), n.padEnd(8), v, ok, real.toFixed(2) + ' s');
+    }
     if (/BENCH done/.test(m.text())) done = true;
   });
   p.on('pageerror', (x) => errors.push(x.message.slice(0, 200)));
