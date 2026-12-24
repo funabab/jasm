@@ -84,7 +84,7 @@ priv fn put_block(mut vm: jasm.Vm, a: u32, k: Block, px: [u32]) {
     let c = clip_of(mut vm, g)
     let x = k.x + vm.i(g + G_TX)
     let y = k.y + vm.i(g + G_TY)
-    jasm.gfx.blit(mut vm.ui.images[i].px, w, c, px, k.w, 0, 0, k.w, k.h, k.turn, x, y, false)
+    jasm.gfx.blit(mut vm.ui.images[i].px, w, c, px, k.w, 0, 0, k.w, k.h, k.turn, x, y, jasm.gfx.Ink.Blend)
 }
 @overflow(wrap)
 priv fn wide(v: u32, format: i32) -> u32 {

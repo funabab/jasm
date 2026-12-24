@@ -85,7 +85,7 @@ pub fn cam_show(mut vm: jasm.Vm) {
     let w = vm.port.cam.w
     let h = vm.port.cam.h
     let c = jasm.gfx.Clip { x0: 0, y0: 0, x1: vm.ui.w, y1: vm.ui.h }
-    jasm.gfx.blit(mut vm.ui.front, vm.ui.w, c, vm.port.cam.px, w, 0, 0, w, h, 0, x, y, true)
+    jasm.gfx.blit(mut vm.ui.front, vm.ui.w, c, vm.port.cam.px, w, 0, 0, w, h, 0, x, y, jasm.gfx.Ink.Solid)
 }
 /// The picture goes away: the game is asked to draw what lay under it.
 @overflow(wrap)

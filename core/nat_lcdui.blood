@@ -481,7 +481,7 @@ pub fn image_copy(mut vm: jasm.Vm, a: u32) {
     let k = image_id(vm, o)
     let w = vm.ui.images[k].w
     let h = vm.ui.images[k].h
-    let opaque = vm.ui.images[k].opaque
+    let opaque = vm.ui.images[k].ink is jasm.gfx.Ink.Solid
     let px = vm.ui.images[k].px.clone()
     let id = vm.add_image(w, h, move px, opaque)
     vm.set_u(a, wrap_image(mut vm, id, false))
@@ -503,8 +503,8 @@ pub fn image_part(mut vm: jasm.Vm, a: u32) {
     let dh = if turn >= 4 { w } else { h }
     let px: Vec<u32> = std.Vec.filled((w * h).to_u64(), 0)
     let all = jasm.gfx.Clip { x0: 0, y0: 0, x1: dw, y1: dh }
-    jasm.gfx.blit(mut px, dw, all, vm.ui.images[k].px, iw, x, y, w, h, turn, 0, 0, true)
-    let opaque = vm.ui.images[k].opaque
+    jasm.gfx.blit(mut px, dw, all, vm.ui.images[k].px, iw, x, y, w, h, turn, 0, 0, jasm.gfx.Ink.Solid)
+    let opaque = vm.ui.images[k].ink is jasm.gfx.Ink.Solid
     let id = vm.add_image(dw, dh, move px, opaque)
     vm.set_u(a, wrap_image(mut vm, id, false))
 }
@@ -581,6 +581,8 @@ pub fn pen_reset(mut vm: jasm.Vm, g: u32, id: u32) {
     let w = vm.ui.images[id.to_u64()].w
     let h = vm.ui.images[id.to_u64()].h
     vm.set_u(g + G_ID, id)
+    // What is drawn may leave pixels half clear.
+    if vm.ui.images[id.to_u64()].ink is jasm.gfx.Ink.Cut { vm.ui.images[id.to_u64()].ink = jasm.gfx.Ink.Blend }
     vm.set_u(g + G_TX, 0)
     vm.set_u(g + G_TY, 0)
     vm.set_u(g + G_X0, 0)
@@ -849,16 +851,16 @@ pub fn stamp(mut vm: jasm.Vm, g: u32, from: u32, sx: i32, sy: i32, sw: i32, sh: 
     let sw2 = if sw == WHOLE { vm.ui.images[k].w } else { sw }
     let sh2 = if sh == WHOLE { vm.ui.images[k].h } else { sh }
     let stride = vm.ui.images[k].w
-    let opaque = vm.ui.images[k].opaque
+    let ink = vm.ui.images[k].ink
     let w = vm.ui.images[i].w
     let clip = clip_of(mut vm, g)
     if i == k {
         let src = vm.ui.images[k].px.clone()
-        jasm.gfx.blit(mut vm.ui.images[i].px, w, clip, src, stride, sx, sy, sw2, sh2, turn, x, y, opaque)
+        jasm.gfx.blit(mut vm.ui.images[i].px, w, clip, src, stride, sx, sy, sw2, sh2, turn, x, y, ink)
         return
     }
     let to = std.mem.replace(mut vm.ui.images[i].px, [])
-    jasm.gfx.blit(mut to, w, clip, vm.ui.images[k].px, stride, sx, sy, sw2, sh2, turn, x, y, opaque)
+    jasm.gfx.blit(mut to, w, clip, vm.ui.images[k].px, stride, sx, sy, sw2, sh2, turn, x, y, ink)
     vm.ui.images[i].px = move to
 }
 /// Moves a point to the top left of a `w` by `h` box that `anchor` hangs on it.

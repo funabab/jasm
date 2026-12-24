@@ -79,7 +79,7 @@ priv fn picture(mut vm: Vm, mut s: Sheet, im: u32, x: i32, y: i32) -> (i32, i32)
     if im == 0 { return (0, 0) }
     let k = jasm.nat.image_id(vm, im)
     let i: view Image = vm.ui.images[k]
-    jasm.gfx.blit(mut s.px, s.w, s.clip, i.px, i.w, 0, 0, i.w, i.h, 0, x, y, i.opaque)
+    jasm.gfx.blit(mut s.px, s.w, s.clip, i.px, i.w, 0, 0, i.w, i.h, 0, x, y, i.ink)
     (i.w, i.h)
 }
 @overflow(wrap)

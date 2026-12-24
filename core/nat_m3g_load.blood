@@ -113,7 +113,7 @@ priv fn load_picture(mut vm: jasm.Vm, d: [u8]) -> Vec<u32> {
     if im == 0 { return [] }
     let o = make(mut vm, "Image2D")
     let k = image_id(vm, im)
-    image_2d(mut vm, o, if vm.ui.images[k].opaque { 99 } else { 100 }, k)
+    image_2d(mut vm, o, if vm.ui.images[k].ink is jasm.gfx.Ink.Solid { 99 } else { 100 }, k)
     [o]
 }
 /// The object behind a reference, none for 0.

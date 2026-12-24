@@ -39,6 +39,20 @@ pub fn over(d: u32, s: u32) -> u32 {
     (oa << 24) | (r << 16) | (g << 8) | b
 }
 
+/// How the pixels of a picture go onto another: blended by their alpha; those that are not clear
+/// put there as they are; or all of them.
+@derive(Copy)
+pub enum Ink { Blend, Cut, Solid }
+/// What a picture made of `px` needs.
+pub fn ink_of(px: [u32]) -> Ink {
+    let clear = false
+    for p in px {
+        let a = p >> 24
+        if a == 0 { clear = true } else if a != 255 { return Ink.Blend }
+    }
+    if clear { Ink.Cut } else { Ink.Solid }
+}
+
 /// Four pixels of `s` over four at `i`. Nearly everything is drawn on an opaque picture, where
 /// this comes to the same as `over` for each.
 @inline(always)
@@ -79,14 +93,7 @@ pub fn span(mut px: [u32], w: i32, c: Clip, y: i32, x0: i32, x1: i32, color: u32
     let end = i + (b - a).to_u64()
     let four = std.simd.u32x4.splat(color)
     if color >> 24 == 255 {
-        while i + 4 <= end {
-            std.simd.u32x4.store_slice(four, mut px, i)
-            i += 4
-        }
-        while i < end {
-            px[i] = color
-            i += 1
-        }
+        flood(mut px[i..end], color)
     } else {
         while i + 4 <= end {
             over4(mut px, i, four)
@@ -96,6 +103,28 @@ pub fn span(mut px: [u32], w: i32, c: Clip, y: i32, x0: i32, x1: i32, color: u32
             px[i] = over(px[i], color)
             i += 1
         }
+    }
+}
+/// Sixteen pixels at a time, which a phone does nearly twice as fast as four.
+@overflow(wrap)
+priv fn flood(mut to: [u32], color: u32) {
+    let n = to.len()
+    let four = std.simd.u32x4.splat(color)
+    let i: u64 = 0
+    while i + 16 <= n {
+        std.simd.u32x4.store_slice(four, mut to, i)
+        std.simd.u32x4.store_slice(four, mut to, i + 4)
+        std.simd.u32x4.store_slice(four, mut to, i + 8)
+        std.simd.u32x4.store_slice(four, mut to, i + 12)
+        i += 16
+    }
+    while i + 4 <= n {
+        std.simd.u32x4.store_slice(four, mut to, i)
+        i += 4
+    }
+    while i < n {
+        to[i] = color
+        i += 1
     }
 }
 @overflow(wrap)
@@ -323,7 +352,7 @@ priv fn sorted(x0: i32, y0: i32, x1: i32, y1: i32, x2: i32, y2: i32) -> (i32, i3
 
 /// Copies a `sw` by `sh` region of `src` to (x, y) under one of Sprite's eight transforms.
 @overflow(wrap)
-pub fn blit(mut px: [u32], w: i32, c: Clip, src: [u32], stride: i32, sx: i32, sy: i32, sw: i32, sh: i32, turn: u32, x: i32, y: i32, opaque: bool) {
+pub fn blit(mut px: [u32], w: i32, c: Clip, src: [u32], stride: i32, sx: i32, sy: i32, sw: i32, sh: i32, turn: u32, x: i32, y: i32, ink: Ink) {
     let dw = if turn >= 4 { sh } else { sw }
     let dh = if turn >= 4 { sw } else { sh }
     let r = c.cut(x, y, x.wrapping_add(dw), y.wrapping_add(dh))
@@ -359,37 +388,74 @@ pub fn blit(mut px: [u32], w: i32, c: Clip, src: [u32], stride: i32, sx: i32, sy
                 let cy = oy + k * by + i * ay
                 if cx < 0 || cy < 0 || cx >= stride || cy >= rows { continue }
                 let v = src[(cy * stride + cx).to_u64()]
-                px[d + q] = if opaque { v } else { over(px[d + q], v) }
+                px[d + q] = if ink is Ink.Solid { v } else { over(px[d + q], v) }
             }
         } else if across == 1 {
-            row(mut px, d, src, s.to_u64(), n, opaque)
+            row(mut px[d..d + n], src[s.to_u64()..s.to_u64() + n], ink)
+        } else if across == -1 {
+            row_back(mut px[d..d + n], src[s.to_u64() + 1 - n..s.to_u64() + 1], ink)
         } else {
             let q: u64 = 0
             while q + 4 <= n {
-                let v = std.simd.u32x4.from_array([src[s.to_u64()], src[(s + across).to_u64()], src[(s + across * 2).to_u64()], src[(s + across * 3).to_u64()]])
-                if opaque { std.simd.u32x4.store_slice(v, mut px, d + q) } else { over4(mut px, d + q, v) }
+                put4(mut px, d + q, std.simd.u32x4.from_array([src[s.to_u64()], src[(s + across).to_u64()], src[(s + across * 2).to_u64()], src[(s + across * 3).to_u64()]]), ink)
                 s += across * 4
                 q += 4
             }
             while q < n {
                 let v = src[s.to_u64()]
-                px[d + q] = if opaque { v } else { over(px[d + q], v) }
+                px[d + q] = if ink is Ink.Solid { v } else { over(px[d + q], v) }
                 s += across
                 q += 1
             }
         }
     }
 }
+@inline(always)
 @overflow(wrap)
-priv fn row(mut px: [u32], d: u64, src: [u32], s: u64, n: u64, opaque: bool) {
+priv fn put4(mut px: [u32], i: u64, v: simd<u32, 4>, ink: Ink) {
+    match ink {
+        .Solid => std.simd.u32x4.store_slice(v, mut px, i)
+        .Cut => std.simd.u32x4.store_slice(std.simd.u32x4.select(v >= std.simd.u32x4.splat(0x80000000), v, std.simd.u32x4.load_slice(px, i)), mut px, i)
+        .Blend => over4(mut px, i, v)
+    }
+}
+/// A row onto one as long.
+@overflow(wrap)
+priv fn row(mut to: [u32], from: [u32], ink: Ink) {
+    let n = std.num.min(to.len(), from.len())
+    let q: u64 = 0
+    match ink {
+        .Solid => while q + 4 <= n {
+            put4(mut to, q, std.simd.u32x4.load_slice(from, q), Ink.Solid)
+            q += 4
+        }
+        .Cut => while q + 4 <= n {
+            put4(mut to, q, std.simd.u32x4.load_slice(from, q), Ink.Cut)
+            q += 4
+        }
+        .Blend => while q + 4 <= n {
+            put4(mut to, q, std.simd.u32x4.load_slice(from, q), Ink.Blend)
+            q += 4
+        }
+    }
+    while q < n {
+        to[q] = if ink is Ink.Solid { from[q] } else { over(to[q], from[q]) }
+        q += 1
+    }
+}
+/// The same with `from` read from its end.
+@overflow(wrap)
+priv fn row_back(mut to: [u32], from: [u32], ink: Ink) {
+    let n = std.num.min(to.len(), from.len())
     let q: u64 = 0
     while q + 4 <= n {
-        let v = std.simd.u32x4.load_slice(src, s + q)
-        if opaque { std.simd.u32x4.store_slice(v, mut px, d + q) } else { over4(mut px, d + q, v) }
+        let v = std.simd.u32x4.to_array(std.simd.u32x4.load_slice(from, n - 4 - q))
+        put4(mut to, q, std.simd.u32x4.from_array([v[3], v[2], v[1], v[0]]), ink)
         q += 4
     }
     while q < n {
-        px[d + q] = if opaque { src[s + q] } else { over(px[d + q], src[s + q]) }
+        let v = from[n - 1 - q]
+        to[q] = if ink is Ink.Solid { v } else { over(to[q], v) }
         q += 1
     }
 }
@@ -469,7 +535,7 @@ test "transforms follow the Sprite constants" {
     let want: [[u32; 4]; 8] = [[1, 2, 3, 4], [3, 4, 1, 2], [2, 1, 4, 3], [4, 3, 2, 1], [1, 3, 2, 4], [3, 1, 4, 2], [2, 4, 1, 3], [4, 2, 3, 1]]
     for t in 0u64..8u64 {
         let d: Vec<u32> = std.Vec.filled(4, 0)
-        blit(mut d, 2, Clip { x0: 0, y0: 0, x1: 2, y1: 2 }, s, 2, 0, 0, 2, 2, t.to_u32(), 0, 0, true)
+        blit(mut d, 2, Clip { x0: 0, y0: 0, x1: 2, y1: 2 }, s, 2, 0, 0, 2, 2, t.to_u32(), 0, 0, Ink.Solid)
         for i in 0u64..4u64 { assert d[i] == want[t][i] }
     }
 }

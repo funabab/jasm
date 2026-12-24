@@ -243,7 +243,7 @@ pub fn ext_show(mut vm: jasm.Vm, a: u32) {
     let clip = jasm.gfx.Clip { x0: 0, y0: 0, x1: w, y1: h }
     let src = std.mem.replace(mut vm.ui.images[k].px, [])
     let (x, y) = (vm.i(a + 4), vm.i(a + 8))
-    jasm.gfx.blit(mut vm.ui.front, w, clip, src, sw, 0, 0, sw, sh, 0, x, y, true)
+    jasm.gfx.blit(mut vm.ui.front, w, clip, src, sw, 0, 0, sw, sh, 0, x, y, jasm.gfx.Ink.Solid)
     vm.ui.images[k].px = move src
     vm.shown()
 }
