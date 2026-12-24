@@ -9,6 +9,7 @@ import java.io.OutputStream;
 import java.util.Enumeration;
 import javax.microedition.io.Connector;
 import javax.microedition.io.HttpConnection;
+import javax.microedition.io.ServerSocketConnection;
 import javax.microedition.io.StreamConnection;
 import javax.microedition.io.file.FileConnection;
 import javax.microedition.io.file.FileSystemRegistry;
@@ -131,6 +132,32 @@ public class Probe extends MIDlet implements Runnable {
         String refused = "none";
         try { Connector.open("socket://127.0.0.1:1"); } catch (Exception e) { if (e instanceof java.io.IOException) refused = "refused"; }
         check("socket.refused", refused.equals("refused"));
+        // A server of the game's own, on a port the host picks, called from the same game.
+        final ServerSocketConnection server = (ServerSocketConnection) Connector.open("socket://:0");
+        int port = server.getLocalPort();
+        Thread far = new Thread() {
+            public void run() {
+                try {
+                    StreamConnection s = server.acceptAndOpen();
+                    int x = s.openInputStream().read();
+                    OutputStream back = s.openOutputStream();
+                    back.write(x + 1);
+                    back.close();
+                    s.close();
+                } catch (Throwable t) { fail("socket.server", t); }
+            }
+        };
+        far.start();
+        StreamConnection near = (StreamConnection) Connector.open("socket://127.0.0.1:" + port);
+        OutputStream out = near.openOutputStream();
+        out.write(41);
+        out.flush();
+        InputStream from = near.openInputStream();
+        int got = from.read(), end = from.read();
+        far.join();
+        check("socket.server", port > 0 && got == 42 && end == -1);
+        near.close();
+        server.close();
     }
     /** How many different colours the picture has among the pixels looked at. */
     static int colours(Image im) {

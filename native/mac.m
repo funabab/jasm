@@ -1,11 +1,16 @@
 // A desktop player for macOS on top of the emulator's C interface: a window, keys, sound and saves.
-// Build and run:  sh native/mac.sh && .blood/jasm-mac GAME.jar
+// What a game asks of its host (the web, sockets, files, the camera) is in native/ports.m.
+// Build and run:  sh native/mac.sh && .blood/jasm-mac GAME.jar [240x320] [GAME.jad]
 //
 // Keys: arrows, Return for fire, Q and E for the soft keys, digits, - for * and = for #.
+// With JASM_LOG set, what the game prints goes to the terminal.
 #import <AVFoundation/AVFoundation.h>
 #import <Cocoa/Cocoa.h>
 #import <os/lock.h>
 #include "jasm.h"
+
+void ports_open(uint64_t game, NSString *name);
+void ports_serve(void);
 
 static uint64_t game;
 static double now_ms(void) { return NSDate.date.timeIntervalSince1970 * 1000; }
@@ -30,12 +35,13 @@ static void put_sound(void) {
 @interface Phone : NSView
 @end
 @implementation Phone { int w, h; NSMutableData *px; int seen; NSURL *saves; AVAudioEngine *engine; double clock, last; }
-- (instancetype)initWithGame:(NSData *)jar size:(NSSize)size saves:(NSURL *)url {
+- (instancetype)initWithGame:(NSData *)jar size:(NSSize)size saves:(NSURL *)url attrs:(NSData *)attrs name:(NSString *)name {
   self = [super initWithFrame:NSMakeRect(0, 0, size.width * 2, size.height * 2)];
   w = size.width; h = size.height; px = [NSMutableData dataWithLength:w * h * 4]; saves = url; seen = -1;
   NSData *old = [NSData dataWithContentsOfURL:saves];
   clock = now_ms();
-  game = jm_open(jar.bytes, jar.length, w, h, clock, (int32_t)NSTimeZone.localTimeZone.secondsFromGMT * 1000, old.bytes, old.length, NULL, 0);
+  game = jm_open(jar.bytes, jar.length, w, h, clock, (int32_t)NSTimeZone.localTimeZone.secondsFromGMT * 1000, old.bytes, old.length, attrs.bytes, attrs.length);
+  ports_open(game, name);
   self.wantsLayer = YES; self.layer.magnificationFilter = kCAFilterNearest; self.layer.contentsGravity = kCAGravityResizeAspect; self.layer.backgroundColor = NSColor.blackColor.CGColor;
   engine = [AVAudioEngine new];
   AVAudioFormat *f = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:44100 channels:2];
@@ -52,7 +58,10 @@ static void put_sound(void) {
 }
 - (void)tick {
   double t = now_ms(), until = clock + (last ? MIN(t - last, 80) : 16), from = t; last = t;
+  ports_serve();
   while (clock < until && now_ms() - from < 14) clock = MIN(clock + MAX(jm_advance(game, clock, 20000), 1), until);
+  ports_serve();
+  if (getenv("JASM_LOG")) { NSString *said = text(1); if (said.length) fputs(said.UTF8String, stderr); }
   put_sound();
   int frame = jm_state(game, 0);
   if (frame != seen) {
@@ -100,16 +109,18 @@ static void put_sound(void) {
 int main(int argc, char **argv) {
   @autoreleasepool {
     NSData *jar = argc > 1 ? [NSData dataWithContentsOfFile:@(argv[1])] : nil;
-    if (!jar) { fprintf(stderr, "usage: jasm-mac GAME.jar [240x320]\n"); return 1; }
+    if (!jar) { fprintf(stderr, "usage: jasm-mac GAME.jar [240x320] [GAME.jad]\n"); return 1; }
+    // A JAD, or any file of `Name: value` lines; `@name: value` sets a system property.
+    NSData *attrs = argc > 3 ? [NSData dataWithContentsOfFile:@(argv[3])] : nil;
     char size[32] = ""; int w = 240, h = 320;
     jm_probe(jar.bytes, jar.length, 2, (uint8_t *)size, sizeof size - 1);
-    sscanf(argc > 2 ? argv[2] : size, "%dx%d", &w, &h);
+    if (argc <= 2 || sscanf(argv[2], "%dx%d", &w, &h) != 2) sscanf(size, "%dx%d", &w, &h);
     NSString *name = [[@(argv[1]) lastPathComponent] stringByDeletingPathExtension];
     NSURL *dir = [[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask][0] URLByAppendingPathComponent:@"Bloody Jasm"];
     [NSFileManager.defaultManager createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:nil error:nil];
     [NSApplication sharedApplication]; NSApp.activationPolicy = NSApplicationActivationPolicyRegular;
     Quit *quit = [Quit new]; NSApp.delegate = quit;
-    Phone *phone = [[Phone alloc] initWithGame:jar size:NSMakeSize(w, h) saves:[dir URLByAppendingPathComponent:[name stringByAppendingString:@".rms"]]];
+    Phone *phone = [[Phone alloc] initWithGame:jar size:NSMakeSize(w, h) saves:[dir URLByAppendingPathComponent:[name stringByAppendingString:@".rms"]] attrs:attrs name:name];
     NSWindow *win = [[NSWindow alloc] initWithContentRect:phone.frame styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
     win.title = text(5).length ? text(5) : name; win.contentView = phone; win.contentAspectRatio = phone.frame.size; [win center];
     [win makeKeyAndOrderFront:nil]; [win makeFirstResponder:phone]; [NSApp activateIgnoringOtherApps:YES];
