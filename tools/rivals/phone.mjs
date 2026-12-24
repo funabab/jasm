@@ -14,6 +14,10 @@ export async function phone(serial, seek) {
   for (const p of [8123, 8131, 8132]) adb('reverse', `tcp:${p}`, `tcp:${p}`);
   // A phone left alone turns its screen off, and then nothing is drawn.
   const awake = setInterval(() => spawn('adb', ['-s', serial, 'shell', 'input', 'keyevent', '224']), 15000);
+  // A warm phone slows its processor down, by half and more. With COOL=46 everything starts with
+  // the skin just below 46 degrees, so that all are slowed alike.
+  const COOL = +(process.env.COOL ?? 0), heat = () => { const t = adb('shell', 'dumpsys', 'thermalservice'); return [+/Thermal Status: (\d)/.exec(t)?.[1], +/mValue=([\d.]+), mType=3/.exec(t)?.[1]]; };
+  for (let i = 0; COOL && i < 200; i++) { const [status, skin] = heat(); if (status < 2 && skin < COOL) { console.log(`starts at ${skin} degrees, status ${status}`); break; } if (i % 6 === 0) console.log(`cooling: status ${status}, ${skin} degrees`); await sleep(10000); }
   const tab = (await (await fetch(`http://localhost:${PORT}/json/list`)).json()).find((x) => x.type === 'page' && x.url === HOME);
   if (!tab) throw new Error('open ' + HOME + ' on the phone first');
   const ws = new WebSocket(tab.webSocketDebuggerUrl.replace(/\/\/[^/]*/, `//localhost:${PORT}`)), asked = new Map(), ears = { console: [], pageerror: [] }, origins = new Map();

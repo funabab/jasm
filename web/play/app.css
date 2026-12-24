@@ -104,7 +104,7 @@ dialog .bad { color: var(--rose); font-weight: 600; }
 #dock hr { border: 0; width: 1.1rem; height: 1px; background: rgb(255 255 255 / .1); margin: 4px 0; }
 #dock [data-tip]::after { content: attr(data-tip); position: absolute; right: calc(100% + 14px); padding: .4rem .75rem; border-radius: 99px; background: #353132; box-shadow: 0 4px 14px rgb(0 0 0 / .45), inset 0 1px 0 rgb(255 255 255 / .1); color: var(--ink); font-size: .8125rem; font-weight: 550; white-space: nowrap; opacity: 0; translate: 6px 0; pointer-events: none; transition: opacity .15s, translate .2s; }
 #dock [data-tip]:is(:hover, :focus-visible)::after { opacity: 1; translate: 0 0; }
-#dock .soft { display: none; }
+#dock .soft { display: none; } #stage:not(.touch) #keys, #stage.bare #keys, #stage.flat #keys { display: none; } #stage.few:not(.flat) #phone .pad { display: none; } #stage:not(.few) #keys { color: var(--rose); }
 #stage.tuning #full { display: none; }
 /* No room beside the picture: the dock lies along the bottom, as glass, and leaves with the pointer. */
 #stage.tight #dock { top: auto; bottom: 1.25rem; right: calc(50% + var(--side) / 2); translate: 50% 0; flex-direction: row; background: rgb(38 35 36 / .72); backdrop-filter: blur(28px) saturate(1.7); }
@@ -160,12 +160,14 @@ progress::-webkit-progress-bar { background: linear-gradient(90deg, transparent,
 #stage.touch #holder { inset: var(--over) 0 var(--under); }
 #stage.touch.idle :is(#dock, #phone) { opacity: 1; }
 #stage.touch #dock { background: none; box-shadow: none; padding: 0; gap: 0; } #stage.touch #dock [data-tip]::after { display: none; } #stage.touch #dock hr { display: none; }
-#stage.touch #dock button { width: 2.875rem; height: 2.75rem; font-size: 1.25rem; }
-#stage.tall #dock { top: calc(env(safe-area-inset-top) + .25rem); left: .5rem; right: .5rem; translate: none; flex-direction: row; justify-content: space-between; }
+#stage.touch #dock button { width: 2.75rem; height: 2.5rem; font-size: 1.25rem; }
+#stage.tall #dock { top: calc(env(safe-area-inset-top) + 2px); left: .5rem; right: .5rem; translate: none; flex-direction: row; justify-content: space-between; }
 #stage.touch #phone { background: none; box-shadow: none; width: auto; border-radius: 0; }
-#stage.tall #phone { inset: auto 0 0; translate: none; padding: .75rem .875rem calc(env(safe-area-inset-bottom) + .875rem); display: grid; grid-template-columns: 9.75rem minmax(0, 1fr); gap: .625rem 1rem; align-items: center; }
-#stage.tall #phone .head { grid-column: 1 / -1; margin: 0; grid-template-columns: 1fr 1fr; gap: 1rem; } #stage.touch #phone .head .key { height: 2.75rem; font-size: .9375rem; } #stage.touch #phone :is(.head small, .k-star, .k-hash) { display: none; }
-#stage.touch #phone .ring { width: 9.75rem; margin: 0; } #stage.touch #phone .pad { gap: 7px; } #stage.touch #phone .pad .key { height: 2.75rem; }
+#stage.tall #phone { inset: auto 0 0; translate: none; padding: .5rem .875rem calc(env(safe-area-inset-bottom) + .5rem); display: grid; grid-template-columns: 9.75rem minmax(0, 1fr); gap: .5rem 1rem; align-items: center; }
+#stage.tall #phone .head { grid-column: 1 / -1; margin: 0; grid-template-columns: 1fr 1fr; gap: 1rem; } #stage.touch #phone .head .key { height: 2.75rem; font-size: .9375rem; } #stage.tall #phone .head .key { height: 2.25rem; } #stage.touch #phone :is(.head small, .k-star, .k-hash) { display: none; }
+#stage.touch #phone .ring { width: 9.75rem; margin: 0; } #stage.touch #phone .pad { gap: 7px; } #stage.touch #phone .pad .key { height: 2.75rem; } #stage.tall #phone .pad { gap: 6px; } #stage.tall #phone .pad .key { height: 2.5rem; }
+/* Without digits: the ring in the middle, a soft key on either side, and the rest is the game's. */
+#stage.tall.few #phone { grid-template-columns: minmax(0, 1fr) 9rem minmax(0, 1fr); gap: 0 .875rem; } #stage.tall.few #phone .head { display: contents; } #stage.tall.few #phone .head .key { height: 3rem; align-self: end; margin-bottom: .75rem; grid-row: 1; } #stage.tall.few #phone .head .key:last-child { grid-column: 3; } #stage.tall.few #phone .ring { grid-area: 1 / 2; width: 9rem; }
 #stage.flat #phone { inset: 0; translate: none; padding: 0; pointer-events: none; } #stage.flat #phone > * { position: absolute; pointer-events: auto; }
 #stage.flat #phone .ring { left: calc(env(safe-area-inset-left) + .75rem); bottom: calc(env(safe-area-inset-bottom) + 1rem); }
 #stage.flat #phone .pad { right: calc(env(safe-area-inset-right) + .75rem); bottom: calc(env(safe-area-inset-bottom) + 1rem); width: 10.75rem; } #stage.flat #phone .pad small { font-size: .625rem; }
@@ -173,7 +175,8 @@ progress::-webkit-progress-bar { background: linear-gradient(90deg, transparent,
 #stage.flat #phone .head .key { position: absolute; bottom: 0; width: 6.5rem; pointer-events: auto; } #stage.flat #phone .head .key:first-child { left: calc(env(safe-area-inset-left) + 2.35rem); } #stage.flat #phone .head .key:last-child { right: calc(env(safe-area-inset-right) + 2.6rem); }
 #stage.flat #dock { top: calc(env(safe-area-inset-top) + .5rem); right: auto; left: calc(env(safe-area-inset-left) + .5rem); translate: none; flex-flow: row wrap; width: 9.9rem; justify-content: center; } #stage.flat #dock button { width: 3.1rem; }
 #stage.flat.bare #dock { flex-direction: column; width: auto; }
-#stage.touch #panel { inset: calc(env(safe-area-inset-top) + .5rem) .5rem calc(env(safe-area-inset-bottom) + .5rem) auto; width: min(26rem, 100% - 1rem); z-index: 3; }
+/* Settings leave the bar free: the button that opened them closes them. */
+#stage.touch #panel { z-index: 3; } #stage.tall #panel { inset: calc(env(safe-area-inset-top) + 3.25rem) .5rem calc(env(safe-area-inset-bottom) + .5rem); width: auto; border-radius: 24px; } #stage.flat #panel { inset: .5rem calc(env(safe-area-inset-right) + .5rem) .5rem auto; width: min(26rem, 100% - env(safe-area-inset-left) - env(safe-area-inset-right) - 12.5rem); border-radius: 24px; }
 #stage.touch .said { top: calc(env(safe-area-inset-top) + 3.5rem); } #stage.touch.tuning .said { top: auto; bottom: calc(env(safe-area-inset-bottom) + 1.5rem); z-index: 4; }
 @media (hover: none) { .title:hover:not([aria-current=true]) { background: none; } .title:active { background: #1b191a !important; } .game:hover .art { translate: none; } }
 

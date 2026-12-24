@@ -28,8 +28,10 @@ export const emulators = {
     keys: { fire: 'Enter', left: 'q', right: 'e', up: 'ArrowUp', down: 'ArrowDown', west: 'ArrowLeft', east: 'ArrowRight', five: '5' },
     async open(p, jar, o) {
       await p.setInputFiles('#upload', jar);
-      await p.waitForSelector('a.app.local:not(.pending)');
-      const h = await p.getAttribute('a.app.local', 'href'), t0 = Date.now();
+      // Its list may hold games from an earlier run.
+      const mine = `a.app.local[href*="${encodeURIComponent(jar.split('/').pop())}"]:not(.pending)`;
+      await p.waitForSelector(mine);
+      const h = await p.getAttribute(mine, 'href'), t0 = Date.now();
       await p.goto(`http://localhost:8131/${h}&screen=${o.size}&scale=1${o.log ? '&debug=1' : ''}`);
       return t0;
     },
@@ -62,8 +64,11 @@ export const emulators = {
   },
   plus: {
     name: 'FreeJ2ME-Plus (web player)', page: 'https://tasemulators.github.io/freej2me-plus/_html/webplayer.html', view: 'canvas',
-    up: /Create Canvas|Loading MIDlet/, // its log says so; what is on its canvas a page cannot read
-    keys: { fire: 'Enter', left: 'q', right: 'w', up: 'ArrowUp', down: 'ArrowDown', west: 'ArrowLeft', east: 'ArrowRight', five: '5' },
+    whole: true, // its page enlarges the canvas twice, so part of a game can lie out of sight: the canvas itself is kept
+    focus: (p) => p.mouse.click(260, 500), // it hears no key before a click
+    up: /Create Canvas|Loading MIDlet/, // the first line of its log that says so
+    part: [0, 0, 240, 320], // where a 240 x 320 game lies in its canvas
+    keys: { fire: 'Enter', left: 'q', right: 'w', up: 'ArrowUp', down: 'ArrowDown', west: 'ArrowLeft', east: 'ArrowRight', five: 'Numpad5' },
     async open(p, jar, o) {
       await wait(p, 800);
       await p.setInputFiles('#jarFileInput', jar);

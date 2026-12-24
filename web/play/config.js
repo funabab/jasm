@@ -4,7 +4,7 @@ import { KEYBOARD, PAD } from '../js/keys.js';
 
 export const DEFAULTS = {
   look: 'detail', strength: 1, tier: 'auto', fit: 'fill',
-  volume: 0.8, rumble: true, tick: true, dead: 0.35, diagonals: 'arrows', keypad: true, stats: false, background: false, swift: false,
+  volume: 0.8, rumble: true, tick: 12, dead: 0.35, diagonals: 'arrows', keypad: 'all', stats: false, background: false, swift: false,
   keyboard: KEYBOARD, pad: PAD,
   screen: 'auto', maker: 0, frameMs: 0, speed: 1, midlet: 0,
 };
@@ -12,9 +12,11 @@ export const DEFAULTS = {
 const OWN = new Set(['screen', 'maker', 'frameMs', 'speed', 'midlet']);
 let shared = {}, own = {}, id = null;
 export const cfg = { ...DEFAULTS };
+/** What older versions stored: on or off, where there is a choice now. */
+const OLD = { tick: { true: 12, false: 0 }, keypad: { true: 'all', false: 'none' } };
 export const alone = () => !!own.alone;
 
-const blend = () => { for (const k in DEFAULTS) cfg[k] = own[k] ?? shared[k] ?? DEFAULTS[k]; };
+const blend = () => { for (const k in DEFAULTS) { const v = own[k] ?? shared[k] ?? DEFAULTS[k]; cfg[k] = OLD[k]?.[v] ?? v; } };
 export async function start() { shared = await store.get('kv', 'settings') ?? {}; blend(); }
 export async function choose(game) { id = game; own = (id && await store.get('kv', 'settings/' + id)) || {}; blend(); }
 export function set(key, value) {

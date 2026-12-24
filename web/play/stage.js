@@ -25,6 +25,7 @@ export function setup(p, leave) {
   $('full').onclick = full;
   $('keep').onclick = keepState;
   $('hush').onclick = () => { if (!player || player.over) return; if (!$('panel').hidden) panel(false); else player.pause(!player.paused); };
+  $('keys').onclick = () => change('keypad', cfg.keypad === 'all' ? 'few' : 'all');
   $('loud').onclick = () => { conf.set('volume', cfg.volume ? 0 : 0.8); apply('volume'); if (!$('panel').hidden) fill(); };
   for (const [id, key] of [['softl', 'softl'], ['softr', 'softr']]) hold($(id), key);
   const LETTERS = { 2: 'abc', 3: 'def', 4: 'ghi', 5: 'jkl', 6: 'mno', 7: 'pqrs', 8: 'tuv', 9: 'wxyz' };
@@ -46,7 +47,10 @@ export function setup(p, leave) {
 }
 const touch = matchMedia('(pointer: coarse)');
 const named = (el, name) => { el.dataset.key = name; el.tabIndex = -1; return el; };
-const tick = () => { if (cfg.tick && touch.matches) navigator.vibrate?.(8); };
+// A key answers under the finger, `cfg.tick` milliseconds long. A phone does one vibration at a time,
+// so while the game's own runs there is no tick, which would cut it short.
+let buzzing = 0;
+const tick = () => { if (cfg.tick && touch.matches && performance.now() > buzzing) navigator.vibrate?.(cfg.tick); };
 /** The ring: a thumb can roll from one direction to the next, and between two for a diagonal. */
 function steer(ring) {
   const on = new Map(), ALL = ['right', 'down', 'left', 'up'];
@@ -147,7 +151,7 @@ async function run(state) {
   p.addEventListener('opened', () => layout());
   p.addEventListener('pause', (e) => { reicon($('hush'), e.detail.on ? 'play' : 'pause'); $('hush').dataset.tip = e.detail.on ? 'Resume' : 'Pause'; $('stage').classList.toggle('held', e.detail.on); wake(!e.detail.on); stir(); });
   p.addEventListener('press', ({ detail: { name, down } }) => { for (const b of document.querySelectorAll(`#stage [data-key="${name}"]`)) b.classList.toggle('on', down); });
-  p.addEventListener('buzz', (e) => { if (cfg.rumble) { pads.rumble(e.detail.ms); if (touch.matches) navigator.vibrate?.(e.detail.ms); } });
+  p.addEventListener('buzz', (e) => { if (cfg.rumble) { pads.rumble(e.detail.ms); if (touch.matches && navigator.vibrate?.(e.detail.ms)) buzzing = performance.now() + e.detail.ms; } });
   p.addEventListener('ready', (e) => { if (e.detail.graphics !== 'webgpu' && cfg.look === 'detail') say('No WebGPU in this browser, so the detail upscaler is off.', 5000); });
   p.addEventListener('state', (e) => {
     const s = e.detail;
@@ -196,12 +200,12 @@ const live = () => player;
 /** Sizes the picture: as large as fits, or the largest whole number of screen pixels per game pixel. */
 export function layout(of) {
   const player = of?.width ? of : live(); if (!player) return;
-  const st = $('stage'), hand = touch.matches, tall = innerHeight > innerWidth, keys = cfg.keypad && !padded;
-  st.classList.toggle('touch', hand); st.classList.toggle('tall', hand && tall); st.classList.toggle('flat', hand && !tall); st.classList.toggle('bare', !keys);
+  const st = $('stage'), hand = touch.matches, tall = innerHeight > innerWidth, keys = cfg.keypad !== 'none' && !padded;
+  st.classList.toggle('touch', hand); st.classList.toggle('tall', hand && tall); st.classList.toggle('flat', hand && !tall); st.classList.toggle('bare', !keys); st.classList.toggle('few', cfg.keypad === 'few');
   const side = hand || $('panel').hidden || innerWidth < 992 ? 0 : 432;
   // On a phone the keys and the dock have their own room, and the picture gets the rest.
   const css = getComputedStyle(st), edge = (n) => parseFloat(css.getPropertyValue('padding-' + n)) || 0;
-  const over = hand && tall ? 52 + edge('top') : 0, under = hand && tall ? (keys ? $('phone').offsetHeight : edge('bottom')) : 0, beside = hand && !tall ? (keys ? Math.max(176, innerWidth * 0.21) + Math.max(edge('left'), edge('right')) : 60 + Math.max(edge('left'), edge('right'))) : 0;
+  const over = hand && tall ? 44 + edge('top') : 0, under = hand && tall ? (keys ? $('phone').offsetHeight : edge('bottom')) : 0, beside = hand && !tall ? (keys ? Math.max(176, innerWidth * 0.21) + Math.max(edge('left'), edge('right')) : 60 + Math.max(edge('left'), edge('right'))) : 0;
   st.style.setProperty('--over', over + 'px'); st.style.setProperty('--under', under + 'px');
   const W = innerWidth - side - beside * 2, H = innerHeight - over - under;
   let k = Math.min(W / player.width, H / player.height);
@@ -234,6 +238,7 @@ function apply(k) {
   if (k === 'frameMs' || k === 'speed' || k === 'background' || k === 'swift') player.tune({ [k]: cfg[k] });
   if (k === 'volume') { volume(cfg.volume); loud(); }
   if (k === 'fit' || k === 'keypad') layout();
+  if (k === 'tick') tick();
   if (k === 'screen' || k === 'maker' || k === 'midlet') { run().then(() => player.pause(!$('panel').hidden)); }
   if (k === 'dead' || k === 'diagonals') tunePads();
 }
@@ -254,7 +259,7 @@ const TABS = {
     cfg.look === 'detail' && set('Network', pick('tier', { auto: 'Automatic', high: 'Large', fast: 'Small' }), h('p', null, player?.info.using === 'off' ? 'Off for now: this device cannot keep up with it. The picture is scaled without it.' : player?.info.using ? `Using the ${player.info.using === 'high' ? 'large' : 'small'} one${player.info.cost ? `, ${player.info.cost.toFixed(1)} ms a frame on this device` : ''}.` : 'Automatic takes the large one if this device can keep up.')),
     cfg.look !== 'pixels' && h('fieldset', null, h('div.name', null, 'Compare with the original pixels'), h('input', { type: 'range', min: 0, max: 1, step: 0.005, value: player?.split ?? 0, 'aria-label': 'Compare', oninput: (e) => { if (player) { player.split = +e.target.value; player.look({ split: player.split }); } } })),
     set('Size', pick('fit', { fill: 'Fill', whole: 'Whole pixels', half: 'Small' })),
-    toggle('keypad', 'Show the phone keys'), toggle('stats', 'Show frame rate'),
+    set('Phone keys', pick('keypad', { all: 'All', few: 'Without digits', none: 'None' })), toggle('stats', 'Show frame rate'),
   ],
   Game: () => [
     suite.length > 1 && set('Start', pick('midlet', suite.map(([n, what], i) => [i ? n : 0, what.split(',')[0].trim() || `Program ${n}`]), true), h('p', null, 'This file holds more than one program.')),
@@ -277,11 +282,11 @@ const TABS = {
       return h('td', null, h('button', { className: wait ? 'key wait' : 'key', 'data-f': map + name, onclick: () => { waiting = { map, name }; fill(); } }, wait ? `Press a ${one}` : has.map((c) => (map === 'pad' ? inputName(c, p?.id) : codeName(c))).join(', ') || 'None'));
     };
     return [
+      touch.matches && navigator.vibrate && set('Vibrate when a key is pressed', pick('tick', [[0, 'Off'], [12, 'Light'], [25, 'Strong']])),
       h('fieldset', null, h('p', null, p ? `Connected: ${p.id.replace(/\s*\(.*/, '')}` : 'No controller found. Connect one and press a button on it.')),
       set('Stick diagonals', pick('diagonals', { arrows: 'Two arrows', numbers: '1 3 7 9', off: 'None' }), h('p', null, 'Many games jump or strafe on the number keys. Pick 1 3 7 9 for those.')),
       slide('dead', 'Stick travel before it counts', 0.1, 0.8, 0.05, (v) => Math.round(v * 100) + '%'),
       toggle('rumble', touch.matches ? 'Vibrate when the game does' : 'Rumble when the phone would vibrate'),
-      touch.matches && navigator.vibrate && toggle('tick', 'Tick when a key is pressed'),
       h('table.map', null, h('thead', null, h('tr', null, h('th', null, 'Phone key'), h('th', null, 'Keyboard'), h('th', null, 'Controller'))),
         h('tbody', null, KEYS.map(([n, , l]) => h('tr', null, h('th', null, l), cell('keyboard', n, 'key'), cell('pad', n, 'button'))))),
       h('p', null, 'Click a cell and press what should work it. Delete clears it.'),
