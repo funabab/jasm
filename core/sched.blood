@@ -276,6 +276,7 @@ pub fn Vm.drive(mut vm: Vm, mut left: u32) -> Stop {
             let e = vm.pending
             vm.pending = 0
             vm.park = false
+            vm.rerun = false
             if !vm.unwind(e) {
                 return if vm.u(jasm.mem.R_PC) == vm.stub_exit { Stop.Exit } else { Stop.Ended }
             }
@@ -292,6 +293,13 @@ pub fn Vm.drive(mut vm: Vm, mut left: u32) -> Stop {
                 vm.native_at(a, vm.u(jasm.mem.R_FP))
                 if vm.pending == 0 && vm.park {
                     vm.park = false
+                    if vm.rerun {
+                        // The native runs again and must find its arguments as they were.
+                        vm.rerun = false
+                        let fp = vm.u(jasm.mem.R_FP)
+                        vm.set_u(fp, vm.kept.0)
+                        vm.set_u(fp + 4, vm.kept.1)
+                    }
                     if vm.nested == 0 { return Stop.Parked }
                 }
             }

@@ -27,6 +27,14 @@ priv fn pull(mut vm: jasm.Vm, s: u32) -> i32 {
         vm.set_u(o + HDR + 4, i + 1)
         return jasm.mem.ru8(vm.mem, vm.u(o + HDR) + ARR + i)
     }
+    if linked(vm, o) {
+        // A connection: the byte may not have come yet.
+        let h = vm.i(o + jasm.at.LINKIN_HANDLE)
+        if !link_need(mut vm, o, 1) { return -1 }
+        let c = vm.peek(h, 0)
+        let _ = vm.take(h, 0, 1)
+        return c
+    }
     let sel = vm.sel_named("read", "()I")
     let at = vm.call_virtual(o, sel, [o])
     if vm.pending != 0 { -1 } else { vm.i(at) }
@@ -48,6 +56,10 @@ priv fn pull_into(mut vm: jasm.Vm, s: u32, arr: u32, from: u32, n: u32) -> i32 {
         copy(mut vm, vm.u(o + HDR) + ARR + i, arr + ARR + from, k)
         vm.set_u(o + HDR + 4, i + k)
         return k.to_i32()
+    }
+    if linked(vm, o) {
+        if !link_need(mut vm, o, 1) { return -1 }
+        return vm.take(vm.i(o + jasm.at.LINKIN_HANDLE), arr + ARR + from, n)
     }
     let sel = vm.sel_named("read", "([BII)I")
     let at = vm.call_virtual(o, sel, [o, arr, from, n])
@@ -99,6 +111,10 @@ priv fn skip(mut vm: jasm.Vm, s: u32, want: i64) -> i64 {
         let k = std.num.min(left, want)
         vm.set_u(o + HDR + 4, vm.u(o + HDR + 4) + k.to_u32())
         return k
+    }
+    if linked(vm, o) {
+        if !link_need(mut vm, o, 1) { return 0 }
+        return std.num.max(vm.take(vm.i(o + jasm.at.LINKIN_HANDLE), 0, std.num.min(want, 0x7FFFFFFF).to_u32()), 0).to_i64()
     }
     let k: i64 = 0
     while k < want && pull(mut vm, o) >= 0 { k += 1 }
@@ -162,7 +178,7 @@ priv fn fully(mut vm: jasm.Vm, a: u32, from: i32, n: i32) {
     let s = vm.u(vm.u(a) + HDR)
     let arr = vm.u(a + 4)
     if arr == 0 { return vm.npe() }
-    if !span(mut vm, vm.len(arr), from, n, IOOB) { return }
+    if !span(mut vm, vm.len(arr), from, n, IOOB) || !at_hand(mut vm, s, n.to_u64()) { return }
     let k: i32 = 0
     while k < n {
         let got = pull_into(mut vm, s, arr, (from + k).to_u32(), (n - k).to_u32())
@@ -200,6 +216,7 @@ pub fn din_reset(mut vm: jasm.Vm, a: u32) { forward(mut vm, a, "reset", "()V") }
 @overflow(wrap)
 priv fn big(mut vm: jasm.Vm, a: u32, n: u32) -> i64 {
     let s = vm.u(vm.u(a) + HDR)
+    if !at_hand(mut vm, s, n.to_u64()) { return 0 }
     let v: i64 = 0
     for _ in 0..n {
         let c = pull(mut vm, s)
@@ -227,8 +244,15 @@ pub fn din_int(mut vm: jasm.Vm, a: u32) { vm.set_i(a, big(mut vm, a, 4).to_i32()
 pub fn din_long(mut vm: jasm.Vm, a: u32) { vm.set_l(a, big(mut vm, a, 8)) }
 @overflow(wrap)
 pub fn din_utf(mut vm: jasm.Vm, a: u32) {
-    let n = big(mut vm, a, 2)
     let s = vm.u(vm.u(a) + HDR)
+    // From a connection the whole string has to be there before its length is taken.
+    if !at_hand(mut vm, s, 2) { return }
+    let o = source(vm, s)
+    if o != 0 && linked(vm, o) {
+        let h = vm.i(o + jasm.at.LINKIN_HANDLE)
+        if vm.peek(h, 1) >= 0 && !link_need(mut vm, o, ((vm.peek(h, 0) << 8) | vm.peek(h, 1)).to_u64() + 2) { return }
+    }
+    let n = big(mut vm, a, 2)
     let d: Vec<u8> = []
     for _ in 0..n {
         if vm.pending != 0 { return }
@@ -523,6 +547,7 @@ pub fn isr_new_enc(mut vm: jasm.Vm, a: u32) {
 priv fn read_char(mut vm: jasm.Vm, o: u32) -> i32 {
     let s = vm.u(o + HDR)
     let kind = vm.u(o + HDR + 4)
+    if !char_at_hand(mut vm, s, kind, true) { return -1 }
     let c = pull(mut vm, s)
     if c < 0 || kind == 0 { return c }
     if kind == 2 { return (c << 8) | (pull(mut vm, s) & 255) }
@@ -543,6 +568,8 @@ pub fn isr_read_part(mut vm: jasm.Vm, a: u32) {
     let base = arr + ARR + vm.u(a + 8) * 2
     let k: i32 = 0
     while k < n {
+        // From a connection: the first character is waited for, the rest only taken if there.
+        if k > 0 && !char_at_hand(mut vm, vm.u(o + HDR), vm.u(o + HDR + 4), false) { break }
         let c = read_char(mut vm, o)
         if vm.pending != 0 { return }
         if c < 0 { break }

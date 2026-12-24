@@ -154,6 +154,11 @@ pub fn net_connect(mut vm: jasm.Vm, a: u32) {
     if name.starts_with("resource:") { return vm.set_u(a, res_new(mut vm, name)) }
     if web(name) { return vm.set_u(a, http_new(mut vm, name)) }
     if filed(name) { return vm.set_u(a, fc_new(mut vm, name)) }
+    if jasm.BUILT & jasm.CAN_SOCKET != 0 && (name.starts_with("socket://") || name.starts_with("ssl://")) {
+        let o = link_new(mut vm, name)
+        if o != 0 { vm.set_u(a, o) }
+        return
+    }
     if !name.starts_with("sms://") { return vm.throw_new("javax/microedition/io/ConnectionNotFoundException", name) }
     let address: str = name[6..].clone()
     // A number, with a plus in front if it likes, and a port up to 65535.

@@ -283,7 +283,10 @@ interface javax/microedition/io/SocketConnection javax/microedition/io/StreamCon
   abstract getAddress()Ljava/lang/String;
   abstract getPort()I
 interface javax/microedition/io/ServerSocketConnection javax/microedition/io/StreamConnectionNotifier
+  abstract getLocalAddress()Ljava/lang/String;
+  abstract getLocalPort()I
 interface javax/microedition/io/SecureConnection javax/microedition/io/SocketConnection
+  abstract getSecurityInfo()Ljavax/microedition/io/SecurityInfo;
 interface javax/microedition/io/DatagramConnection javax/microedition/io/Connection
   abstract getMaximumLength()I
   abstract getNominalLength()I

@@ -6,9 +6,12 @@ namespace jasm.cli
 priv struct Due { id: u32, status: i32, data: Vec<u8> }
 /// A file or folder by its whole name, without a slash at the end: `c:/saves/one.dat`.
 priv struct Node { name: str, folder: bool, data: Vec<u8> }
-pub struct Mock { due: Vec<Due>, nodes: Vec<Node> }
+/// One end of a connection, or a listener (`port` above zero). What the other end wrote waits
+/// in `pending`; `read` is the READ or ACCEPT that waits for something to come.
+priv struct Sock { handle: i32, peer: i32, port: i32, pending: Vec<u8>, callers: Vec<i32>, read: u32, shut: bool, over: bool }
+pub struct Mock { due: Vec<Due>, nodes: Vec<Node>, socks: Vec<Sock> }
 
-pub fn Mock.new() -> Mock { Mock { due: [], nodes: [Node { name: "c:", folder: true, data: [] }, Node { name: "e:", folder: true, data: [] }] } }
+pub fn Mock.new() -> Mock { Mock { due: [], nodes: [Node { name: "c:", folder: true, data: [] }, Node { name: "e:", folder: true, data: [] }], socks: [] } }
 
 @overflow(wrap)
 priv fn word(d: [u8], at: u64) -> u32 { std.bytes.load_u32_le(d, at) }
@@ -27,6 +30,10 @@ pub fn Mock.serve(mut m: Mock, mut vm: jasm.Vm) {
         vm.asked()
         let n = word(q, 16).to_u64()
         let name = std.text.from_utf8_lossy(q[20..20 + n])
+        if word(q, 4) >= jasm.ASK_OPEN && word(q, 4) <= jasm.ASK_ACCEPT {
+            m.wire(word(q, 0), word(q, 4), word(q, 8).to_i32(), name, q[20 + n..])
+            continue
+        }
         let (status, data) = m.reply(word(q, 4), word(q, 8).to_i32(), word(q, 12).to_i32(), name, q[20 + n..])
         if word(q, 0) != 0 { m.due.push(Due { id: word(q, 0), status, data: move data }) }
     }
@@ -128,5 +135,89 @@ priv fn Mock.file(mut m: Mock, what: u32, a: i32, b: i32, full: str, data: [u8])
             (0, eight(if a == 0 { 0x100000 } else if a == 1 { 0x1000000 } else { sum }))
         }
         _ => (0, none)
+    }
+}
+
+priv fn Mock.sock(m: Mock, handle: i32) -> u64 {
+    for i in 0..m.socks.len() { if m.socks[i].handle == handle { return i } }
+    0
+}
+priv fn Mock.plug(mut m: Mock, peer: i32, port: i32) -> i32 {
+    let handle = m.socks.len().to_i32() + 1
+    m.socks.push(Sock { handle, peer: if peer == 0 { handle } else { peer }, port, pending: [], callers: [], read: 0, shut: false, over: false })
+    handle
+}
+/// Answers the READ or ACCEPT that waits on sock `i`, if what it waits for has come. Bytes go
+/// out three at a time, so that a game has to wait for the rest.
+@overflow(wrap)
+priv fn Mock.feed(mut m: Mock, i: u64) {
+    let id = m.socks[i].read
+    if id == 0 { return }
+    if m.socks[i].port > 0 {
+        if m.socks[i].callers.len() == 0 { return }
+        let h = (try m.socks[i].callers.remove(0)).ok() ?? 0
+        m.socks[i].read = 0
+        m.due.push(Due { id, status: h, data: bytes("127.0.0.1\n50001\n127.0.0.1\n${m.socks[i].port}\n") })
+        return
+    }
+    let n = std.num.min(m.socks[i].pending.len(), 3)
+    if n == 0 && !m.socks[i].over && !m.socks[i].shut { return }
+    let part: Vec<u8> = []
+    for k in 0..n { part.push(m.socks[i].pending[k]) }
+    let rest: Vec<u8> = []
+    for k in n..m.socks[i].pending.len() { rest.push(m.socks[i].pending[k]) }
+    m.socks[i].pending = move rest
+    m.socks[i].read = 0
+    m.due.push(Due { id, status: n.to_i32(), data: move part })
+}
+/// Connections, all inside this host: `echo` sends back what it gets, and `localhost` reaches
+/// a listener the same game has opened.
+@overflow(wrap)
+priv fn Mock.wire(mut m: Mock, id: u32, what: u32, a: i32, name: str, data: [u8]) {
+    let i = m.sock(a)
+    match what {
+        jasm.ASK_OPEN => {
+            let from = ((try std.text.find(name, "//")).ok() ?? 0) + 2
+            let colon = (try std.text.rfind(name, ":")).ok() ?? from
+            let host: str = name[from..colon].clone()
+            let port = (try std.text.parse_i64(name[colon + 1..])).ok() ?? 0
+            if host.len() == 0 {
+                let h = m.plug(0, port.to_i32())
+                m.due.push(Due { id, status: h, data: bytes("\n0\n127.0.0.1\n${port}\n") })
+            } else if host == "echo" {
+                let h = m.plug(0, 0)
+                m.due.push(Due { id, status: h, data: bytes("echo\n${port}\n127.0.0.1\n50000\n") })
+            } else if host == "localhost" {
+                let at: Option<u64> = .None
+                for k in 0..m.socks.len() { if m.socks[k].port == port.to_i32() && !m.socks[k].shut { at = .Some(k) } }
+                let .Some(l) = at else {
+                    m.due.push(Due { id, status: jasm.FAILED, data: bytes("connection refused") })
+                    return
+                }
+                let far = m.plug(m.socks.len().to_i32() + 2, 0)
+                let near = m.plug(far, 0)
+                m.socks[l].callers.push(far)
+                m.feed(l)
+                m.due.push(Due { id, status: near, data: bytes("127.0.0.1\n${port}\n127.0.0.1\n50001\n") })
+            } else {
+                m.due.push(Due { id, status: jasm.FAILED, data: bytes("unknown host") })
+            }
+        }
+        jasm.ASK_READ | jasm.ASK_ACCEPT => {
+            m.socks[i].read = id
+            m.feed(i)
+        }
+        jasm.ASK_WRITE => {
+            let to = m.sock(m.socks[i].peer)
+            for c in data { m.socks[to].pending.push(c) }
+            m.feed(to)
+        }
+        _ => {
+            m.socks[i].shut = true
+            m.feed(i)
+            let to = m.sock(m.socks[i].peer)
+            m.socks[to].over = true
+            m.feed(to)
+        }
     }
 }

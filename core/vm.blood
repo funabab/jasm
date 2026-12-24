@@ -65,6 +65,9 @@ pub struct Vm {
     pending: u32
     /// Set when a native wants its thread to stop running now.
     park: bool
+    /// Set with `park` when that native is to run again, and the argument words to give it back.
+    rerun: bool
+    kept: (u32, u32)
     nested: u32
     budget: u32
     log: Vec<str>
@@ -113,6 +116,8 @@ pub struct Known {
     /// `ByteArrayInputStream`, which natives read without calling into Java.
     plain: u32
     canvas: u32
+    /// The stream of a connection the host feeds, once a game has opened one.
+    link: u32
 }
 
 @overflow(wrap)
@@ -142,6 +147,8 @@ pub fn Vm.new(move jar: jasm.zip.Jar) -> Vm {
         stacks: []
         pending: 0
         park: false
+        rerun: false
+        kept: (0, 0)
         nested: 0
         budget: 0
         log: []
@@ -195,6 +202,7 @@ pub fn Vm.new(move jar: jasm.zip.Jar) -> Vm {
     vm.known.floats = vm.must("[F")
     vm.known.plain = vm.must("java/io/ByteArrayInputStream")
     vm.known.canvas = vm.must("javax/microedition/lcdui/Canvas")
+    vm.known.link = NONE
     vm.read_manifest()
     vm
 }

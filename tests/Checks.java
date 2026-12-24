@@ -6,6 +6,7 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.util.Date;
 import java.util.TimeZone;
@@ -14,6 +15,9 @@ import java.util.TimerTask;
 import javax.microedition.io.Connector;
 import javax.microedition.io.HttpConnection;
 import javax.microedition.io.HttpsConnection;
+import javax.microedition.io.ServerSocketConnection;
+import javax.microedition.io.SocketConnection;
+import javax.microedition.io.StreamConnection;
 import javax.microedition.io.file.FileConnection;
 import javax.microedition.io.file.FileSystemRegistry;
 import javax.microedition.io.InputConnection;
@@ -64,8 +68,14 @@ public class Checks extends MIDlet implements Runnable {
         try { vendors(); } catch (Throwable t) { fail("vendors", t); }
         try { properties(); } catch (Throwable t) { fail("properties", t); }
         try { timers(); } catch (Throwable t) { fail("timers", t); }
-        try { web(); } catch (Throwable t) { fail("web", t); }
-        try { files(); } catch (Throwable t) { fail("files", t); }
+        // tools/selftest.py runs twice: with a host that can do everything, and with one that can do nothing.
+        if ("yes".equals(System.getProperty("checks.host"))) {
+            try { web(); } catch (Throwable t) { fail("web", t); }
+            try { files(); } catch (Throwable t) { fail("files", t); }
+            try { sockets(); } catch (Throwable t) { fail("sockets", t); }
+        } else {
+            try { alone(); } catch (Throwable t) { fail("alone", t); }
+        }
         try { aside(); } catch (Throwable t) { fail("aside", t); }
         System.out.println("done");
         notifyDestroyed();
@@ -102,8 +112,9 @@ public class Checks extends MIDlet implements Runnable {
         InputStream in = Connector.openInputStream("resource://side.bin");
         check("connect.stream", in.read() == 0 && in.read() == 1);
         boolean refused = false;
-        try { Connector.open("socket://127.0.0.1:1"); } catch (Exception x) { refused = x.getClass().getName().endsWith("ConnectionNotFoundException"); }
-        check("connect.socket", refused);
+        // A kind of connection nobody provides.
+        try { Connector.open("comm:0"); } catch (Exception x) { refused = x.getClass().getName().endsWith("ConnectionNotFoundException"); }
+        check("connect.unknown", refused);
     }
 
     void messages() throws Exception {
@@ -181,6 +192,18 @@ public class Checks extends MIDlet implements Runnable {
         check("timer.date", seen >= 4 && seen <= 10);
         Thread.sleep(200);
         check("timer.cancel", ticks == seen);
+    }
+
+    // Without a host that helps, each kind of connection fails as on a phone that lacks it.
+    static String refusal(String name) {
+        try { Connector.open(name); } catch (Exception e) { return e.getClass().getName(); }
+        return "opened";
+    }
+    void alone() throws Exception {
+        check("alone.http", "java.io.IOException".equals(refusal("http://echo/")));
+        check("alone.socket", "java.io.IOException".equals(refusal("socket://echo:7")));
+        check("alone.file", refusal("file:///c:/a.txt").endsWith("ConnectionNotFoundException"));
+        check("alone.roots", !FileSystemRegistry.listRoots().hasMoreElements() && System.getProperty("microedition.io.file.FileConnection.version") == null);
     }
 
     // tools/selftest.py runs with a host that answers from memory (cli/host.blood): its server
@@ -276,6 +299,66 @@ public class Checks extends MIDlet implements Runnable {
         direct.write("hi".getBytes());
         direct.close();
         check("file.direct", "hi".equals(text(Connector.openInputStream("file:///e:/note.txt"))));
+    }
+
+    // The host's server `echo` sends back what it gets, three bytes at a time, so every read
+    // here has to wait for the rest; `localhost` reaches a listener opened in the same game.
+    void sockets() throws Exception {
+        SocketConnection c = (SocketConnection) Connector.open("socket://echo:7");
+        check("socket.info", "echo".equals(c.getAddress()) && c.getPort() == 7 && c.getLocalPort() == 50000 && "127.0.0.1".equals(c.getLocalAddress()));
+        c.setSocketOption(SocketConnection.KEEPALIVE, 5);
+        check("socket.option", c.getSocketOption(SocketConnection.KEEPALIVE) == 1 && c.getSocketOption(SocketConnection.RCVBUF) > 0);
+        DataOutputStream out = c.openDataOutputStream();
+        DataInputStream in = c.openDataInputStream();
+        check("socket.idle", in.available() == 0);
+        out.writeInt(0x0A0B0C0D);
+        out.writeUTF("h\u00e9llo w\u00f6rld");
+        out.writeLong(-2L);
+        out.write(new byte[] { 1, 2, 3, 4, 5, 6, 7 });
+        check("socket.int", in.readInt() == 0x0A0B0C0D);
+        check("socket.utf", "h\u00e9llo w\u00f6rld".equals(in.readUTF()));
+        check("socket.long", in.readLong() == -2L);
+        byte[] seven = new byte[7];
+        in.readFully(seven);
+        check("socket.fully", seven[0] == 1 && seven[6] == 7);
+        out.write("line \u00e9ne\n".getBytes("UTF-8"));
+        InputStreamReader r = new InputStreamReader(c.openInputStream(), "UTF-8");
+        StringBuffer line = new StringBuffer();
+        for (int ch = r.read(); ch != '\n' && ch >= 0; ch = r.read()) line.append((char) ch);
+        check("socket.reader", "line \u00e9ne".equals(line.toString()));
+        out.write(new byte[] { 9, 8, 7, 6 });
+        InputStream raw = c.openInputStream();
+        byte[] some = new byte[16];
+        int n = raw.read(some);
+        check("socket.partial", n >= 1 && n <= 4 && some[0] == 9);
+        while (n < 4) n += raw.read(some, n, 16 - n);
+        check("socket.rest", some[3] == 6);
+        c.close();
+        check("socket.closed", raw.read() == -1);
+
+        final ServerSocketConnection server = (ServerSocketConnection) Connector.open("socket://:9000");
+        check("server.port", server.getLocalPort() == 9000);
+        new Thread() {
+            public void run() {
+                try {
+                    StreamConnection s = server.acceptAndOpen();
+                    int v = s.openDataInputStream().readInt();
+                    s.openDataOutputStream().writeInt(v + 1);
+                    s.close();
+                } catch (Throwable t) { fail("server", t); }
+            }
+        }.start();
+        SocketConnection k = (SocketConnection) Connector.open("socket://localhost:9000");
+        k.openDataOutputStream().writeInt(41);
+        DataInputStream ki = k.openDataInputStream();
+        check("server.answer", ki.readInt() == 42);
+        check("server.end", ki.read() == -1);
+        boolean refused = false;
+        try { Connector.open("socket://gone:1"); } catch (Exception e) { refused = e instanceof IOException; }
+        check("socket.refused", refused);
+        boolean bad = false;
+        try { Connector.open("socket://echo"); } catch (IllegalArgumentException e) { bad = true; }
+        check("socket.port", bad);
     }
 
     // tools/selftest.py puts the game aside at 1.5 s and brings it back at 2.5 s.

@@ -2563,7 +2563,10 @@ M 1025 getLocalPort ()I -
 M 1025 getAddress ()Ljava/lang/String; -
 M 1025 getPort ()I -
 C 1537 javax/microedition/io/ServerSocketConnection java/lang/Object javax/microedition/io/StreamConnectionNotifier
+M 1025 getLocalAddress ()Ljava/lang/String; -
+M 1025 getLocalPort ()I -
 C 1537 javax/microedition/io/SecureConnection java/lang/Object javax/microedition/io/SocketConnection
+M 1025 getSecurityInfo ()Ljavax/microedition/io/SecurityInfo; -
 C 1537 javax/microedition/io/DatagramConnection java/lang/Object javax/microedition/io/Connection
 M 1025 getMaximumLength ()I -
 M 1025 getNominalLength ()I -
@@ -2880,47 +2883,47 @@ M 265 setLightOn ()V 295
 M 265 setLightOff ()V 295
 C 1 com/siemens/mp/game/Vibrator java/lang/Object -
 M 257 <init> ()V 295
-M 265 startVibrator ()V 1070
+M 265 startVibrator ()V 1089
 M 265 stopVibrator ()V 978
-M 265 triggerVibrator (I)V 1071
+M 265 triggerVibrator (I)V 1090
 C 1 com/siemens/mp/game/Sound java/lang/Object -
 M 257 <init> ()V 295
-M 265 playTone (II)V 1072
+M 265 playTone (II)V 1091
 C 1 com/siemens/mp/game/Melody com/siemens/mp/misc/NativeMem -
 F 1 notes Ljava/util/Vector; -
 F 1 bpm I -
-M 257 play ()V 1073
-M 265 stop ()V 1074
+M 257 play ()V 1092
+M 265 stop ()V 1093
 C 1 com/siemens/mp/game/MelodyComposer com/siemens/mp/misc/NativeMem -
 F 1 notes Ljava/util/Vector; -
 F 1 bpm I -
 F 9 BPM I 60
-M 257 <init> ()V 1075
-M 257 <init> ([II)V 1076
-M 257 appendNote (II)V 1077
-M 257 getMelody ()Lcom/siemens/mp/game/Melody; 1078
-M 257 length ()I 1079
-M 265 maxLength ()I 1080
-M 257 resetMelody ()V 1075
+M 257 <init> ()V 1094
+M 257 <init> ([II)V 1095
+M 257 appendNote (II)V 1096
+M 257 getMelody ()Lcom/siemens/mp/game/Melody; 1097
+M 257 length ()I 1098
+M 265 maxLength ()I 1099
+M 257 resetMelody ()V 1094
 M 257 setBPM (I)V 622
 C 1 com/siemens/mp/game/ExtendedImage com/siemens/mp/misc/NativeMem -
 F 1 image Ljavax/microedition/lcdui/Image; -
-M 257 <init> (Ljavax/microedition/lcdui/Image;)V 1081
-M 257 blitToScreen (II)V 1082
-M 257 clear (B)V 1083
+M 257 <init> (Ljavax/microedition/lcdui/Image;)V 1100
+M 257 blitToScreen (II)V 1101
+M 257 clear (B)V 1102
 M 257 getImage ()Ljavax/microedition/lcdui/Image; 619
-M 257 getPixel (II)I 1084
-M 257 getPixelBytes ([BIIII)V 1085
-M 257 setPixel (IIB)V 1086
-M 257 setPixels ([BIIII)V 1087
+M 257 getPixel (II)I 1103
+M 257 getPixelBytes ([BIIII)V 1104
+M 257 setPixel (IIB)V 1105
+M 257 setPixels ([BIIII)V 1106
 C 1 com/siemens/mp/game/GraphicObject com/siemens/mp/misc/NativeMem -
 F 1 hidden I -
 F 1 image Ljavax/microedition/lcdui/Image; -
 F 1 x I -
 F 1 y I -
 M 257 <init> ()V 295
-M 257 getVisible ()Z 1088
-M 257 setVisible (Z)V 1089
+M 257 getVisible ()Z 1107
+M 257 setVisible (Z)V 1108
 C 1 com/siemens/mp/game/Sprite com/siemens/mp/game/GraphicObject -
 F 1 frame I -
 F 1 frames I -
@@ -2928,49 +2931,49 @@ F 1 cx I -
 F 1 cy I -
 F 1 cw I -
 F 1 ch I -
-M 257 <init> ([BIII[BII)V 1090
-M 257 <init> (Lcom/siemens/mp/game/ExtendedImage;Lcom/siemens/mp/game/ExtendedImage;I)V 1091
-M 257 <init> (Ljavax/microedition/lcdui/Image;Ljavax/microedition/lcdui/Image;I)V 1092
+M 257 <init> ([BIII[BII)V 1109
+M 257 <init> (Lcom/siemens/mp/game/ExtendedImage;Lcom/siemens/mp/game/ExtendedImage;I)V 1110
+M 257 <init> (Ljavax/microedition/lcdui/Image;Ljavax/microedition/lcdui/Image;I)V 1111
 M 257 getFrame ()I 724
 M 257 setFrame (I)V 746
 M 257 getXPosition ()I 786
 M 257 getYPosition ()I 743
-M 257 setPosition (II)V 1093
-M 257 setCollisionRectangle (IIII)V 1094
-M 257 isCollidingWith (Lcom/siemens/mp/game/Sprite;)Z 1095
-M 257 isCollidingWithPos (II)Z 1096
+M 257 setPosition (II)V 1112
+M 257 setCollisionRectangle (IIII)V 1113
+M 257 isCollidingWith (Lcom/siemens/mp/game/Sprite;)Z 1114
+M 257 isCollidingWithPos (II)Z 1115
 C 1 com/siemens/mp/game/TiledBackground com/siemens/mp/game/GraphicObject -
 F 1 map [B -
 F 1 w I -
 F 1 h I -
-M 257 <init> ([B[B[BII)V 1097
-M 257 <init> (Lcom/siemens/mp/game/ExtendedImage;Lcom/siemens/mp/game/ExtendedImage;[BII)V 1098
-M 257 <init> (Ljavax/microedition/lcdui/Image;Ljavax/microedition/lcdui/Image;[BII)V 1099
-M 257 setPositionInMap (II)V 1093
+M 257 <init> ([B[B[BII)V 1116
+M 257 <init> (Lcom/siemens/mp/game/ExtendedImage;Lcom/siemens/mp/game/ExtendedImage;[BII)V 1117
+M 257 <init> (Ljavax/microedition/lcdui/Image;Ljavax/microedition/lcdui/Image;[BII)V 1118
+M 257 setPositionInMap (II)V 1112
 C 1 com/siemens/mp/game/GraphicObjectManager com/siemens/mp/misc/NativeMem -
 F 1 list Ljava/util/Vector; -
 M 257 <init> ()V 295
-M 257 addObject (Lcom/siemens/mp/game/GraphicObject;)V 1100
-M 257 insertObject (Lcom/siemens/mp/game/GraphicObject;I)V 1101
-M 257 deleteObject (Lcom/siemens/mp/game/GraphicObject;)V 1102
-M 257 deleteObject (I)V 1103
-M 257 getObjectAt (I)Lcom/siemens/mp/game/GraphicObject; 1104
-M 257 getObjectPosition (Lcom/siemens/mp/game/GraphicObject;)I 1105
-M 265 createTextureBits (II[B)[B 1106
-M 257 paint (Lcom/siemens/mp/game/ExtendedImage;II)V 1107
-M 257 paint (Ljavax/microedition/lcdui/Image;II)V 1108
+M 257 addObject (Lcom/siemens/mp/game/GraphicObject;)V 1119
+M 257 insertObject (Lcom/siemens/mp/game/GraphicObject;I)V 1120
+M 257 deleteObject (Lcom/siemens/mp/game/GraphicObject;)V 1121
+M 257 deleteObject (I)V 1122
+M 257 getObjectAt (I)Lcom/siemens/mp/game/GraphicObject; 1123
+M 257 getObjectPosition (Lcom/siemens/mp/game/GraphicObject;)I 1124
+M 265 createTextureBits (II[B)[B 1125
+M 257 paint (Lcom/siemens/mp/game/ExtendedImage;II)V 1126
+M 257 paint (Ljavax/microedition/lcdui/Image;II)V 1127
 C 1 com/siemens/mp/ui/Image com/siemens/mp/misc/NativeMem -
 M 257 <init> ()V 295
 M 265 createImageWithoutScaling (Ljava/lang/String;)Ljavax/microedition/lcdui/Image; 425
-M 265 createRGBImage ([BIII)Ljavax/microedition/lcdui/Image; 1109
+M 265 createRGBImage ([BIII)Ljavax/microedition/lcdui/Image; 1128
 M 265 createImageFromBitmap ([BII)Ljavax/microedition/lcdui/Image; 427
-M 265 createImageFromBitmap ([B[BII)Ljavax/microedition/lcdui/Image; 1110
-M 265 createTransparentImageFromBitmap ([BII)Ljavax/microedition/lcdui/Image; 1111
-M 265 createTransparentImageFromMask (Ljavax/microedition/lcdui/Image;Ljavax/microedition/lcdui/Image;)Ljavax/microedition/lcdui/Image; 1112
-M 265 getPixelColor (Ljavax/microedition/lcdui/Image;II)I 1113
-M 265 setPixelColor (Ljavax/microedition/lcdui/Image;III)V 1114
-M 265 mirrorImageHorizontally (Ljavax/microedition/lcdui/Image;)V 1115
-M 265 mirrorImageVertically (Ljavax/microedition/lcdui/Image;)V 1116
+M 265 createImageFromBitmap ([B[BII)Ljavax/microedition/lcdui/Image; 1129
+M 265 createTransparentImageFromBitmap ([BII)Ljavax/microedition/lcdui/Image; 1130
+M 265 createTransparentImageFromMask (Ljavax/microedition/lcdui/Image;Ljavax/microedition/lcdui/Image;)Ljavax/microedition/lcdui/Image; 1131
+M 265 getPixelColor (Ljavax/microedition/lcdui/Image;II)I 1132
+M 265 setPixelColor (Ljavax/microedition/lcdui/Image;III)V 1133
+M 265 mirrorImageHorizontally (Ljavax/microedition/lcdui/Image;)V 1134
+M 265 mirrorImageVertically (Ljavax/microedition/lcdui/Image;)V 1135
 C 1 com/siemens/mp/lcdui/Image com/siemens/mp/ui/Image -
 M 265 createImageFromFile (Ljava/lang/String;Z)Ljavax/microedition/lcdui/Image; 425
 M 265 createImageFromFile (Ljava/lang/String;II)Ljavax/microedition/lcdui/Image; 425
@@ -2978,20 +2981,20 @@ C 1 com/siemens/mp/io/File java/lang/Object -
 F 9 INSIDE_STORAGE_PATH I 1
 F 9 OUTSIDE_STORAGE_PATH I 0
 M 257 <init> ()V 295
-M 257 open (Ljava/lang/String;)I 1117
-M 257 close (I)I 1118
-M 257 read (I[BII)I 1119
-M 257 write (I[BII)I 1120
-M 257 seek (II)I 1121
-M 257 length (I)I 1122
-M 265 exists (Ljava/lang/String;)I 1123
-M 265 delete (Ljava/lang/String;)I 1124
-M 265 rename (Ljava/lang/String;Ljava/lang/String;)I 1125
-M 265 copy (Ljava/lang/String;Ljava/lang/String;)I 1126
+M 257 open (Ljava/lang/String;)I 1136
+M 257 close (I)I 1137
+M 257 read (I[BII)I 1138
+M 257 write (I[BII)I 1139
+M 257 seek (II)I 1140
+M 257 length (I)I 1141
+M 265 exists (Ljava/lang/String;)I 1142
+M 265 delete (Ljava/lang/String;)I 1143
+M 265 rename (Ljava/lang/String;Ljava/lang/String;)I 1144
+M 265 copy (Ljava/lang/String;Ljava/lang/String;)I 1145
 M 265 isDirectory (Ljava/lang/String;)Z 16
-M 265 list (Ljava/lang/String;)[Ljava/lang/String; 1127
-M 265 spaceAvailable ()I 1128
-M 265 truncate (II)V 1129
+M 265 list (Ljava/lang/String;)[Ljava/lang/String; 1146
+M 265 spaceAvailable ()I 1147
+M 265 truncate (II)V 1148
 C 1537 com/siemens/mp/io/ConnectionListener java/lang/Object -
 M 1025 receiveData ([B)V -
 C 1 com/siemens/mp/io/Connection com/siemens/mp/misc/NativeMem -
@@ -2999,7 +3002,7 @@ F 1 listener Lcom/siemens/mp/io/ConnectionListener; -
 M 257 <init> (Ljava/lang/String;)V 295
 M 257 getListener ()Lcom/siemens/mp/io/ConnectionListener; 619
 M 257 setListener (Lcom/siemens/mp/io/ConnectionListener;)V 620
-M 257 send ([B)V 1130
+M 257 send ([B)V 1149
 C 1 com/siemens/mp/NotAllowedException java/lang/Exception -
 M 1 <init> ()V 202
 M 1 <init> (Ljava/lang/String;)V 203
@@ -3009,7 +3012,7 @@ M 265 send (Ljava/lang/String;[B)I 221
 C 1 com/siemens/mp/gsm/Call java/lang/Object -
 M 265 start (Ljava/lang/String;)V 295
 C 1 com/siemens/mp/misc/StringConverter java/lang/Object -
-M 265 Unicode2GSM (Ljava/lang/String;)[B 1131
+M 265 Unicode2GSM (Ljava/lang/String;)[B 1150
 C 1 com/siemens/mp/MIDlet java/lang/Object -
 M 265 notifyPaused ()V 295
 M 265 notifyDestroyed ()V 295
@@ -3019,16 +3022,16 @@ F 1 track I -
 F 9 TYPE_MMF I 1
 F 9 TYPE_MP3 I 2
 F 9 TYPE_MIDI I 3
-M 257 <init> (ILjava/lang/String;)V 1132
-M 257 <init> (I[BII)V 1133
+M 257 <init> (ILjava/lang/String;)V 1151
+M 257 <init> (I[BII)V 1152
 M 265 isSupported ()Z 221
-M 257 play (II)V 1134
-M 257 pause ()V 1135
-M 257 resume ()V 1136
-M 257 stop ()V 1135
+M 257 play (II)V 1153
+M 257 pause ()V 1154
+M 257 resume ()V 1155
+M 257 stop ()V 1154
 C 1 com/samsung/util/Vibration java/lang/Object -
 M 265 isSupported ()Z 221
-M 265 start (II)V 1137
+M 265 start (II)V 1156
 M 265 stop ()V 978
 C 1 com/samsung/util/LCDLight java/lang/Object -
 M 265 isSupported ()Z 221
@@ -3044,15 +3047,15 @@ C 1 com/samsung/util/SMS java/lang/Object -
 M 265 isSupported ()Z 16
 M 265 send (Lcom/samsung/util/SM;)V 295
 C 1 com/motorola/multimedia/Vibrator java/lang/Object -
-M 265 vibrateFor (I)V 1071
-M 265 vibrateOn ()V 1070
+M 265 vibrateFor (I)V 1090
+M 265 vibrateOn ()V 1089
 M 265 vibrateOff ()V 978
 M 265 setVibrateTone (I)V 295
 M 265 vibratePeriodically (I)V 295
 M 265 vibratePeriodically (II)V 295
 C 1 com/mot/iden/multimedia/Vibrator java/lang/Object -
-M 265 vibrateFor (I)V 1071
-M 265 vibratorOn ()V 1070
+M 265 vibrateFor (I)V 1090
+M 265 vibratorOn ()V 1089
 M 265 vibratorOff ()V 978
 M 265 vibratePeriodicaly (I)V 295
 M 265 vibratePeriodicaly (II)V 295
@@ -3062,9 +3065,9 @@ M 265 backlightOff ()V 295
 M 265 keypadLightOn ()V 295
 M 265 keypadLightOff ()V 295
 C 1 com/motorola/funlight/FunLight java/lang/Object -
-M 265 setColor (I)I 1138
-M 265 setColor (BBB)I 1138
-M 265 getControl ()I 1138
+M 265 setColor (I)I 1157
+M 265 setColor (BBB)I 1157
+M 265 getControl ()I 1157
 M 265 releaseControl ()V 295
 C 1 com/motorola/extensions/ScalableImage java/lang/Object -
 C 1 com/vodafone/v10/system/device/DeviceControl java/lang/Object -
@@ -3074,10 +3077,10 @@ F 9 KEY_STATE I 3
 F 9 VIBRATION I 4
 F 9 BACK_LIGHT I 5
 F 9 EIGHT_DIRECTIONS I 6
-M 265 getDefaultDeviceControl ()Lcom/vodafone/v10/system/device/DeviceControl; 1139
-M 257 getDeviceState (I)I 1140
+M 265 getDefaultDeviceControl ()Lcom/vodafone/v10/system/device/DeviceControl; 1158
+M 257 getDeviceState (I)I 1159
 M 257 isDeviceActive (I)Z 16
-M 257 setDeviceActive (IZ)Z 1141
+M 257 setDeviceActive (IZ)Z 1160
 M 257 blink (III)Z 221
 M 257 setKeyRepeatState (IZ)Z 221
 M 257 getKeyRepeatState (I)Z 221
@@ -3088,9 +3091,9 @@ C 1537 com/vodafone/v10/sound/SoundTrackListener java/lang/Object -
 M 1025 eventOccurred (I)V -
 C 1073741825 com/vodafone/v10/sound/Sound java/lang/Object -
 F 1 track I -
-M 257 <init> (Ljava/lang/String;)V 1142
-M 257 <init> ([B)V 1143
-M 257 getSize ()I 1138
+M 257 <init> (Ljava/lang/String;)V 1161
+M 257 <init> ([B)V 1162
+M 257 getSize ()I 1157
 M 257 getUseTracks ()I 221
 C 1 com/vodafone/v10/sound/SoundTrack java/lang/Object -
 F 9 NO_DATA I 0
@@ -3100,21 +3103,21 @@ F 9 PAUSED I 3
 F 1 sound Lcom/vodafone/v10/sound/Sound; -
 M 257 getSound ()Lcom/vodafone/v10/sound/Sound; 619
 M 257 setSound (Lcom/vodafone/v10/sound/Sound;)V 620
-M 257 removeSound ()V 1144
-M 257 getState ()I 1145
-M 257 setVolume (I)V 1146
-M 257 getVolume ()I 1138
-M 257 play ()V 1147
-M 257 play (I)V 1148
-M 257 stop ()V 1149
-M 257 pause ()V 1149
-M 257 resume ()V 1150
+M 257 removeSound ()V 1163
+M 257 getState ()I 1164
+M 257 setVolume (I)V 1165
+M 257 getVolume ()I 1157
+M 257 play ()V 1166
+M 257 play (I)V 1167
+M 257 stop ()V 1168
+M 257 pause ()V 1168
+M 257 resume ()V 1169
 M 257 setEventListener (Lcom/vodafone/v10/sound/SoundTrackListener;)V 295
 C 1 com/vodafone/v10/sound/SoundPlayer java/lang/Object -
-M 265 getPlayer ()Lcom/vodafone/v10/sound/SoundPlayer; 1151
-M 257 getTrack ()Lcom/vodafone/v10/sound/SoundTrack; 1152
-M 257 getTrack (I)Lcom/vodafone/v10/sound/SoundTrack; 1152
-M 257 getTrackCount ()I 1153
+M 265 getPlayer ()Lcom/vodafone/v10/sound/SoundPlayer; 1170
+M 257 getTrack ()Lcom/vodafone/v10/sound/SoundTrack; 1171
+M 257 getTrack (I)Lcom/vodafone/v10/sound/SoundTrack; 1171
+M 257 getTrackCount ()I 1172
 M 257 kill ()V 295
 M 257 pause ()V 295
 M 257 resume ()V 295
@@ -3123,7 +3126,7 @@ F 1 data [B -
 M 257 <init> (Ljava/lang/String;Ljava/lang/String;II)V 295
 M 257 <init> ([BLjava/lang/String;II)V 295
 C 1 com/sprintpcs/media/Vibrator java/lang/Object -
-M 265 vibrate (I)V 1071
+M 265 vibrate (I)V 1090
 C 1 com/sprintpcs/media/Vibration java/lang/Object -
 M 257 <init> (I)V 295
 C 1 com/sprintpcs/media/Player java/lang/Object -
@@ -3185,6 +3188,49 @@ M 257 getCipherSuite ()Ljava/lang/String; 1036
 M 257 getServerCertificate ()Ljava/lang/Object; 604
 "#
 
+priv const API_SOCKET: str = r#"C 1 jasm/Link java/lang/Object javax/microedition/io/SecureConnection
+F 1 handle I -
+F 1 info Ljava/lang/String; -
+F 1 shut I -
+F 1 in Ljava/io/InputStream; -
+F 1 out Ljava/io/OutputStream; -
+F 1 delay I -
+F 1 linger I -
+F 1 keepalive I -
+F 1 rcvbuf I -
+F 1 sndbuf I -
+M 257 openInputStream ()Ljava/io/InputStream; 1070
+M 257 openDataInputStream ()Ljava/io/DataInputStream; 1071
+M 257 openOutputStream ()Ljava/io/OutputStream; 1072
+M 257 openDataOutputStream ()Ljava/io/DataOutputStream; 1073
+M 257 close ()V 1074
+M 257 getAddress ()Ljava/lang/String; 1075
+M 257 getPort ()I 1076
+M 257 getLocalAddress ()Ljava/lang/String; 1077
+M 257 getLocalPort ()I 1078
+M 257 setSocketOption (BI)V 1079
+M 257 getSocketOption (B)I 1080
+M 257 getSecurityInfo ()Ljavax/microedition/io/SecurityInfo; 1081
+C 1 jasm/LinkIn java/io/InputStream -
+F 1 handle I -
+M 257 read ()I 1082
+M 257 read ([B)I 1083
+M 257 read ([BII)I 1084
+M 257 available ()I 1085
+C 1 jasm/LinkOut java/io/OutputStream -
+F 1 handle I -
+M 257 write (I)V 1086
+M 257 write ([BII)V 1087
+C 1 jasm/Listener java/lang/Object javax/microedition/io/ServerSocketConnection
+F 1 handle I -
+F 1 info Ljava/lang/String; -
+F 1 shut I -
+M 257 acceptAndOpen ()Ljavax/microedition/io/StreamConnection; 1088
+M 257 getLocalAddress ()Ljava/lang/String; 1077
+M 257 getLocalPort ()I 1078
+M 257 close ()V 1074
+"#
+
 priv const API_FILE: str = r#"C 1 jasm/File java/lang/Object javax/microedition/io/file/FileConnection
 F 1 host Ljava/lang/String; -
 F 1 root Ljava/lang/String; -
@@ -3233,11 +3279,12 @@ M 257 close ()V 1069
 "#
 
 /// The rows of the classes a capability brings: part 1 and up, empty in a build without it.
-pub const API_PARTS: u64 = 3
+pub const API_PARTS: u64 = 4
 pub fn api_part(k: u64) -> str {
     match k {
         1 => if BUILT & CAN_HTTP != 0 { API_HTTP } else { "" }
-        2 => if BUILT & CAN_FILE != 0 { API_FILE } else { "" }
+        2 => if BUILT & CAN_SOCKET != 0 { API_SOCKET } else { "" }
+        3 => if BUILT & CAN_FILE != 0 { API_FILE } else { "" }
         _ => ""
     }
 }
@@ -4369,95 +4416,114 @@ priv fn natives_8(mut vm: Vm, id: u32, a: u32) {
         1067 => if BUILT & CAN_FILE != 0 { jasm.nat.fc_close(mut vm, a) }
         1068 => if BUILT & CAN_FILE != 0 { jasm.nat.fcout_flush(mut vm, a) }
         1069 => if BUILT & CAN_FILE != 0 { jasm.nat.fcout_close(mut vm, a) }
-        1070 => jasm.nat.vib_start(mut vm, a)
-        1071 => jasm.nat.vib_ms(mut vm, a)
-        1072 => jasm.nat.smn_tone(mut vm, a)
-        1073 => jasm.nat.melody_play(mut vm, a)
-        1074 => jasm.nat.melody_stop(mut vm, a)
-        1075 => jasm.nat.melody_reset(mut vm, a)
-        1076 => jasm.nat.melody_new(mut vm, a)
-        1077 => jasm.nat.melody_note(mut vm, a)
-        1078 => jasm.nat.melody_get(mut vm, a)
-        1079 => jasm.nat.melody_length(mut vm, a)
-        1080 => jasm.nat.melody_max(mut vm, a)
-        1081 => jasm.nat.ext_new(mut vm, a)
-        1082 => jasm.nat.ext_show(mut vm, a)
-        1083 => jasm.nat.ext_clear(mut vm, a)
-        1084 => jasm.nat.ext_pixel(mut vm, a)
-        1085 => jasm.nat.ext_get(mut vm, a)
-        1086 => jasm.nat.ext_put(mut vm, a)
-        1087 => jasm.nat.ext_set(mut vm, a)
-        1088 => jasm.nat.gob_visible(mut vm, a)
-        1089 => jasm.nat.gob_show(mut vm, a)
-        1090 => jasm.nat.gob_sprite_bits(mut vm, a)
-        1091 => jasm.nat.gob_sprite_ext(mut vm, a)
-        1092 => jasm.nat.gob_sprite(mut vm, a)
-        1093 => jasm.nat.set_words(mut vm, a, [16, 20])
-        1094 => jasm.nat.set_words(mut vm, a, [32, 36, 40, 44])
-        1095 => jasm.nat.gob_hits(mut vm, a)
-        1096 => jasm.nat.gob_hits_at(mut vm, a)
-        1097 => jasm.nat.gob_tiles_bits(mut vm, a)
-        1098 => jasm.nat.gob_tiles_ext(mut vm, a)
-        1099 => jasm.nat.gob_tiles(mut vm, a)
-        1100 => jasm.nat.gom_add(mut vm, a)
-        1101 => jasm.nat.gom_insert(mut vm, a)
-        1102 => jasm.nat.gom_delete(mut vm, a)
-        1103 => jasm.nat.gom_delete_at(mut vm, a)
-        1104 => jasm.nat.gom_at(mut vm, a)
-        1105 => jasm.nat.gom_find(mut vm, a)
-        1106 => jasm.nat.gom_texture(mut vm, a)
-        1107 => jasm.nat.gom_paint_ext(mut vm, a)
-        1108 => jasm.nat.gom_paint(mut vm, a)
-        1109 => jasm.nat.smn_rgb(mut vm, a)
-        1110 => jasm.nat.smn_bits_mask(mut vm, a)
-        1111 => jasm.nat.smn_bits2(mut vm, a)
-        1112 => jasm.nat.smn_mask(mut vm, a)
-        1113 => jasm.nat.smn_color(mut vm, a)
-        1114 => jasm.nat.smn_set_color(mut vm, a)
-        1115 => jasm.nat.smn_flip_x(mut vm, a)
-        1116 => jasm.nat.smn_flip_y(mut vm, a)
-        1117 => jasm.nat.file_open(mut vm, a)
-        1118 => jasm.nat.file_close(mut vm, a)
-        1119 => jasm.nat.file_read(mut vm, a)
-        1120 => jasm.nat.file_write(mut vm, a)
-        1121 => jasm.nat.file_seek(mut vm, a)
-        1122 => jasm.nat.file_length(mut vm, a)
-        1123 => jasm.nat.file_exists(mut vm, a)
-        1124 => jasm.nat.file_delete(mut vm, a)
-        1125 => jasm.nat.file_rename(mut vm, a)
-        1126 => jasm.nat.file_copy(mut vm, a)
-        1127 => jasm.nat.file_list(mut vm, a)
-        1128 => jasm.nat.file_space(mut vm, a)
-        1129 => jasm.nat.file_cut(mut vm, a)
-        1130 => jasm.nat.siemens_send(mut vm, a)
-        1131 => jasm.nat.str_bytes_static(mut vm, a)
-        1132 => jasm.nat.clip_file(mut vm, a)
-        1133 => jasm.nat.clip_bytes(mut vm, a)
-        1134 => jasm.nat.clip_play(mut vm, a)
-        1135 => jasm.nat.clip_stop(mut vm, a)
-        1136 => jasm.nat.clip_resume(mut vm, a)
-        1137 => jasm.nat.vib_seconds(mut vm, a)
-        1138 => jasm.nat.none(mut vm, a)
-        1139 => jasm.nat.vdf_control(mut vm, a)
-        1140 => jasm.nat.vdf_state(mut vm, a)
-        1141 => jasm.nat.vdf_active(mut vm, a)
-        1142 => jasm.nat.vdf_sound(mut vm, a)
-        1143 => jasm.nat.vdf_sound_bytes(mut vm, a)
-        1144 => jasm.nat.vdf_remove(mut vm, a)
-        1145 => jasm.nat.vdf_track_state(mut vm, a)
-        1146 => jasm.nat.vdf_volume(mut vm, a)
-        1147 => jasm.nat.vdf_play(mut vm, a)
-        1148 => jasm.nat.vdf_play_n(mut vm, a)
-        1149 => jasm.nat.vdf_stop(mut vm, a)
-        1150 => jasm.nat.vdf_resume(mut vm, a)
-        1151 => jasm.nat.vdf_player(mut vm, a)
+        1070 => if BUILT & CAN_SOCKET != 0 { jasm.nat.link_in(mut vm, a) }
+        1071 => if BUILT & CAN_SOCKET != 0 { jasm.nat.link_data_in(mut vm, a) }
+        1072 => if BUILT & CAN_SOCKET != 0 { jasm.nat.link_out(mut vm, a) }
+        1073 => if BUILT & CAN_SOCKET != 0 { jasm.nat.link_data_out(mut vm, a) }
+        1074 => if BUILT & CAN_SOCKET != 0 { jasm.nat.link_close(mut vm, a) }
+        1075 => if BUILT & CAN_SOCKET != 0 { jasm.nat.link_address(mut vm, a) }
+        1076 => if BUILT & CAN_SOCKET != 0 { jasm.nat.link_port(mut vm, a) }
+        1077 => if BUILT & CAN_SOCKET != 0 { jasm.nat.link_near_address(mut vm, a) }
+        1078 => if BUILT & CAN_SOCKET != 0 { jasm.nat.link_near_port(mut vm, a) }
+        1079 => if BUILT & CAN_SOCKET != 0 { jasm.nat.link_set_option(mut vm, a) }
+        1080 => if BUILT & CAN_SOCKET != 0 { jasm.nat.link_option(mut vm, a) }
+        1081 => if BUILT & CAN_SOCKET != 0 { jasm.nat.link_security(mut vm, a) }
+        1082 => if BUILT & CAN_SOCKET != 0 { jasm.nat.linkin_read(mut vm, a) }
+        1083 => if BUILT & CAN_SOCKET != 0 { jasm.nat.linkin_read_all(mut vm, a) }
+        1084 => if BUILT & CAN_SOCKET != 0 { jasm.nat.linkin_read_part(mut vm, a) }
+        1085 => if BUILT & CAN_SOCKET != 0 { jasm.nat.linkin_available(mut vm, a) }
+        1086 => if BUILT & CAN_SOCKET != 0 { jasm.nat.linkout_write(mut vm, a) }
+        1087 => if BUILT & CAN_SOCKET != 0 { jasm.nat.linkout_write_part(mut vm, a) }
+        1088 => if BUILT & CAN_SOCKET != 0 { jasm.nat.listener_accept(mut vm, a) }
+        1089 => jasm.nat.vib_start(mut vm, a)
+        1090 => jasm.nat.vib_ms(mut vm, a)
+        1091 => jasm.nat.smn_tone(mut vm, a)
+        1092 => jasm.nat.melody_play(mut vm, a)
+        1093 => jasm.nat.melody_stop(mut vm, a)
+        1094 => jasm.nat.melody_reset(mut vm, a)
+        1095 => jasm.nat.melody_new(mut vm, a)
+        1096 => jasm.nat.melody_note(mut vm, a)
+        1097 => jasm.nat.melody_get(mut vm, a)
+        1098 => jasm.nat.melody_length(mut vm, a)
+        1099 => jasm.nat.melody_max(mut vm, a)
+        1100 => jasm.nat.ext_new(mut vm, a)
+        1101 => jasm.nat.ext_show(mut vm, a)
+        1102 => jasm.nat.ext_clear(mut vm, a)
+        1103 => jasm.nat.ext_pixel(mut vm, a)
+        1104 => jasm.nat.ext_get(mut vm, a)
+        1105 => jasm.nat.ext_put(mut vm, a)
+        1106 => jasm.nat.ext_set(mut vm, a)
+        1107 => jasm.nat.gob_visible(mut vm, a)
+        1108 => jasm.nat.gob_show(mut vm, a)
+        1109 => jasm.nat.gob_sprite_bits(mut vm, a)
+        1110 => jasm.nat.gob_sprite_ext(mut vm, a)
+        1111 => jasm.nat.gob_sprite(mut vm, a)
+        1112 => jasm.nat.set_words(mut vm, a, [16, 20])
+        1113 => jasm.nat.set_words(mut vm, a, [32, 36, 40, 44])
+        1114 => jasm.nat.gob_hits(mut vm, a)
+        1115 => jasm.nat.gob_hits_at(mut vm, a)
+        1116 => jasm.nat.gob_tiles_bits(mut vm, a)
+        1117 => jasm.nat.gob_tiles_ext(mut vm, a)
+        1118 => jasm.nat.gob_tiles(mut vm, a)
+        1119 => jasm.nat.gom_add(mut vm, a)
+        1120 => jasm.nat.gom_insert(mut vm, a)
+        1121 => jasm.nat.gom_delete(mut vm, a)
+        1122 => jasm.nat.gom_delete_at(mut vm, a)
+        1123 => jasm.nat.gom_at(mut vm, a)
+        1124 => jasm.nat.gom_find(mut vm, a)
+        1125 => jasm.nat.gom_texture(mut vm, a)
+        1126 => jasm.nat.gom_paint_ext(mut vm, a)
+        1127 => jasm.nat.gom_paint(mut vm, a)
+        1128 => jasm.nat.smn_rgb(mut vm, a)
+        1129 => jasm.nat.smn_bits_mask(mut vm, a)
+        1130 => jasm.nat.smn_bits2(mut vm, a)
+        1131 => jasm.nat.smn_mask(mut vm, a)
+        1132 => jasm.nat.smn_color(mut vm, a)
+        1133 => jasm.nat.smn_set_color(mut vm, a)
+        1134 => jasm.nat.smn_flip_x(mut vm, a)
+        1135 => jasm.nat.smn_flip_y(mut vm, a)
+        1136 => jasm.nat.file_open(mut vm, a)
+        1137 => jasm.nat.file_close(mut vm, a)
+        1138 => jasm.nat.file_read(mut vm, a)
+        1139 => jasm.nat.file_write(mut vm, a)
+        1140 => jasm.nat.file_seek(mut vm, a)
+        1141 => jasm.nat.file_length(mut vm, a)
+        1142 => jasm.nat.file_exists(mut vm, a)
+        1143 => jasm.nat.file_delete(mut vm, a)
+        1144 => jasm.nat.file_rename(mut vm, a)
+        1145 => jasm.nat.file_copy(mut vm, a)
+        1146 => jasm.nat.file_list(mut vm, a)
+        1147 => jasm.nat.file_space(mut vm, a)
+        1148 => jasm.nat.file_cut(mut vm, a)
+        1149 => jasm.nat.siemens_send(mut vm, a)
+        1150 => jasm.nat.str_bytes_static(mut vm, a)
+        1151 => jasm.nat.clip_file(mut vm, a)
         _ => {}
     }
 }
 priv fn natives_9(mut vm: Vm, id: u32, a: u32) {
     match id {
-        1152 => jasm.nat.vdf_track(mut vm, a)
-        1153 => jasm.nat.vdf_tracks(mut vm, a)
+        1152 => jasm.nat.clip_bytes(mut vm, a)
+        1153 => jasm.nat.clip_play(mut vm, a)
+        1154 => jasm.nat.clip_stop(mut vm, a)
+        1155 => jasm.nat.clip_resume(mut vm, a)
+        1156 => jasm.nat.vib_seconds(mut vm, a)
+        1157 => jasm.nat.none(mut vm, a)
+        1158 => jasm.nat.vdf_control(mut vm, a)
+        1159 => jasm.nat.vdf_state(mut vm, a)
+        1160 => jasm.nat.vdf_active(mut vm, a)
+        1161 => jasm.nat.vdf_sound(mut vm, a)
+        1162 => jasm.nat.vdf_sound_bytes(mut vm, a)
+        1163 => jasm.nat.vdf_remove(mut vm, a)
+        1164 => jasm.nat.vdf_track_state(mut vm, a)
+        1165 => jasm.nat.vdf_volume(mut vm, a)
+        1166 => jasm.nat.vdf_play(mut vm, a)
+        1167 => jasm.nat.vdf_play_n(mut vm, a)
+        1168 => jasm.nat.vdf_stop(mut vm, a)
+        1169 => jasm.nat.vdf_resume(mut vm, a)
+        1170 => jasm.nat.vdf_player(mut vm, a)
+        1171 => jasm.nat.vdf_track(mut vm, a)
+        1172 => jasm.nat.vdf_tracks(mut vm, a)
         _ => {}
     }
 }

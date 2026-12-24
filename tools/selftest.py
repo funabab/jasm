@@ -92,13 +92,18 @@ with zipfile.ZipFile(jar, 'w', zipfile.ZIP_DEFLATED) as z:
     for n in sorted(os.listdir(os.path.join(tmp, 'out'))): z.write(os.path.join(tmp, 'out', n), n)
     z.writestr('data/hello.txt', 'hello from the jar')
     z.writestr('side.bin', bytes(range(16)))
-open(os.path.join(tmp, 'attrs.jad'), 'w').write('Checks-Extra: from the jad\n@microedition.locale: de-DE\n@checks.own: yes\n')
-run = subprocess.run([jasm, jar, '--attrs', os.path.join(tmp, 'attrs.jad'), '--size', '64x64', '--ms', '6000', '--work', '20000', '--host', '31', '--keys', '1500:aside 2500:back'], capture_output=True, text=True, timeout=120)
-log = run.stderr.split('\n')
-ok = [l for l in log if l.startswith('ok ')]; bad = [l for l in log if l.startswith('FAIL') or 'uncaught' in l or l.startswith('fault')]
+ok, bad, done = [], [], True
+# Once with a host that can do everything a game may ask of it (cli/host.blood), once with one that can do nothing.
+for host in ('31', '0'):
+    open(os.path.join(tmp, 'attrs.jad'), 'w').write(f'Checks-Extra: from the jad\n@microedition.locale: de-DE\n@checks.own: yes\n@checks.host: {"yes" if host != "0" else "no"}\n')
+    run = subprocess.run([jasm, jar, '--attrs', os.path.join(tmp, 'attrs.jad'), '--size', '64x64', '--ms', '6000', '--work', '20000', '--host', host, '--keys', '1500:aside 2500:back'], capture_output=True, text=True, timeout=120)
+    log = run.stderr.split('\n')
+    ok += [l for l in log if l.startswith('ok ')]
+    bad += [f'host {host}: {l}' for l in log if l.startswith('FAIL') or 'uncaught' in l or l.startswith('fault')]
+    if run.returncode or 'done' not in log:
+        done = False
+        print('\n'.join(l for l in log if not l.startswith('ok '))[-3000:])
 for l in bad: print(l)
 if not keep: shutil.rmtree(tmp, ignore_errors=True)
-if run.returncode or bad or 'done' not in log:
-    print('\n'.join(l for l in log if not l.startswith('ok '))[-3000:])
-    sys.exit(f'selftest: {len(ok)} passed, {len(bad)} failed' + ('' if 'done' in log else ', and it did not finish'))
+if bad or not done: sys.exit(f'selftest: {len(ok)} passed, {len(bad)} failed' + ('' if done else ', and it did not finish'))
 print(f'selftest: {len(ok)} passed')

@@ -26,6 +26,18 @@ pub const BUILT: u32 = if std.os.target() is .Wasm { CAN_FILE | CAN_CAMERA } els
 /// What is asked. `a`, `b`, `name` and `data` mean what each line says; an answer is a status,
 /// negative when it failed, and bytes.
 pub const ASK_HTTP: u32 = 1
+/// Connections that stay open: sockets and Bluetooth links. OPEN takes the whole address as
+/// the name (`socket://host:80`, `ssl://host:443`, `socket://:80` to listen, `btspp://...`)
+/// and answers a handle above zero with four lines: the far address and port, the near address
+/// and port. READ (`a` the handle, `b` the most bytes wanted) answers when bytes have come, with
+/// them and their count; 0 means the other side has closed. WRITE sends the data and CLOSE ends
+/// the connection; neither is answered. ACCEPT waits on a listening handle for a caller and
+/// answers like OPEN.
+pub const ASK_OPEN: u32 = 10
+pub const ASK_READ: u32 = 11
+pub const ASK_WRITE: u32 = 12
+pub const ASK_CLOSE: u32 = 13
+pub const ASK_ACCEPT: u32 = 14
 /// Files. The name is the file as the game names it after `file://host/`, such as
 /// `c:/saves/one.dat`; a host decides where its drives really are.
 /// STAT answers bits (1 it exists, 2 a folder, 4 readable, 8 writable, 16 hidden) with the size
@@ -55,6 +67,11 @@ pub const DENIED: i32 = -3
 pub struct Ask { id: u32, what: u32, a: i32, b: i32, name: str, data: Vec<u8> }
 pub struct Reply { id: u32, status: i32, data: Vec<u8> }
 
+/// What has come in on a connection and has not been read: `at` is the next byte to hand
+/// out, `asked` the READ that is with the host (0 for none), `waiter` the stream a thread
+/// sleeps on until more comes.
+pub struct Inbox { handle: i32, data: Vec<u8>, at: u64, end: bool, asked: u32, waiter: u32 }
+
 pub struct Port {
     /// What the host said it can do, less what the build left out.
     can: u32
@@ -65,9 +82,10 @@ pub struct Port {
     out: Vec<u32>
     /// Answered and not yet taken by the thread that asked.
     replies: Vec<Reply>
+    inboxes: Vec<Inbox>
 }
 
-pub fn Port.new() -> Port { Port { can: 0, last: 0, asks: [], out: [], replies: [] } }
+pub fn Port.new() -> Port { Port { can: 0, last: 0, asks: [], out: [], replies: [], inboxes: [] } }
 
 /// Whether the host does `what` and the build has it.
 @inline(always)
@@ -86,13 +104,28 @@ pub fn Vm.set_host(mut vm: Vm, can: u32) {
 pub fn Vm.tell(mut vm: Vm, what: u32, a: i32, b: i32, name: str, move data: Vec<u8>) {
     vm.port.asks.push(Ask { id: 0, what, a, b, name: name.clone(), data: move data })
 }
+@overflow(wrap)
+priv fn Vm.next_id(mut vm: Vm) -> u32 {
+    vm.port.last = if vm.port.last >= 0x7FFFFFFE { 1 } else { vm.port.last + 1 }
+    vm.port.last
+}
 /// Asks the host for the thread that is running, which `answered` then puts to sleep.
 @overflow(wrap)
 pub fn Vm.request(mut vm: Vm, what: u32, a: i32, b: i32, name: str, move data: Vec<u8>) {
-    vm.port.last = if vm.port.last >= 0x7FFFFFFE { 1 } else { vm.port.last + 1 }
-    let id = vm.port.last
+    let id = vm.next_id()
     vm.threads[vm.cur.to_u64()].ask = id
     vm.port.asks.push(Ask { id, what, a, b, name: name.clone(), data: move data })
+}
+/// Has the native that is running run again when its thread next wakes, with the arguments it
+/// has now: the two words a result can take are kept and put back, so the native may return
+/// through code that writes a result.
+@overflow(wrap)
+pub fn Vm.again(mut vm: Vm) {
+    let fp = vm.u(jasm.mem.R_FP)
+    vm.set_u(jasm.mem.R_PC, vm.u(jasm.mem.R_PC) - 8)
+    vm.kept = (vm.u(fp), vm.u(fp + 4))
+    vm.rerun = true
+    vm.park = true
 }
 /// Whether the running thread has asked and not yet had its answer.
 @inline(always)
@@ -117,10 +150,9 @@ pub fn Vm.answered(mut vm: Vm) -> Option<Reply> {
         vm.throw_new("java/io/IOException", "cannot wait here")
         return .None
     }
-    vm.set_u(jasm.mem.R_PC, vm.u(jasm.mem.R_PC) - 8)
+    vm.again()
     vm.threads[t].wake = 0x7FFFFFFFFFFFFFFF
     vm.threads[t].state = Run.Sleeping
-    vm.park = true
     .None
 }
 
@@ -131,6 +163,15 @@ pub fn Vm.answer(mut vm: Vm, id: u32, status: i32, data: [u8]) {
         if vm.port.out[i] == id {
             let _ = try vm.port.out.swap_remove(i)
             break
+        }
+    }
+    for i in 0..vm.port.inboxes.len() {
+        if vm.port.inboxes[i].asked == id {
+            vm.port.inboxes[i].asked = 0
+            if status > 0 { for c in data { vm.port.inboxes[i].data.push(c) } } else { vm.port.inboxes[i].end = true }
+            let o = std.mem.replace(mut vm.port.inboxes[i].waiter, 0)
+            if o != 0 { vm.wake_all(o) }
+            return
         }
     }
     for i in 0..vm.threads.len() {
@@ -162,4 +203,79 @@ pub fn Vm.next_ask(vm: Vm) -> Vec<u8> {
 pub fn Vm.asked(mut vm: Vm) {
     if vm.port.asks.len() == 0 { return }
     if (try vm.port.asks.remove(0)).ok() is .Some(q) && q.id != 0 { vm.port.out.push(q.id) }
+}
+
+/// Where the inbox of connection `handle` is, making it if need be.
+@overflow(wrap)
+priv fn Vm.inbox(mut vm: Vm, handle: i32) -> u64 {
+    for i in 0..vm.port.inboxes.len() { if vm.port.inboxes[i].handle == handle { return i } }
+    vm.port.inboxes.push(Inbox { handle, data: [], at: 0, end: false, asked: 0, waiter: 0 })
+    vm.port.inboxes.len() - 1
+}
+/// How many bytes of connection `handle` can be read now. With none there it asks the host for
+/// more, without waiting.
+@overflow(wrap)
+pub fn Vm.buffered(mut vm: Vm, handle: i32) -> u64 {
+    let i = vm.inbox(handle)
+    let n = vm.port.inboxes[i].data.len() - vm.port.inboxes[i].at
+    if n == 0 && !vm.port.inboxes[i].end && vm.port.inboxes[i].asked == 0 {
+        let id = vm.next_id()
+        vm.port.inboxes[i].asked = id
+        vm.port.inboxes[i].data.clear()
+        vm.port.inboxes[i].at = 0
+        vm.port.asks.push(Ask { id, what: ASK_READ, a: handle, b: 4096, name: "", data: [] })
+    }
+    n
+}
+/// Whether `n` bytes of connection `handle` can be read now, or no more will ever come. When
+/// not, the thread sleeps on stream `o` until the host brings more and the native that is
+/// running is run again; inside a callback, where it cannot sleep, it gets an `IOException`.
+@overflow(wrap)
+pub fn Vm.need(mut vm: Vm, handle: i32, o: u32, n: u64) -> bool {
+    let i = vm.inbox(handle)
+    if vm.port.inboxes[i].data.len() - vm.port.inboxes[i].at >= n || vm.port.inboxes[i].end { return true }
+    if vm.port.inboxes[i].asked == 0 {
+        let id = vm.next_id()
+        vm.port.inboxes[i].asked = id
+        vm.port.asks.push(Ask { id, what: ASK_READ, a: handle, b: 4096, name: "", data: [] })
+    }
+    if vm.nested > 0 {
+        vm.throw_new("java/io/IOException", "cannot wait here")
+        return false
+    }
+    vm.port.inboxes[i].waiter = o
+    let t = vm.cur.to_u64()
+    vm.again()
+    vm.threads[t].on = o
+    vm.threads[t].wake = 0
+    vm.threads[t].depth = 0
+    vm.threads[t].state = Run.Waiting
+    false
+}
+/// Byte `k` of what waits on connection `handle`, -1 when there are not that many.
+@overflow(wrap)
+pub fn Vm.peek(mut vm: Vm, handle: i32, k: u64) -> i32 {
+    let i = vm.inbox(handle)
+    let at = vm.port.inboxes[i].at + k
+    if at < vm.port.inboxes[i].data.len() { vm.port.inboxes[i].data[at].to_i32() } else { -1 }
+}
+/// Moves up to `n` waiting bytes of connection `handle` to guest address `to` (nowhere when
+/// `to` is 0) and answers how many; -1 when none wait.
+@overflow(wrap)
+pub fn Vm.take(mut vm: Vm, handle: i32, to: u32, n: u32) -> i32 {
+    let i = vm.inbox(handle)
+    let at = vm.port.inboxes[i].at
+    let k = std.num.min(n.to_u64(), vm.port.inboxes[i].data.len() - at)
+    if k == 0 { return if n == 0 { 0 } else { -1 } }
+    if to != 0 { vm.mem.copy_from_slice(to.to_u64(), vm.port.inboxes[i].data, at, k) }
+    vm.port.inboxes[i].at = at + k
+    k.to_i32()
+}
+/// Connection `handle` is over: nothing more comes, and whoever waits for it is woken.
+@overflow(wrap)
+pub fn Vm.hang_up(mut vm: Vm, handle: i32) {
+    let i = vm.inbox(handle)
+    vm.port.inboxes[i].end = true
+    let o = std.mem.replace(mut vm.port.inboxes[i].waiter, 0)
+    if o != 0 { vm.wake_all(o) }
 }

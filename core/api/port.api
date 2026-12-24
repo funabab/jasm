@@ -102,3 +102,53 @@ class jasm/FileOut java/io/ByteArrayOutputStream
   flush()V fcout_flush
   close()V fcout_close
 needs -
+
+needs socket
+# What `socket:` and `ssl:` open, and what a listening socket hands out. `info` holds the far
+# address, the far port, the near address and the near port, a line each. The five options
+# follow one another in the order of their numbers.
+class jasm/Link java/lang/Object javax/microedition/io/SecureConnection
+  f handle I
+  f info Ljava/lang/String;
+  f shut I
+  f in Ljava/io/InputStream;
+  f out Ljava/io/OutputStream;
+  f delay I
+  f linger I
+  f keepalive I
+  f rcvbuf I
+  f sndbuf I
+  openInputStream()Ljava/io/InputStream; link_in
+  openDataInputStream()Ljava/io/DataInputStream; link_data_in
+  openOutputStream()Ljava/io/OutputStream; link_out
+  openDataOutputStream()Ljava/io/DataOutputStream; link_data_out
+  close()V link_close
+  getAddress()Ljava/lang/String; link_address
+  getPort()I link_port
+  getLocalAddress()Ljava/lang/String; link_near_address
+  getLocalPort()I link_near_port
+  setSocketOption(BI)V link_set_option
+  getSocketOption(B)I link_option
+  getSecurityInfo()Ljavax/microedition/io/SecurityInfo; link_security
+# The two ends of a connection. What comes in waits in the port until it is read; what goes out
+# is handed to the host at once.
+class jasm/LinkIn java/io/InputStream
+  f handle I
+  read()I linkin_read
+  read([B)I linkin_read_all
+  read([BII)I linkin_read_part
+  available()I linkin_available
+class jasm/LinkOut java/io/OutputStream
+  f handle I
+  write(I)V linkout_write
+  write([BII)V linkout_write_part
+# What `socket://:80` opens: it waits for callers.
+class jasm/Listener java/lang/Object javax/microedition/io/ServerSocketConnection
+  f handle I
+  f info Ljava/lang/String;
+  f shut I
+  acceptAndOpen()Ljavax/microedition/io/StreamConnection; listener_accept
+  getLocalAddress()Ljava/lang/String; link_near_address
+  getLocalPort()I link_near_port
+  close()V link_close
+needs -
