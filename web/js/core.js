@@ -167,4 +167,21 @@ export class Machine {
   get url() { return this.say(2); }
   get softKeys() { return [this.say(3), this.say(4)]; }
   save() { return this.m.collect((p, n) => this.x.jm_save(this.h, p, n), 65536); }
+  /** What this build can do with a host's help, as bits: 1 HTTP, 2 sockets, 4 files, 8 a camera, 16 Bluetooth. */
+  get built() { return this.x.jm_ask ? this.x.jm_state(this.h, 10) : 0; }
+  /** What the host does for the game, as the same bits. Set once a machine is opened or brought back. */
+  set can(bits) { if (this.x.jm_ask) this.x.jm_set(this.h, 3, bits); }
+  /**
+   * The next thing the game asks of its host (see core/port.blood), or null. One with an id is
+   * answered through `answer`, at once or later.
+   */
+  ask() {
+    if (!this.x.jm_ask || !this.x.jm_state(this.h, 9)) return null;
+    const b = this.m.collect((p, n) => this.x.jm_ask(this.h, p, n), 1024), d = new DataView(b.buffer);
+    if (b.length < 20) return null;
+    const n = d.getUint32(16, true);
+    return { id: d.getUint32(0, true), what: d.getUint32(4, true), a: d.getInt32(8, true), b: d.getInt32(12, true), name: text(b.subarray(20, 20 + n)), data: b.subarray(20 + n) };
+  }
+  /** Status 0 or more when it went well; -1 failed, -2 no such thing, -3 the player refused. */
+  answer(id, status, data) { this.m.lend(data, (p, n) => this.x.jm_answer(this.h, id, status, p, n)); }
 }

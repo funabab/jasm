@@ -1,5 +1,6 @@
 // One running game: a worker, a canvas, sound and keys.
 import { CODE, Presser } from './keys.js';
+import { Camera, hasCamera } from './camera.js';
 
 const here = new URL('..', import.meta.url).href;
 const players = new Set(); // every game on the page, to tell them when the speaker goes and comes
@@ -34,7 +35,13 @@ function locale() {
 }
 
 export class Player extends EventTarget {
-  /** @param {{jar?: ArrayBuffer, width: number, height: number, save?: Uint8Array, attrs?: string, maker?: number, frameMs?: number, aside?: boolean, props?: Record<string, string>, look?: object, state?: object, silent?: boolean}} game */
+  /**
+   * `can` limits what the game may ask of the browser, as bits: 4 files of its own, 8 the camera;
+   * left out, it may have whatever the browser has. `files` names the folder its files are kept
+   * in, which games share when they name none. `background` keeps it running while the page is
+   * out of sight; `tune({ background })` changes that later.
+   * @param {{jar?: ArrayBuffer, width: number, height: number, save?: Uint8Array, attrs?: string, maker?: number, frameMs?: number, aside?: boolean, props?: Record<string, string>, look?: object, state?: object, silent?: boolean, can?: number, files?: string, background?: boolean}} game
+   */
   constructor(holder, game) {
     super();
     this.game = game; this.width = game.width; this.height = game.height;
@@ -56,7 +63,16 @@ export class Player extends EventTarget {
     // as J2ME-Loader gives it the phone's.
     const props = { 'microedition.locale': locale(), ...game.props };
     const attrs = (game.attrs ? game.attrs.replace(/\s*$/, '\n') : '') + Object.entries(props).map(([k, v]) => `@${k}: ${String(v).replace(/[\r\n]+/g, ' ')}\n`).join('');
-    this.post('open', { jar: game.jar, save: game.save, attrs, width: game.width, height: game.height, maker: game.maker, frameMs: game.frameMs, aside: game.aside, state: game.state, zone: -new Date().getTimezoneOffset() * 60000 });
+    // Whether there is a camera takes the browser a moment to say, and the game has to know
+    // from its first instruction. What is posted meanwhile waits behind `open`.
+    const can = game.can ?? 31;
+    this.held = [];
+    (can & 8 ? hasCamera() : Promise.resolve(false)).then((camera) => {
+      const held = this.held;
+      this.held = null;
+      this.post('open', { jar: game.jar, save: game.save, attrs, width: game.width, height: game.height, maker: game.maker, frameMs: game.frameMs, aside: game.aside, state: game.state, zone: -new Date().getTimezoneOffset() * 60000, can: can & (camera ? 12 : 4), files: game.files, background: game.background });
+      for (const [m, move] of held) this.worker.postMessage(m, move);
+    });
     this.fit = new ResizeObserver(([e]) => {
       const box = e.devicePixelContentBoxSize?.[0], r = devicePixelRatio;
       const w = box ? box.inlineSize : Math.round(e.contentRect.width * r), h = box ? box.blockSize : Math.round(e.contentRect.height * r);
@@ -71,7 +87,7 @@ export class Player extends EventTarget {
     players.add(this);
   }
   emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
-  post(t, o = {}, move = []) { this.worker.postMessage({ t, ...o }, move); }
+  post(t, o = {}, move = []) { if (this.held) this.held.push([{ t, ...o }, move]); else this.worker.postMessage({ t, ...o }, move); }
   async listen() {
     const { node } = sound(), n = await node, ch = new MessageChannel();
     n.port.postMessage('flush');
@@ -82,6 +98,8 @@ export class Player extends EventTarget {
   hear(m) {
     if (m.t === 'answer') { this.asks.get(m.id)?.(m.value); this.asks.delete(m.id); return; }
     if (m.t === 'decode') { this.decode(m); return; }
+    // The game asks for the camera, which only the page has.
+    if (m.t === 'ask') { (this.camera ??= new Camera()).serve(m.q).then(([status, data]) => { if (m.q.id) this.post('told', { id: m.q.id, of: m.of, status, data }, data ? [data.buffer] : []); }); return; }
     if (m.t === 'state' || m.t === 'stats' || m.t === 'ready') Object.assign(this.info, m);
     if (m.t === 'opened') { this.width = m.width; this.height = m.height; }
     this.emit(m.t, m);
@@ -124,6 +142,7 @@ export class Player extends EventTarget {
     document.removeEventListener('visibilitychange', this.sight);
     this.fit?.disconnect();
     this.presser.clear();
+    this.camera?.close();
     await Promise.race([this.ask('close'), new Promise((ok) => setTimeout(ok, 800))]);
     this.worker.terminate();
     this.canvas.remove();

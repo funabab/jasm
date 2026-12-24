@@ -173,6 +173,8 @@ priv fn Mock.file(mut m: Mock, what: u32, a: i32, b: i32, full: str, data: [u8])
         }
         jasm.ASK_FILE_DROP => {
             let .Some(i) = at else { return (jasm.ABSENT, bytes("Unable to delete")) }
+            // A folder with something in it stays, as on a phone.
+            for n in m.nodes { if inside(n.name, name, true) { return (jasm.FAILED, bytes("Unable to delete")) } }
             let _ = try m.nodes.remove(i)
             (0, none)
         }

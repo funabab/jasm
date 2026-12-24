@@ -2,17 +2,21 @@
 """Runs tests/Checks.java, a MIDlet that exercises the class library, inside the emulator.
 
     selftest.py [JASM] [--keep DIR]
+    selftest.py --probe OUT.jar
 
 The test is compiled with javac against empty classes made from core/api/*.api, packed as a
 JAR and played by the command-line build (default .blood/jasm). It is never run on a JVM. Every
 check prints `ok NAME` or `FAIL NAME ...`; the script fails unless all pass and `done` is seen.
+`--probe` only builds tests/Probe.java, a MIDlet for trying a real host (tools/webhost.mjs, the
+macOS player), as a JAR and runs nothing.
 Needs a JDK (JAVA_HOME, or the newest one `/usr/libexec/java_home` knows).
 """
 import os, re, shutil, subprocess, sys, tempfile, zipfile
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 args = sys.argv[1:]
 keep = args[args.index('--keep') + 1] if '--keep' in args else None
-jasm = next((a for i, a in enumerate(args) if not a.startswith('--') and (i == 0 or args[i - 1] != '--keep')), os.path.join(root, '.blood', 'jasm'))
+probe = args[args.index('--probe') + 1] if '--probe' in args else None
+jasm = next((a for i, a in enumerate(args) if not a.startswith('--') and (i == 0 or args[i - 1] not in ('--keep', '--probe'))), os.path.join(root, '.blood', 'jasm'))
 home = os.environ.get('JAVA_HOME') or subprocess.run(['/usr/libexec/java_home'], capture_output=True, text=True).stdout.strip()
 javac = os.path.join(home, 'bin', 'javac') if home else shutil.which('javac')
 if not javac or not os.path.exists(javac): sys.exit('selftest: no JDK found (set JAVA_HOME)')
@@ -86,10 +90,19 @@ def compile_(out, srcs, *more):
 compile_(os.path.join(tmp, 'api'), files)
 tests = os.path.join(root, 'tests')
 compile_(os.path.join(tmp, 'out'), [os.path.join(tests, f) for f in sorted(os.listdir(tests)) if f.endswith('.java')], '-cp', os.path.join(tmp, 'api'))
+if probe:
+    with zipfile.ZipFile(probe, 'w', zipfile.ZIP_DEFLATED) as z:
+        z.writestr('META-INF/MANIFEST.MF', 'Manifest-Version: 1.0\r\nMIDlet-Name: Probe\r\nMIDlet-Version: 1.0\r\nMIDlet-Vendor: Bloody Jasm\r\nMIDlet-1: Probe,,Probe\r\nMicroEdition-Configuration: CLDC-1.1\r\nMicroEdition-Profile: MIDP-2.0\r\n')
+        for n in sorted(os.listdir(os.path.join(tmp, 'out'))):
+            if n.startswith('Probe'): z.write(os.path.join(tmp, 'out', n), n)
+    if not keep: shutil.rmtree(tmp, ignore_errors=True)
+    print(probe)
+    sys.exit(0)
 jar = os.path.join(tmp, 'checks.jar')
 with zipfile.ZipFile(jar, 'w', zipfile.ZIP_DEFLATED) as z:
     z.writestr('META-INF/MANIFEST.MF', 'Manifest-Version: 1.0\r\nMIDlet-Name: Checks\r\nMIDlet-Version: 1.0\r\nMIDlet-Vendor: Bloody Jasm\r\nMIDlet-1: Checks,,Checks\r\nMicroEdition-Configuration: CLDC-1.1\r\nMicroEdition-Profile: MIDP-2.0\r\nChecks-Number: 42\r\n')
-    for n in sorted(os.listdir(os.path.join(tmp, 'out'))): z.write(os.path.join(tmp, 'out', n), n)
+    for n in sorted(os.listdir(os.path.join(tmp, 'out'))):
+        if not n.startswith('Probe'): z.write(os.path.join(tmp, 'out', n), n)
     z.writestr('data/hello.txt', 'hello from the jar')
     z.writestr('side.bin', bytes(range(16)))
 ok, bad, done = [], [], True

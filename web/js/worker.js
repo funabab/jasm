@@ -1,6 +1,7 @@
 // Runs one game off the main thread and draws it. See `Player` in player.js for the other end.
 import { load, Machine } from './core.js';
 import { openScreen } from './screen.js';
+import { Files, hasFiles } from './files.js';
 
 // How much work one millisecond on the phone allows, in calls and loops. Several times what a
 // fast phone managed, and it stops a game that spins from taking a whole processor.
@@ -10,6 +11,9 @@ const WORK = 20000;
 const SLICE = 12, NAP = 250, BEAT = 12;
 let machine, screen, port, clock = 0, speed = 1, paused = true, hidden = false, heard = false, last = 0, slept = 0, plan = 0, seen = -1, shown = 0, polled = 0, saved = 0, state = '', lively, loud = false, tell = true;
 let busy = 0, wakes = 0, worst = 0;
+// `away`: the page is out of sight. `background`: the game runs on all the same. `era` counts the
+// games opened, so that an answer for an earlier one is known. `files` is this game's drive.
+let away = false, background = false, era = 0, files = null;
 const say = (t, o = {}, move = []) => postMessage({ t, ...o }, move);
 
 const handlers = {
@@ -32,12 +36,17 @@ const handlers = {
       if (o.maker) machine.maker = o.maker;
     }
     machine.frameMs = o.frameMs ?? 0;
+    // What the game may ask of this host: its files are kept here, its camera is the page's.
+    const can = (o.can ?? 0) & ((hasFiles ? 4 : 0) | 8);
+    era++; files = can & 4 ? new Files(o.files ?? 'shared') : null;
+    machine.can = can;
     tell = o.aside !== false;
+    background = !!o.background; hidden = away && !background;
     paused = false; last = 0;
     say('opened', { width: machine.width, height: machine.height });
     next(0);
   },
-  tune(o) { if (machine) { if ('frameMs' in o) machine.frameMs = o.frameMs; } if ('speed' in o) speed = o.speed; },
+  tune(o) { if (machine) { if ('frameMs' in o) machine.frameMs = o.frameMs; } if ('speed' in o) speed = o.speed; if ('background' in o) sight(away, !!o.background); },
   look(o) { screen?.set(o.look); },
   size({ w, h }) { screen?.resize(w, h); },
   /** `port` leads to the speaker; `on` tells whether anything is listening at its other end. */
@@ -46,18 +55,10 @@ const handlers = {
   key({ code, down }) { if (!paused) { machine?.key(code, down); next(-1); } },
   pointer({ x, y, what }) { if (!paused) { machine?.pointer(x, y, what); next(-1); } },
   pause({ on }) { paused = on; rest(); },
-  /**
-   * The page went out of sight, or came back. The game is told, as a phone tells it of a call
-   * (hideNotify and pauseApp, then startApp and showNotify), unless it was opened with
-   * `aside: false`; it gets a tenth of a second of its own time to take the news before it stops.
-   */
-  hide({ on }) {
-    if (machine && tell && on !== hidden && !paused) {
-      machine.aside = on;
-      if (on) for (let i = 0, end = clock + 100; i < 50 && clock < end; i++) clock = Math.min(end, clock + Math.max(machine.advance(clock, WORK), 1));
-    }
-    hidden = on; rest();
-  },
+  /** The page went out of sight, or came back. */
+  hide({ on }) { sight(on, background); },
+  /** The page's answer to something the game asked of it. */
+  told({ id, status, data, of }) { if (machine && of === era) { machine.answer(id, status, data); if (!paused && !hidden) next(-1); } },
   fill({ track, samples, channels, rate }) { machine?.fill(track, samples, channels, rate); },
   /** The whole machine, for a save state. */
   snapshot({ id }) { if (!machine) { say('answer', { id }); return; } const s = { ...machine.snapshot(), clock }; say('answer', { id, value: s }, [s.memory.buffer]); },
@@ -73,6 +74,33 @@ onmessage = ({ data }) => {
   if (data.t === 'init') turn.then(() => { setTimeout(() => { open = true; }); }, (e) => say('state', { fault: `The emulator did not load: ${e.message}` }));
 };
 
+/**
+ * Out of sight a game stands still, unless it was opened or tuned to run in the background. It is
+ * told, as a phone tells it of a call (hideNotify and pauseApp, then startApp and showNotify),
+ * unless it was opened with `aside: false`; it gets a tenth of a second of its own time to take
+ * the news before it stops.
+ */
+function sight(gone, running) {
+  const now = gone && !running, was = hidden;
+  away = gone; background = running;
+  if (machine && tell && now !== was && !paused) {
+    machine.aside = now;
+    if (now) for (let i = 0, end = clock + 100; i < 50 && clock < end; i++) clock = Math.min(end, clock + Math.max(machine.advance(clock, WORK), 1));
+  }
+  hidden = now;
+  if (now !== was) rest();
+}
+
+// What the game asks of its host (core/port.blood). Files are kept here; the camera is the
+// page's, which answers by `told`. This build has nothing else to ask for.
+function serve(q) {
+  const m = machine, of = era;
+  const done = ([status, data]) => { if (q.id && m === machine && of === era) { m.answer(q.id, status, data); if (!paused && !hidden) next(-1); } };
+  if (q.what >= 20 && q.what < 30 && files) files.serve(q).then(done);
+  else if (q.what >= 30 && q.what < 40) say('ask', { of, q: { ...q, data: null } });
+  else done([-1]);
+}
+
 function keep() {
   if (machine?.unsaved) { const d = machine.save(); say('save', { data: d }, [d.buffer]); }
 }
@@ -85,7 +113,8 @@ function rest() {
 
 // Runs `slice` in `ms` milliseconds; whatever was planned before is off. Under 4 ms a timer
 // cannot be trusted, so that waits for the display's next picture; below 0 means at once.
-const beat = self.requestAnimationFrame ? (f) => requestAnimationFrame(f) : (f) => setTimeout(f, 4);
+// A page out of sight is shown no pictures, so there the timer has to do.
+const beat = (f) => (self.requestAnimationFrame && !away ? requestAnimationFrame(f) : setTimeout(f, 4));
 const now0 = new MessageChannel();
 let go0;
 now0.port1.onmessage = () => go0?.();
@@ -111,6 +140,7 @@ function slice() {
     clock = at;
     if (performance.now() - now > SLICE) { ahead = -1; break; } // too slow for real time: the game runs late rather than jumping
   }
+  for (let q; (q = machine.ask());) serve(q);
   if (machine.frame !== seen) {
     seen = machine.frame; shown++;
     // Many games repaint the same picture over and over. Those cost nothing further.
