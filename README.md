@@ -71,12 +71,22 @@ A `catalog` is a JSON file. Only `title` and `file` are needed:
 
 ```json
 { "name": "My games", "base": "https://example.org/jars/",
-  "games": [{ "title": "Snake", "file": "snake.jar", "maker": "Nokia", "size": 61440, "screen": "240x320" }] }
+  "games": [{ "title": "Snake", "file": "snake.jar", "maker": "Nokia", "size": 61440, "screen": "240x320", "jad": "snake.jad" }] }
 ```
+
+A game with a `.jad` file may need it: some keep settings there. In a folder, a repository or an Internet Archive item the `.jad` beside the JAR is found by its name. A `catalog` names it in `jad`, or holds what it says in `attrs`.
 
 Every game has an address, such as `play/#/play/bounce-tales`. For a source that is not built in, the address carries it: `?from=archive.org/details/ITEM`.
 
-`web/catalog/archive.json` was made by `tools/survey.py`, which plays each JAR unattended, and `tools/catalog.py`, which keeps those that reached moving pictures.
+`web/catalog/archive.json` was made by `tools/survey.py`, which plays each JAR unattended, and `tools/catalog.py`, which keeps those that reached moving pictures. `tools/known.json` has what cannot be read from a JAR, such as the one screen size a game runs on.
+
+## Screens and keys
+
+Phones had different screens, and Nokia, Siemens and Motorola sent different numbers for the arrows, fire and the soft keys. The core works both out from the JAR: the size from the manifest, the pictures and numbers in the code (`Jar.screen` in `core/zip.blood`), the keys from what `keyPressed` compares with (`core/keys.blood`). The player's Game settings change either for one game.
+
+## Slow devices
+
+Each millisecond on the emulated phone allows 20,000 calls and loops. When a device cannot do that in time, `web/js/worker.js` lowers the number step by step, to 2,000 at the least: the game then runs as on a slower phone, on time and with its sound whole, and does not fall behind. With Chrome slowed four times, JBall went from 18% of real time and 9 pictures a second to 100% and 37; at six times, God of War: Betrayal went from 65% to 96%. Slowed Chrome is a stand-in: no real phone has been measured.
 
 ## What does not work
 

@@ -36,18 +36,18 @@ Status is one of:
 - **unit test "NAME"**: a test of that name exists in the named file. `blood test` runs all 25 of
   them; the project reports 25 of 25 passing at the same head. Not run again for this document.
 - **corpus survey**: the unattended run of the 1,654 distinct games of the corpus folder `all` (40
-  emulated seconds each, scripted keys; `tools/survey.py`), as reported by the project. Latest:
-  commit `e7b2630`, at the browser's work budget: 1,449 play, 149 stay on one screen (nearly all
-  menus or forms waiting for input), 46 blank, 6 faults, 2 crashes (one empty file, one RAR
-  archive), 2 time-outs. Before the Micro3D merge and the class-order change (`acfe4af`): 1,443,
-  148, 53, 6, 2, 2; no game got worse between the two. History, at the old work budget: baseline `80e40ec` 1,320 play, 135 one screen, 103 blank, 85
-  time-outs, 8 faults, 3 crashes; `eb89a18` 1,352, 130, 80, 81, 8, 3. At the browser's budget before
-  `6ebea79`: 1,429 play, 132 one screen, 80 blank, 2 time-outs, 8 faults, 3 crashes. Not repeated
-  here. Run again on 2026-12-24 after the host interface, with a host that offers nothing: 1,449
-  play, 150 one screen, 45 blank, 6 faults, 2 crashes, 2 time-outs. 1,652 of the 1,654 games give
-  the same number of frames, distinct pictures and colours and end at the same time as in the
-  survey before; one that names `javax.bluetooth` now plays, and one now leaves when its Exit key
-  is pressed, where a save used to fail with a `StackOverflowError`.
+  emulated seconds each, scripted keys, the browser's work budget; `tools/survey.py`). A game plays
+  when the run ends without a fault and shows at least four different pictures. A game
+  that stays on one screen is tried again with other keys, up to ten times, and the 43 JARs
+  listed in `tools/known.json` start with the size or attributes written there. In December 2026
+  1,648 of 1,654 play. The other six: `HiLow` waits in a menu that the
+  scripted keys do not get past and plays by hand,
+  `GetProp` is a tool that shows one page of text, the archive of `Splinter_Cell-PT_pl` lacks a file
+  the game reads (`/sprites_fonts.pak`), `asteroids_src` holds source code and no classes, `Ah6Navy`
+  is an empty file and `Dragon` is a RAR archive. Playing here means reaching a moving game, not
+  finishing it.
+  Earlier runs: 1,449 play after the host interface (150 one screen, 45 blank, 6 faults, 2 crashes, 2
+  time-outs); 1,443 before the Micro3D merge; 1,320 at `80e40ec`.
 - **game run (reported)**: the author of the code started the named game in this emulator and
   looked at the pictures. Not repeated here, and not compared with J2ME-Loader's pictures.
 - **refs.py**: `tools/refs.py` was run over the corpus folders `all` and `col` (1,732 distinct JARs
@@ -90,14 +90,14 @@ Handler names that are not real code, as used in `core/api/*.api`:
 
 ### Counts
 
-285 rows in sections 2 to 4, by status (a row is one item or one group of items that share a
+288 rows in sections 2 to 4, by status (a row is one item or one group of items that share a
 status; section 5 is not counted):
 
 | Status | Section 2 (class library) | Section 3 (media formats) | Section 4 (behaviour) | Total |
 |---|---|---|---|---|
-| done | 83 | 8 | 29 | 120 |
-| partial | 59 | 2 | 28 | 88 |
-| missing | 39 | 6 | 18 | 64 |
+| done | 83 | 8 | 35 | 126 |
+| partial | 60 | 2 | 25 | 87 |
+| missing | 38 | 6 | 18 | 62 |
 | not applicable | 5 | 1 | 4 | 10 |
 | unknown | 3 | 0 | 0 | 3 |
 
@@ -121,9 +121,9 @@ these games stop without it.
 | `FileConnection` (JSR-75) | 2 | corpus count: class named (9 hold a `file://` string) | partial: real in every build; the web and macOS players keep the files (2.6) |
 | `VideoControl`, `capture://` | 2 | corpus count: class named; `capture://` string in 2 | done for the camera, in every build (2.8) |
 | `com.siemens.mp.misc.Debug.breakpoint()` | 2 | refs.py | missing (class is not in upstream either) |
-| `com.siemens.mp.color_game.Layer` constructors for a game's own subclass, `Sprite.getLayerImage()` | 1 | refs.py: three members named by 1 JAR | missing (upstream: the constructor is package-private, the other two are absent) |
+| `com.siemens.mp.color_game.Layer` constructors for a game's own subclass, `Sprite.getLayerImage()` | 1 | refs.py: three members named by 1 JAR | done since 2026-12-24 (upstream: the constructor is package-private, the other two are absent) |
 | `com.sun.cldc.i18n.StreamReader` | 1 | refs.py | missing (not in upstream either) |
-| `java.io.Reader.lock` field | 1 | refs.py | missing |
+| `java.io.Reader.lock` field | 1 | refs.py | done since 2026-12-24 |
 | `CustomItem` key and pointer input | 1 | corpus count: class named | partial: painted only |
 | `DatagramConnection` | 1 | corpus count: class named | missing |
 
@@ -148,8 +148,8 @@ These touch every game in principle. Details are in section 4.
 | `destroyApp()` is never called; the Mac host and the web pause button stop the clock without `pauseApp()`; `notifyPaused()` and `resumeRequest()` do nothing | all MIDlets define `destroyApp`; 129 games call `notifyPaused()` |
 | Per-game system properties have no field on the games page (the core, the CLI and the `Player` option `props` take them; the Mac host takes `@name: value` lines in the JAD file given as its third argument); `microedition.locale` follows the browser on the web and stays `en-US` on the Mac | 375 games call `System.getProperty`; 271 read `microedition.locale`, 102 `microedition.platform` |
 | A game's own copy of a `java.*` or `javax.*` class loses to the built-in one (upstream: it wins); a copy under `com/` wins since `f004256` | corpus count: no JAR bundles a `java/` or `javax/microedition/` class; 176 bundle `com/nokia/mid/ui` or `sound` classes |
-| The games page does not pass a JAD to the core (`Player` takes one as `attrs`; the page never sets it), and there is no chooser for suites with several MIDlets | not counted |
-| Motorola key layout covers the soft keys only; no E62 or custom key-code layout | not counted |
+| ~~The games page does not pass a JAD~~ It does since 2026-12-24: from the list (`attrs` or `jad`), from a `.jad` beside the JAR in a folder, a GitHub repository or an Internet Archive item, and from one dropped with the JAR. A JAR with several MIDlets gets a "Start" setting | 6 games hold more than one different MIDlet |
+| No E62 or custom key-code layout | not counted |
 | Vibration reaches only a gamepad (web); the Mac host does not read it | 266 games call `DeviceControl.startVibra`, 90 `Display.vibrate` |
 
 ## 2. Class library by package
@@ -179,7 +179,7 @@ undeclared; they have their own rows.
 | `InputStream`, `OutputStream` base classes | done | for game subclasses that do not override them, `available()` answers 0 and `markSupported()` false (`no`); `mark` and `close` do nothing; `reset` throws `IOException` | Android runtime | read api; self-test "stream.available", "stream.markSupported" |
 | `ByteArrayInputStream`, `ByteArrayOutputStream`, `DataInput`, `DataOutput`, `DataInputStream` (incl. static `readUTF(DataInput)`), `DataOutputStream` | done | `core/api/java.api`, `core/nat_io.blood` | Android runtime | read api; `din_utf_of` read handler; self-test "data.utf", "data.long" |
 | `Reader`, `Writer`, `InputStreamReader`, `OutputStreamWriter` | partial | readers real incl. `Reader.skip`; `Reader.ready()` and `markSupported()` answer false (`no`); the non-abstract `Writer` methods are `.`, so a game's own `Writer` subclass receives nothing through them; `OutputStreamWriter.flush` does nothing | Android runtime | read api; `reader_skip` read handler |
-| `Reader.lock`, `Writer.lock` fields | missing | not declared | Android runtime | refs.py (1 game) |
+| `Reader.lock`, `Writer.lock` fields | partial | `Reader.lock` only | Android runtime | refs.py (1 game) |
 | `PrintStream` | partial | `print`/`println` go to the host log; `PrintStream(OutputStream)` and `write(int)` do nothing, so a stream a game wraps receives no bytes; `checkError()` not declared | Android runtime; constructor rewritten with encoding (rule 8) | read api |
 | `IOException`, `EOFException`, `InterruptedIOException`, `UTFDataFormatException`, `UnsupportedEncodingException` | done | `core/api/java.api` | Android runtime | read api |
 | `Vector`, `Stack`, `Hashtable`, `Enumeration`, `Random`, `EmptyStackException`, `NoSuchElementException` | done | `core/api/java.api`, `core/nat_util.blood`; protected `Hashtable.rehash()` not declared | Android runtime | read api |
@@ -355,11 +355,11 @@ games name the package and 17 carry `.m3g` files (corpus count).
 
 `com.siemens.mp.color_game.*` and `com.siemens.mp.media.*` are renamed at load to the MIDP game and
 media packages (`alias` in `core/vm.blood:366`). Naming any `com/siemens/mp/` class also switches
-the key layout to Siemens.
+the key layout to Siemens until the game's own key handler says otherwise (4.2).
 
 | Item | Status | Here | Upstream | How checked |
 |---|---|---|---|---|
-| `color_game.GameCanvas`, `Layer`, `LayerManager`, `Sprite`, `TiledLayer` | done | the MIDP classes of 2.3 and 2.4. Not a superset in one respect: 1 corpus JAR subclasses the Siemens `Layer` from its own package and calls `Layer(int, int)`, `Layer(Image)` and `Sprite.getLayerImage()`, none of which is declared here | `com/siemens/mp/color_game/*.java`; its `Layer(int, int)` is package-private (`Layer.java:16`) and the other two members do not exist, so that JAR is not served upstream either | read handler (alias); corpus count 14; refs.py (the 1 JAR) |
+| `color_game.GameCanvas`, `Layer`, `LayerManager`, `Sprite`, `TiledLayer` | done | the MIDP classes of 2.3 and 2.4. `flushGraphics` calls the game's own `paint`, as Siemens' does. 1 corpus JAR subclasses the Siemens `Layer` from its own package and calls `Layer(int, int)`, `Layer(Image)` and `Sprite.getLayerImage()`, which are declared for it | `com/siemens/mp/color_game/*.java`; its `Layer(int, int)` is package-private (`Layer.java:16`) and the other two members do not exist, so that JAR is not served upstream either | read handler (alias); corpus count 14; refs.py (the 1 JAR) |
 | `media.Manager`, `Player`, `PlayerListener`, `Control`, `Controllable`, `MediaException`, `control.VolumeControl` | done | the working MMAPI of 2.8 | upstream's is a stub: every `createPlayer` throws (`com/siemens/mp/media/Manager.java:31-55`) | read handler (alias); corpus count 14 |
 | `media.protocol.DataSource` | missing | not declared | empty class | cmp script |
 | `game.ExtendedImage` | done | `core/nat_vendor.blood`: incl. `getPixel`, `setPixel`, `getPixelBytes`, which upstream stubs | `com/siemens/mp/game/ExtendedImage.java:33-75` | read handler; corpus count 53 |
@@ -485,7 +485,7 @@ flag of `cli/main.blood`, or JavaScript under `web/`. Web settings are kept per 
 | Item | Status | Here | Upstream | How checked |
 |---|---|---|---|---|
 | `ScreenWidth`, `ScreenHeight` | partial | `jm_open` arguments `w`, `h` (64 to 2048); web setting `screen`: "auto" or one of 8 presets (`web/play/stage.js`); CLI `--size WxH`. No free-form size in the web player, no "use the display size" | `lcdui/Displayable.java:74-87`, default 240x320 | read handler |
-| Automatic screen size | done | `Jar.screen` in `core/zip.blood`: six manifest keys, else a score of the PNG sizes in the JAR against 18 known screens. For a JAR whose manifest says MIDP-1.0: pictures that fit 128x160 and 128x128 equally well give 128x128, and a JAR under 100,000 bytes with no usable hint gives 128x128. Otherwise no answer, and hosts (`jm_probe 2`) fall back to 240x320 | none: upstream always uses the setting | read handler; corpus survey (commit message of `6ebea79`: of 427 MIDP 1.0 games, 7 more play and 2 fewer) |
+| Automatic screen size | done | `Jar.screen` in `core/zip.blood`: six manifest keys, else a score over 18 known screens from the pictures in the JAR, pairs of numbers in its code that are a known size, Siemens packages (101x80), and the widest picture. On 105 games whose size is written in their file name it is right for 92; the rule before was right for 80. `tools/known.json` has the size of 40 games that this gets wrong, for the list of games only | none: upstream always uses the setting | read handler; corpus survey |
 | `ScreenBackgroundColor` | missing | the page background is fixed by the style sheet | `lcdui/Canvas.java:194-196` | read handler |
 | `ScreenScaleType` | partial | web setting `fit`: fill (keep aspect), whole pixels, small; no stretch without aspect, no "as is" | `lcdui/Canvas.java:449-477` | read handler |
 | `ScreenScaleRatio`, `ScreenGravity` | missing | picture is always centred | `lcdui/Canvas.java:448-503` | read handler |
@@ -503,8 +503,9 @@ flag of `cli/main.blood`, or JavaScript under `web/`. Web settings are kept per 
 | `FontAntiAlias` | missing | text is always drawn with area coverage | `lcdui/Font.java:92` | read handler |
 | `TouchInput` | missing | `hasPointerEvents` is always true and pointer events are always delivered | `lcdui/Canvas.java:628-634` | read handler |
 | `ShowKeyboard`, `VirtualKeyboardType`, `ButtonShape`, `VirtualKeyboardAlpha`, `…ForceOpacity`, `…Feedback`, `…Delay`, the five colours | partial | web setting `keypad` shows or hides one fixed on-screen phone keypad (arrows, fire, two soft keys, digits, star, hash); no layouts, shapes, colours or editing; no SEND, END, CLEAR, A or B keys | `lcdui/keyboard/VirtualKeyboard.java:72-1380` | read handler |
-| `Layout` 1 (Siemens key codes) | partial | `jm_set 1` value 1, web setting `maker`, or automatic when the game names a Siemens class. `Vm.code_on_phone` in `core/display.blood:290` also turns FIRE into -26 and CLEAR into -12, where upstream keeps -5 and -8 | `lcdui/keyboard/KeyMapper.java:148-166` | read handler |
-| `Layout` 2 (Motorola key codes) | partial | `jm_set 1` value 2: only the soft keys change (-21, -22); arrows and FIRE keep the Nokia codes (upstream: -1, -6, -2, -5, -20) | `KeyMapper.java:167-188` | read handler |
+| `Layout` 1 (Siemens key codes) | done | `jm_set 1` value 1, web setting "Phone", or automatic (`core/keys.blood`). `Vm.code_on_phone` also turns FIRE into -26 and CLEAR into -12, where upstream keeps -5 and -8 | `lcdui/keyboard/KeyMapper.java:148-166` | read handler; corpus survey |
+| `Layout` 2 (Motorola key codes) | done | `jm_set 1` value 2: arrows -1, -6, -2, -5, FIRE -20, soft keys -21 and -22. Value 3 is the same without the minus sign, for older Motorolas; upstream has no such layout | `KeyMapper.java:167-188` | read handler; corpus survey |
+| Choosing the layout by itself | done | `Vm.learn_keys` in `core/keys.blood` reads the numbers that `keyPressed`, and what it calls, compare with, and picks Nokia, Siemens or one of the two Motorolas. Value 4 insists on Nokia | none: the player picks a layout for each game | read handler; corpus survey |
 | `Layout` 3 (custom), `KeyCodeMap`; `Layout` 4 (Nokia E62) | missing | none | `KeyMapper.java:189-226` | read handler |
 | `KeyMappings` (device key to phone key) | done | web settings `keyboard` and `pad`: every phone key can be bound to keyboard keys and controller buttons (`web/js/keys.js`, `web/js/pads.js`); stick dead zone and diagonals settings | `KeyMapper.java:371-382` | read handler |
 | `SoundBank` | missing | built-in synth only | `shell/MicroLoader.java:299-302` | read handler |
@@ -539,9 +540,11 @@ flag of `cli/main.blood`, or JavaScript under `web/`. Web settings are kept per 
 | Item | Status | Here | Upstream | How checked |
 |---|---|---|---|---|
 | One UI thread for all callbacks, events in order | done | `core/display.blood` event queue (256 entries), `callSerially` after pending repaints | `lcdui/event/EventQueue.java:142-205` | read handler |
-| Exceptions in callbacks | done | logged; the queue goes on | same (`lcdui/event/CanvasEvent.java:88-162`) | read handler |
+| Exceptions in callbacks | done | logged; the queue goes on. One thrown in `paint` ends that picture only, and `serviceRepaints` returns to its caller | same (`lcdui/event/CanvasEvent.java:88-162`) | read handler |
 | Soft-key bar and command menu on a Canvas | partial | `Vm.soft_keys` and `Vm.menu_key` in `core/display.blood`: commands sorted by priority; right key = first BACK/CANCEL/STOP/EXIT; left key = the other command, or a "Menu" the port draws when there are several; labels also go to the host (`jm_text 3`, `4`). Same rule whether full-screen or not, and no height is reserved | different rules for full-screen and not, 3+ commands open a popup (`lcdui/Canvas.java:1352-1416`) | read handler |
 | Commands on Form, List, TextBox | partial | same rule as for a Canvas | three Android buttons (`lcdui/commands/ScreenSoftBar.java:59-94`) | read handler |
+| Drawing outside `paint` on the Graphics it was given | done | shown at the next turn of the event queue (`Ui.late` in `core/display.blood`) | not compared | read handler; corpus survey (1 game shows nothing without it) |
+| `flushGraphics` inside `paint` | done | when the game drew nothing on the Graphics it was given, what it flushed stays | not compared | corpus survey (1 game stays white without it) |
 | Off-screen buffer kept between paints | done | one back image per display, white at start | transparent at start (`lcdui/Canvas.java:525-534`) | read handler |
 | Screenshot | partial | CLI `--every N --frames OUT.raw` writes raw frames; the web player has no screenshot action | menu action, PNG (`shell/MicroLoader.java:308-330`) | read handler |
 | Wake lock, status bar, action bar, cut-out switches | not applicable | Android window options | `shell/MicroActivity.java:141-150` | read handler |
@@ -554,12 +557,12 @@ flag of `cli/main.blood`, or JavaScript under `web/`. Web settings are kept per 
 | Exit | partial | `jm_close`; no `destroyApp(true)`, no END key first | `shell/MidletThread.java:100-122` | read handler |
 | A game that sleeps lets the host sleep | done | `jm_advance` answers the milliseconds until something is due | not a concern on Android | read handler |
 | Manifest parsing | partial | `Vm.read_attributes` in `core/host.blood:60-78`: `Name: value`, keys case-sensitive, both sides trimmed; a continuation must start with a space (upstream: any line without a colon continues the value); no BOM handling seen | `ru/woesss/j2me/jar/Descriptor.java:156-187` | read handler |
-| JAD | partial | `jm_open` argument `attrs` overlays the manifest (JAD wins), but the main class is taken from the manifest before `attrs` is read. CLI: `--attrs FILE`. Web: `Player` option `attrs`, which the games page never sets. `native/mac.m` reads one from the file given as its third argument | merged at install (`Descriptor.java:287-303`) | read handler; self-test "property.jad" (CLI path) |
+| JAD | done | `jm_open` argument `attrs` overlays the manifest (JAD wins), `MIDlet-1` included. CLI: `--attrs FILE`. Web: `attrs` in `web/js/sources/index.js`. `native/mac.m` reads one from the file given as its third argument | merged at install (`Descriptor.java:287-303`) | read handler; self-test "property.jad" (CLI path); the games page was tried with a JAD that sets a value the game shows |
 | Required attributes (`MIDlet-Name`, `-Vendor`, `-Version`, JAR size and URL) | missing | not checked; a JAR without them still starts | `Descriptor.java:116-145` | read handler |
 | Suites with several MIDlets (`MIDlet-2`, …) | missing | only `MIDlet-1` | chooser dialog (`shell/MicroActivity.java:278-313`) | read handler |
 | MIDlet name and icon for the host | done | `jm_text 5`, `jm_probe 0` (manifest), `jm_probe 1` (icon) | `ru/playsoftware/j2meloader/util/AppUtils.java:87-104` | read handler |
 | `.kjx` containers | missing | not read | `ru/woesss/j2me/installer/AppInstaller.java:173-221` | read handler |
-| Damaged JARs | done | `Jar.open` in `core/zip.blood`: finds the central directory from the end record; when bytes were put in front of the archive or inside it, shifts the directory and each local header whose signature is found at the shifted place; skips CRC checks; stored and deflate only | own reader, `dexlib/src/main/java/ru/woesss/util/zip/ZipFile.java` (not read) | read handler; corpus survey |
+| Damaged JARs | done | `Jar.open` in `core/zip.blood`: finds the central directory from the end record; when bytes were put in front of the archive or inside it, shifts the directory and each local header whose signature is found at the shifted place; skips CRC checks; stored and deflate only; when there is no end record, walks the local headers from the start and reads what is whole | own reader, `dexlib/src/main/java/ru/woesss/util/zip/ZipFile.java` (not read) | read handler; corpus survey |
 | Launch arguments (`com.nokia.mid.cmdline`) | missing | none | `shell/MicroActivity.java:168-186` | read handler |
 
 ### 4.6 Class loading and conversion steps
