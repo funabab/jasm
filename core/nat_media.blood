@@ -40,8 +40,10 @@ pub fn media_from_locator(mut vm: jasm.Vm, a: u32) {
         let kind = vm.string(if name == "device://tone" { "audio/x-tone-seq" } else { "audio/midi" })
         return vm.set_u(a, player_make(mut vm, t, kind))
     }
-    if name.starts_with("resource:") || name.starts_with("/") {
-        let path: str = if name.starts_with("/") { name } else { name[9..].clone() }
+    // Siemens games name a file of the JAR with nothing before it, or as file://NAME.
+    let from: u64 = if name.starts_with("resource:") { 9 } else if name.starts_with("file://") { 7 } else { 0 }
+    if from > 0 || !name.contains(":") {
+        let path: str = name[from..].clone()
         if vm.resource(path) is .Some(d) {
             let t = vm.audio.add(d)
             return vm.set_u(a, player_make(mut vm, t, 0))
@@ -63,7 +65,12 @@ pub fn media_tone(mut vm: jasm.Vm, a: u32) {
     vm.audio.play(t)
 }
 @overflow(wrap)
-pub fn media_types(mut vm: jasm.Vm, a: u32) { vm.set_u(a, strings(mut vm, ["audio/midi", "audio/x-mid", "audio/x-midi", "audio/sp-midi", "audio/x-wav", "audio/wav", "audio/x-tone-seq", "audio/mpeg", "audio/mp3", "audio/amr"])) }
+pub fn media_types(mut vm: jasm.Vm, a: u32) {
+    // SMAF is named to games that brought some; others would look for files they do not have.
+    let n: u64 = 10
+    for e in vm.jar.entries { if e.name.ends_with(".mmf") { n = 12 } }
+    vm.set_u(a, strings(mut vm, ["audio/midi", "audio/x-mid", "audio/x-midi", "audio/sp-midi", "audio/x-wav", "audio/wav", "audio/x-tone-seq", "audio/mpeg", "audio/mp3", "audio/amr", "application/x-smaf", "audio/mmf"][..n]))
+}
 @overflow(wrap)
 pub fn media_protocols(mut vm: jasm.Vm, a: u32) { vm.set_u(a, strings(mut vm, ["device", "resource", "capture"][..if vm.can(jasm.CAN_CAMERA) { 3u64 } else { 2u64 }])) }
 @overflow(wrap)
