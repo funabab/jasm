@@ -54,6 +54,9 @@ class Screen {
   tier = 'auto';
   light = false;
   costs = {};
+  pace = 50; // ms between pictures of the game
+  failed = null; // when the large network was too slow, and for which pace
+  patience = 30000;
   constructor(canvas, g, models) {
     Object.assign(this, { canvas, models });
     this.ctx = canvas.getContext('webgpu');
@@ -85,6 +88,9 @@ class Screen {
   resize(w, h) { this.canvas.width = w; this.canvas.height = h; this.redraw(); }
   frame(px, w, h) {
     this.kept = [px, w, h];
+    // How often the game draws: a slow average, so one pause in it does not count.
+    const now = performance.now(), gap = Math.min(now - (this.came ?? now), 100);
+    this.came = now; if (gap) this.pace += (gap - this.pace) * 0.03;
     if (!this.device) return;
     if (this.w !== w || this.h !== h) this.size(w, h);
     this.device.queue.writeTexture({ texture: this.small }, px, { bytesPerRow: w * 4 }, [w, h]);
@@ -110,7 +116,17 @@ class Screen {
     if (this.off) { if (now < this.off) return null; this.off = 0; delete c.fast; }
     if (c.fast > 26) { this.off = now + 30000; return null; }
     if (this.light) return c.high === undefined ? (c.fast < 2 ? 'high' : 'fast') : c.high > 14 ? 'fast' : 'high';
-    return c.high > 24 ? 'fast' : 'high';
+    // The large one has to fit between two pictures of the game. When it does not, frames queue up and its
+    // time says little, so it is tried afresh once the game draws less often. If the game was slow already,
+    // something else kept the GPU busy: try again after a while, later each time.
+    const room = Math.min(30, this.pace), f = this.failed;
+    if (!f) { if (c.high > room * 0.95) this.failed = { room, at: now }; }
+    else if (now - f.at < 2000) f.room = Math.min(f.room, room);
+    else if (room > f.room * 1.2 || f.room > 29 && now - f.at > this.patience) {
+      if (f.room > 29) this.patience *= 2;
+      this.failed = null; delete c.high;
+    }
+    return this.failed ? 'fast' : 'high';
   }
   net() {
     const want = this.pick();

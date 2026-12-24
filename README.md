@@ -30,7 +30,7 @@ Written for Blood 0.0.19. The browser build also needs `wasm-ld` (`brew install 
 - `wasm/abi.blood`: the 15 functions every host calls. `native/mac.m` is the shortest full example of a host.
 - `web/js/`: the browser host. One worker per game, sound in an AudioWorklet, the picture in WebGPU.
 - `web/play/`: the games page and the player. `web/index.html` is the landing page.
-- `tools/upscaler/`: how the upscaler was trained. `frames.py` plays games and keeps pictures, `pack.sh` puts them in one zip with the scripts, and `colab.ipynb` trains both networks from that zip.
+- `tools/upscaler/`: how the upscaler was trained. `pack.sh` makes a Colab notebook with every script inside it; the notebook fetches the games, plays them for pictures and trains both networks.
 
 ## Change where games come from
 

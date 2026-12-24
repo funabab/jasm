@@ -30,7 +30,7 @@ class Net(nn.Module):
 X, Y, G = (np.load(f'{data}/{k}.npy', mmap_mode='r') for k in 'XYG')
 # One game in twenty is kept out whole, so a score says how unseen games will look.
 games = np.random.permutation(np.unique(G)); held = np.isin(G, games[:max(1, len(games) // 20)]); val, tr = np.flatnonzero(held), np.flatnonzero(~held); val = val[np.linspace(0, len(val) - 1, min(64, len(val))).astype(int)]
-fits = d == 'cuda' and Y.nbytes < .6 * torch.cuda.get_device_properties(0).total_memory
+fits = d == 'cuda' and Y.nbytes < .7 * torch.cuda.get_device_properties(0).total_memory
 if fits: X, Y = (torch.from_numpy(np.array(v)).to(d) for v in (X, Y))
 else: X, Y = np.array(X), np.array(Y) if Y.nbytes < 8e9 else Y
 def crop(v, ix, a, b, n): t = v[torch.from_numpy(ix).to(d), a:a + n, b:b + n] if fits else torch.from_numpy(np.ascontiguousarray(v[np.sort(ix), a:a + n, b:b + n])).to(d); return t.permute(0, 3, 1, 2).float() / 255
