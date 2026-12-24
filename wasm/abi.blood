@@ -119,7 +119,7 @@ pub fn state(h: u64, what: u32) -> i32 {
     }
 }
 /// Settings: 0 the shortest time between frames in milliseconds, 1 whose key codes to send
-/// (0 Nokia, 1 Siemens, 2 Motorola), 2 whether the player has put the game aside (1) or come
+/// (0 those the game was written for, 1 Siemens, 2 and 3 Motorola, 4 Nokia), 2 whether the player has put the game aside (1) or come
 /// back to it (0), which pauses and resumes it as a phone call would, 3 what the host can do for
 /// the game, as bits: 1 HTTP, 2 sockets, 4 files, 8 a camera, 16 Bluetooth. A host sets 3 once
 /// after `jm_open` and again after bringing a machine back from a snapshot.
@@ -127,7 +127,7 @@ pub fn state(h: u64, what: u32) -> i32 {
 pub fn set(h: u64, what: u32, value: i32) {
     std.hot.with_box_mut<jasm.Vm, ()>(h) { mut vm =>
         if what == 0 { vm.ui.frame_ms = std.num.clamp(value, 0, 1000) }
-        if what == 1 { vm.ui.maker = std.num.clamp(value, 0, 2).to_u32() }
+        if what == 1 { vm.ui.maker = std.num.clamp(value, 0, 4).to_u32() }
         if what == 2 { vm.set_aside(value != 0) }
         if what == 3 { vm.set_host(value.to_u32()) }
     }

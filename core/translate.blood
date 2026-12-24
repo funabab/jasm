@@ -41,11 +41,11 @@ priv fn s16(d: [u8], i: u64) -> i32 { std.bytes.load_u16_be(d, i).to_i16().to_i3
 @overflow(wrap)
 priv fn u16b(d: [u8], i: u64) -> u32 { std.bytes.load_u16_be(d, i).to_u32() }
 @overflow(wrap)
-priv fn s32(d: [u8], i: u64) -> i32 { std.bytes.load_u32_be(d, i).to_i32() }
+pub fn s32(d: [u8], i: u64) -> i32 { std.bytes.load_u32_be(d, i).to_i32() }
 
 /// Length of the instruction at `i` of the method body `b`.
 @overflow(wrap)
-priv fn length_at(b: [u8], i: u64) -> u64 {
+pub fn length_at(b: [u8], i: u64) -> u64 {
     let o = b[i]
     if o == 170 {
         let p = (i + 4) & 0xFFFFFFFC
@@ -317,6 +317,21 @@ priv fn Vm.pool_class(mut vm: Vm, d: [u8], pool: [Const], i: u32) -> Option<u32>
     let s = vm.pool_utf(d, pool, i)
     vm.find_class(s)
 }
+/// Whether class `c` has the text `t` among its constants.
+@overflow(wrap)
+pub fn Vm.mentions(vm: Vm, c: u32, t: str) -> bool {
+    let me: view Class = vm.classes[c.to_u64()]
+    let d: [u8] = me.data
+    let want: [u8] = t
+    for e in me.pool {
+        if e.tag != 1 || e.b.to_u64() != want.len() { continue }
+        let at = e.a.to_u64()
+        let same = true
+        for i in 0..want.len() { if d[at + i] != want[i] { same = false } }
+        if same { return true }
+    }
+    false
+}
 /// Name and descriptor symbols behind a member reference.
 @overflow(wrap)
 priv fn Vm.pool_member(mut vm: Vm, d: [u8], pool: [Const], i: u32) -> (u32, u32) {
@@ -440,6 +455,8 @@ priv fn Vm.tr_call(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], o: u8, i: u32)
     let nargs = arg_words(vm.name(desc)) + (if o == 184 { 0 } else { 1 })
     let ret = ret_words(vm.name(desc))
     let from = if t.sp() >= nargs { t.sp() - nargs } else { 0 }
+    // The local variable the receiver was just read from, if it was.
+    let local = if t.sp() > from && !t.slots[from.to_u64()].konst { t.slots[from.to_u64()].v.to_u32() } else { NONE }
     t.settle_from(from)
     let a = t.home(from)
     t.slots.truncate(from.to_u64())
@@ -464,6 +481,10 @@ priv fn Vm.tr_call(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], o: u8, i: u32)
                 t.fresh.retain({ x => x != from - 1 })
                 t.slots[from.to_u64() - 1] = Slot { konst: false, v: h.to_i32() }
                 t.emit(jasm.op.ins(jasm.op.MOV, h, a, 0))
+            } else if string && local < t.base {
+                // Shrinkers keep the `new` in a variable instead.
+                let _ = t.detach(local)
+                t.emit(jasm.op.ins(jasm.op.MOV, local, a, 0))
             }
         } else {
             let slot = NONE
@@ -968,7 +989,11 @@ priv fn Vm.tr_one(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8], i: u64
         187 => {
             let c = vm.pool_class(d, pool, u16b(b, i + 1))
             if c is .Some(k) && k == vm.known.string {
-                if i + 3 < b.len() && b[i + 3] == 89 { t.fresh.push(t.sp()) }
+                // `new dup` or, where the argument was there first, `new dup_x1 swap`.
+                if i + 4 < b.len() {
+                    if b[i + 3] == 89 { t.fresh.push(t.sp()) }
+                    if b[i + 3] == 90 && b[i + 4] == 95 && t.sp() > 0 { t.fresh.push(t.sp() - 1) }
+                }
                 let a = t.push_home()
                 t.emit(jasm.op.imm(jasm.op.CONST, a, 0))
             } else if c is .Some(k) {

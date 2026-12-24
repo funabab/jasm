@@ -31,6 +31,8 @@ pub fn paint_begin(mut vm: jasm.Vm, a: u32) {
     let c = vm.ui.area
     vm.ui.dirty = false
     vm.ui.painting = true
+    vm.ui.late = false
+    vm.ui.flushed = false
     pen_reset(mut vm, g, vm.ui.back)
     vm.set_i(g + G_X0, c.x0)
     vm.set_i(g + G_X0 + 4, c.y0)
@@ -41,9 +43,17 @@ pub fn paint_begin(mut vm: jasm.Vm, a: u32) {
 pub fn paint_end(mut vm: jasm.Vm, a: u32) {
     vm.ui.painting = false
     if vm.u(a) != vm.ui.current { return }
+    // The game showed a buffer of its own and drew nothing here.
+    if vm.ui.flushed && !vm.ui.late { return }
     let back = vm.ui.back
     let c = screen_clip(vm)
     vm.present(back, c)
+}
+/// A paint that threw. Phones drop it and go on, and the caller of `serviceRepaints` never hears.
+@overflow(wrap)
+pub fn paint_failed(mut vm: jasm.Vm, a: u32) {
+    vm.report(vm.u(a + 20))
+    paint_end(mut vm, a)
 }
 @overflow(wrap)
 priv fn screen_clip(vm: jasm.Vm) -> jasm.gfx.Clip { jasm.gfx.Clip { x0: 0, y0: 0, x1: vm.ui.w, y1: vm.ui.h } }
@@ -91,7 +101,11 @@ pub fn display_call(mut vm: jasm.Vm, a: u32) {
     vm.post(jasm.Kind.Call, 0, 0, vm.u(a + 4), 0)
 }
 @overflow(wrap)
-pub fn display_colors(mut vm: jasm.Vm, a: u32) { vm.set_i(a, 0x1000000) }
+/// All of them, unless the host says otherwise: a few games run only where the number is theirs.
+pub fn display_colors(mut vm: jasm.Vm, a: u32) {
+    let n: i64 = if vm.props.lookup_str("jasm.colors") is .Some(v) { std.text.parse_i64(v) ?? 0 } else { 0x1000000 }
+    vm.set_i(a, n.to_i32())
+}
 @overflow(wrap)
 pub fn display_alphas(mut vm: jasm.Vm, a: u32) { vm.set_i(a, 256) }
 @overflow(wrap)
@@ -229,11 +243,12 @@ pub fn canvas_full(mut vm: jasm.Vm, a: u32) {
     canvas_repaint(mut vm, a)
 }
 @overflow(wrap)
-pub fn canvas_action(mut vm: jasm.Vm, a: u32) { vm.set_i(a, jasm.action_of(vm.i(a + 4))) }
+pub fn canvas_action(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.action_on_phone(vm.i(a + 4))) }
 @overflow(wrap)
 pub fn canvas_code(mut vm: jasm.Vm, a: u32) {
     let code: i32 = match vm.i(a + 4) { 1 => -1, 6 => -2, 2 => -3, 5 => -4, 8 => -5, 9 => 55, 10 => 57, 11 => 42, 12 => 35, _ => 0 }
     if code == 0 { return vm.throw_new(IAE, "") }
+    vm.learn_keys()
     vm.set_i(a, vm.code_on_phone(code))
 }
 @overflow(wrap)
@@ -264,9 +279,30 @@ priv fn flush(mut vm: jasm.Vm, o: u32, c: jasm.gfx.Clip) {
     if o != vm.ui.current || c.empty() { return }
     let b = vm.u(o + jasm.G_BUFFER)
     if b != 0 { vm.present(vm.u(b + HDR), c) }
+    vm.ui.flushed = true
 }
 @overflow(wrap)
-pub fn game_flush(mut vm: jasm.Vm, a: u32) { flush(mut vm, vm.u(a), screen_clip(vm)) }
+pub fn game_flush(mut vm: jasm.Vm, a: u32) {
+    if vm.u(a) == vm.ui.current && paints_itself(mut vm, vm.u(a)) {
+        canvas_repaint_any(mut vm, a)
+        return canvas_service(mut vm, a)
+    }
+    flush(mut vm, vm.u(a), screen_clip(vm))
+}
+/// Whether `o` draws in a `paint` of its own and comes from Siemens' GameCanvas, whose
+/// `flushGraphics` called it.
+@overflow(wrap)
+priv fn paints_itself(mut vm: jasm.Vm, o: u32) -> bool {
+    let base = vm.class_named("javax/microedition/lcdui/game/GameCanvas") ?? 0
+    let k = vm.class_of(o)
+    let own = vm.slot_of(k, "paint", "(Ljavax/microedition/lcdui/Graphics;)V").to_u64()
+    if vm.classes[k.to_u64()].vmeth[own] == vm.classes[base.to_u64()].vmeth[own] { return false }
+    while k != base && k != jasm.NONE {
+        if vm.mentions(k, "com/siemens/mp/color_game/GameCanvas") { return true }
+        k = vm.classes[k.to_u64()].sup
+    }
+    false
+}
 @overflow(wrap)
 pub fn game_flush_part(mut vm: jasm.Vm, a: u32) {
     let c = screen_clip(vm).cut(vm.i(a + 4), vm.i(a + 8), vm.i(a + 4).wrapping_add(vm.i(a + 12)), vm.i(a + 8).wrapping_add(vm.i(a + 16)))
@@ -379,6 +415,9 @@ pub fn image_new(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 pub fn image_from(mut vm: jasm.Vm, d: [u8]) -> u32 {
     let .Some(p) = jasm.decode_image(d) else { return 0 }
+    // Phones took tens of milliseconds over a picture, and a thread the game had just started
+    // got under way meanwhile. Some games count on it, so one that has yet to run does so here.
+    if !vm.ui.painting && vm.has_new_thread() { vm.park = true }
     let w = p.w
     let h = p.h
     let opaque = p.opaque
@@ -559,8 +598,11 @@ pub fn pen_on(mut vm: jasm.Vm, im: u32) -> u32 {
     pen_reset(mut vm, g, vm.u(im + HDR))
     g
 }
+/// Where `g` may draw. Asked for by everything that does.
 @overflow(wrap)
-priv fn clip_of(vm: jasm.Vm, g: u32) -> jasm.gfx.Clip {
+priv fn clip_of(mut vm: jasm.Vm, g: u32) -> jasm.gfx.Clip {
+    // A Graphics kept from `paint` still draws on the screen.
+    if g == vm.ui.pen { vm.ui.late = true }
     jasm.gfx.Clip { x0: vm.i(g + G_X0), y0: vm.i(g + G_X0 + 4), x1: vm.i(g + G_X0 + 8), y1: vm.i(g + G_X0 + 12) }
 }
 @overflow(wrap)
@@ -642,7 +684,11 @@ priv fn clip_to(mut vm: jasm.Vm, a: u32, base: jasm.gfx.Clip) {
     set_clip(mut vm, vm.u(a), c)
 }
 @overflow(wrap)
-pub fn g_clip_rect(mut vm: jasm.Vm, a: u32) { clip_to(mut vm, a, clip_of(vm, vm.u(a))) }
+pub fn g_clip_rect(mut vm: jasm.Vm, a: u32) {
+    let g = vm.u(a)
+    let c = clip_of(mut vm, g)
+    clip_to(mut vm, a, c)
+}
 @overflow(wrap)
 pub fn g_set_clip(mut vm: jasm.Vm, a: u32) {
     let im: view jasm.Image = vm.ui.images[vm.u(vm.u(a) + G_ID).to_u64()]
@@ -655,7 +701,7 @@ pub fn g_line(mut vm: jasm.Vm, a: u32) {
     let g = vm.u(a)
     let i = vm.u(g + G_ID).to_u64()
     let w = vm.ui.images[i].w
-    let a1 = clip_of(vm, g)
+    let a1 = clip_of(mut vm, g)
     let a2 = dx(vm, a, 1)
     let a3 = dy(vm, a, 2)
     let a4 = dx(vm, a, 3)
@@ -669,7 +715,7 @@ pub fn g_fill_rect(mut vm: jasm.Vm, a: u32) {
     let g = vm.u(a)
     let i = vm.u(g + G_ID).to_u64()
     let w = vm.ui.images[i].w
-    let a1 = clip_of(vm, g)
+    let a1 = clip_of(mut vm, g)
     let a2 = dx(vm, a, 1)
     let a3 = dy(vm, a, 2)
     let a4 = vm.i(a + 12)
@@ -682,7 +728,7 @@ pub fn g_rect(mut vm: jasm.Vm, a: u32) {
     let g = vm.u(a)
     let i = vm.u(g + G_ID).to_u64()
     let w = vm.ui.images[i].w
-    let a1 = clip_of(vm, g)
+    let a1 = clip_of(mut vm, g)
     let a2 = dx(vm, a, 1)
     let a3 = dy(vm, a, 2)
     let a4 = vm.i(a + 12)
@@ -696,7 +742,7 @@ pub fn g_round(mut vm: jasm.Vm, a: u32) {
     let g = vm.u(a)
     let i = vm.u(g + G_ID).to_u64()
     let w = vm.ui.images[i].w
-    let a1 = clip_of(vm, g)
+    let a1 = clip_of(mut vm, g)
     let a2 = dx(vm, a, 1)
     let a3 = dy(vm, a, 2)
     let a4 = vm.i(a + 12)
@@ -711,7 +757,7 @@ pub fn g_fill_round(mut vm: jasm.Vm, a: u32) {
     let g = vm.u(a)
     let i = vm.u(g + G_ID).to_u64()
     let w = vm.ui.images[i].w
-    let a1 = clip_of(vm, g)
+    let a1 = clip_of(mut vm, g)
     let a2 = dx(vm, a, 1)
     let a3 = dy(vm, a, 2)
     let a4 = vm.i(a + 12)
@@ -727,7 +773,7 @@ priv fn draw_arc(mut vm: jasm.Vm, a: u32, fill: bool) {
     let i = vm.u(g + G_ID).to_u64()
     let w = vm.ui.images[i].w
     if vm.i(a + 12) < 0 || vm.i(a + 16) < 0 { return }
-    let a1 = clip_of(vm, g)
+    let a1 = clip_of(mut vm, g)
     let a2 = dx(vm, a, 1)
     let a3 = dy(vm, a, 2)
     let a4 = vm.i(a + 12)
@@ -746,7 +792,7 @@ pub fn g_fill_tri(mut vm: jasm.Vm, a: u32) {
     let g = vm.u(a)
     let i = vm.u(g + G_ID).to_u64()
     let w = vm.ui.images[i].w
-    let a1 = clip_of(vm, g)
+    let a1 = clip_of(mut vm, g)
     let a2 = dx(vm, a, 1)
     let a3 = dy(vm, a, 2)
     let a4 = dx(vm, a, 3)
@@ -766,7 +812,7 @@ pub fn write_text(mut vm: jasm.Vm, g: u32, u: [u16], x: i32, y: i32, anchor: i32
     let base = y + (if anchor & 32 != 0 { 0 - jasm.font.descent(px) } else if anchor & 64 != 0 { 0 } else if anchor & 2 != 0 { up - jasm.font.height(px) / 2 } else { up })
     let i = vm.u(g + G_ID).to_u64()
     let w = vm.ui.images[i].w
-    let clip = clip_of(vm, g)
+    let clip = clip_of(mut vm, g)
     let color = vm.u(g + G_COLOR)
     let to = std.mem.replace(mut vm.ui.images[i].px, [])
     vm.ui.fonts.draw(mut to, w, clip, u, left, base, px, st, color)
@@ -803,7 +849,7 @@ pub fn stamp(mut vm: jasm.Vm, g: u32, from: u32, sx: i32, sy: i32, sw: i32, sh: 
     let stride = vm.ui.images[k].w
     let opaque = vm.ui.images[k].opaque
     let w = vm.ui.images[i].w
-    let clip = clip_of(vm, g)
+    let clip = clip_of(mut vm, g)
     if i == k {
         let src = vm.ui.images[k].px.clone()
         jasm.gfx.blit(mut vm.ui.images[i].px, w, clip, src, stride, sx, sy, sw2, sh2, turn, x, y, opaque)
@@ -859,7 +905,7 @@ pub fn g_rgb(mut vm: jasm.Vm, a: u32) {
     if w <= 0 || h <= 0 { return }
     let last = off + scan * (h - 1).to_i64()
     if off < 0 || last < 0 || std.num.max(off, last) + w.to_i64() > vm.len(arr).to_i64() { return vm.throw_new(AIOOB, "") }
-    let c = clip_of(vm, g).cut(x, y, x.wrapping_add(w), y.wrapping_add(h))
+    let c = clip_of(mut vm, g).cut(x, y, x.wrapping_add(w), y.wrapping_add(h))
     if c.empty() { return }
     let i = vm.u(g + G_ID).to_u64()
     let stride = vm.ui.images[i].w
@@ -891,6 +937,6 @@ pub fn g_copy(mut vm: jasm.Vm, a: u32) {
     if w <= 0 || h <= 0 { return }
     if sx < 0 || sy < 0 || sx + w > iw || sy + h > vm.ui.images[i].h { return vm.throw_new(IAE, "") }
     let (x, y) = hang(dx(vm, a, 5), dy(vm, a, 6), w, h, vm.i(a + 28))
-    let a1 = clip_of(vm, g)
+    let a1 = clip_of(mut vm, g)
     jasm.gfx.copy_area(mut vm.ui.images[i].px, iw, a1, sx, sy, w, h, x, y)
 }

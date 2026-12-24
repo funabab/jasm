@@ -16,6 +16,7 @@ class jasm/Thunks
   static boot()V host_boot
   static begin()V paint_begin
   static end()V paint_end
+  static failed()V paint_failed
 
 class javax/microedition/lcdui/Display
   f static LIST_ELEMENT I = 1
@@ -199,7 +200,9 @@ peer javax/microedition/lcdui/Image
   getHeight()I image_height
   isMutable()Z image_mutable
   getRGB([IIIIIII)V image_get_rgb
-class javax/microedition/lcdui/Graphics java/lang/Object jasm/J3D
+# From setARGBColor on this is Nokia's DirectGraphics: on its phones the two are one object, and games
+# cast either way.
+class javax/microedition/lcdui/Graphics java/lang/Object jasm/J3D,com/nokia/mid/ui/DirectGraphics
   f image Ljavax/microedition/lcdui/Image;
   f id I
   f tx I
@@ -265,6 +268,20 @@ class javax/microedition/lcdui/Graphics java/lang/Object jasm/J3D
   flush()V j3_flush
   renderFigure(Lcom/mascotcapsule/micro3d/v3/Figure;IILcom/mascotcapsule/micro3d/v3/FigureLayout;Lcom/mascotcapsule/micro3d/v3/Effect3D;)V j3_render
   renderPrimitives(Lcom/mascotcapsule/micro3d/v3/Texture;IILcom/mascotcapsule/micro3d/v3/FigureLayout;Lcom/mascotcapsule/micro3d/v3/Effect3D;II[I[I[I[I)V j3_primitives
+  setARGBColor(I)V direct_color
+  getAlphaComponent()I direct_alpha
+  getNativePixelFormat()I direct_format
+  drawImage(Ljavax/microedition/lcdui/Image;IIII)V direct_draw
+  drawPixels([B[BIIIIIIII)V direct_bits
+  drawPixels([SZIIIIIIII)V direct_shorts
+  drawPixels([IZIIIIIIII)V direct_ints
+  getPixels([B[BIIIIIII)V direct_read_bits
+  getPixels([SIIIIIII)V direct_read_shorts
+  getPixels([IIIIIIII)V direct_read_ints
+  drawPolygon([II[IIII)V direct_poly
+  fillPolygon([II[IIII)V direct_fill_poly
+  drawTriangle(IIIIIII)V direct_tri
+  fillTriangle(IIIIIII)V direct_fill_tri
 
 class javax/microedition/lcdui/game/Layer
   f x I
@@ -273,6 +290,8 @@ class javax/microedition/lcdui/game/Layer
   f h I
   f visible I
   <init>()V .
+  <init>(II)V layer_new
+  <init>(Ljavax/microedition/lcdui/Image;)V layer_new_image
   getX()I box_i
   getY()I layer_y
   getWidth()I layer_w
@@ -309,6 +328,7 @@ class javax/microedition/lcdui/game/Sprite javax/microedition/lcdui/game/Layer
   <init>(Ljavax/microedition/lcdui/Image;II)V sprite_new_frames
   <init>(Ljavax/microedition/lcdui/game/Sprite;)V sprite_new_copy
   setImage(Ljavax/microedition/lcdui/Image;II)V sprite_set_image
+  getLayerImage()Ljavax/microedition/lcdui/Image; sprite_image
   setFrame(I)V sprite_set_frame
   getFrame()I sprite_frame
   nextFrame()V sprite_next

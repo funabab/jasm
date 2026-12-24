@@ -21,18 +21,12 @@ pub fn direct_image(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 pub fn direct_get(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a) == 0 { return vm.npe() }
-    let d = vm.new_named("jasm/Direct")
-    if d == 0 { return }
-    vm.set_u(d + HDR, vm.u(a))
-    vm.set_u(a, d)
+    if vm.u(a) == 0 { vm.npe() }
 }
 @overflow(wrap)
-priv fn pen_of(vm: jasm.Vm, a: u32) -> u32 { vm.u(vm.u(a) + HDR) }
+pub fn direct_color(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + G_COLOR, vm.u(a + 4)) }
 @overflow(wrap)
-pub fn direct_color(mut vm: jasm.Vm, a: u32) { vm.set_u(pen_of(vm, a) + G_COLOR, vm.u(a + 4)) }
-@overflow(wrap)
-pub fn direct_alpha(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(pen_of(vm, a) + G_COLOR) >> 24) }
+pub fn direct_alpha(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + G_COLOR) >> 24) }
 @overflow(wrap)
 pub fn direct_format(mut vm: jasm.Vm, a: u32) { vm.set_i(a, 565) }
 
@@ -51,7 +45,7 @@ pub fn direct_draw(mut vm: jasm.Vm, a: u32) {
     if im == 0 { return vm.npe() }
     let turn = turn_of(vm.i(a + 20))
     if turn == 8 { return vm.throw_new(IAE, "") }
-    let g = pen_of(vm, a)
+    let g = vm.u(a)
     let k = image_id(vm, im)
     let w = vm.ui.images[k].w
     let h = vm.ui.images[k].h
@@ -84,10 +78,10 @@ priv fn block_of(mut vm: jasm.Vm, arr: u32, b: u32, draws: bool, bits: i64) -> O
 }
 @overflow(wrap)
 priv fn put_block(mut vm: jasm.Vm, a: u32, k: Block, px: [u32]) {
-    let g = pen_of(vm, a)
+    let g = vm.u(a)
     let i = vm.u(g + G_ID).to_u64()
     let w = vm.ui.images[i].w
-    let c = clip_of(vm, g)
+    let c = clip_of(mut vm, g)
     let x = k.x + vm.i(g + G_TX)
     let y = k.y + vm.i(g + G_TY)
     jasm.gfx.blit(mut vm.ui.images[i].px, w, c, px, k.w, 0, 0, k.w, k.h, k.turn, x, y, false)
@@ -169,7 +163,7 @@ pub fn direct_bits(mut vm: jasm.Vm, a: u32) {
 /// The color under pixel (i, j) of a block, 0 outside the image.
 @overflow(wrap)
 priv fn peek(vm: jasm.Vm, a: u32, k: Block, i: i32, j: i32) -> u32 {
-    let g = pen_of(vm, a)
+    let g = vm.u(a)
     let im: view jasm.Image = vm.ui.images[vm.u(g + G_ID).to_u64()]
     let x = k.x + vm.i(g + G_TX) + i
     let y = k.y + vm.i(g + G_TY) + j
@@ -230,7 +224,7 @@ priv fn corners(mut vm: jasm.Vm, a: u32) -> Vec<i32> {
         return out
     }
     if !span(mut vm, vm.len(xs), vm.i(a + 8), n, AIOOB) || !span(mut vm, vm.len(ys), vm.i(a + 16), n, AIOOB) { return out }
-    let g = pen_of(vm, a)
+    let g = vm.u(a)
     for i in 0..n.to_u32() {
         out.push(vm.i(xs + ARR + (vm.u(a + 8) + i) * 4) + vm.i(g + G_TX))
         out.push(vm.i(ys + ARR + (vm.u(a + 16) + i) * 4) + vm.i(g + G_TY))
@@ -239,11 +233,11 @@ priv fn corners(mut vm: jasm.Vm, a: u32) -> Vec<i32> {
 }
 @overflow(wrap)
 priv fn outline(mut vm: jasm.Vm, a: u32, p: [i32], color: u32, fill: bool) {
-    let g = pen_of(vm, a)
+    let g = vm.u(a)
     vm.set_u(g + G_COLOR, color)
     let i = vm.u(g + G_ID).to_u64()
     let w = vm.ui.images[i].w
-    let c = clip_of(vm, g)
+    let c = clip_of(mut vm, g)
     if fill { return jasm.gfx.fill_poly(mut vm.ui.images[i].px, w, c, p, color) }
     let n = p.len() / 2
     for k in 0u64..n {
@@ -263,7 +257,7 @@ pub fn direct_fill_poly(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 priv fn three(vm: jasm.Vm, a: u32) -> Vec<i32> {
-    let g = pen_of(vm, a)
+    let g = vm.u(a)
     let out: Vec<i32> = []
     for i in 0u32..3 {
         out.push(vm.i(a + 4 + i * 8) + vm.i(g + G_TX))

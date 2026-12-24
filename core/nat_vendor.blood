@@ -453,7 +453,7 @@ priv fn gom_draw(mut vm: jasm.Vm, a: u32, im: u32) {
         } else {
             let map = vm.u(o + jasm.at.TILEDBACKGROUND_MAP)
             let (w, h) = (vm.i(o + jasm.at.TILEDBACKGROUND_W), vm.i(o + jasm.at.TILEDBACKGROUND_H))
-            let clip = clip_of(vm, g)
+            let clip = clip_of(mut vm, g)
             for ty in std.num.max(y / 8, 0)..std.num.min(h, (y + clip.y1) / 8 + 1) {
                 for tx in std.num.max(x / 8, 0)..std.num.min(w, (x + clip.x1) / 8 + 1) {
                     let at = (ty * w + tx).to_u32()

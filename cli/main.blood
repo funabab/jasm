@@ -1,11 +1,11 @@
 /// Headless host: runs a game on a virtual clock, feeds it scripted keys and records what it shows.
 namespace jasm.cli
 
-priv struct Options { jar: str, w: i32, h: i32, end: i64, every: i64, keys: str, frames: str, sound: str, save: str, attrs: str, check: bool, image: bool, dump: bool, work: i64, host: u32 }
+priv struct Options { jar: str, w: i32, h: i32, end: i64, every: i64, keys: str, frames: str, sound: str, save: str, attrs: str, check: bool, image: bool, dump: bool, work: i64, host: u32, phone: u32 }
 
 pub fn main() -> u8 needs { std.sys.Host } {
     let args = std.os.args()
-    let o = Options { jar: "", w: 0, h: 0, end: 10000, every: 1000, keys: "", frames: "", sound: "", save: "", attrs: "", check: false, image: false, dump: false, work: 240000, host: 0 }
+    let o = Options { jar: "", w: 0, h: 0, end: 10000, every: 1000, keys: "", frames: "", sound: "", save: "", attrs: "", check: false, image: false, dump: false, work: 240000, host: 0, phone: 0 }
     let i: u64 = 0
     while i < args.len() {
         let a: str = args[i].clone()
@@ -32,12 +32,13 @@ pub fn main() -> u8 needs { std.sys.Host } {
             "--save" => { o.save = v; i += 1 }
             "--attrs" => { o.attrs = v; i += 1 }
             "--host" => { o.host = number(v).to_u32(); i += 1 }
+            "--phone" => { o.phone = number(v).to_u32(); i += 1 }
             _ => o.jar = a
         }
         i += 1
     }
     if o.jar.len() == 0 {
-        std.sys.Stdio.eprintln("usage: jasm GAME.jar [--check] [--size WxH] [--ms 10000] [--work 240000] [--keys '1000:-5 2000:d50 2500:u50 3000:aside 4000:back']\n    [--every 1000 --frames OUT.raw] [--sound OUT.wav] [--save FILE] [--attrs FILE] [--host 31] [--image] [--dump]")
+        std.sys.Stdio.eprintln("usage: jasm GAME.jar [--check] [--size WxH] [--ms 10000] [--work 240000] [--keys '1000:-5 2000:d50 2500:u50 3000:aside 4000:back']\n    [--every 1000 --frames OUT.raw] [--sound OUT.wav] [--save FILE] [--attrs FILE] [--host 31] [--phone 0..4] [--image] [--dump]")
         return 2
     }
     let data = (try std.sys.Fs.read(o.jar)).ok() ?? []
@@ -64,6 +65,8 @@ pub fn main() -> u8 needs { std.sys.Host } {
     }
     let vm = jasm.Vm.new(move jar)
     if o.attrs.len() > 0 { if (try std.sys.Fs.read(o.attrs)).ok() is .Some(d) { vm.read_attributes(d) } }
+    // Whose keys to send: 0 leaves it to the game, 1 Siemens, 2 and 3 Motorola, 4 Nokia.
+    vm.ui.maker = o.phone
     if o.check { check(mut vm) } else { play(mut vm, o) }
     if o.dump { vm.dump() }
     for l in vm.log { std.sys.Stdio.eprintln(l) }

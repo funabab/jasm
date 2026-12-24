@@ -46,6 +46,7 @@ pub fn Vm.npe(mut vm: Vm) { vm.throw_new("java/lang/NullPointerException", "") }
 /// Where each thread stands, for finding out why a game does not go on.
 @overflow(wrap)
 pub fn Vm.dump(mut vm: Vm) {
+    vm.say("keys ${vm.keys_of()}")
     for i in 0..vm.threads.len() {
         let t = vm.threads[i]
         if t.state == Run.Dead { continue }
@@ -493,6 +494,15 @@ pub fn Vm.spawn(mut vm: Vm, obj: u32, m: u32, args: [u32]) -> Option<u32> {
     vm.enter_thread(slot, m, args)
     .Some(slot.to_u32())
 }
+/// Whether a thread of the game's was started and has not run yet.
+@overflow(wrap)
+pub fn Vm.has_new_thread(vm: Vm) -> bool {
+    for t in vm.threads {
+        if t.state != Run.Ready || t.obj == 0 { continue }
+        if vm.method_at(t.pc) is .Some(m) && vm.methods[m.to_u64()].from == t.pc { return true }
+    }
+    false
+}
 /// Points an idle thread at a new call.
 @overflow(wrap)
 pub fn Vm.enter_thread(mut vm: Vm, slot: u64, m: u32, args: [u32]) {
@@ -540,12 +550,15 @@ priv fn Vm.ready(mut vm: Vm, i: u64) -> bool {
     }
 }
 
+/// Tells of an exception that nothing in the game caught.
+@overflow(wrap)
+pub fn Vm.report(mut vm: Vm, e: u32) { vm.say("uncaught ${vm.describe(e)}${vm.text(vm.u(e + HDR + 4))}") }
 @overflow(wrap)
 priv fn Vm.finish_thread(mut vm: Vm, i: u64) {
     if vm.pending != 0 {
         let e = vm.pending
         vm.pending = 0
-        vm.say("uncaught ${vm.describe(e)}${vm.text(vm.u(e + HDR + 4))}")
+        vm.report(e)
     }
     let o = vm.threads[i].obj
     if vm.host.is_ui(i.to_u32()) {

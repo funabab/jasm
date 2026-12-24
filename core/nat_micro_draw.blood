@@ -477,7 +477,7 @@ priv fn mc_aim(mut vm: jasm.Vm, g: u32, mixing: bool) {
     vm.micro.target = g
     vm.micro.w = if known { vm.ui.images[k].w } else { 0 }
     vm.micro.h = if known { vm.ui.images[k].h } else { 0 }
-    vm.micro.clip = clip_of(vm, g)
+    vm.micro.clip = clip_of(mut vm, g)
     vm.micro.shot = []
     let n = (vm.micro.w * vm.micro.h).to_u64()
     if mixing || vm.micro.mixing || vm.micro.depth.len() != n { vm.micro.depth = std.Vec.filled(n, 1.0) }

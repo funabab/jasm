@@ -508,6 +508,7 @@ class java/io/PrintStream java/io/OutputStream
   println(F)V ps_float_ln
   println(D)V ps_double_ln
 class java/io/Reader
+  f protected lock Ljava/lang/Object;
   <init>()V .
   <init>(Ljava/lang/Object;)V .
   skip(J)J reader_skip
@@ -562,7 +563,7 @@ class java/util/Vector
   isEmpty()Z vec_empty
   capacity()I vec_capacity
   ensureCapacity(I)V .
-  trimToSize()V .
+  trimToSize()V vec_trim
   setSize(I)V vec_set_size
   addElement(Ljava/lang/Object;)V vec_add
   insertElementAt(Ljava/lang/Object;I)V vec_insert

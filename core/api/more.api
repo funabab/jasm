@@ -553,22 +553,6 @@ interface com/nokia/mid/ui/DirectGraphics
   abstract fillPolygon([II[IIII)V
   abstract drawTriangle(IIIIIII)V
   abstract fillTriangle(IIIIIII)V
-class jasm/Direct java/lang/Object com/nokia/mid/ui/DirectGraphics
-  f g Ljavax/microedition/lcdui/Graphics;
-  setARGBColor(I)V direct_color
-  getAlphaComponent()I direct_alpha
-  getNativePixelFormat()I direct_format
-  drawImage(Ljavax/microedition/lcdui/Image;IIII)V direct_draw
-  drawPixels([B[BIIIIIIII)V direct_bits
-  drawPixels([SZIIIIIIII)V direct_shorts
-  drawPixels([IZIIIIIIII)V direct_ints
-  getPixels([B[BIIIIIII)V direct_read_bits
-  getPixels([SIIIIIII)V direct_read_shorts
-  getPixels([IIIIIIII)V direct_read_ints
-  drawPolygon([II[IIII)V direct_poly
-  fillPolygon([II[IIII)V direct_fill_poly
-  drawTriangle(IIIIIII)V direct_tri
-  fillTriangle(IIIIIII)V direct_fill_tri
 interface com/nokia/mid/sound/SoundListener
   abstract soundStateChanged(Lcom/nokia/mid/sound/Sound;I)V
 peer com/nokia/mid/sound/Sound

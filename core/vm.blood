@@ -408,7 +408,7 @@ pub fn Vm.pool_utf(mut vm: Vm, d: [u8], pool: [Const], i: u32) -> u32 {
     if c.tag != 1 || end > d.len() { return vm.sym("") }
     let s = std.text.from_utf8_lossy(d[at..end])
     if s.contains("com/siemens/mp/") {
-        vm.ui.maker = 1
+        if vm.ui.learned == 0 { vm.ui.phone = SIEMENS }
         return vm.sym(alias(s))
     }
     if s.contains("/graphics/j3d/") {

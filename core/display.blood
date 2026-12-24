@@ -64,8 +64,15 @@ pub struct Phone {
     main: str
     /// Rows of the phone's own screen as (top, bottom, index), for taps.
     hits: Vec<(i32, i32, i32)>
-    /// Whose key codes the game expects: 0 Nokia, 1 Siemens, 2 Motorola.
+    /// Whose key codes to send as the host has it, 0 to go by the game, and what the game seems
+    /// to be for (`core/keys.blood`), read when there were `learned` classes.
     maker: u32
+    phone: u32
+    /// Something was drawn on the screen's Graphics and has yet to be shown.
+    late: bool
+    /// A GameCanvas showed its buffer during this `paint`.
+    flushed: bool
+    learned: u64
     body: (i32, i32)
     scroll: i32
     /// Scroll to the focused item at the next draw.
@@ -84,7 +91,7 @@ pub fn Phone.new() -> Phone {
         w: 0, h: 0, front: [], frame: 0, back: 0, pen: 0, midlet: 0, aside: false, display: 0, current: 0
         queue: [], dirty: false, painting: false, area: jasm.gfx.Clip { x0: 0, y0: 0, x1: 0, y1: 0 }
         keys: 0, latched: 0, held: 0, repeat_at: 0, menu: false, menu_at: 0, vibrate: 0, url: ""
-        frame_ms: 0, last_frame: 0, boot: 0, paint: 0, main: "", hits: [], maker: 0, body: (0, 0), scroll: 0, follow: true, extent: 0, anim_at: 0
+        frame_ms: 0, last_frame: 0, boot: 0, paint: 0, main: "", hits: [], maker: 0, phone: 0, late: false, flushed: false, learned: 0, body: (0, 0), scroll: 0, follow: true, extent: 0, anim_at: 0
     }
 }
 
@@ -206,6 +213,7 @@ pub fn Vm.start(mut vm: Vm, w: i32, h: i32) -> bool {
     let boot_id = vm.native_id("boot")
     let begin_id = vm.native_id("begin")
     let end_id = vm.native_id("end")
+    let failed_id = vm.native_id("failed")
     vm.ui.boot = vm.thunk("boot", 1, [
         jasm.op.imm(jasm.op.INIT, 0, c)
         jasm.op.imm(jasm.op.NEW, 0, ptr)
@@ -223,7 +231,12 @@ pub fn Vm.start(mut vm: Vm, w: i32, h: i32) -> bool {
         jasm.op.ins(jasm.op.CALLV, 5, paint, 0)
         jasm.op.imm(jasm.op.NATIVE, 0, end_id)
         jasm.op.ins(jasm.op.RET, 0, 0, 2)
+        jasm.op.imm(jasm.op.NATIVE, 0, failed_id)
+        jasm.op.ins(jasm.op.RET, 0, 0, 2)
     ])
+    let p = vm.ui.paint.to_u64()
+    let at = vm.methods[p].from
+    vm.methods[p].traps = [jasm.Catch { from: at + 16, to: at + 24, target: at + 40, kind: NONE }]
     let boot = vm.ui.boot
     let _ = vm.spawn(0, boot, [])
     true
@@ -285,17 +298,9 @@ pub fn Vm.set_aside(mut vm: Vm, on: bool) {
 }
 
 /// A key changed. `code` is a MIDP key code.
-/// What a key sends on the phone the game was made for. Hosts always speak Nokia's codes.
-@overflow(wrap)
-pub fn Vm.code_on_phone(vm: Vm, code: i32) -> i32 {
-    match vm.ui.maker {
-        1 => match code { -1 => -59, -2 => -60, -3 => -61, -4 => -62, -5 => -26, -6 => -1, -7 => -4, -8 => -12, _ => code }
-        2 => match code { -6 => -21, -7 => -22, _ => code }
-        _ => code
-    }
-}
 @overflow(wrap)
 pub fn Vm.key(mut vm: Vm, code: i32, down: bool) {
+    if down { vm.learn_keys() }
     let a = action_of(code)
     let bit: u32 = if a > 0 { 1 << a.to_u32() } else { 0 }
     if down {
@@ -372,6 +377,7 @@ pub fn Vm.set_current(mut vm: Vm, d: u32) {
 /// Shows `image` on the screen, along with whatever the phone draws over a game.
 @overflow(wrap)
 pub fn Vm.present(mut vm: Vm, from: u32, c: jasm.gfx.Clip) {
+    if !vm.ui.painting { vm.ui.late = false }
     let w = vm.ui.w
     let i = from.to_u64()
     let sw = vm.ui.images[i].w
@@ -511,7 +517,15 @@ pub fn Vm.serve(mut vm: Vm) {
         if vm.deliver(e) { return }
     }
     vm.tick_screen()
-    let _ = vm.paint_due()
+    if vm.paint_due() || !vm.ui.late || vm.ui.painting { return }
+    if vm.kind_of_screen() == Screen.Canvas {
+        let all = jasm.gfx.Clip { x0: 0, y0: 0, x1: vm.ui.w, y1: vm.ui.h }
+        let back = vm.ui.back
+        vm.nested += 1
+        vm.present(back, all)
+        vm.nested -= 1
+    }
+    vm.ui.late = false
 }
 /// Repaints what needs it. True when guest code is now running for it.
 @overflow(wrap)

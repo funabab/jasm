@@ -29,6 +29,26 @@ priv const T_CELLS: u32 = 48
 priv const T_ANIM: u32 = 52
 priv const T_TILES: u32 = 56
 
+/// Siemens let games make layers of their own, of a size or of a picture's.
+@overflow(wrap)
+pub fn layer_new(mut vm: jasm.Vm, a: u32) {
+    layer_size(mut vm, vm.u(a), vm.i(a + 4), vm.i(a + 8))
+}
+@overflow(wrap)
+priv fn layer_size(mut vm: jasm.Vm, o: u32, w: i32, h: i32) {
+    vm.set_i(o + L_W, w)
+    vm.set_i(o + L_H, h)
+    vm.set_u(o + L_SHOWN, 1)
+}
+@overflow(wrap)
+pub fn layer_new_image(mut vm: jasm.Vm, a: u32) {
+    let im = vm.u(a + 4)
+    if im == 0 { return vm.npe() }
+    let k = image_id(vm, im)
+    layer_size(mut vm, vm.u(a), vm.ui.images[k].w, vm.ui.images[k].h)
+}
+@overflow(wrap)
+pub fn sprite_image(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + L_IMAGE)) }
 @overflow(wrap)
 pub fn layer_y(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + L_Y)) }
 @overflow(wrap)
@@ -491,7 +511,7 @@ priv fn paint_tiles(mut vm: jasm.Vm, o: u32, g: u32) {
     let th = vm.i(o + T_TH)
     let x0 = vm.i(o + L_X) + vm.i(g + G_TX)
     let y0 = vm.i(o + L_Y) + vm.i(g + G_TY)
-    let c = clip_of(vm, g).cut(x0, y0, x0 + vm.i(o + L_W), y0 + vm.i(o + L_H))
+    let c = clip_of(mut vm, g).cut(x0, y0, x0 + vm.i(o + L_W), y0 + vm.i(o + L_H))
     if c.empty() { return }
     let per = vm.ui.images[image_id(vm, im)].w / tw
     for row in (c.y0 - y0) / th..(c.y1 - 1 - y0) / th + 1 {
@@ -550,7 +570,7 @@ pub fn manager_paint(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let g = vm.u(a + 4)
     if g == 0 { return vm.npe() }
-    let clip = clip_of(vm, g)
+    let clip = clip_of(mut vm, g)
     let tx = vm.i(g + G_TX)
     let ty = vm.i(g + G_TY)
     let x = vm.i(a + 8) + tx

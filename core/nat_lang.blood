@@ -40,10 +40,10 @@ priv fn owns(mut vm: jasm.Vm, o: u32) -> bool {
     vm.throw_new("java/lang/IllegalMonitorStateException", "")
     false
 }
+/// Phones let a thread notify without holding the monitor, and some games never took it.
 @overflow(wrap)
 pub fn obj_notify(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    if !owns(mut vm, o) { return }
     for i in 0..vm.threads.len() {
         if vm.threads[i].state == jasm.Run.Waiting && vm.threads[i].on == o {
             vm.threads[i].state = jasm.Run.Blocked
@@ -53,8 +53,7 @@ pub fn obj_notify(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 pub fn obj_notify_all(mut vm: jasm.Vm, a: u32) {
-    let o = vm.u(a)
-    if owns(mut vm, o) { vm.wake_all(o) }
+    vm.wake_all(vm.u(a))
 }
 @overflow(wrap)
 priv fn wait_for(mut vm: jasm.Vm, o: u32, ms: i64) {
@@ -436,7 +435,11 @@ pub fn str_replace(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 pub fn str_lower(mut vm: jasm.Vm, a: u32) { mapped(mut vm, a, { c => lower(c) }) }
 @overflow(wrap)
-pub fn str_upper(mut vm: jasm.Vm, a: u32) { mapped(mut vm, a, { c => upper(c) }) }
+pub fn str_upper(mut vm: jasm.Vm, a: u32) {
+    // Siemens phones left umlauts as they were, and a game there looks its letters up that way.
+    let last: u16 = if vm.keys_of() == jasm.SIEMENS { 127 } else { 0xFFFF }
+    mapped(mut vm, a, { c => if c > last { c } else { upper(c) } })
+}
 @overflow(wrap)
 pub fn str_trim(mut vm: jasm.Vm, a: u32) {
     let s = vm.u(a)
@@ -1112,10 +1115,32 @@ pub fn sys_gc(mut vm: jasm.Vm, a: u32) {}
 pub fn sys_exit(mut vm: jasm.Vm, a: u32) { vm.quit() }
 @overflow(wrap)
 pub fn runtime_exit(mut vm: jasm.Vm, a: u32) { vm.quit() }
+/// Whether the class that called the one-argument native at `a` has `t` among its constants.
+@overflow(wrap)
+priv fn asker_mentions(vm: jasm.Vm, a: u32, t: str) -> bool {
+    let .Some(m) = vm.method_at(vm.u(a + 4) - 8) else { return false }
+    vm.mentions(vm.methods[m.to_u64()].cls, t)
+}
+/// The locale in a form the class asking for it knows: games look up `en`, `en-US` or `en_US` in
+/// a list of their own, and many have no answer for what is not there.
+@overflow(wrap)
+priv fn known_locale(vm: jasm.Vm, a: u32, l: str) -> Option<str> {
+    let short: str = if l.len() > 2 { l[0..2].clone() } else { l.clone() }
+    let under: str = std.text.replace_ascii_byte(l, '-', '_')
+    for t in [l.clone(), under, short, "en-US", "en"] { if asker_mentions(vm, a, t) { return .Some(t.clone()) } }
+    .Some(l.clone())
+}
 @overflow(wrap)
 pub fn sys_property(mut vm: jasm.Vm, a: u32) {
     if vm.u(a) == 0 { return vm.npe() }
-    let v = vm.system_property(vm.text(vm.u(a)))
+    let name = vm.text(vm.u(a))
+    let v = vm.system_property(name)
+    if name == "microedition.locale" { v = known_locale(vm, a, v ?? "") }
+    if name == "microedition.platform" && !vm.props.contains("microedition.platform") {
+        // These run on the phones they name and no other.
+        if asker_mentions(vm, a, "SL4") || asker_mentions(vm, a, "SL45") { v = .Some("SL45i") }
+        if asker_mentions(vm, a, "Nokia7210") { v = .Some("Nokia7210/1.0") }
+    }
     vm.set_u(a, if v is .Some(s) { vm.string(s) } else { 0 })
 }
 @overflow(wrap)
@@ -1189,7 +1214,9 @@ pub fn thread_run(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 pub fn thread_start(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    if vm.u(o + HDR) != 0 { return vm.throw_new("java/lang/IllegalThreadStateException", "") }
+    // A phone's VM forgets a thread that has ended, so games start the same one again. Starting
+    // one that runs is a slip, made where two threads load a game; it is better let pass.
+    if running(vm, o) { return }
     let .Some(m) = run_method(mut vm, o) else { return }
     if vm.spawn(o, m, [o]) is .Some(slot) { vm.set_u(o + HDR, slot + 1) } else { vm.throw_new("java/lang/OutOfMemoryError", "too many threads") }
 }

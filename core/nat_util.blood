@@ -84,6 +84,16 @@ pub fn vec_size(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + HDR + 4)) 
 pub fn vec_empty(mut vm: jasm.Vm, a: u32) { vm.set_b(a, vm.u(vm.u(a) + HDR + 4) == 0) }
 @overflow(wrap)
 pub fn vec_capacity(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.len(vm.u(vm.u(a) + HDR))) }
+/// Games size arrays by `capacity` after this.
+@overflow(wrap)
+pub fn vec_trim(mut vm: jasm.Vm, a: u32) {
+    let o = vm.u(a)
+    let n = vm.u(o + HDR + 4)
+    let w = objects(mut vm, n)
+    if w == 0 { return }
+    if n > 0 { copy(mut vm, vm.u(o + HDR) + ARR, w + ARR, n * 4) }
+    vm.set_u(o + HDR, w)
+}
 @overflow(wrap)
 pub fn vec_set_size(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)

@@ -73,7 +73,7 @@ priv fn bind(mut vm: jasm.Vm, a: u32, depth: bool, hints: i32) {
         let k = vm.u(t + G_ID).to_u64()
         vm.three.w = vm.ui.images[k].w
         vm.three.h = vm.ui.images[k].h
-        vm.three.clip = clip_of(vm, t)
+        vm.three.clip = clip_of(mut vm, t)
         vm.three.tx = vm.i(t + G_TX)
         vm.three.ty = vm.i(t + G_TY)
     } else if is_3d(mut vm, t, "Image2D") {
