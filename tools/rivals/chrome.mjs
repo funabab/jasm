@@ -1,10 +1,24 @@
 // A fresh Chrome with an empty profile for every measurement, so nothing is left over from the last.
 import { spawnSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
+import { phone } from './phone.mjs';
+/** For a page, before anything else runs there: `gameCanvas(selector)` finds the game's canvas, inside closed shadow roots too. */
+const seek = () => {
+  const attach = Element.prototype.attachShadow;
+  Element.prototype.attachShadow = function (o) { return attach.call(this, { ...o, mode: 'open' }); };
+  let all = [], last = 0;
+  const find = (r, view) => [...r.querySelectorAll(view)].filter((c) => c.getContext).concat(...[...r.querySelectorAll('*')].filter((x) => x.shadowRoot).map((x) => find(x.shadowRoot, 'canvas')));
+  window.gameCanvas = (view) => {
+    if (performance.now() - last > 500 || !all[0]?.isConnected) { last = performance.now(); all = find(document, view).sort((a, b) => b.width * b.height - a.width * a.height); }
+    return all[0];
+  };
+};
 /** `proxy` is the address of one everything goes through, this machine's own servers included. */
 export async function launch(proxy) {
+  if (process.env.PHONE) return phone(process.env.PHONE, seek);
   const b = await chromium.launch({ channel: 'chrome', headless: true, ...(proxy && { proxy: { server: proxy, bypass: '<-loopback>' } }), args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'] });
   const c = await b.newContext({ viewport: { width: 520, height: 760 }, locale: 'en-US' }), page = await c.newPage(), root = await b.newBrowserCDPSession();
+  await c.addInitScript(seek);
   /** Processor seconds used so far and the memory held, by all of this Chrome together and by the page alone. */
   const cost = async () => {
     const { processInfo } = await root.send('SystemInfo.getProcessInfo');

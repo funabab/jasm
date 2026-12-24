@@ -18,7 +18,7 @@ export const watch = (view) => {
   let was = '';
   const look = () => {
     requestAnimationFrame(look);
-    const all = [...document.querySelectorAll(view)], v = all.sort((a, b) => b.width * b.height - a.width * a.height)[0];
+    const v = window.gameCanvas(view);
     if (!v?.width) return;
     try { g.drawImage(v, 0, 0, 48, 64); } catch { return; }
     const px = new Uint32Array(g.getImageData(0, 0, 48, 64).data.buffer);
@@ -45,8 +45,8 @@ for (const [id, e] of Object.entries(emulators)) {
       await p.addInitScript(watch, e.view); await p.evaluate(watch, e.view);
       const t0 = await e.open(p, jar, { size: opt.size });
       let first = 0;
-      for (let i = 0; i < 400 && !first; i++) { await p.waitForTimeout(100); first = await p.evaluate(() => window.watched?.first ?? 0).catch(() => 0); }
-      if (!first) throw new Error('no picture in 40 s');
+      for (let i = 0; i < 1200 && !first; i++) { await p.waitForTimeout(100); first = await p.evaluate(() => window.watched?.first ?? 0).catch(() => 0); }
+      if (!first) throw new Error('no picture in two minutes');
       const r = { ready, start: first - t0, bytes: line.seen.bytes };
       await p.waitForTimeout(5000);
       const a = await cost(), from = await p.evaluate(() => performance.now()), t = Date.now();

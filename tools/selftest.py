@@ -4,21 +4,23 @@
     selftest.py [JASM] [--keep DIR]
     selftest.py --probe OUT.jar
     selftest.py --bench OUT.jar
+    selftest.py --reply OUT.jar
 
 The test is compiled with javac against empty classes made from core/api/*.api, packed as a
 JAR and played by the command-line build (default .blood/jasm). It is never run on a JVM. Every
 check prints `ok NAME` or `FAIL NAME ...`; the script fails unless all pass and `done` is seen.
 `--probe` only builds tests/Probe.java, a MIDlet for trying a real host (tools/webhost.mjs, the
-macOS player), as a JAR and runs nothing; `--bench` does so with tests/Bench.java.
+macOS player), as a JAR and runs nothing; `--bench` does so with tests/Bench.java
+and `--reply` with tests/Reply.java.
 Needs a JDK (JAVA_HOME, or the newest one `/usr/libexec/java_home` knows).
 """
 import os, re, shutil, subprocess, sys, tempfile, zipfile
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 args = sys.argv[1:]
 keep = args[args.index('--keep') + 1] if '--keep' in args else None
-build = next((x for x in ('--probe', '--bench') if x in args), None)
+build = next((x for x in ('--probe', '--bench', '--reply') if x in args), None)
 probe = args[args.index(build) + 1] if build else None
-jasm = next((a for i, a in enumerate(args) if not a.startswith('--') and (i == 0 or args[i - 1] not in ('--keep', '--probe', '--bench'))), os.path.join(root, '.blood', 'jasm'))
+jasm = next((a for i, a in enumerate(args) if not a.startswith('--') and (i == 0 or args[i - 1] not in ('--keep', '--probe', '--bench', '--reply'))), os.path.join(root, '.blood', 'jasm'))
 home = os.environ.get('JAVA_HOME') or subprocess.run(['/usr/libexec/java_home'], capture_output=True, text=True).stdout.strip()
 javac = os.path.join(home, 'bin', 'javac') if home else shutil.which('javac')
 if not javac or not os.path.exists(javac): sys.exit('selftest: no JDK found (set JAVA_HOME)')
@@ -108,7 +110,7 @@ jar = os.path.join(tmp, 'checks.jar')
 with zipfile.ZipFile(jar, 'w', zipfile.ZIP_DEFLATED) as z:
     z.writestr('META-INF/MANIFEST.MF', 'Manifest-Version: 1.0\r\nMIDlet-Name: Checks\r\nMIDlet-Version: 1.0\r\nMIDlet-Vendor: Bloody Jasm\r\nMIDlet-1: Checks,,Checks\r\nMicroEdition-Configuration: CLDC-1.1\r\nMicroEdition-Profile: MIDP-2.0\r\nChecks-Number: 42\r\n')
     for n in sorted(os.listdir(os.path.join(tmp, 'out'))):
-        if not n.startswith(('Probe', 'Bench')): z.write(os.path.join(tmp, 'out', n), n)
+        if not n.startswith(('Probe', 'Bench', 'Reply')): z.write(os.path.join(tmp, 'out', n), n)
     z.writestr('data/hello.txt', 'hello from the jar')
     z.writestr('side.bin', bytes(range(16)))
 ok, bad, done = [], [], True

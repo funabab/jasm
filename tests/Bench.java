@@ -225,23 +225,32 @@ public class Bench extends MIDlet implements Runnable {
     }
     static final int[] ANSWERS = { -14723427, 7898372, 104987, 2360, -91110, 31377, 55455, 0xF08020, 0xF08080, 0xF08080, 0x0040C0, 0xF08020, 0xF08020 };
     boolean right;
-    /** Pieces a second, in hundredths. */
+    int batch;
+    /**
+     * Pieces a second, in hundredths. The clock is read after a batch of pieces that takes a few
+     * milliseconds, for reading it has a price of its own, and a different one everywhere.
+     */
     long rate(int test, int ms) {
-        long from = System.currentTimeMillis(), took;
+        long from = System.currentTimeMillis(), was = from, now;
         int n = 0;
         do {
-            int a = piece(test);
-            if (a != ANSWERS[test]) { if (right) System.out.println(new StringBuffer().append("ANSWER ").append(NAMES[test]).append(' ').append(a).toString()); right = false; }
-            n++;
-            took = System.currentTimeMillis() - from;
-        } while (took < ms);
-        return n * 100000L / took;
+            for (int i = 0; i < batch; i++) {
+                int a = piece(test);
+                if (a != ANSWERS[test]) { if (right) System.out.println(new StringBuffer().append("ANSWER ").append(NAMES[test]).append(' ').append(a).toString()); right = false; }
+            }
+            n += batch;
+            now = System.currentTimeMillis();
+            if (now - was < 4 && batch < 4096) batch *= 2;
+            was = now;
+        } while (now - from < ms);
+        return n * 100000L / (now - from);
     }
     public void run() {
         String[] said = new String[NAMES.length];
         for (int t = 0; t < NAMES.length; t++) {
             String s;
             right = true;
+            batch = 1;
             said[t] = "";
             if (only != null && !only.equals(NAMES[t])) continue;
             try {

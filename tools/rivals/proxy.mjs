@@ -5,18 +5,27 @@ import net from 'node:net';
 export async function proxy({ rate = 20e6 / 8, delay = 50 } = {}) {
   const seen = { bytes: 0, last: 0 };
   let free = 0; // when the line has carried all it was given
-  const carry = (from, to) => {
-    from.on('data', (d) => {
-      seen.bytes += d.length; seen.last = Date.now();
-      const now = performance.now();
-      free = Math.max(free, now) + d.length / rate * 1000;
-      from.pause(); // no more is taken in than the line can carry
-      setTimeout(() => from.resume(), free - now);
-      setTimeout(() => to.destroyed || to.write(d), free - now + delay / 2);
-    });
-    from.on('end', () => setTimeout(() => to.end(), Math.max(free - performance.now(), 0) + delay / 2 + 5));
+  /** Hands on what `from` gives, in order, each piece `when()` milliseconds from now at the earliest. */
+  const pass = (from, to, when) => {
+    const queue = [];
+    let timer = null;
+    const pump = () => {
+      timer = null;
+      while (queue.length && queue[0][0] <= performance.now() + 0.5) { const [, d] = queue.shift(); if (!to.destroyed) { if (d) to.write(d); else to.end(); } }
+      if (queue.length) timer = setTimeout(pump, Math.max(queue[0][0] - performance.now(), 1));
+    };
+    const put = (d) => { const at = performance.now() + when(d); queue.push([Math.max(at, queue.at(-1)?.[0] ?? 0), d]); timer ??= setTimeout(pump, 0); };
+    from.on('data', put); from.on('end', () => put(null));
   };
-  const up = (from, to) => { from.on('data', (d) => setTimeout(() => to.destroyed || to.write(d), delay / 2)); from.on('end', () => setTimeout(() => to.end(), delay / 2)); };
+  const carry = (from, to) => pass(from, to, (d) => {
+    const now = performance.now();
+    if (!d) return delay / 2;
+    seen.bytes += d.length; seen.last = Date.now();
+    free = Math.max(free, now) + d.length / rate * 1000;
+    if (free - now > 100) { from.pause(); setTimeout(() => from.resume(), free - now - 50); } // no more is taken in than the line can carry
+    return free - now + delay / 2;
+  });
+  const up = (from, to) => pass(from, to, () => delay / 2);
   const quiet = (...s) => s.forEach((x) => x.on('error', () => s.forEach((y) => y.destroy())));
   const server = http.createServer((q, a) => {
     const u = new URL(q.url);

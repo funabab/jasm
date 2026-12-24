@@ -6,6 +6,7 @@ export const emulators = {
   jasm: {
     name: 'Jasm', page: 'http://localhost:8123/play/', view: 'canvas',
     keys: { fire: 'Enter', left: 'q', right: 'w', up: 'ArrowUp', down: 'ArrowDown', west: 'ArrowLeft', east: 'ArrowRight', five: '5' },
+    ready: (p) => p.waitForSelector('.title'),
     async open(p, jar, o) {
       if (o.log) await p.evaluate(async () => {
         const { Player } = await import('/js/player.js'), was = Player.prototype.hear;
@@ -16,6 +17,7 @@ export const emulators = {
       });
       // The setting `Let it use the whole processor`: the others have no limit either.
       if (o.swift) await p.evaluate(async () => (await import('/play/config.js')).set('swift', true));
+      if (o.look) await p.evaluate(async (l) => (await import('/play/config.js')).set('look', l), o.look);
       const t0 = Date.now();
       await p.setInputFiles('#files', jar);
       return t0;
@@ -55,7 +57,7 @@ export const emulators = {
     },
   },
   plus: {
-    name: 'FreeJ2ME-Plus (web player)', page: 'https://tasemulators.github.io/freej2me-plus/_html/webplayer.html', view: '#cheerpjDisplay',
+    name: 'FreeJ2ME-Plus (web player)', page: 'https://tasemulators.github.io/freej2me-plus/_html/webplayer.html', view: 'canvas',
     keys: { fire: 'Enter', left: 'q', right: 'w', up: 'ArrowUp', down: 'ArrowDown', west: 'ArrowLeft', east: 'ArrowRight', five: '5' },
     async open(p, jar, o) {
       await wait(p, 800);
@@ -72,13 +74,14 @@ export const emulators = {
   wie: {
     name: 'wie', page: 'https://wie.dlunch.net/', view: 'canvas',
     keys: { fire: 'Enter', left: 'ShiftLeft', right: 'ShiftRight', up: 'ArrowUp', down: 'ArrowDown', west: 'ArrowLeft', east: 'ArrowRight', five: 'w' },
+    ready: (p) => p.waitForSelector('dialog[open]', { timeout: 60000 }).then(() => wait(p, 300)),
     async open(p, jar) {
       const close = () => p.evaluate(() => { for (const d of document.querySelectorAll('dialog[open]')) [...d.querySelectorAll('button')].find((b) => /^(close|닫기)$/i.test(b.textContent.trim()))?.click(); });
       await wait(p, 1500);
       await close();
       await p.setInputFiles('#archive-input', jar);
-      await wait(p, 2500);
-      await close();
+      for (let i = 0; i < 120 && !(await p.$('button.app-launch')); i++) { await wait(p, 250); await close(); }
+      await wait(p, 500); await close();
       const t0 = Date.now();
       await p.evaluate(() => document.querySelector('button.app-launch').click());
       await wait(p, 700);
