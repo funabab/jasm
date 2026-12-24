@@ -26,6 +26,12 @@ import javax.microedition.lcdui.Command;
 import javax.microedition.lcdui.Display;
 import javax.microedition.lcdui.Graphics;
 import javax.microedition.lcdui.Image;
+import javax.microedition.lcdui.ImageItem;
+import javax.microedition.media.Manager;
+import javax.microedition.media.MediaException;
+import javax.microedition.media.Player;
+import javax.microedition.media.PlayerListener;
+import javax.microedition.media.control.VideoControl;
 import javax.microedition.midlet.MIDlet;
 import javax.wireless.messaging.MessageConnection;
 import javax.wireless.messaging.MessageListener;
@@ -73,12 +79,18 @@ public class Checks extends MIDlet implements Runnable {
             try { web(); } catch (Throwable t) { fail("web", t); }
             try { files(); } catch (Throwable t) { fail("files", t); }
             try { sockets(); } catch (Throwable t) { fail("sockets", t); }
+            try { camera(); } catch (Throwable t) { fail("camera", t); }
         } else {
             try { alone(); } catch (Throwable t) { fail("alone", t); }
         }
         try { aside(); } catch (Throwable t) { fail("aside", t); }
         System.out.println("done");
-        notifyDestroyed();
+        // With a camera the run ends looking through it, and tools/selftest.py reads the screen.
+        if ("yes".equals(System.getProperty("checks.host"))) {
+            try { viewfinder(); } catch (Throwable t) { fail("viewfinder", t); }
+        } else {
+            notifyDestroyed();
+        }
     }
 
     // Methods that do nothing must still answer what the specification says.
@@ -175,7 +187,11 @@ public class Checks extends MIDlet implements Runnable {
         check("property.jar", "42".equals(getAppProperty("Checks-Number")) && Integer.parseInt(getAppProperty("Checks-Number")) == 42);
         check("property.missing", getAppProperty("No-Such-Thing") == null);
         check("property.platform", System.getProperty("microedition.platform") != null);
-        check("property.capture", "false".equals(System.getProperty("supports.video.capture")));
+        // A phone has a camera when its host has one.
+        String host = System.getProperty("checks.host");
+        check("property.capture", ("yes".equals(host) ? "true" : "false").equals(System.getProperty("supports.video.capture")));
+        check("property.snapshots", "yes".equals(host) == (System.getProperty("video.snapshot.encodings") != null));
+        check("property.recording", "false".equals(System.getProperty("supports.audio.capture")) && "false".equals(System.getProperty("supports.recording")));
         // tools/selftest.py passes a JAD with one attribute and two system properties.
         check("property.jad", "from the jad".equals(getAppProperty("Checks-Extra")));
         check("property.host", "de-DE".equals(System.getProperty("microedition.locale")) && "yes".equals(System.getProperty("checks.own")));
@@ -203,6 +219,9 @@ public class Checks extends MIDlet implements Runnable {
         check("alone.http", "java.io.IOException".equals(refusal("http://echo/")));
         check("alone.socket", "java.io.IOException".equals(refusal("socket://echo:7")));
         check("alone.file", refusal("file:///c:/a.txt").endsWith("ConnectionNotFoundException"));
+        String camera = "none";
+        try { Manager.createPlayer("capture://video"); } catch (Exception e) { camera = e.getClass().getName(); }
+        check("alone.camera", camera.endsWith("MediaException"));
         check("alone.roots", !FileSystemRegistry.listRoots().hasMoreElements() && System.getProperty("microedition.io.file.FileConnection.version") == null);
     }
 
@@ -303,6 +322,76 @@ public class Checks extends MIDlet implements Runnable {
 
     // The host's server `echo` sends back what it gets, three bytes at a time, so every read
     // here has to wait for the rest; `localhost` reaches a listener opened in the same game.
+    static String events = "";
+    void camera() throws Exception {
+        Player p = Manager.createPlayer("capture://video");
+        check("camera.new", p.getState() == Player.UNREALIZED);
+        String early = "none";
+        try { p.getControl("VideoControl"); } catch (IllegalStateException e) { early = "refused"; }
+        check("camera.early", early.equals("refused"));
+        p.addPlayerListener(new PlayerListener() {
+            public void playerUpdate(Player from, String event, Object data) { events += event + " "; }
+        });
+        p.realize();
+        check("camera.realize", p.getState() == Player.REALIZED);
+        VideoControl v = (VideoControl) p.getControl("VideoControl");
+        check("camera.control", v != null && p.getControl("javax.microedition.media.control.VideoControl") == v && p.getControl("VolumeControl") == null && p.getControls().length == 1);
+        check("camera.source", v.getSourceWidth() == 640 && v.getSourceHeight() == 480);
+        check("camera.canvas", v.initDisplayMode(VideoControl.USE_DIRECT_VIDEO, screen) == null && v.getDisplayWidth() == screen.getWidth() && v.getDisplayHeight() == screen.getHeight());
+        v.setDisplayLocation(5, 6);
+        v.setDisplaySize(40, 30);
+        check("camera.place", v.getDisplayX() == 5 && v.getDisplayY() == 6 && v.getDisplayWidth() == 40 && v.getDisplayHeight() == 30);
+        v.setDisplayFullScreen(true);
+        check("camera.full", v.getDisplayX() == 0 && v.getDisplayY() == 0 && v.getDisplayWidth() == screen.getWidth());
+        v.setDisplayFullScreen(false);
+        String size = "none";
+        try { v.setDisplaySize(0, 10); } catch (IllegalArgumentException e) { size = "refused"; }
+        check("camera.size", size.equals("refused") && v.getDisplayWidth() == 40);
+        // In a form the picture goes into an item, where a game can read it back.
+        Object item = v.initDisplayMode(VideoControl.USE_GUI_PRIMITIVE, null);
+        check("camera.item", item instanceof ImageItem && v.getDisplayWidth() == 64 && v.getDisplayHeight() == 48);
+        v.setDisplaySize(8, 6);
+        p.start();
+        check("camera.start", p.getState() == Player.STARTED && p.getDuration() == Player.TIME_UNKNOWN);
+        Thread.sleep(200);
+        Image seen = ((ImageItem) item).getImage();
+        int[] px = new int[48];
+        seen.getRGB(px, 0, 8, 0, 0, 8, 6);
+        check("camera.picture", seen.getWidth() == 8 && px[0] == 0xFFC80000 && px[8 * 5 + 7] == 0xFFC80507);
+        byte[] shot = v.getSnapshot(null);
+        Image photo = Image.createImage(shot, 0, shot.length);
+        check("camera.shot", photo.getWidth() == 2 && photo.getHeight() == 1);
+        check("camera.shot.sized", v.getSnapshot("encoding=png&width=2&height=1").length == shot.length);
+        String none = "none";
+        try { v.getSnapshot("encoding=none"); } catch (Exception e) { if (e instanceof MediaException) none = "refused"; }
+        check("camera.shot.fails", none.equals("refused"));
+        p.stop();
+        check("camera.stop", p.getState() == Player.PREFETCHED);
+        p.close();
+        Thread.sleep(100);
+        check("camera.close", p.getState() == Player.CLOSED && events.equals("started stopped closed "));
+        String late = "none";
+        try { v.getSnapshot(null); } catch (IllegalStateException e) { late = "refused"; }
+        check("camera.closed", late.equals("refused"));
+        // The player says no: the game is told so, as a phone that asks before it films.
+        String refused = "none";
+        try { Manager.createPlayer("capture://video?refuse").start(); } catch (SecurityException e) { refused = "refused"; }
+        check("camera.refused", refused.equals("refused"));
+        String sound = "none";
+        try { Manager.createPlayer("capture://audio"); } catch (Exception e) { if (e instanceof MediaException) sound = "refused"; }
+        check("camera.sound", sound.equals("refused"));
+    }
+    void viewfinder() throws Exception {
+        Player p = Manager.createPlayer("capture://video");
+        p.realize();
+        VideoControl v = (VideoControl) p.getControl("VideoControl");
+        v.initDisplayMode(VideoControl.USE_DIRECT_VIDEO, screen);
+        v.setDisplayLocation(8, 4);
+        v.setDisplaySize(16, 12);
+        v.setVisible(true);
+        p.start();
+    }
+
     void sockets() throws Exception {
         SocketConnection c = (SocketConnection) Connector.open("socket://echo:7");
         check("socket.info", "echo".equals(c.getAddress()) && c.getPort() == 7 && c.getLocalPort() == 50000 && "127.0.0.1".equals(c.getLocalAddress()));

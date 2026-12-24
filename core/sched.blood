@@ -570,6 +570,7 @@ pub fn Vm.advance(mut vm: Vm, now: i64, budget: u32) -> i32 {
     let clock = vm.clock
     vm.audio.run(clock)
     jasm.nat.hear_ends(mut vm)
+    if BUILT & CAN_CAMERA != 0 && vm.port.cam.o != 0 { jasm.nat.cam_look(mut vm) }
     let idle: u64 = 0
     while left > 0 {
         vm.pump()

@@ -96,8 +96,15 @@ ok, bad, done = [], [], True
 # Once with a host that can do everything a game may ask of it (cli/host.blood), once with one that can do nothing.
 for host in ('31', '0'):
     open(os.path.join(tmp, 'attrs.jad'), 'w').write(f'Checks-Extra: from the jad\n@microedition.locale: de-DE\n@checks.own: yes\n@checks.host: {"yes" if host != "0" else "no"}\n')
-    run = subprocess.run([jasm, jar, '--attrs', os.path.join(tmp, 'attrs.jad'), '--size', '64x64', '--ms', '6000', '--work', '20000', '--host', host, '--keys', '1500:aside 2500:back'], capture_output=True, text=True, timeout=120)
+    raw = os.path.join(tmp, 'frames.raw')
+    run = subprocess.run([jasm, jar, '--attrs', os.path.join(tmp, 'attrs.jad'), '--size', '64x64', '--ms', '6000', '--work', '20000', '--host', host, '--keys', '1500:aside 2500:back', '--every', '500', '--frames', raw], capture_output=True, text=True, timeout=120)
     log = run.stderr.split('\n')
+    if host != '0':
+        # The run ends with the test camera's stripes over the canvas at (8, 4), 16 by 12.
+        last = open(raw, 'rb').read()[-64 * 64 * 4:]
+        at = lambda x, y: tuple(last[(y * 64 + x) * 4:][:4])
+        good = len(last) == 64 * 64 * 4 and at(8, 4) == (0, 0, 200, 255) and at(23, 15) == (15, 11, 200, 255) and all(at(x, y)[2] != 200 for x, y in ((7, 4), (24, 4), (8, 3), (8, 16)))
+        log.append('ok camera.viewfinder' if good else f'FAIL camera.viewfinder {at(8, 4)} {at(23, 15)} {at(7, 4)}')
     ok += [l for l in log if l.startswith('ok ')]
     bad += [f'host {host}: {l}' for l in log if l.startswith('FAIL') or 'uncaught' in l or l.startswith('fault')]
     if run.returncode or 'done' not in log:

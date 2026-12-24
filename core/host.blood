@@ -33,7 +33,7 @@ pub fn Host.is_ui(h: Host, slot: u32) -> bool { h.ui == slot }
 
 @overflow(wrap)
 pub fn Vm.host_roots(vm: Vm) -> Vec<u32> {
-    let v: Vec<u32> = [vm.host.oom, vm.three.instance]
+    let v: Vec<u32> = [vm.host.oom, vm.three.instance, vm.port.cam.o]
     vm.ui_roots(mut v)
     jasm.nat.mc_roots(vm, mut v)
     for t in vm.audio.tracks { if t.playing { v.push(t.owner) } }
@@ -184,8 +184,11 @@ pub fn Vm.system_property(vm: Vm, name: str) -> Option<str> {
         "microedition.media.version" => .Some("1.0")
         "supports.mixing" => .Some("true")
         "microedition.io.file.FileConnection.version" => if vm.can(CAN_FILE) { .Some("1.0") } else { .None }
-        // J2ME-Loader says true to these three, having a microphone and a camera; here there are none.
-        "supports.audio.capture" | "supports.video.capture" | "supports.recording" => .Some("false")
+        // J2ME-Loader says true to all of these, having a microphone and a camera. Here the
+        // camera is the host's to give, and there is no microphone.
+        "supports.video.capture" => .Some(if vm.can(CAN_CAMERA) { "true" } else { "false" })
+        "video.snapshot.encodings" => if vm.can(CAN_CAMERA) { .Some("encoding=png encoding=jpeg") } else { .None }
+        "supports.audio.capture" | "supports.recording" => .Some("false")
         "device.model" => .Some("6233")
         "device.imei" | "com.siemens.IMEI" => .Some("000000000000000")
         "com.sonyericsson.imei" => .Some("IMEI 00460101-501594-5-00")

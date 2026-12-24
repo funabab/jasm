@@ -47,6 +47,10 @@ pub fn media_from_locator(mut vm: jasm.Vm, a: u32) {
             return vm.set_u(a, player_make(mut vm, t, 0))
         }
     }
+    // A camera, when the host has one. Sound cannot be captured.
+    if vm.can(jasm.CAN_CAMERA) && (name.starts_with("capture://video") || name.starts_with("capture://image")) {
+        return vm.set_u(a, cam_new(mut vm, vm.u(a)))
+    }
     vm.throw_new("javax/microedition/media/MediaException", name)
 }
 @overflow(wrap)
@@ -61,7 +65,7 @@ pub fn media_tone(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 pub fn media_types(mut vm: jasm.Vm, a: u32) { vm.set_u(a, strings(mut vm, ["audio/midi", "audio/x-mid", "audio/x-midi", "audio/sp-midi", "audio/x-wav", "audio/wav", "audio/x-tone-seq", "audio/mpeg", "audio/mp3", "audio/amr"])) }
 @overflow(wrap)
-pub fn media_protocols(mut vm: jasm.Vm, a: u32) { vm.set_u(a, strings(mut vm, ["device", "resource"])) }
+pub fn media_protocols(mut vm: jasm.Vm, a: u32) { vm.set_u(a, strings(mut vm, ["device", "resource", "capture"][..if vm.can(jasm.CAN_CAMERA) { 3u64 } else { 2u64 }])) }
 @overflow(wrap)
 pub fn media_clock(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.new_named("jasm/Clock")) }
 @overflow(wrap)

@@ -152,3 +152,44 @@ class jasm/Listener java/lang/Object javax/microedition/io/ServerSocketConnectio
   getLocalPort()I link_near_port
   close()V link_close
 needs -
+
+needs camera
+# What `capture://video` opens: a player that is its own VideoControl, as in J2ME-Loader. `type`
+# of the player holds what was opened. `shows` is the Canvas the picture goes over, or the
+# ImageItem it goes into; `sw` and `sh` are the camera's own size.
+peer jasm/Cam jasm/Player javax/microedition/media/control/VideoControl
+  f shows Ljava/lang/Object;
+  f x I
+  f y I
+  f w I
+  f h I
+  f sized I
+  f hidden I
+  f full I
+  f sw I
+  f sh I
+  realize()V cam_realize
+  prefetch()V cam_prefetch
+  start()V cam_start
+  stop()V cam_stop
+  deallocate()V cam_deallocate
+  close()V cam_close
+  getContentType()Ljava/lang/String; cam_type
+  getDuration()J cam_time
+  getMediaTime()J cam_time
+  setMediaTime(J)J cam_time
+  setLoopCount(I)V .
+  getControl(Ljava/lang/String;)Ljavax/microedition/media/Control; cam_control
+  getControls()[Ljavax/microedition/media/Control; cam_controls
+  initDisplayMode(ILjava/lang/Object;)Ljava/lang/Object; cam_mode
+  setDisplayLocation(II)V set:x,y
+  setDisplaySize(II)V cam_size
+  setDisplayFullScreen(Z)V cam_full
+  setVisible(Z)V cam_visible
+  getSourceWidth()I get:sw
+  getSourceHeight()I get:sh
+  getDisplayX()I cam_x
+  getDisplayY()I cam_y
+  getDisplayWidth()I cam_w
+  getDisplayHeight()I cam_h
+  getSnapshot(Ljava/lang/String;)[B cam_shot
