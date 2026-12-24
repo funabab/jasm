@@ -317,6 +317,9 @@ pub fn Vm.drive(mut vm: Vm, mut left: u32) -> Stop {
                         vm.pending = vm.host.oom
                     }
                 }
+                // Collecting now would take the new run away before the object is in it, for ever
+                // when the object alone is over the limit. The next run that is asked for collects.
+                vm.want_gc = false
             }
             .Lookup => vm.lookup_line(a, b, pc)
             .Init => vm.init_class(a, pc)
