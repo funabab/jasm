@@ -9,16 +9,16 @@ namespace jasm
 /// First word of a gap in the heap; the second is its size.
 priv const GAP: u32 = 1
 priv const CHUNK: u32 = 0x40000
-/// Class flag: the object's first field indexes host-side data to release with it.
-pub const ACC_PEER: u32 = 0x40000000
 
 @overflow(wrap)
 pub fn Vm.heap_reset(mut vm: Vm) {
     let words = ((jasm.mem.HEAP_END - jasm.mem.HEAP_BASE) / 256).to_u64() + 1
-    vm.bits = std.Vec.filled(words, 0)
     vm.marks = std.Vec.filled(words, 0)
     vm.runs = [(jasm.mem.HEAP_BASE, jasm.mem.HEAP_END - 16 - jasm.mem.HEAP_BASE)]
     vm.next_run = 0
+    vm.opened = []
+    vm.pictures = []
+    vm.high = jasm.mem.HEAP_BASE
     vm.set_u(jasm.mem.R_CUR, jasm.mem.HEAP_BASE)
     vm.set_u(jasm.mem.R_END, jasm.mem.HEAP_BASE)
     vm.gap(jasm.mem.HEAP_BASE, jasm.mem.HEAP_END - 16 - jasm.mem.HEAP_BASE)
@@ -67,6 +67,8 @@ pub fn Vm.next_chunk(mut vm: Vm, size: u32) -> bool {
             vm.set_u(jasm.mem.R_CUR, at)
             vm.set_u(jasm.mem.R_END, at + take)
             vm.used += take
+            vm.opened.push(at)
+            vm.high = std.num.max(vm.high, at + take)
             if vm.used > vm.limit { vm.want_gc = true }
             return true
         }
@@ -127,30 +129,97 @@ pub fn Vm.new_bytes(mut vm: Vm, d: [u8]) -> u32 {
     o
 }
 
+/// Marks `o`, the address of an object or 0, and puts it in line to have its fields followed.
+@inline(always)
 @overflow(wrap)
-priv fn Vm.size_of(vm: Vm, o: u32) -> u32 {
-    let ptr = vm.u(o)
-    let c: view Class = vm.classes[vm.u(ptr).to_u64()]
-    if c.kind != 0 || c.elem != NONE {
-        (ARR + (vm.len(o) << kind_shift(c.kind)) + 7) & 0xFFFFFFF8
-    } else {
-        vm.u(ptr + C_SIZE)
-    }
-}
-
-@inline
-@overflow(wrap)
-priv fn Vm.reach(mut vm: Vm, mut work: Vec<u32>, o: u32) {
-    if o < jasm.mem.HEAP_BASE || o >= jasm.mem.HEAP_END || o & 7 != 0 { return }
+priv fn reach(mut marks: [u32], mut work: Vec<u32>, o: u32) {
+    if o < jasm.mem.HEAP_BASE || o >= jasm.mem.HEAP_END { return }
     let i = (o - jasm.mem.HEAP_BASE) >> 3
     let w = (i >> 5).to_u64()
     let b: u32 = 1 << (i & 31)
-    if vm.bits[w] & b != 0 && vm.marks[w] & b == 0 {
-        vm.marks[w] |= b
+    if marks[w] & b == 0 {
+        marks[w] |= b
         work.push(o)
     }
 }
+@inline(always)
+@overflow(wrap)
+priv fn marked(marks: [u32], o: u32) -> bool {
+    let i = (o - jasm.mem.HEAP_BASE) >> 3
+    marks[(i >> 5).to_u64()] >> (i & 31) & 1 != 0
+}
+/// The size of the object or gap at `o`.
+@inline(always)
+@overflow(wrap)
+priv fn extent(m: [u8], o: u32) -> u32 {
+    let ptr = jasm.mem.ru32(m, o)
+    if ptr == GAP { return jasm.mem.ru32(m, o + 4) }
+    let shift = jasm.mem.ru32(m, ptr + C_SHIFT)
+    if shift > 3 { jasm.mem.ru32(m, ptr + C_SIZE) } else { (ARR + (jasm.mem.ru32(m, o + 8) << shift) + 7) & 0xFFFFFFF8 }
+}
+/// Follows the fields of everything in line, and of what those lead to.
+@overflow(wrap)
+priv fn follow(m: [u8], classes: [Class], mut marks: [u32], mut work: Vec<u32>) {
+    while work.len() > 0 {
+        let o = work[work.len() - 1]
+        work.truncate(work.len() - 1)
+        let c: view Class = classes[jasm.mem.ru32(m, jasm.mem.ru32(m, o)).to_u64()]
+        if c.elem != NONE {
+            let end = o + ARR + jasm.mem.ru32(m, o + 8) * 4
+            let at = o + ARR
+            while at < end {
+                reach(mut marks, mut work, jasm.mem.ru32(m, at))
+                at += 4
+            }
+        } else if c.kind == 0 {
+            for r in c.refs { reach(mut marks, mut work, jasm.mem.ru32(m, o + r)) }
+        }
+    }
+}
+/// Shell's sort. The one in `std` is quicker for a long list, and 17 KB larger.
+@overflow(wrap)
+priv fn sort(mut v: [u32]) {
+    let step = v.len() / 2
+    while step > 0 {
+        for i in step..v.len() {
+            let x = v[i]
+            let j = i
+            while j >= step && v[j - step] > x {
+                v[j] = v[j - step]
+                j -= step
+            }
+            v[j] = x
+        }
+        step = if step == 2 { 1 } else { step * 5 / 11 }
+    }
+}
+/// Of the sorted `maybe`, the ones where an object starts in the runs opened since the last
+/// collection. Only runs that hold one of them are walked, and only as far as the last of them.
+@overflow(wrap)
+priv fn starts(m: [u8], runs: [u32], maybe: [u32]) -> Vec<u32> {
+    let real: Vec<u32> = []
+    let i: u64 = 0
+    for r in 0..runs.len() {
+        let at = runs[r]
+        while i < maybe.len() && maybe[i] < at { i += 1 }
+        if i == maybe.len() { break }
+        let end = if r + 1 < runs.len() { runs[r + 1] } else { jasm.mem.HEAP_END }
+        while i < maybe.len() && maybe[i] < end {
+            // The bytes past the end of a run belong to older objects or to a gap, which parse as well.
+            while at < maybe[i] { at += extent(m, at) }
+            if at == maybe[i] && jasm.mem.ru32(m, at) != GAP { real.push(at) }
+            i += 1
+        }
+    }
+    real
+}
 
+/// Frees what cannot be reached. The time this takes goes with what is alive, not with what is
+/// dead, as nearly everything is that a game allocates.
+///
+/// Fields and statics hold addresses of objects or 0. A word of a stack may be anything, so one
+/// counts only when an object starts there: one that was alive after the last collection, which
+/// its marks tell, or one made since, which a walk through the run it is in tells.
 @overflow(wrap)
 pub fn Vm.collect(mut vm: Vm) {
     vm.want_gc = false
@@ -159,34 +228,16 @@ pub fn Vm.collect(mut vm: Vm) {
     vm.gap(cur, vm.u(jasm.mem.R_END) - cur)
     vm.set_u(jasm.mem.R_CUR, jasm.mem.HEAP_BASE)
     vm.set_u(jasm.mem.R_END, jasm.mem.HEAP_BASE)
-    for i in 0..vm.bits.len() {
-        vm.bits[i] = 0
-        vm.marks[i] = 0
-    }
-    let stop = jasm.mem.HEAP_END - 16
-    let at = jasm.mem.HEAP_BASE
-    while at < stop {
-        if vm.u(at) == GAP {
-            at += vm.u(at + 4)
-        } else {
-            let i = (at - jasm.mem.HEAP_BASE) >> 3
-            vm.bits[(i >> 5).to_u64()] |= 1 << (i & 31)
-            at += vm.size_of(at)
-        }
-    }
     let work: Vec<u32> = []
-    for a in vm.statics.clone() {
-        let o = vm.u(a)
-        vm.reach(mut work, o)
-    }
-    for o in vm.roots.clone() { vm.reach(mut work, o) }
-    for o in vm.pins.clone() { vm.reach(mut work, o) }
-    for o in vm.interned.values() { vm.reach(mut work, o) }
-    for o in vm.host_roots() { vm.reach(mut work, o) }
+    let loose: Vec<u32> = []
+    for o in vm.roots { loose.push(o) }
+    for o in vm.pins { loose.push(o) }
+    for o in vm.interned.values() { loose.push(o) }
+    for o in vm.host_roots() { loose.push(o) }
     for i in 0..vm.threads.len() {
         if vm.threads[i].state == Run.Dead { continue }
-        vm.reach(mut work, vm.threads[i].obj)
-        vm.reach(mut work, vm.threads[i].on)
+        loose.push(vm.threads[i].obj)
+        loose.push(vm.threads[i].on)
         let here = i == vm.cur.to_u64()
         let fp = if here { vm.u(jasm.mem.R_FP) } else { vm.threads[i].fp }
         let pc = if here { vm.u(jasm.mem.R_PC) } else { vm.threads[i].pc }
@@ -194,62 +245,70 @@ pub fn Vm.collect(mut vm: Vm) {
         if vm.method_at(pc) is .Some(m) { top = fp + vm.u(vm.methods[m.to_u64()].ptr + M_FRAME) + 64 }
         let a = vm.threads[i].stack
         while a < top {
-            let o = vm.u(a)
-            vm.reach(mut work, o)
+            loose.push(vm.u(a))
             a += 4
         }
     }
-    while work.len() > 0 {
-        let o = work[work.len() - 1]
-        work.truncate(work.len() - 1)
-        let c = vm.class_of(o).to_u64()
-        if vm.classes[c].elem != NONE {
-            for i in 0..vm.len(o) {
-                let e = vm.u(o + ARR + i * 4)
-                vm.reach(mut work, e)
-            }
-        } else if vm.classes[c].kind == 0 {
-            for r in 0..vm.classes[c].refs.len() {
-                let e = vm.u(o + vm.classes[c].refs[r])
-                vm.reach(mut work, e)
-            }
-        }
+    // Those that were alive last time keep their marks until all of them have been looked up.
+    let maybe: Vec<u32> = []
+    for o in loose {
+        if o < jasm.mem.HEAP_BASE || o >= vm.high || o & 7 != 0 { continue }
+        if marked(vm.marks, o) { work.push(o) } else { maybe.push(o) }
     }
-    // Sweep: merge everything unmarked into runs.
+    sort(mut maybe)
+    sort(mut vm.opened)
+    for o in starts(vm.mem, vm.opened, maybe) { work.push(o) }
+    vm.opened.clear()
+    let words = ((vm.high - jasm.mem.HEAP_BASE) >> 8).to_u64() + 1
+    for i in 0..words { vm.marks[i] = 0 }
+    let first = std.mem.take(mut work)
+    for o in first { reach(mut vm.marks, mut work, o) }
+    for a in vm.statics { reach(mut vm.marks, mut work, jasm.mem.ru32(vm.mem, a)) }
+    follow(vm.mem, vm.classes, mut vm.marks, mut work)
+    // What lies between two marked objects is free.
     vm.runs.clear()
     vm.next_run = 0
     vm.live = 0
-    let from: u32 = 0
-    let dead: Vec<(u32, u32)> = []
-    at = jasm.mem.HEAP_BASE
-    while at < stop {
-        let size: u32 = 0
-        let keep = false
-        if vm.u(at) == GAP {
-            size = vm.u(at + 4)
-        } else {
-            size = vm.size_of(at)
-            let i = (at - jasm.mem.HEAP_BASE) >> 3
-            keep = vm.marks[(i >> 5).to_u64()] & (1 << (i & 31)) != 0
-            if !keep && vm.u(vm.u(at) + C_FLAGS) & ACC_PEER != 0 { dead.push((vm.class_of(at), vm.u(at + 8))) }
-        }
-        if keep {
-            if from != 0 {
-                vm.runs.push((from, at - from))
-                vm.gap(from, at - from)
-                from = 0
-            }
+    let stop = jasm.mem.HEAP_END - 16
+    let from = jasm.mem.HEAP_BASE
+    for i in 0..words {
+        let w = vm.marks[i]
+        while w != 0 {
+            let at = jasm.mem.HEAP_BASE + ((i.to_u32() << 5) + w.trailing_zeros()) * 8
+            w &= w - 1
+            if at > from { vm.free_run(from, at) }
+            let size = extent(vm.mem, at)
             vm.live += size
-        } else if from == 0 {
-            from = at
+            from = at + size
         }
-        at += size
     }
-    if from != 0 {
-        vm.runs.push((from, stop - from))
-        vm.gap(from, stop - from)
-    }
+    if from < stop { vm.free_run(from, stop) }
     vm.used = 0
     vm.limit = std.num.max(0x400000, std.num.min(vm.live, 0xC00000))
-    for (c, p) in dead { vm.release_peer(c, p) }
+    // The pixels and tracks of pictures and players that are gone.
+    let kept: Vec<u32> = []
+    for o in std.mem.take(mut vm.pictures) {
+        if marked(vm.marks, o) { kept.push(o) } else { vm.free_image(vm.u(o + HDR)) }
+    }
+    vm.pictures = move kept
+    for t in 0..vm.audio.tracks.len() {
+        let o = vm.audio.tracks[t].owner
+        if o != 0 && !marked(vm.marks, o) { vm.audio.drop(t.to_u32() + 1) }
+    }
+}
+@overflow(wrap)
+priv fn Vm.free_run(mut vm: Vm, from: u32, to: u32) {
+    vm.runs.push((from, to - from))
+    vm.gap(from, to - from)
+}
+
+test "sorting" {
+    let v: Vec<u32> = []
+    let x: u32 = 7
+    for _i in 0..300 {
+        x = x.wrapping_mul(1103515245).wrapping_add(12345)
+        v.push(x >> 20)
+    }
+    sort(mut v)
+    for i in 1..v.len() { assert v[i - 1] <= v[i] }
 }

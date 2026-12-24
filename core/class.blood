@@ -5,6 +5,7 @@ pub const NONE: u32 = 0xFFFFFFFF
 
 pub const ACC_PUBLIC: u32 = 1
 pub const ACC_STATIC: u32 = 8
+pub const ACC_FINAL: u32 = 16
 pub const ACC_SYNC: u32 = 32
 pub const ACC_NATIVE: u32 = 256
 pub const ACC_INTERFACE: u32 = 512
@@ -96,7 +97,11 @@ pub const M_CODE: u32 = 0
 pub const M_LOCALS: u32 = 4
 pub const M_FRAME: u32 = 8
 pub const M_INDEX: u32 = 12
-pub const M_SIZE: u32 = 16
+/// Where the host keeps its translation in its table, 0 without one.
+pub const M_HOT: u32 = 16
+/// Argument words, then result words from bit 8, then bit 16 when an exception in the method needs its locals.
+pub const M_SHAPE: u32 = 20
+pub const M_SIZE: u32 = 24
 
 /// Reads big-endian class-file values, answering zero past the end.
 pub struct Reader { at: u32 }

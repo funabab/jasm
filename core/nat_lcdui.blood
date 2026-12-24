@@ -394,6 +394,7 @@ pub fn wrap_image(mut vm: jasm.Vm, id: u32, mutable: bool) -> u32 {
     if o != 0 {
         vm.set_u(o + HDR, id)
         vm.set_b(o + HDR + 4, mutable)
+        vm.pictures.push(o)
     }
     o
 }
@@ -421,6 +422,7 @@ pub fn image_from(mut vm: jasm.Vm, d: [u8]) -> u32 {
     let w = p.w
     let h = p.h
     let opaque = p.opaque
+    vm.charge(2000 + (w * h).to_u32() * 4)
     let id = vm.add_image(w, h, p.px.clone(), opaque)
     wrap_image(mut vm, id, false)
 }
@@ -558,7 +560,7 @@ pub fn image_get_rgb(mut vm: jasm.Vm, a: u32) {
     for j in 0..h {
         let d = arr + ARR + (off + scan * j.to_i64()).to_u32() * 4
         let s = ((y + j) * iw + x).to_u64()
-        for i in 0..w.to_u32() { vm.set_u(d + i * 4, vm.ui.images[k].px[s + i.to_u64()]) }
+        jasm.gfx.row_to(mut vm.mem, d.to_u64(), vm.ui.images[k].px, s, w.to_u64())
     }
 }
 
@@ -918,11 +920,7 @@ priv fn rows(mut px: [u32], stride: i32, c: jasm.gfx.Clip, m: [u8], base: u32, o
     for j in c.y0..c.y1 {
         let s = base + (off + scan * (j - y).to_i64() + (c.x0 - x).to_i64()).to_u32() * 4
         let d = (j * stride + c.x0).to_u64()
-        if alpha {
-            for q in 0..n { px[d + q] = jasm.gfx.over(px[d + q], jasm.mem.ru32(m, s + q.to_u32() * 4)) }
-        } else {
-            for q in 0..n { px[d + q] = jasm.mem.ru32(m, s + q.to_u32() * 4) | 0xFF000000 }
-        }
+        jasm.gfx.row_from(mut px, d, m, s.to_u64(), n, !alpha)
     }
 }
 @overflow(wrap)

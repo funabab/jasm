@@ -30,7 +30,7 @@ M 257 newInstance ()Ljava/lang/Object; 15
 M 257 desiredAssertionStatus ()Z 16
 M 257 getResourceAsStream (Ljava/lang/String;)Ljava/io/InputStream; 17
 M 265 forName (Ljava/lang/String;)Ljava/lang/Class; 18
-C 1 java/lang/String java/lang/Object java/lang/Comparable,java/lang/CharSequence
+C 17 java/lang/String java/lang/Object java/lang/Comparable,java/lang/CharSequence
 M 257 <init> ()V 19
 M 257 <init> (Ljava/lang/String;)V 20
 M 257 <init> ([C)V 21
@@ -79,7 +79,7 @@ M 265 valueOf (I)Ljava/lang/String; 62
 M 265 valueOf (J)Ljava/lang/String; 63
 M 265 valueOf (F)Ljava/lang/String; 64
 M 265 valueOf (D)Ljava/lang/String; 65
-C 1 java/lang/StringBuffer java/lang/Object -
+C 17 java/lang/StringBuffer java/lang/Object -
 F 1 value [C -
 F 1 count I -
 M 257 <init> ()V 66
@@ -138,7 +138,7 @@ M 265 toDegrees (D)D 114
 M 265 toRadians (D)D 115
 C 1 java/lang/Number java/lang/Object -
 M 257 <init> ()V 0
-C 1 java/lang/Integer java/lang/Number -
+C 17 java/lang/Integer java/lang/Number -
 F 1 value I -
 F 9 MIN_VALUE I -2147483648
 F 9 MAX_VALUE I 2147483647
@@ -161,7 +161,7 @@ M 265 parseInt (Ljava/lang/String;)I 129
 M 265 parseInt (Ljava/lang/String;I)I 130
 M 265 valueOf (Ljava/lang/String;)Ljava/lang/Integer; 131
 M 265 valueOf (Ljava/lang/String;I)Ljava/lang/Integer; 132
-C 1 java/lang/Short java/lang/Object -
+C 17 java/lang/Short java/lang/Object -
 F 1 value I -
 F 9 MIN_VALUE S -32768
 F 9 MAX_VALUE S 32767
@@ -172,7 +172,7 @@ M 257 equals (Ljava/lang/Object;)Z 123
 M 257 toString ()Ljava/lang/String; 124
 M 265 parseShort (Ljava/lang/String;)S 129
 M 265 parseShort (Ljava/lang/String;I)S 130
-C 1 java/lang/Byte java/lang/Object -
+C 17 java/lang/Byte java/lang/Object -
 F 1 value I -
 F 9 MIN_VALUE B -128
 F 9 MAX_VALUE B 127
@@ -183,7 +183,7 @@ M 257 equals (Ljava/lang/Object;)Z 123
 M 257 toString ()Ljava/lang/String; 124
 M 265 parseByte (Ljava/lang/String;)B 129
 M 265 parseByte (Ljava/lang/String;I)B 130
-C 1 java/lang/Character java/lang/Object -
+C 17 java/lang/Character java/lang/Object -
 F 1 value I -
 F 9 MIN_VALUE C 0
 F 9 MAX_VALUE C 65535
@@ -200,7 +200,7 @@ M 265 isUpperCase (C)Z 136
 M 265 toLowerCase (C)C 137
 M 265 toUpperCase (C)C 138
 M 265 digit (CI)I 139
-C 1 java/lang/Boolean java/lang/Object -
+C 17 java/lang/Boolean java/lang/Object -
 F 1 value I -
 F 9 TRUE Ljava/lang/Boolean; -
 F 9 FALSE Ljava/lang/Boolean; -
@@ -210,7 +210,7 @@ M 257 booleanValue ()Z 119
 M 257 hashCode ()I 141
 M 257 equals (Ljava/lang/Object;)Z 123
 M 257 toString ()Ljava/lang/String; 142
-C 1 java/lang/Long java/lang/Object -
+C 17 java/lang/Long java/lang/Object -
 F 1 value J -
 F 9 MIN_VALUE J -9223372036854775808
 F 9 MAX_VALUE J 9223372036854775807
@@ -225,7 +225,7 @@ M 265 toString (J)Ljava/lang/String; 63
 M 265 toString (JI)Ljava/lang/String; 150
 M 265 parseLong (Ljava/lang/String;)J 151
 M 265 parseLong (Ljava/lang/String;I)J 152
-C 1 java/lang/Float java/lang/Object -
+C 17 java/lang/Float java/lang/Object -
 F 1 value F -
 F 9 MIN_VALUE F 1
 F 9 MAX_VALUE F 2139095039
@@ -252,7 +252,7 @@ M 265 isNaN (F)Z 162
 M 265 isInfinite (F)Z 163
 M 265 floatToIntBits (F)I 0
 M 265 intBitsToFloat (I)F 0
-C 1 java/lang/Double java/lang/Object -
+C 17 java/lang/Double java/lang/Object -
 F 1 value D -
 F 9 MIN_VALUE D 1
 F 9 MAX_VALUE D 9218868437227405311
@@ -937,7 +937,7 @@ M 257 charWidth (C)I 423
 M 257 charsWidth ([CII)I 424
 M 257 stringWidth (Ljava/lang/String;)I 425
 M 257 substringWidth (Ljava/lang/String;II)I 424
-C 1073741825 javax/microedition/lcdui/Image java/lang/Object -
+C 1 javax/microedition/lcdui/Image java/lang/Object -
 F 1 id I -
 F 1 mutable I -
 M 265 createImage (II)Ljavax/microedition/lcdui/Image; 426
@@ -2521,7 +2521,7 @@ M 257 setProgram (III)V 952
 M 257 shortMidiEvent (III)V 953
 M 257 longMidiEvent ([BII)I 16
 M 257 isBankQuerySupported ()Z 16
-C 1073741825 jasm/Player java/lang/Object javax/microedition/media/Player
+C 1 jasm/Player java/lang/Object javax/microedition/media/Player
 F 1 track I -
 F 1 state I -
 F 1 listeners Ljava/util/Vector; -
@@ -2855,7 +2855,7 @@ M 1025 drawTriangle (IIIIIII)V -
 M 1025 fillTriangle (IIIIIII)V -
 C 1537 com/nokia/mid/sound/SoundListener java/lang/Object -
 M 1025 soundStateChanged (Lcom/nokia/mid/sound/Sound;I)V -
-C 1073741825 com/nokia/mid/sound/Sound java/lang/Object -
+C 1 com/nokia/mid/sound/Sound java/lang/Object -
 F 9 FORMAT_TONE I 1
 F 9 FORMAT_WAV I 5
 F 9 SOUND_PLAYING I 0
@@ -3163,7 +3163,7 @@ C 1 com/siemens/mp/MIDlet java/lang/Object -
 M 265 notifyPaused ()V 295
 M 265 notifyDestroyed ()V 295
 M 265 getSupportedProtocols ()[Ljava/lang/String; 975
-C 1073741825 com/samsung/util/AudioClip java/lang/Object -
+C 1 com/samsung/util/AudioClip java/lang/Object -
 F 1 track I -
 F 9 TYPE_MMF I 1
 F 9 TYPE_MP3 I 2
@@ -3235,7 +3235,7 @@ C 1537 com/vodafone/v10/system/device/MailListener java/lang/Object -
 M 1025 received (I)V -
 C 1537 com/vodafone/v10/sound/SoundTrackListener java/lang/Object -
 M 1025 eventOccurred (I)V -
-C 1073741825 com/vodafone/v10/sound/Sound java/lang/Object -
+C 1 com/vodafone/v10/sound/Sound java/lang/Object -
 F 1 track I -
 M 257 <init> (Ljava/lang/String;)V 1233
 M 257 <init> ([B)V 1234
@@ -3424,7 +3424,7 @@ M 257 flush ()V 1073
 M 257 close ()V 1074
 "#
 
-priv const API_CAMERA: str = r#"C 1073741825 jasm/Cam jasm/Player javax/microedition/media/control/VideoControl
+priv const API_CAMERA: str = r#"C 1 jasm/Cam jasm/Player javax/microedition/media/control/VideoControl
 F 1 shows Ljava/lang/Object; -
 F 1 x I -
 F 1 y I -
@@ -3514,6 +3514,77 @@ pub fn Vm.native_at(mut vm: Vm, id: u32, a: u32) {
         8 => natives_8(mut vm, id, a)
         9 => natives_9(mut vm, id, a)
         _ => {}
+    }
+}
+/// The case of web/js/jit.js that does the same as native `id`, or 0.
+pub fn shortcut(id: u32) -> u32 {
+    match id {
+        28 => 1
+        29 => 2
+        69 => 3
+        72 => 4
+        80 => 5
+        96 => 9
+        100 => 10
+        104 => 11
+        119 => 13
+        180 => 8
+        301 => 3
+        302 => 7
+        309 => 6
+        447 => 12
+        638 => 65544
+        639 => 131080
+        640 => 65548
+        641 => 131084
+        676 => 65600
+        677 => 65604
+        678 => 131140
+        679 => 65608
+        680 => 131144
+        681 => 65612
+        682 => 131148
+        683 => 65616
+        684 => 131152
+        698 => 65640
+        699 => 131176
+        700 => 65644
+        701 => 131180
+        709 => 65636
+        710 => 131172
+        712 => 65648
+        713 => 65652
+        714 => 65656
+        715 => 65660
+        716 => 131196
+        717 => 65664
+        718 => 131200
+        742 => 65568
+        743 => 65560
+        744 => 65564
+        749 => 131112
+        750 => 131116
+        753 => 65576
+        754 => 65580
+        755 => 131120
+        756 => 65584
+        761 => 131092
+        762 => 65556
+        763 => 131100
+        764 => 131104
+        765 => 131096
+        766 => 131108
+        767 => 65572
+        779 => 131124
+        780 => 65588
+        781 => 131128
+        782 => 65592
+        791 => 131136
+        793 => 65620
+        794 => 65624
+        805 => 65552
+        834 => 131088
+        _ => 0
     }
 }
 priv fn natives_0(mut vm: Vm, id: u32, a: u32) {

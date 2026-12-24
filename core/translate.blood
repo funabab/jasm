@@ -497,8 +497,11 @@ priv fn Vm.tr_call(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], o: u8, i: u32)
                     }
                 }
             }
-            if slot != NONE {
-                t.emit(jasm.op.ins(jasm.op.CALLV, a, slot, 0))
+            // Nothing can override a method of a final class, or a final method.
+            if slot != NONE && (vm.classes[k.to_u64()].flags | vm.methods[mm].flags) & ACC_FINAL != 0 && vm.methods[mm].flags & ACC_ABSTRACT == 0 {
+                t.emit(jasm.op.imm(jasm.op.CALLN, a, ptr))
+            } else if slot != NONE {
+                t.emit(jasm.op.ins(jasm.op.CALLV, a, slot, nargs | (ret << 8)))
             } else {
                 t.emit(jasm.op.imm(jasm.op.CALLI, a, sel))
             }
@@ -713,6 +716,11 @@ pub fn Vm.compile(mut vm: Vm, m: u32) {
             target: code + t.map[c.target.to_u64()] * 8
             kind
         })
+    }
+    // The monitor of a synchronized method has to be found when an exception leaves it, too.
+    if traps.len() > 0 || sync == 1 {
+        let shape = vm.u(ptr + M_SHAPE)
+        vm.set_u(ptr + M_SHAPE, shape | 0x10000)
     }
     vm.methods[k].traps = move traps
     vm.classes[cls.to_u64()].pool = move pool

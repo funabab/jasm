@@ -138,6 +138,7 @@ pub fn class_resource(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 pub fn open_resource(mut vm: jasm.Vm, name: str) -> u32 {
     let .Some(d) = vm.resource(name) else { return 0 }
+    vm.charge(2000 + d.len().to_u32())
     let arr = vm.new_bytes(d)
     let o = vm.new_named("java/io/ByteArrayInputStream")
     if o == 0 || arr == 0 { return 0 }
@@ -175,9 +176,34 @@ pub fn sub(mut vm: jasm.Vm, s: u32, from: u32, n: u32) -> u32 {
     if o != 0 { copy(mut vm, s + ARR + from * 2, o + ARR, n * 2) }
     o
 }
+/// Moves `n` bytes, which may overlap, by sixteens where there are that many.
+@overflow(wrap)
+priv fn shift(mut m: [u8], from: u64, to: u64, n: u64) {
+    if to <= from || to >= from + n {
+        let i: u64 = 0
+        while i + 16 <= n {
+            std.simd.u8x16.store(std.simd.u8x16.load(m, from + i), mut m, to + i)
+            i += 16
+        }
+        while i < n {
+            m[to + i] = m[from + i]
+            i += 1
+        }
+    } else {
+        let i = n
+        while i >= 16 {
+            i -= 16
+            std.simd.u8x16.store(std.simd.u8x16.load(m, from + i), mut m, to + i)
+        }
+        while i > 0 {
+            i -= 1
+            m[to + i] = m[from + i]
+        }
+    }
+}
 @overflow(wrap)
 pub fn copy(mut vm: jasm.Vm, from: u32, to: u32, bytes: u32) {
-    if bytes > 0 { std.slice.copy_within(mut vm.mem, to.to_u64(), from.to_u64(), bytes.to_u64()) }
+    shift(mut vm.mem, from.to_u64(), to.to_u64(), bytes.to_u64())
 }
 @overflow(wrap)
 pub fn str_new_chars(mut vm: jasm.Vm, a: u32) { str_new_copy(mut vm, a) }
@@ -315,7 +341,13 @@ pub fn str_region(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 pub fn hash_of(vm: jasm.Vm, s: u32) -> i32 {
     let h: i32 = 0
-    for i in 0..vm.len(s) { h = h.wrapping_mul(31).wrapping_add(vm.unit(s, i).to_i32()) }
+    let m: [u8] = vm.mem
+    let at = s + ARR
+    let end = at + vm.len(s) * 2
+    while at < end {
+        h = h * 31 + jasm.mem.ru16(m, at)
+        at += 2
+    }
     h
 }
 @overflow(wrap)

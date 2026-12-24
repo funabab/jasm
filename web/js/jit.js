@@ -1,0 +1,885 @@
+// Translates the code a game spends its time in to WebAssembly while it runs.
+//
+// The core interprets register code (core/op.blood). It notices which loops and methods are
+// running at the end of most short stretches of work and hands them over (jm_advance answers -1).
+// Here each becomes a function (fp, left) -> left over the same guest memory, `fp` being the
+// frame and `left` the budget. It answers what is left of the budget when the method returned, or
+// 0 when it left early: the guest's registers then hold where the interpreter goes on. Leaving is
+// always possible, before any instruction, so whatever is rare or complicated (an exception,
+// a full heap, a class not yet initialised) is simply left to the interpreter.
+//
+// Budget is spent at the same places in the same way, so a game plays the same to the last
+// picture with and without this file. tools/same.mjs checks that.
+
+// Addresses in guest memory: core/mem.blood and core/class.blood.
+const R_PC = 16, R_FP = 20, R_A = 24, R_B = 28, R_LIMIT = 32, R_CUR = 36, R_END = 40, R_TID = 44, R_LEFT = 56, R_DEEP = 60;
+const M_CODE = 0, M_LOCALS = 4, M_FRAME = 8, M_HOT = 16, M_SHAPE = 20;
+const C_SIZE = 4, C_ELEM = 16, C_SHIFT = 20, C_DEPTH = 24, C_CHAIN = 28, CHAIN = 12, C_VTABLE = 76;
+const G_COLOR = 40;    // core/nat_lcdui.blood
+const LINES = 0xF00000 - 256 * 16; // the cache of interface calls, core/exec.blood
+
+// core/op.blood
+const [NOP, MOV, MOV2, CONST, ADD, SUB, MUL, DIV, REM, AND, OR, XOR, SHL, SHR, USHR, ADDI, MULI, ANDI, SHLI, SHRI, USHRI, NEG,
+  LADD, LSUB, LMUL, LDIV, LREM, LAND, LOR, LXOR, LSHL, LSHR, LUSHR, LNEG, FADD, FSUB, FMUL, FDIV, FREM, FNEG, DADD, DSUB, DMUL, DDIV, DREM, DNEG,
+  I2L, I2F, I2D, L2I, L2F, L2D, F2I, F2L, F2D, D2I, D2L, D2F, I2B, I2C, I2S, LCMP, FCMPL, FCMPG, DCMPL, DCMPG,
+  JEQ, JNE, JLT, JGE, JGT, JLE, JEQI, JNEI, JLTI, JGEI, JGTI, JLEI, JMP, JBACK, LD8, LD16, LDU16, LD32, LD64, ST8, ST16, ST32, ST64, STA, LEN,
+  GET, GET2, PUT, PUT2, GETS, GETS2, PUTS, PUTS2, CALL, CALLN, CALLV, CALLI, RET, RET1, RET2, NATIVE, NEW, NEWA, MULTI, CAST, INST, THROW,
+  ENTER, LEAVE, TSWITCH, LSWITCH, INIT, BAD, JSUB, RSUB, EXIT, THREAD_END, HOT] = Array(124).keys();
+
+// WebAssembly opcodes.
+const I32 = 0x7f, I64 = 0x7e, F32 = 0x7d, F64 = 0x7c;
+const BLOCK = 0x02, LOOP = 0x03, IF = 0x04, ELSE = 0x05, END = 0x0b, BR = 0x0c, BR_IF = 0x0d, BR_TABLE = 0x0e, RETURN = 0x0f, CALLF = 0x10, CALLT = 0x11, SELECT = 0x1b;
+const GETL = 0x20, SETL = 0x21, TEE = 0x22, LOADI = 0x28, LOADL = 0x29, LOADF = 0x2a, LOADD = 0x2b, STOREI = 0x36, STOREL = 0x37, STOREF = 0x38, STORED = 0x39;
+const KI = 0x41, KL = 0x42, EQZ = 0x45, EQ = 0x46, NE = 0x47, LTS = 0x48, LTU = 0x49, GTS = 0x4a, GTU = 0x4b, LES = 0x4c, GES = 0x4e, GEU = 0x4f;
+
+// How a word of the frame is held: in memory only, or in a local as an int, a float, or the
+// lower or upper half of a long or a double. MIX has to stay in memory where paths meet.
+const MEM = 0, INT = 1, FLT = 2, LNG = 3, LNG2 = 4, DBL = 5, DBL2 = 6, MIX = 7;
+
+const MOST = 4000;    // instructions in one function; what lies beyond is left to the interpreter
+const BATCH = 12, FULL = 3000; // functions compiled together, and the instructions after which no more join
+const IMPORTS = 3;    // functions brought in: native, about, rem
+
+const leb = (o, n) => { n >>>= 0; while (n > 127) { o.push(n & 127 | 128); n >>>= 7; } o.push(n); };
+const sleb = (o, n) => { n |= 0; for (;;) { const b = n & 127; n >>= 7; if (n === 0 && !(b & 64) || n === -1 && b & 64) { o.push(b); return; } o.push(b | 128); } };
+const slebBig = (o, n) => { for (;;) { const b = Number(n & 127n); n >>= 7n; if (n === 0n && !(b & 64) || n === -1n && b & 64) { o.push(b); return; } o.push(b | 128); } };
+const section = (o, id, body) => { o.push(id); leb(o, body.length); append(o, body); };
+const append = (o, more) => { for (let i = 0; i < more.length; i++) o.push(more[i]); };
+const text = (s) => [s.length, ...new TextEncoder().encode(s)];
+
+const none = [];
+/** Calls `use` and `def` with every word an instruction reads and writes. */
+function words(q, use, def) {
+  const { op, a, b, c } = q;
+  if (op === MOV || op === NEG || op === FNEG || op >= ADDI && op <= USHRI || op === I2F || op === F2I || op >= I2B && op <= I2S || op === LEN || op === GET || op === L2I) { use(b); def(a); }
+  else if (op === MOV2 || op === LNEG || op === DNEG || op === L2D || op === D2L) { use(b); use(b + 1); def(a); def(a + 1); }
+  else if (op === CONST || op === GETS) def(a);
+  else if (op >= ADD && op <= USHR || op >= FADD && op <= FREM || op === FCMPL || op === FCMPG || op >= LD8 && op <= LD32) { use(b); use(c); def(a); }
+  else if (op >= LADD && op <= LXOR || op >= DADD && op <= DREM) { use(b); use(b + 1); use(c); use(c + 1); def(a); def(a + 1); }
+  else if (op >= LSHL && op <= LUSHR) { use(b); use(b + 1); use(c); def(a); def(a + 1); }
+  else if (op === I2L || op === I2D || op === F2L || op === F2D || op === GET2) { use(b); def(a); def(a + 1); }
+  else if (op === L2F || op === D2I || op === D2F) { use(b); use(b + 1); def(a); }
+  else if (op === LCMP || op === DCMPL || op === DCMPG) { use(b); use(b + 1); use(c); use(c + 1); def(a); }
+  else if (op >= JEQ && op <= JLE) { use(a); use(b); }
+  else if (op >= JEQI && op <= JLEI || op === PUTS || op === RET1 || op === CAST || op === THROW || op === ENTER || op === LEAVE || op === TSWITCH || op === LSWITCH || op === RSUB) use(a);
+  else if (op === LD64) { use(b); use(c); def(a); def(a + 1); }
+  else if (op >= ST8 && op <= ST32 || op === STA) { use(a); use(b); use(c); }
+  else if (op === ST64) { use(a); use(a + 1); use(b); use(c); }
+  else if (op === PUT) { use(a); use(b); }
+  else if (op === PUT2) { use(a); use(a + 1); use(b); }
+  else if (op === GETS2) { def(a); def(a + 1); }
+  else if (op === PUTS2 || op === RET2) { use(a); use(a + 1); }
+  else if (op === NEWA || op === INST) { use(a); def(a); }
+  else if (op === NEW || op === JSUB) def(a);
+  else if (op === MULTI) { for (let i = 0; i < b; i++) use(a + i); use(c); }
+  else if (op >= CALL && op <= CALLI) { for (let i = 0; i < q.args; i++) use(a + i); for (let i = 0; i < q.ret; i++) def(a + i); }
+}
+/** Whether an instruction may leave for the interpreter with an exception or before one. */
+const leaves = (op) => op === DIV || op === REM || op === LDIV || op === LREM || op >= LD8 && op <= PUT2 || op >= CALL && op <= CALLI || op >= NATIVE && op <= LEAVE || op === INIT || op === BAD || op === RSUB;
+const ends = (op) => op >= JEQ && op <= JBACK || op >= RET && op <= RET2 || op === MULTI || op === THROW || op >= TSWITCH && op <= LSWITCH || op >= BAD && op <= HOT;
+
+export class Jit {
+  /** @param x the core's exports  @param {bigint} h the machine  @param {boolean} keen translate all there is, not only what runs often */
+  constructor(x, h, keen = false) {
+    this.x = x; this.h = h;
+    this.table = new WebAssembly.Table({ initial: 256, element: 'anyfunc' });
+    this.used = 1;
+    this.loops = new Map(); this.methods = new Map(); // address of the code → { run, locals } or null
+    this.count = 0; this.failed = 0; this.bytes = 0; this.spent = 0;
+    this.look();
+    this.imports = { j: { m: x.memory, t: this.table, n: x.jm_native, a: x.jm_about, r: x.jm_rem } };
+    // The first place in the table finds, and if need be translates, the method whose record is at R_A.
+    const enter = (fp, left) => {
+      this.look();
+      const mp = this.u[R_A >> 2], f = this.method(mp, false);
+      if (f) return f.run(fp, left);
+      this.u[R_PC >> 2] = this.code(mp); this.u[R_FP >> 2] = fp; this.u[R_LEFT >> 2] = left;
+      return 0;
+    };
+    this.table.set(0, wrap(enter));
+    x.jm_set(h, 4, keen ? 2 : 1);
+  }
+  /** Finds guest memory within the module's, again whenever that has moved. */
+  look() {
+    const buf = this.x.memory.buffer;
+    if (this.buf === buf) return;
+    this.buf = buf;
+    if (this.base === undefined) {
+      const all = new Uint32Array(buf), end = all.length - (0x4000000 >> 2), mark = [0x4a49547e, 0x13579bdf], seen = [];
+      const put = (v) => this.x.jm_set(this.h, 5, v);
+      put(mark[0]);
+      for (let i = 0; i <= end; i += 2) if (all[i + (R_LEFT >> 2)] === mark[0]) seen.push(i);
+      put(mark[1]);
+      // The module's own stack, which lies below, may still hold a copy.
+      this.base = (seen.filter((i) => all[i + (R_LEFT >> 2)] === mark[1]).pop() ?? -1) * 4;
+      if (!(this.base >= 0)) throw new Error('guest memory not found');
+    }
+    this.u = new Uint32Array(buf, this.base, 0x4000000 >> 2);
+  }
+  /** Runs what the core handed over, and the core after it. */
+  go() {
+    this.look();
+    const u = this.u, at = u[R_A >> 2], b = u[R_B >> 2];
+    let f;
+    if (b > 1) this.method(b, true); // called often: the interpreter comes back with the call itself
+    else if (b) f = this.methods.get(at) ?? this.method(this.x.jm_about(this.h, 1, at, 0) >>> 0, true);
+    else { f = this.loops.get(at); if (f === undefined) f = this.loop(at); }
+    if (f) {
+      const fp = this.u[R_FP >> 2];
+      this.u[R_DEEP >> 2] = Math.min(this.u[R_LIMIT >> 2], fp + 0x4000);
+      // Where the method returns to. Its result may be written over that.
+      const link = (fp + f.locals) >> 2, back = this.u[link], up = this.u[link + 1];
+      const left = f.run(fp, this.u[R_LEFT >> 2]);
+      this.look();
+      if (left) { this.u[R_PC >> 2] = back; this.u[R_FP >> 2] = up; this.u[R_LEFT >> 2] = left; }
+    }
+    return this.x.jm_go(this.h);
+  }
+  op(at) { return this.u[at >> 2] & 0xffff; }
+  /** Where the code of a method really starts; 0 when the core has not got it ready. */
+  code(mp) { const at = this.u[(mp + M_CODE) >> 2]; return at && this.op(at) === HOT ? this.u[(at >> 2) + 1] : at; }
+
+  /** The method with record `mp` as a function, or null. `door`: have the interpreter use it too. */
+  method(mp, door) {
+    const at = this.code(mp);
+    if (!at) return null;
+    let f = this.methods.get(at);
+    if (f === undefined) { this.build([{ at, mp, entry: true }]); f = this.methods.get(at) ?? null; }
+    if (f && !this.u[(mp + M_HOT) >> 2]) this.u[(mp + M_HOT) >> 2] = f.place;
+    // Going in and out costs as much as some tens of instructions do, so a short method had better be worth it.
+    if (f && door && !f.door && f.worth) { f.door = true; this.x.jm_hook(this.h, at, mp); this.look(); }
+    return f;
+  }
+  loop(at) {
+    const mp = this.x.jm_about(this.h, 1, at, 0) >>> 0;
+    if (!mp) { this.loops.set(at, null); return null; }
+    this.build([{ at, mp, entry: false }]);
+    const f = this.loops.get(at);
+    if (f) { this.x.jm_hook(this.h, at, 0); this.look(); }
+    return f;
+  }
+
+  /** Compiles `list`, and methods it calls, into one module. What cannot be compiled stays with the interpreter. */
+  build(list) {
+    try { this.compile(list); } catch (e) {
+      this.failed++; this.error = e;
+      for (const f of list) (f.entry ? this.methods : this.loops).set(f.at, null);
+    }
+  }
+  compile(list) {
+    const t0 = performance.now(), bodies = [];
+    let size = 0;
+    const join = (mp) => { // the index of the method's function in this module, or -1
+      let i = list.findIndex((f) => f.mp === mp && f.entry);
+      if (i < 0 && list.length < BATCH && size < FULL && !this.u[(mp + M_HOT) >> 2]) {
+        const at = this.code(mp);
+        if (at && this.methods.get(at) === undefined) i = list.push({ at, mp, entry: true }) - 1;
+      }
+      return i < 0 ? -1 : i + IMPORTS;
+    };
+    for (let i = 0; i < list.length; i++) {
+      const f = new Func(this, list[i], join);
+      bodies.push(f.make()); size += f.size; list[i].worth = f.size > 24 || f.calls;
+    }
+    const o = [0, 97, 115, 109, 1, 0, 0, 0], n = list.length;
+    section(o, 1, [4, 0x60, 2, I32, I32, 1, I32, 0x60, 2, I64, I32, 1, I32, 0x60, 4, I64, I32, I32, I32, 1, I32, 0x60, 2, F64, F64, 1, F64]);
+    const j = text('j');
+    section(o, 2, [5, ...j, ...text('n'), 0, 1, ...j, ...text('a'), 0, 2, ...j, ...text('r'), 0, 3, ...j, ...text('m'), 2, 0, 1, ...j, ...text('t'), 1, 0x70, 0, 1]);
+    const b = []; leb(b, n); for (let i = 0; i < n; i++) b.push(0);
+    section(o, 3, b);
+    b.length = 0; leb(b, n);
+    for (let i = 0; i < n; i++) { b.push(...text(String(i)), 0); leb(b, i + IMPORTS); }
+    section(o, 7, b);
+    b.length = 0; leb(b, n);
+    for (const x of bodies) { leb(b, x.length); append(b, x); }
+    section(o, 10, b);
+    const bin = Uint8Array.from(o);
+    this.last = bin;
+    const x = new WebAssembly.Instance(new WebAssembly.Module(bin), this.imports).exports;
+    list.forEach((f, i) => {
+      const run = x[i], r = { run, locals: this.u[(f.mp + M_LOCALS) >> 2], place: 0, door: false, worth: f.worth };
+      if (f.entry) {
+        r.place = this.used++;
+        if (r.place >= this.table.length) this.table.grow(this.table.length);
+        this.table.set(r.place, run);
+        this.u[(f.mp + M_HOT) >> 2] = r.place;
+        this.methods.set(f.at, r);
+      } else this.loops.set(f.at, r);
+    });
+    this.count += n; this.bytes += bin.length; this.spent += performance.now() - t0;
+  }
+}
+
+/** A JavaScript function as one that a table can hold. */
+function wrap(f) {
+  const o = [0, 97, 115, 109, 1, 0, 0, 0];
+  section(o, 1, [1, 0x60, 2, I32, I32, 1, I32]);
+  section(o, 2, [1, 1, 106, 1, 102, 0, 0]);
+  section(o, 7, [1, 1, 102, 0, 0]);
+  return new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.from(o)), { j: { f } }).exports.f;
+}
+
+/** One function: the part of a method that can be reached from an address in it. */
+class Func {
+  constructor(jit, f, join) {
+    this.jit = jit; this.u = jit.u; this.base = jit.base; this.at = f.at; this.mp = f.mp; this.entry = f.entry; this.join = join;
+    const u = this.u, mp = f.mp >> 2;
+    this.locals = u[mp + (M_LOCALS >> 2)] >> 2;          // locals of the method, ahead of the return address
+    this.frame = u[mp + (M_FRAME >> 2)];
+    this.args = u[mp + (M_SHAPE >> 2)] & 0xff;
+    this.catches = (u[mp + (M_SHAPE >> 2)] & 0x10000) !== 0;
+    this.width = (this.frame >> 2) + 2;
+    this.calls = false; this.labels = [];
+  }
+  make() {
+    this.read(); this.order(); this.lives(); this.meet();
+    return this.write();
+  }
+
+  // Reading: from register code to blocks.
+
+  /** The instruction at `pc`. */
+  fetch(pc) {
+    const u = this.u, w = u[pc >> 2], im = u[(pc >> 2) + 1], op = w & 0xffff, q = { pc, op, a: w >>> 16, b: im & 0xffff, c: im >>> 16, im, to: none, args: 0, ret: 0 };
+    if (op >= JEQ && op <= JLEI) q.to = [pc + 8 + ((im >> 16) << 3), pc + 8];
+    else if (op === JMP || op === JSUB) q.to = [im];
+    else if (op === JBACK) q.to = [this.jit.op(im) === HOT ? u[(im >> 2) + 1] : im];
+    else if (op === TSWITCH) { const n = u[(im >> 2) + 1]; if (n <= 1024) q.to = [...u.subarray((im >> 2) + 3, (im >> 2) + 3 + n), u[(im >> 2) + 2]]; }
+    else if (op === LSWITCH) { const n = u[im >> 2]; if (n <= 1024) { q.keys = []; q.to = []; for (let i = 0; i < n; i++) { q.keys.push(u[(im >> 2) + 2 + i * 2] | 0); q.to.push(u[(im >> 2) + 3 + i * 2]); } q.to.push(u[(im >> 2) + 1]); } }
+    else if (op >= CALL && op <= CALLI) {
+      const shape = op === CALLV ? q.c : op === CALLI ? this.jit.x.jm_about(this.jit.h, 0, im, 0) : u[(im + M_SHAPE) >> 2];
+      q.args = shape & 0xff; q.ret = shape >> 8 & 3;
+    }
+    return q;
+  }
+  read() {
+    const code = new Map(), heads = new Set([this.at]), work = [this.at];
+    while (work.length) {
+      let pc = work.pop();
+      while (!code.has(pc) && code.size < MOST) {
+        const q = this.fetch(pc);
+        code.set(pc, q);
+        if (ends(q.op)) { for (const t of q.to) if (!heads.has(t)) { heads.add(t); work.push(t); } break; }
+        pc += 8;
+      }
+    }
+    this.size = code.size;
+    this.blocks = new Map();
+    for (const h of heads) {
+      if (!code.has(h)) continue;
+      const code1 = [];
+      let to = none;
+      for (let pc = h; ; pc += 8) {
+        const q = code.get(pc);
+        if (!q || pc !== h && heads.has(pc)) { to = [pc]; break; }
+        code1.push(q);
+        if (ends(q.op)) { to = q.to; break; }
+      }
+      this.blocks.set(h, { pc: h, code: code1, to, rank: -1, dom: null, kids: [], joins: 0, loop: false });
+    }
+  }
+
+  // Ordering: reverse postorder, dominators, and which blocks head a loop or join paths.
+
+  order() {
+    const all = [], done = new Set(), stack = [[this.blocks.get(this.at), 0]];
+    done.add(this.at);
+    while (stack.length) {
+      const top = stack[stack.length - 1], [b, i] = top;
+      if (i < b.to.length) {
+        top[1]++;
+        const t = this.blocks.get(b.to[i]);
+        if (t && !done.has(t.pc)) { done.add(t.pc); stack.push([t, 0]); }
+      } else { all.push(b); stack.pop(); }
+    }
+    all.reverse();
+    all.forEach((b, i) => { b.rank = i; b.from = []; });
+    for (const b of all) for (const t of b.to) this.blocks.get(t)?.from.push(b);
+    const first = all[0];
+    first.dom = first;
+    for (let again = true; again;) {
+      again = false;
+      for (const b of all) {
+        if (b === first) continue;
+        let d = null;
+        for (let p of b.from) {
+          if (!p.dom) continue;
+          if (!d) { d = p; continue; }
+          while (d !== p) if (d.rank > p.rank) d = d.dom; else p = p.dom;
+        }
+        if (d !== b.dom) { b.dom = d; again = true; }
+      }
+    }
+    for (const b of all) {
+      if (b !== first) b.dom.kids.push(b);
+      for (const t of b.to) {
+        const s = this.blocks.get(t);
+        if (!s) continue;
+        const way = this.way(b, s);
+        if (way > 0) s.joins++; else if (way < 0) s.loop = true;
+      }
+    }
+    this.all = all;
+  }
+  /** 1 for a way on, -1 for one back to the head of a loop, 0 for a way into the middle of a loop, which WebAssembly cannot express. */
+  way(b, t) {
+    if (t.rank > b.rank) return 1;
+    while (b.rank > t.rank) b = b.dom;
+    return b === t ? -1 : 0;
+  }
+
+  // Which words are needed later.
+
+  lives() {
+    const n = this.words = (this.width + 31) >> 5;
+    this.full = new Uint32Array(n).fill(~0);
+    for (const b of this.all) {
+      b.use = new Uint32Array(n); b.def = new Uint32Array(n); b.live = new Uint32Array(n);
+      for (let i = b.code.length - 1; i >= 0; i--) this.before(b.code[i], b.use, b.def);
+    }
+    for (let again = true; again;) {
+      again = false;
+      for (let i = this.all.length - 1; i >= 0; i--) {
+        const b = this.all[i], out = this.after(b);
+        for (let k = 0; k < n; k++) { const v = b.use[k] | out[k] & ~b.def[k]; if (v !== (b.live[k] | 0)) { b.live[k] = v; again = true; } }
+      }
+    }
+  }
+  /** What is needed after a block. */
+  after(b) {
+    const out = new Uint32Array(this.words), last = b.code[b.code.length - 1].op;
+    // The interpreter goes on from there, where nobody has looked. What an exception needs is seen to in `before`.
+    if (!b.to.length && !(last >= RET && last <= RET2) && last !== THROW && last !== BAD) return this.full.slice();
+    for (const t of b.to) { const s = this.blocks.get(t)?.live ?? this.full; for (let k = 0; k < out.length; k++) out[k] |= s[k]; }
+    return out;
+  }
+  /** Turns what is needed after an instruction, in `live`, into what is needed before it. */
+  before(q, live, def) {
+    words(q, () => {}, (r) => { live[r >> 5] &= ~(1 << (r & 31)); if (def) def[r >> 5] |= 1 << (r & 31); });
+    words(q, (r) => { live[r >> 5] |= 1 << (r & 31); }, () => {});
+    // A handler may read any local.
+    if (this.catches && leaves(q.op)) for (let r = 0; r < this.locals; r++) live[r >> 5] |= 1 << (r & 31);
+  }
+
+  // How each word is held where a block starts, found by going through the code until nothing changes.
+
+  meet() {
+    for (const b of this.all) b.kind = b.dirty = null;
+    this.all[0].kind = new Uint8Array(this.width); this.all[0].dirty = new Uint8Array(this.width);
+    this.dry = true;
+    for (let again = true, turn = 0; again; turn++) {
+      again = false;
+      for (const b of this.all) {
+        if (!b.kind) continue;
+        this.out = []; this.start(b);
+        for (const q of b.code) {
+          this.out.length = 0; this.one(q);
+          if (q.op >= JEQ && q.op <= JLEI || q.op === TSWITCH || q.op === LSWITCH) { this.int(q.a); if (q.op <= JLE) this.int(q.b); }
+        }
+        for (const t of new Set(b.to)) {
+          const s = this.blocks.get(t);
+          if (!s) continue;
+          if (this.join1(s, turn > 20)) again = true;
+        }
+      }
+    }
+    this.dry = false;
+  }
+  start(b) { this.kind = b.kind.slice(); this.dirty = b.dirty.slice(); for (let r = 0; r < this.width; r++) if (this.kind[r] === MIX) { this.kind[r] = MEM; this.dirty[r] = 0; } }
+  /** Lets a block start with what the present state has as well. Answers whether that changed anything. */
+  join1(s, force) {
+    const n = this.width, k = this.kind, d = this.dirty;
+    let change = false;
+    if (!s.kind) { s.kind = new Uint8Array(n); s.dirty = new Uint8Array(n); change = true; }
+    const next = s.kind.slice();
+    for (let r = 0; r < n; r++) {
+      if (!(s.live[r >> 5] >>> (r & 31) & 1)) { next[r] = MEM; continue; }
+      if (next[r] !== MIX && k[r] > next[r]) next[r] = force ? MIX : k[r];
+    }
+    // Halves of a long or double without the other half have to go through memory.
+    for (let r = 0; r < n; r++) {
+      const v = next[r];
+      if ((v === LNG || v === DBL) && next[r + 1] !== v + 1) { next[r] = s.live[r >> 5] >>> (r & 31) & 1 ? MIX : MEM; if (next[r + 1] === LNG2 || next[r + 1] === DBL2) next[r + 1] = MIX; }
+      if ((v === LNG2 || v === DBL2) && (r === 0 || next[r - 1] !== v - 1)) next[r] = MIX;
+    }
+    for (let r = 0; r < n; r++) {
+      if (next[r] !== s.kind[r]) { s.kind[r] = next[r]; change = true; }
+      const held = next[r] !== MEM && next[r] !== MIX;
+      if (held && d[r] && !s.dirty[r]) { s.dirty[r] = 1; change = true; } else if (!held && s.dirty[r]) s.dirty[r] = 0;
+    }
+    return change;
+  }
+
+  // Writing. Locals: 0 the frame, 1 the budget, 2 where the interpreter goes on, then scratch, then words of the frame.
+
+  write() {
+    this.types = [I32, I32, I32, I32, I64]; this.held = new Map(); this.out = []; this.labels = []; this.exits = new Map();
+    const o = this.out;
+    if (this.entry) {
+      this.k(this.at); o.push(SETL, 2, GETL, 0); this.k(this.frame); o.push(0x6a); this.loadAt(R_DEEP); o.push(GTU, BR_IF);
+      leb(o, this.exit([]));
+    }
+    this.kind = new Uint8Array(this.width); this.dirty = new Uint8Array(this.width);
+    this.ready(this.all[0]);
+    this.tree(this.all[0]);
+    o.push(0x00);
+    const body = [], n = this.exits.size, f = [];
+    leb(body, this.types.length);
+    for (const t of this.types) body.push(1, t);
+    for (let i = 0; i <= n; i++) body.push(BLOCK, 0x40);
+    append(body, o);
+    this.out = f;
+    let i = 0;
+    for (const { list, plain } of this.exits.values()) {
+      body.push(END);
+      f.length = 0;
+      for (const [r, kind] of list) this.spill(r, kind);
+      if (plain) f.push(KI, 0, RETURN); else { f.push(BR); leb(f, n - 1 - i); }
+      append(body, f);
+      i++;
+    }
+    body.push(END);
+    f.length = 0;
+    this.store(R_PC, 2); this.store(R_FP, 0); this.store(R_LEFT, 1);
+    append(body, f);
+    body.push(KI, 0, END);
+    return body;
+  }
+  tree(b) {
+    const joins = b.kids.filter((k) => k.joins > 1).sort((x, y) => y.rank - x.rank);
+    if (b.loop) { this.out.push(LOOP, 0x40); this.labels.push(b); }
+    this.within(b, joins, 0);
+    if (b.loop) { this.out.push(END); this.labels.pop(); }
+  }
+  within(b, joins, i) {
+    if (i < joins.length) {
+      this.out.push(BLOCK, 0x40); this.labels.push(joins[i]);
+      this.within(b, joins, i + 1);
+      this.out.push(END); this.labels.pop();
+      this.tree(joins[i]);
+      return;
+    }
+    this.start(b);
+    const code = b.code, live = this.after(b), lives = [];
+    for (let j = code.length - 1; j >= 0; j--) { this.before(code[j], live); if (leaves(code[j].op)) lives[j] = live.slice(); }
+    for (let j = 0; j < code.length; j++) { this.live = lives[j]; this.one(code[j]); }
+    const q = code[code.length - 1];
+    if (!ends(q.op) || q.op === JMP || q.op === JSUB) this.edge(b, b.to[0]);
+    else if (q.op === JBACK) {
+      const t = this.blocks.get(b.to[0]), o = this.out;
+      this.k(b.to[0]); o.push(SETL, 2, GETL, 1, KI, 1, 0x6b, TEE, 1, EQZ);
+      this.live = t?.live ?? this.full; this.leaveIf();
+      this.edge(b, b.to[0]);
+    } else if (q.op >= JEQ && q.op <= JLEI) this.fork(b, q);
+    else if (q.op === TSWITCH || q.op === LSWITCH) { if (q.to.length) this.choose(b, q); else this.leave(q.pc, lives[code.length - 1] ?? this.full); }
+    else if (q.op === RET || q.op === RET1 || q.op === RET2) this.out.push(GETL, 1, RETURN);
+    else this.leave(q.pc, lives[code.length - 1] ?? this.full);
+  }
+  depth(label) { return this.labels.length - 1 - this.labels.lastIndexOf(label); }
+  /** Goes from `b` to the block at `pc`. */
+  edge(b, pc) {
+    const t = this.blocks.get(pc), way = t ? this.way(b, t) : 0;
+    if (!way) { this.leave(pc, t?.live ?? this.full); return; }
+    const kind = this.kind, dirty = this.dirty;
+    this.kind = kind.slice(); this.dirty = dirty.slice();
+    this.ready(t);
+    if (way < 0 || t.joins > 1) { this.out.push(BR); leb(this.out, this.depth(t)); } else this.tree(t);
+    this.kind = kind; this.dirty = dirty;
+  }
+  /** Brings every word into the form block `t` starts with. */
+  ready(t) {
+    for (let r = 0; r < this.width; r++) {
+      if (!(t.live[r >> 5] >>> (r & 31) & 1)) continue;
+      const want = t.kind[r];
+      if (want === this.kind[r]) continue;
+      if (want === MEM || want === MIX) { if (this.dirty[r]) { this.spill(r, this.kind[r]); this.dirty[r] = 0; } }
+      else {
+        const d = this.dirty[r], d2 = this.dirty[r + 1];
+        if (want === INT) { this.int(r); this.setInt(r); this.dirty[r] = d; }
+        else if (want === FLT) { this.flt(r); this.setFlt(r); this.dirty[r] = d; }
+        else if (want === LNG) { this.lng(r); this.setLng(r); this.dirty[r] = this.dirty[r + 1] = d | d2; }
+        else if (want === DBL) { this.dbl(r); this.setDbl(r); this.dirty[r] = this.dirty[r + 1] = d | d2; }
+      }
+    }
+  }
+  fork(b, q) {
+    const o = this.out;
+    if (q.to[0] === q.to[1]) { this.edge(b, q.to[0]); return; }
+    this.int(q.a);
+    if (q.op >= JEQI) { this.k(q.im << 16 >> 16); o.push([EQ, NE, LTS, GES, GTS, LES][q.op - JEQI]); } else { this.int(q.b); o.push([EQ, NE, LTS, GES, GTS, LES][q.op - JEQ]); }
+    o.push(IF, 0x40); this.labels.push(null);
+    this.edge(b, q.to[0]);
+    o.push(END); this.labels.pop();
+    this.edge(b, q.to[1]);
+  }
+  choose(b, q) {
+    const o = this.out, ways = [...new Set(q.to)], n = ways.length, last = q.to[q.to.length - 1];
+    for (let i = n - 1; i >= 0; i--) { o.push(BLOCK, 0x40); this.labels.push(q.pc * 4096 + i); }
+    this.int(q.a);
+    if (q.op === TSWITCH) {
+      this.k(this.u[q.im >> 2]); o.push(0x6b, BR_TABLE); leb(o, q.to.length - 1);
+      for (const t of q.to) leb(o, ways.indexOf(t));
+    } else {
+      o.push(SETL, 5);
+      const find = (lo, hi) => {
+        if (hi - lo <= 3) {
+          for (let i = lo; i < hi; i++) { o.push(GETL, 5); this.k(q.keys[i]); o.push(EQ, BR_IF); leb(o, this.depth(q.pc * 4096 + ways.indexOf(q.to[i]))); }
+          o.push(BR); leb(o, this.depth(q.pc * 4096 + ways.indexOf(last)));
+          return;
+        }
+        const mid = (lo + hi) >> 1;
+        o.push(GETL, 5); this.k(q.keys[mid]); o.push(LTS, IF, 0x40); this.labels.push(null);
+        find(lo, mid);
+        o.push(END); this.labels.pop();
+        find(mid, hi);
+      };
+      find(0, q.keys.length);
+    }
+    for (let i = 0; i < n; i++) { o.push(END); this.labels.pop(); this.edge(b, ways[i]); }
+  }
+
+  // Ways out. The budget and the address are in locals 1 and 2 by then.
+
+  /** How far out the way out is that first puts `list` back into the frame. */
+  exit(list, plain = false) {
+    const key = `${plain}${list.join()}`;
+    let e = this.exits.get(key);
+    if (!e) this.exits.set(key, e = { list, plain, n: this.exits.size });
+    return this.labels.length + e.n;
+  }
+  changed(live) {
+    const list = [];
+    for (let r = 0; r < this.width; r++) {
+      if (!this.dirty[r] || !(live[r >> 5] >>> (r & 31) & 1)) continue;
+      const v = this.kind[r];
+      if (v === LNG2 || v === DBL2) { if (!list.length || list[list.length - 1][0] !== r - 1) list.push([r - 1, v - 1]); } else list.push([r, v]);
+    }
+    return list;
+  }
+  leaveIf(plain) { this.out.push(BR_IF); leb(this.out, this.dry ? 0 : this.exit(this.changed(this.live), plain)); }
+  leave(pc, live) { this.k(pc); this.out.push(SETL, 2, BR); leb(this.out, this.exit(this.changed(live))); }
+  mark(q) { this.k(q.pc); this.out.push(SETL, 2); }
+
+  // Words of the frame.
+
+  local(r, kind) {
+    const key = r * 4 + (kind === INT ? 0 : kind === FLT ? 1 : kind === LNG ? 2 : 3);
+    let i = this.held?.get(key);
+    if (i === undefined) { if (!this.held || this.dry) return 0; this.types.push([I32, F32, I64, F64][key & 3]); this.held.set(key, i = this.types.length + 1); }
+    return i;
+  }
+  k(v) { this.out.push(KI); sleb(this.out, v); }
+  at0(offset) { this.out.push(2); leb(this.out, this.base + offset); }
+  loadAt(address) { this.out.push(KI, 0, LOADI); this.at0(address); }
+  store(address, local) { this.out.push(KI, 0, GETL, local, STOREI); this.at0(address); }
+  fetchWord(r, kind) {
+    const o = this.out, i = this.local(r, kind);
+    o.push(GETL, 0, kind === INT ? LOADI : kind === FLT ? LOADF : kind === LNG ? LOADL : LOADD); this.at0(r * 4); o.push(SETL); leb(o, i);
+    this.kind[r] = kind; this.dirty[r] = 0;
+    if (kind === LNG || kind === DBL) { this.kind[r + 1] = kind + 1; this.dirty[r + 1] = 0; }
+  }
+  spill(r, kind) {
+    if (kind === LNG2 || kind === DBL2) { r--; kind--; }
+    if (kind === MEM) return;
+    this.out.push(GETL, 0, GETL); leb(this.out, this.local(r, kind)); this.out.push(kind === INT ? STOREI : kind === FLT ? STOREF : kind === LNG ? STOREL : STORED); this.at0(r * 4);
+  }
+  get(r, kind) { this.out.push(GETL); leb(this.out, this.local(r, kind)); }
+  /** Pushes a word as an int. */
+  int(r) {
+    const o = this.out;
+    if (this.kind[r] === MEM) this.fetchWord(r, INT);
+    switch (this.kind[r]) {
+      case INT: this.get(r, INT); break;
+      case FLT: this.get(r, FLT); o.push(0xbc); break;
+      case LNG: this.get(r, LNG); o.push(0xa7); break;
+      case LNG2: this.get(r - 1, LNG); o.push(KL, 32, 0x88, 0xa7); break;
+      case DBL: this.get(r, DBL); o.push(0xbd, 0xa7); break;
+      case DBL2: this.get(r - 1, DBL); o.push(0xbd, KL, 32, 0x88, 0xa7); break;
+    }
+  }
+  flt(r) {
+    if (this.kind[r] === MEM) this.fetchWord(r, FLT);
+    if (this.kind[r] === FLT) this.get(r, FLT); else { this.int(r); this.out.push(0xbe); }
+  }
+  /** Pushes two words as a long. Afterwards they are held as one. */
+  lng(r) {
+    const o = this.out, k = this.kind[r], k2 = this.kind[r + 1];
+    if (k === LNG && k2 === LNG2) { this.get(r, LNG); return; }
+    if (k === DBL && k2 === DBL2) { this.get(r, DBL); o.push(0xbd); return; }
+    if (k === MEM && k2 === MEM) { this.fetchWord(r, LNG); this.get(r, LNG); return; }
+    this.int(r); o.push(0xad); this.int(r + 1); o.push(0xad, KL, 32, 0x86, 0x84);
+    this.setLng(r);
+    this.get(r, LNG);
+  }
+  dbl(r) {
+    const k = this.kind[r], k2 = this.kind[r + 1];
+    if (k === DBL && k2 === DBL2) { this.get(r, DBL); return; }
+    if (k === MEM && k2 === MEM) { this.fetchWord(r, DBL); this.get(r, DBL); return; }
+    this.lng(r); this.out.push(0xbf);
+  }
+  /** Word `r` is about to be written: if it is half of a pair the other half must survive. */
+  part(r) {
+    const v = this.kind[r], o = v === LNG || v === DBL ? r + 1 : v === LNG2 || v === DBL2 ? r - 1 : -1;
+    if (o < 0) return;
+    this.int(o); this.out.push(SETL); leb(this.out, this.local(o, INT));
+    this.kind[o] = INT; this.dirty[o] |= this.dirty[r];
+  }
+  /** What is on the stack becomes word `r`. */
+  setInt(r) { this.part(r); this.out.push(SETL); leb(this.out, this.local(r, INT)); this.kind[r] = INT; this.dirty[r] = 1; }
+  setFlt(r) { this.part(r); this.out.push(SETL); leb(this.out, this.local(r, FLT)); this.kind[r] = FLT; this.dirty[r] = 1; }
+  setPair(r, kind) {
+    if (this.kind[r] === LNG2 || this.kind[r] === DBL2) this.part(r);
+    if (this.kind[r + 1] === LNG || this.kind[r + 1] === DBL) this.part(r + 1);
+    this.out.push(SETL); leb(this.out, this.local(r, kind));
+    this.kind[r] = kind; this.kind[r + 1] = kind + 1; this.dirty[r] = this.dirty[r + 1] = 1;
+  }
+  setLng(r) { this.setPair(r, LNG); }
+  setDbl(r) { this.setPair(r, DBL); }
+
+  // Instructions.
+
+  /** Pushes object `r`, having left when it is null. */
+  object(q, r) { this.mark(q); this.int(r); this.out.push(EQZ); this.leaveIf(); this.int(r); }
+  /** Leaves when `c` is no index into array `b`, and pushes the address of the element less 12. Null has length 0. */
+  element(q, shift) {
+    const o = this.out;
+    this.mark(q); this.int(q.c); this.int(q.b); o.push(LOADI); this.at0(8); o.push(GEU); this.leaveIf();
+    this.int(q.b); this.int(q.c); if (shift) o.push(KI, shift, 0x74); o.push(0x6a);
+  }
+  /** Pushes whether the class record of object local 4 has `im` in its line of classes. */
+  below(im) {
+    const o = this.out, d = this.u[(im + C_DEPTH) >> 2];
+    if (d >= CHAIN) { o.push(KI, 0); return; }
+    o.push(GETL, 4, LOADI); this.at0(0); o.push(LOADI); this.at0(C_CHAIN + d * 4); this.k(im); o.push(EQ);
+  }
+  about(what) { const o = this.out; o.push(KL); slebBig(o, BigInt.asIntN(64, this.jit.h)); o.push(KI, what); }
+
+  one(q) {
+    const o = this.out, { op, a, b, c, im } = q, near = im >> 16;
+    if (op >= ADD && op <= USHR && op !== DIV && op !== REM) { this.int(b); this.int(c); o.push([0x6a, 0x6b, 0x6c, 0, 0, 0x71, 0x72, 0x73, 0x74, 0x75, 0x76][op - ADD]); this.setInt(a); return; }
+    if (op >= ADDI && op <= USHRI) { this.int(b); this.k(near); o.push([0x6a, 0x6c, 0x71, 0x74, 0x75, 0x76][op - ADDI]); this.setInt(a); return; }
+    if (op >= FADD && op <= FDIV) { this.flt(b); this.flt(c); o.push(0x92 + op - FADD); this.setFlt(a); return; }
+    if (op >= DADD && op <= DDIV) { this.dbl(b); this.dbl(c); o.push(0xa0 + op - DADD); this.setDbl(a); return; }
+    if (op >= LD8 && op <= LD32) { this.element(q, [0, 1, 1, 2][op - LD8]); o.push([0x2c, 0x2e, 0x2f, 0x28][op - LD8], [0, 1, 1, 2][op - LD8]); leb(o, this.base + 12); this.setInt(a); return; }
+    if (op >= ST8 && op <= ST32) { this.element(q, op - ST8); this.int(a); o.push([0x3a, 0x3b, 0x36][op - ST8], op - ST8); leb(o, this.base + 12); return; }
+    switch (op) {
+      case NOP: case JMP: case JBACK: case TSWITCH: case LSWITCH: case MULTI: case THROW: case BAD: case RSUB: case EXIT: case THREAD_END: case HOT: case RET: return;
+      case MOV: if (this.kind[b] === FLT) { this.flt(b); this.setFlt(a); } else { this.int(b); this.setInt(a); } return;
+      case MOV2: {
+        const k = this.kind[b], k2 = this.kind[b + 1];
+        if (k === DBL && k2 === DBL2) { this.dbl(b); this.setDbl(a); } else { this.lng(b); this.setLng(a); }
+        return;
+      }
+      case CONST: this.k(im); this.setInt(a); return;
+      case JSUB: this.k(q.pc + 8); this.setInt(a); return;
+      case NEG: o.push(KI, 0); this.int(b); o.push(0x6b); this.setInt(a); return;
+      case DIV: case REM: {
+        if (this.kind[b] === MEM) this.fetchWord(b, INT);
+        this.mark(q); this.int(c); o.push(EQZ); this.leaveIf();
+        // The smallest number divided by -1 does not fit.
+        this.int(c); o.push(KI, 0x7f, EQ, IF, I32);
+        if (op === DIV) { o.push(KI, 0); this.int(b); o.push(0x6b); } else o.push(KI, 0);
+        o.push(ELSE); this.int(b); this.int(c); o.push(op === DIV ? 0x6d : 0x6f, END); this.setInt(a); return;
+      }
+      case LDIV: case LREM: {
+        this.mark(q); this.lng(c); o.push(0x50); this.leaveIf(); this.lng(b); o.push(SETL, 6);
+        this.lng(c); o.push(KL, 0x7f, 0x51, IF, I64);
+        if (op === LDIV) o.push(KL, 0, GETL, 6, 0x7d); else o.push(KL, 0);
+        o.push(ELSE, GETL, 6); this.lng(c); o.push(op === LDIV ? 0x7f : 0x81, END); this.setLng(a); return;
+      }
+      case LADD: case LSUB: case LMUL: case LAND: case LOR: case LXOR: this.lng(b); this.lng(c); o.push(op <= LMUL ? 0x7c + op - LADD : 0x83 + op - LAND); this.setLng(a); return;
+      case LSHL: case LSHR: case LUSHR: this.lng(b); this.int(c); o.push(0xac, 0x86 + op - LSHL); this.setLng(a); return;
+      case LNEG: o.push(KL, 0); this.lng(b); o.push(0x7d); this.setLng(a); return;
+      case FNEG: this.flt(b); o.push(0x8c); this.setFlt(a); return;
+      case DNEG: this.dbl(b); o.push(0x9a); this.setDbl(a); return;
+      case FREM: this.flt(b); o.push(0xbb); this.flt(c); o.push(0xbb, CALLF, 2, 0xb6); this.setFlt(a); return;
+      case DREM: this.dbl(b); this.dbl(c); o.push(CALLF, 2); this.setDbl(a); return;
+      case I2L: this.int(b); o.push(0xac); this.setLng(a); return;
+      case I2F: this.int(b); o.push(0xb2); this.setFlt(a); return;
+      case I2D: this.int(b); o.push(0xb7); this.setDbl(a); return;
+      case L2I: this.int(b); this.setInt(a); return;
+      case L2F: this.lng(b); o.push(0xb4); this.setFlt(a); return;
+      case L2D: this.lng(b); o.push(0xb9); this.setDbl(a); return;
+      case F2I: this.flt(b); o.push(0xfc, 0); this.setInt(a); return;
+      case F2L: this.flt(b); o.push(0xfc, 4); this.setLng(a); return;
+      case F2D: this.flt(b); o.push(0xbb); this.setDbl(a); return;
+      case D2I: this.dbl(b); o.push(0xfc, 2); this.setInt(a); return;
+      case D2L: this.dbl(b); o.push(0xfc, 6); this.setLng(a); return;
+      case D2F: this.dbl(b); o.push(0xb6); this.setFlt(a); return;
+      case I2B: this.int(b); o.push(0xc0); this.setInt(a); return;
+      case I2C: this.int(b); this.k(0xffff); o.push(0x71); this.setInt(a); return;
+      case I2S: this.int(b); o.push(0xc1); this.setInt(a); return;
+      case LCMP: this.lng(b); this.lng(c); o.push(0x55); this.lng(b); this.lng(c); o.push(0x53, 0x6b); this.setInt(a); return;
+      // The larger less the smaller, with "not a number" falling to the side the instruction names.
+      case FCMPL: this.flt(b); this.flt(c); o.push(0x5e); this.flt(b); this.flt(c); o.push(0x60, EQZ, 0x6b); this.setInt(a); return;
+      case FCMPG: this.flt(b); this.flt(c); o.push(0x5f, EQZ); this.flt(b); this.flt(c); o.push(0x5d, 0x6b); this.setInt(a); return;
+      case DCMPL: this.dbl(b); this.dbl(c); o.push(0x64); this.dbl(b); this.dbl(c); o.push(0x66, EQZ, 0x6b); this.setInt(a); return;
+      case DCMPG: this.dbl(b); this.dbl(c); o.push(0x65, EQZ); this.dbl(b); this.dbl(c); o.push(0x63, 0x6b); this.setInt(a); return;
+      case LD64: this.element(q, 3); o.push(LOADL); this.at0(12); this.setLng(a); return;
+      case ST64: this.element(q, 3); this.lng(a); o.push(STOREL); this.at0(12); return;
+      case STA: {
+        this.element(q, 2); o.push(SETL, 3); this.int(a); o.push(TEE, 4, IF, 0x40); this.labels.push(null);
+        // The usual case is that the array holds just this class.
+        o.push(GETL, 4, LOADI); this.at0(0); this.int(b); o.push(LOADI); this.at0(0); o.push(LOADI); this.at0(C_ELEM); o.push(TEE, 5, NE, IF, 0x40); this.labels.push(null);
+        this.about(2); o.push(GETL, 4, GETL, 5, CALLF, 1, EQZ); this.leaveIf();
+        o.push(END); this.labels.pop(); o.push(END); this.labels.pop();
+        o.push(GETL, 3, GETL, 4, STOREI); this.at0(12);
+        return;
+      }
+      case LEN: this.object(q, b); o.push(LOADI); this.at0(8); this.setInt(a); return;
+      case GET: this.object(q, b); o.push(LOADI); this.at0(c); this.setInt(a); return;
+      case GET2: this.object(q, b); o.push(LOADL); this.at0(c); this.setLng(a); return;
+      case PUT: this.object(q, b); if (this.kind[a] === FLT) { this.flt(a); o.push(STOREF); } else { this.int(a); o.push(STOREI); } this.at0(c); return;
+      case PUT2: this.object(q, b); if (this.kind[a] === DBL) { this.dbl(a); o.push(STORED); } else { this.lng(a); o.push(STOREL); } this.at0(c); return;
+      case GETS: this.loadAt(im); this.setInt(a); return;
+      case GETS2: o.push(KI, 0, LOADL); this.at0(im); this.setLng(a); return;
+      case PUTS: o.push(KI, 0); this.int(a); o.push(STOREI); this.at0(im); return;
+      case PUTS2: o.push(KI, 0); this.lng(a); o.push(STOREL); this.at0(im); return;
+      case RET1: o.push(GETL, 0); this.int(a); o.push(STOREI); this.at0(0); return;
+      case RET2: o.push(GETL, 0); this.lng(a); o.push(STOREL); this.at0(0); return;
+      case NEW: {
+        const size = this.u[(im + C_SIZE) >> 2];
+        this.mark(q); this.loadAt(R_CUR); o.push(TEE, 3); this.k(size); o.push(0x6a, TEE, 4); this.loadAt(R_END); o.push(GTU); this.leaveIf();
+        this.store(R_CUR, 4); o.push(GETL, 3); this.k(im); o.push(STOREI); this.at0(0);
+        o.push(GETL, 3); this.setInt(a); return;
+      }
+      case NEWA: {
+        this.mark(q); this.int(a); this.k(0x3000000); o.push(GTU); this.leaveIf();
+        this.loadAt(R_CUR); o.push(TEE, 3); this.int(a); this.k(this.u[(im + C_SHIFT) >> 2]); o.push(0x74); this.k(19); o.push(0x6a); this.k(-8); o.push(0x71, 0x6a, TEE, 4); this.loadAt(R_END); o.push(GTU); this.leaveIf();
+        this.store(R_CUR, 4); o.push(GETL, 3); this.k(im); o.push(STOREI); this.at0(0); o.push(GETL, 3); this.int(a); o.push(STOREI); this.at0(8);
+        o.push(GETL, 3); this.setInt(a); return;
+      }
+      case CAST:
+        this.mark(q); this.int(a); o.push(TEE, 4, IF, 0x40); this.labels.push(null);
+        this.below(im); o.push(EQZ, IF, 0x40); this.labels.push(null);
+        this.about(2); o.push(GETL, 4); this.k(im); o.push(CALLF, 1, EQZ); this.leaveIf();
+        o.push(END); this.labels.pop(); o.push(END); this.labels.pop();
+        return;
+      case INST:
+        this.int(a); o.push(TEE, 4, IF, I32);
+        if (im) { this.below(im); o.push(IF, I32, KI, 1, ELSE); this.about(2); o.push(GETL, 4); this.k(im); o.push(CALLF, 1, END); } else o.push(KI, 0);
+        o.push(ELSE, KI, 0, END); this.setInt(a); return;
+      case ENTER:
+        this.object(q, a); o.push(TEE, 3, LOADI); this.at0(4); o.push(TEE, 4, IF, 0x40); this.labels.push(null);
+        o.push(GETL, 4); this.k(0xff); o.push(0x71); this.loadAt(R_TID); o.push(NE); this.leaveIf();
+        o.push(END); this.labels.pop();
+        // A lock is the owner and, from bit 8, how many times it holds it.
+        o.push(GETL, 3, GETL, 4); this.k(0xff); o.push(0x71, EQZ, IF, I32); this.loadAt(R_TID); o.push(ELSE, GETL, 4, END); this.k(0x100); o.push(0x6a, STOREI); this.at0(4);
+        return;
+      case LEAVE:
+        this.object(q, a); o.push(TEE, 3, LOADI); this.at0(4); o.push(TEE, 4); this.k(0xff); o.push(0x71); this.loadAt(R_TID); o.push(EQ, IF, 0x40, GETL, 3, GETL, 4); this.k(-0x100); o.push(0x6a, TEE, 4, KI, 0, GETL, 4); this.k(0x100); o.push(GEU, SELECT, STOREI); this.at0(4);
+        o.push(END);
+        return;
+      // Done for good once the class is ready: the core then clears the instruction.
+      case INIT: this.mark(q); this.loadAt(q.pc); this.k(0xffff); o.push(0x71); this.leaveIf(); return;
+      case NATIVE: this.native(q, im); return;
+      case CALL: case CALLN: case CALLV: case CALLI: this.call(q); return;
+    }
+  }
+  /** Has the core run native `id` of the running method. */
+  native(q, id) {
+    const o = this.out;
+    if (!id) return; // the constructor of Object, for one, does nothing
+    const kind = this.jit.x.jm_about(this.jit.h, 3, id, 0);
+    if (kind) this.shortcut(kind, 0);
+    this.k(q.pc + 8); o.push(SETL, 2); this.store(R_PC, 2); this.store(R_FP, 0);
+    this.about(0); o.pop(); o.pop(); this.k(id); o.push(CALLF, 0, IF, 0x40); this.store(R_LEFT, 1); o.push(KI, 0, RETURN, END);
+    if (kind) { o.push(END); this.labels.pop(); }
+  }
+  /**
+   * Opens a block and does in it what a built-in method does with its arguments from word `w` of
+   * the frame on, in memory. Then goes to the end of the block, which the caller writes. What
+   * comes before that end is for when this did not work out, which leaves everything as it was.
+   */
+  shortcut(kind, w, call = false) {
+    const o = this.out, slow = () => o.push(BR_IF, 0);
+    const word = (i) => { o.push(GETL, 0, LOADI); this.at0((w + i) * 4); };
+    const load = (offset) => { o.push(LOADI); this.at0(offset); };
+    const put = (f) => { o.push(GETL, 0); f(); o.push(STOREI); this.at0(w * 4); };
+    const item = (count, shift, inner) => { // the address of an element, less 12, after a check of its index
+      word(1); o.push(TEE, 3); word(0); o.push(TEE, 5); load(count); o.push(GEU); slow();
+      return () => { o.push(GETL, 5); if (inner) load(8); o.push(GETL, 3, KI, shift, 0x74, 0x6a); };
+    };
+    const char = () => { o.push(0x2f, 1); leb(o, this.base + 12); };
+    o.push(BLOCK, 0x40, BLOCK, 0x40); this.labels.push(null);
+    // A call uses up one of the budget, and does so in the interpreter when it is the last.
+    if (call) { o.push(GETL, 1, KI, 1, 0x6b, TEE, 4, EQZ); slow(); }
+    switch (kind) {
+      case 1: put(() => { word(0); load(8); }); break; // the length of a string
+      case 2: { const at = item(8, 1, false); put(() => { at(); char(); }); break; } // a character of a string
+      case 3: put(() => { word(0); load(12); }); break; // the length of a StringBuffer or a Vector
+      case 4: { const at = item(12, 1, true); put(() => { at(); char(); }); break; } // a character of a StringBuffer
+      case 5: // a character added to a StringBuffer that has room
+        word(0); load(12); o.push(SETL, 3); word(0); load(8); o.push(TEE, 5, EQZ); slow();
+        o.push(GETL, 3, GETL, 5); load(8); o.push(GEU); slow();
+        o.push(GETL, 5, GETL, 3, KI, 1, 0x74, 0x6a); word(1); o.push(0x3b, 1); leb(o, this.base + 12);
+        word(0); o.push(GETL, 3, KI, 1, 0x6a, STOREI); this.at0(12);
+        break;
+      case 6: { const at = item(12, 2, true); put(() => { at(); load(12); }); break; } // an element of a Vector
+      case 7: put(() => { word(0); load(12); o.push(EQZ); }); break;
+      case 8: { // System.arraycopy between arrays of one class
+        word(0); o.push(EQZ); slow(); word(2); o.push(EQZ); slow();
+        word(0); load(0); o.push(TEE, 3); word(2); load(0); o.push(NE); slow();
+        o.push(GETL, 3); load(C_SHIFT); o.push(TEE, 3, KI, 3, GTU); slow();
+        word(1); word(3); o.push(0x72); word(4); o.push(0x72, KI, 0, LTS); slow();
+        word(1); word(4); o.push(0x6a); word(0); load(8); o.push(GTU); slow();
+        word(3); word(4); o.push(0x6a); word(2); load(8); o.push(GTU); slow();
+        for (const i of [2, 0]) { word(i); word(i + 1); o.push(GETL, 3, 0x74, 0x6a); this.k(this.base + 12); o.push(0x6a); }
+        word(4); o.push(GETL, 3, 0x74, 0xfc, 0x0a, 0, 0);
+        break;
+      }
+      case 9: put(() => { o.push(KI, 0); word(0); o.push(0x6b); word(0); word(0); o.push(KI, 0, LTS, SELECT); }); break;
+      case 10: case 11: put(() => { word(0); word(1); word(0); word(1); o.push(kind === 10 ? GTS : LTS, SELECT); }); break;
+      case 12: word(0); word(1); this.k(0xff000000); o.push(0x72, STOREI); this.at0(G_COLOR); break;
+      case 13: put(() => { word(0); load(8); }); break;
+      default:
+        if (kind >> 16 === 1) put(() => { word(0); load(kind & 0xffff); });
+        else { word(0); word(1); o.push(STOREI); this.at0(kind & 0xffff); }
+    }
+    if (call) o.push(GETL, 4, SETL, 1);
+    o.push(BR, 1, END);
+  }
+  call(q) {
+    const o = this.out, u = this.u, { op, a, im } = q, fixed = op === CALL || op === CALLN;
+    this.calls = true;
+    // The arguments are the start of the new frame.
+    for (let r = a; r < a + q.args; r++) if (this.dirty[r]) {
+      const v = this.kind[r];
+      this.spill(r, v); this.dirty[r] = 0;
+      if (v === LNG || v === DBL) this.dirty[r + 1] = 0; else if (v === LNG2 || v === DBL2) this.dirty[r - 1] = 0;
+    }
+    if (op !== CALL) this.object(q, a); else this.mark(q);
+    const code = fixed ? this.jit.code(im) : 0, near = code && !this.dry ? this.join(im) : -1;
+    if (op === CALLN) o.push(0x1a);
+    const short = code && this.jit.op(code) === NATIVE ? this.jit.x.jm_about(this.jit.h, 3, u[(code >> 2) + 1], 0) : 0;
+    if (short) this.shortcut(short, a, true);
+    if (op === CALLV) { o.push(LOADI); this.at0(0); o.push(LOADI); this.at0(C_VTABLE + q.b * 4); o.push(SETL, 3); }
+    if (op === CALLI) {
+      o.push(LOADI); this.at0(0); o.push(TEE, 4, KI, 3, 0x76); this.k(Math.imul(im, 31)); o.push(0x73); this.k(255); o.push(0x71, KI, 4, 0x74, TEE, 3, LOADI); this.at0(LINES);
+      o.push(GETL, 4, NE); this.leaveIf(); o.push(GETL, 3, LOADI); this.at0(LINES + 4); this.k(im); o.push(NE); this.leaveIf();
+      o.push(GETL, 3, LOADI); this.at0(LINES + 8); o.push(SETL, 3);
+    }
+    const mp = () => { if (fixed) this.k(im); else o.push(GETL, 3); };
+    if (near < 0) {
+      // Not translated yet: the first place in the table sees to it, if the core has the code ready.
+      mp(); o.push(LOADI); this.at0(M_HOT); o.push(TEE, 4, EQZ, IF, 0x40); this.labels.push(null);
+      mp(); o.push(LOADI); this.at0(M_CODE); o.push(EQZ); this.leaveIf(); o.push(KI, 0); mp(); o.push(STOREI); this.at0(R_A);
+      o.push(END); this.labels.pop();
+    }
+    o.push(GETL, 1, KI, 1, 0x6b, TEE, 1, EQZ); this.leaveIf();
+    // Where to go back to, for exceptions and for the interpreter.
+    const link = code ? u[(im + M_LOCALS) >> 2] + a * 4 : a * 4;
+    const sv = () => { o.push(GETL, 0); if (!code) { mp(); o.push(LOADI); this.at0(M_LOCALS); o.push(0x6a); } };
+    sv(); o.push(TEE, 5); this.k(q.pc + 8); o.push(STOREI); this.at0(link); o.push(GETL, 5, GETL, 0, STOREI); this.at0(link + 4);
+    o.push(GETL, 0); this.k(a * 4); o.push(0x6a, GETL, 1);
+    if (near >= 0) { o.push(CALLF); leb(o, near); } else o.push(GETL, 4, CALLT, 0, 0);
+    // Nothing left: the callee left early, and so does this function.
+    o.push(TEE, 1, EQZ);
+    if (short) { this.leaveIf(true); o.push(END); this.labels.pop(); }
+    for (let r = a; r < this.width; r++) {
+      if (r === a && (this.kind[r] === LNG2 || this.kind[r] === DBL2)) this.part(r);
+      this.kind[r] = MEM; this.dirty[r] = 0;
+    }
+    if (!short) this.leaveIf(true);
+  }
+}

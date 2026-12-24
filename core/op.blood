@@ -134,7 +134,7 @@ pub const PUTS2: u32 = 98
 pub const CALL: u32 = 99
 /// The same with a null check on the receiver.
 pub const CALLN: u32 = 100
-/// b is the vtable slot.
+/// b is the vtable slot, c the argument words and, from bit 8, the result words.
 pub const CALLV: u32 = 101
 /// imm is a selector.
 pub const CALLI: u32 = 102
@@ -167,3 +167,6 @@ pub const JSUB: u32 = 119
 pub const RSUB: u32 = 120
 pub const EXIT: u32 = 121
 pub const THREAD_END: u32 = 122
+/// Stands in front of code the host has translated; the code itself is at imm. a is 1 at the
+/// start of a method, 0 at a loop.
+pub const HOT: u32 = 123

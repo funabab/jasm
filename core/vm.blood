@@ -80,8 +80,13 @@ pub struct Vm {
     limit: u32
     want_gc: bool
     collections: u32
-    bits: Vec<u32>
+    /// One bit for every 8 bytes of the heap: where the objects start that were alive after the
+    /// last collection. The runs opened since then, the end of the last run ever opened, and
+    /// every Image.
     marks: Vec<u32>
+    opened: Vec<u32>
+    high: u32
+    pictures: Vec<u32>
     clock: i64
     stub_exit: u32
     stub_end: u32
@@ -98,6 +103,17 @@ pub struct Vm {
     /// JAD and manifest attributes.
     manifest: Map<str, str>
     port: Port
+    /// What is left of this visit's budget and of the running thread's turn.
+    left: u32
+    /// Work that a native did and that is still to be paid for out of the budget.
+    debt: u32
+    slice: u32
+    rest: u32
+    /// Budget between two looks at what is running, 0 when the host translates no code; what is
+    /// left of it; and what was seen lately.
+    hot: u32
+    part: u32
+    heat: Vec<(u32, u32)>
 }
 
 /// Class indices the runtime itself needs.
@@ -160,8 +176,10 @@ pub fn Vm.new(move jar: jasm.zip.Jar) -> Vm {
         limit: 0x600000
         want_gc: false
         collections: 0
-        bits: []
         marks: []
+        opened: []
+        high: jasm.mem.HEAP_BASE
+        pictures: []
         clock: 0
         stub_exit: 0
         stub_end: 0
@@ -176,6 +194,13 @@ pub fn Vm.new(move jar: jasm.zip.Jar) -> Vm {
         files: []
         manifest: Map.new()
         port: Port.new()
+        left: 0
+        debt: 0
+        slice: 0
+        rest: 0
+        hot: 0
+        part: 1
+        heat: []
     }
     vm.heap_reset()
     vm.index_api()
@@ -577,6 +602,7 @@ pub fn Vm.link(mut vm: Vm, c: u32) {
         vm.methods[mk].ptr = ptr
         vm.set_u(ptr + M_LOCALS, vm.methods[mk].max_locals * 4)
         vm.set_u(ptr + M_INDEX, m)
+        vm.set_u(ptr + M_SHAPE, vm.methods[mk].nargs | (vm.methods[mk].ret << 8))
         let name = vm.methods[mk].name
         let flags = vm.methods[mk].flags
         let sel = vm.methods[mk].sel
@@ -602,7 +628,8 @@ pub fn Vm.link(mut vm: Vm, c: u32) {
     vm.set_u(ptr + C_INDEX, c)
     vm.set_u(ptr + C_SIZE, (size + 7) & 0xFFFFFFF8)
     vm.set_u(ptr + C_FLAGS, vm.classes[k].flags)
-    vm.set_u(ptr + C_SHIFT, kind_shift(vm.classes[k].kind))
+    // Out of range where there are no elements, which tells arrays from other objects.
+    vm.set_u(ptr + C_SHIFT, if vm.classes[k].kind == 0 && vm.classes[k].elem == NONE { 99 } else { kind_shift(vm.classes[k].kind) })
     let elem = vm.classes[k].elem
     if elem != NONE { vm.set_u(ptr + C_ELEM, vm.classes[elem.to_u64()].ptr) }
     let depth: u32 = 0

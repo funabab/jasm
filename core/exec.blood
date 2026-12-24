@@ -5,6 +5,7 @@ namespace jasm.exec
 
 @derive(Copy, Eq)
 pub enum Why {
+    /// R_A holds 1 before a call, 0 at the head of a loop.
     Budget
     /// R_A holds the method record that has no code yet.
     Compile
@@ -34,6 +35,8 @@ pub enum Why {
     Instance
     Exit
     ThreadEnd
+    /// R_A holds the address of code the host may have translated, R_B 1 at the start of a method.
+    Hot
 }
 
 /// Interface-call cache: selector and class record pick a line of (class, selector, method).
@@ -328,6 +331,7 @@ pub fn run(mut m: [u8], mut budget: u32) -> Why {
                 left -= 1
                 if left == 0 {
                     pc -= 8
+                    ra = 1
                     break Why.Budget
                 }
                 if a + jasm.mem.ru32(m, mp + jasm.M_FRAME) > limit { break Why.Overflow }
@@ -348,6 +352,7 @@ pub fn run(mut m: [u8], mut budget: u32) -> Why {
                 left -= 1
                 if left == 0 {
                     pc -= 8
+                    ra = 1
                     break Why.Budget
                 }
                 if a + jasm.mem.ru32(m, mp + jasm.M_FRAME) > limit { break Why.Overflow }
@@ -369,6 +374,7 @@ pub fn run(mut m: [u8], mut budget: u32) -> Why {
                 left -= 1
                 if left == 0 {
                     pc -= 8
+                    ra = 1
                     break Why.Budget
                 }
                 if a + jasm.mem.ru32(m, mp + jasm.M_FRAME) > limit { break Why.Overflow }
@@ -397,6 +403,7 @@ pub fn run(mut m: [u8], mut budget: u32) -> Why {
                 left -= 1
                 if left == 0 {
                     pc -= 8
+                    ra = 1
                     break Why.Budget
                 }
                 if a + jasm.mem.ru32(m, mp + jasm.M_FRAME) > limit { break Why.Overflow }
@@ -552,6 +559,12 @@ pub fn run(mut m: [u8], mut budget: u32) -> Why {
             jasm.op.RSUB => pc = jasm.mem.ru32(m, a)
             jasm.op.EXIT => break Why.Exit
             jasm.op.THREAD_END => break Why.ThreadEnd
+            jasm.op.HOT => {
+                pc = im
+                ra = im
+                rb = (w.to_u32() >> 16) & 0xFFFF
+                break Why.Hot
+            }
             _ => break Why.Link
         }
     }

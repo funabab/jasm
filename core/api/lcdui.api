@@ -184,7 +184,7 @@ class javax/microedition/lcdui/Font
   stringWidth(Ljava/lang/String;)I font_width
   substringWidth(Ljava/lang/String;II)I font_part_width
 
-peer javax/microedition/lcdui/Image
+class javax/microedition/lcdui/Image
   f id I
   f mutable I
   static createImage(II)Ljavax/microedition/lcdui/Image; image_new

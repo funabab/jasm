@@ -52,10 +52,6 @@ pub fn Vm.host_roots(vm: Vm) -> Vec<u32> {
     }
     v
 }
-@overflow(wrap)
-pub fn Vm.release_peer(mut vm: Vm, c: u32, p: u32) {
-    if vm.class_name(c) == "javax/microedition/lcdui/Image" { vm.free_image(p) } else if p != 0 { vm.audio.drop(p) }
-}
 
 /// Keeps one attribute. A name that starts with `@` is a system property, which the game reads
 /// with `System.getProperty` and which comes before the emulator's own answer.

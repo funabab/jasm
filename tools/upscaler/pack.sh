@@ -3,7 +3,7 @@
 set -e
 here=$(cd "$(dirname "$0")" && pwd); root=$here/../..; out=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT; mkdir "$t/u"
-cp "$here"/*.py "$here/play.mjs" "$root/web/bin/jasm.wasm" "$root/tools/keys.txt" "$root/web/catalog/archive.json" "$t/u"; cp "$root/web/js/core.js" "$t/u/core.mjs"
+cp "$here"/*.py "$here/play.mjs" "$root/web/bin/jasm.wasm" "$root/tools/keys.txt" "$root/web/catalog/archive.json" "$t/u"; sed "s/jit.js/jit.mjs/" "$root/web/js/core.js" > "$t/u/core.mjs"; cp "$root/web/js/jit.js" "$t/u/jit.mjs"
 (cd "$t/u"; zip -qr ../u.zip .)
 python3 - "$here/colab.ipynb" "$t/u.zip" "$out" <<'PY'
 import sys, json, base64, textwrap

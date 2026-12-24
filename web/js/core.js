@@ -1,5 +1,6 @@
 // The emulator core: a thin wrapper over the WebAssembly exports of `wasm/abi.blood`.
 // Works in a page, a worker and Node alike.
+import { Jit } from './jit.js';
 
 let module; // compiled once; every game gets an instance and memory of its own
 
@@ -143,9 +144,16 @@ export class Machine {
     return Object.assign(it, { m, x: m.x, width: s.width, height: s.height, h: s.h, px: s.px, sound: s.sound, size: s.width * s.height * 4, soundRoom: 44100, stale: true });
   }
   /** Lets go of the instance; the browser frees its memory. */
-  close() { this.m = this.x = null; }
+  close() { this.m = this.x = this.jit = null; }
   /** Runs up to `now`; answers how many milliseconds the game can wait. */
-  advance(now, budget) { return this.x.jm_advance(this.h, now, budget); }
+  advance(now, budget) {
+    if (this.jit === undefined) this.jit = Machine.jit && this.x.jm_go ? new Jit(this.x, this.h, Machine.jit === 'all') : null;
+    let wait = this.x.jm_advance(this.h, now, budget);
+    while (wait === -1) wait = this.jit.go();
+    return wait;
+  }
+  /** Whether to translate code that runs often to WebAssembly (jit.js) rather than interpret it. The game does the same either way. 'all' does not wait to see, which is for tests. */
+  static jit = true;
   /** The screen as BGRA bytes, copied into `out` or into a new array. */
   pixels(out = new Uint8Array(this.size)) {
     this.x.jm_pixels(this.h, this.px, this.size);

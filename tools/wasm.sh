@@ -14,7 +14,9 @@ blood build jasm.abi.root --cdylib --target wasm32-unknown-unknown --opt="${1:-z
 OPT="${WASM_OPT:-$(command -v wasm-opt || true)}"
 if [ -n "$OPT" ] && [ "$OPT" != none ]; then
   # Only what the build itself uses; nothing a browser from 2023 on lacks.
-  "$OPT" "${WASM_OPT_LEVEL:--Oz}" --enable-bulk-memory --enable-bulk-memory-opt --enable-call-indirect-overlong \
+  # Left alone it merges the thousand built-in methods into one function of 150 KB, which a phone
+  # takes seconds to compile well; the limit keeps functions below 16 KB and the module is no larger.
+  "$OPT" "${WASM_OPT_LEVEL:--Oz}" --one-caller-inline-max-function-size=300 --enable-bulk-memory --enable-bulk-memory-opt --enable-call-indirect-overlong \
     --enable-multivalue --enable-mutable-globals --enable-nontrapping-float-to-int --enable-reference-types \
     --enable-sign-ext --enable-simd web/bin/jasm.wasm -o web/bin/jasm.wasm
 else

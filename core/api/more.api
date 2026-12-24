@@ -223,7 +223,7 @@ class jasm/Knobs java/lang/Object javax/microedition/media/control/VolumeControl
   shortMidiEvent(III)V knob_midi
   longMidiEvent([BII)I no
   isBankQuerySupported()Z no
-peer jasm/Player java/lang/Object javax/microedition/media/Player
+class jasm/Player java/lang/Object javax/microedition/media/Player
   f track I
   f state I
   f listeners Ljava/util/Vector;
@@ -555,7 +555,7 @@ interface com/nokia/mid/ui/DirectGraphics
   abstract fillTriangle(IIIIIII)V
 interface com/nokia/mid/sound/SoundListener
   abstract soundStateChanged(Lcom/nokia/mid/sound/Sound;I)V
-peer com/nokia/mid/sound/Sound
+class com/nokia/mid/sound/Sound
   f static FORMAT_TONE I = 1
   f static FORMAT_WAV I = 5
   f static SOUND_PLAYING I = 0

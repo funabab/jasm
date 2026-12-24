@@ -21,6 +21,13 @@ parts, used, need = {'': out}, {}, ''
 # Instance field offsets by class, so that handlers can name fields: `get:x`, `set:x,y`.
 layout, consts = {}, []
 
+# What web/js/jit.js does itself instead of calling the handler; the numbers are its cases.
+SHORT = {'str_length': 1, 'str_char_at': 2, 'sb_length': 3, 'vec_size': 3, 'sb_char_at': 4, 'sb_add_char': 5, 'vec_at': 6,
+         'vec_empty': 7, 'sys_copy': 8, 'm_abs_i': 9, 'm_max_i': 10, 'm_min_i': 11, 'g_set_color': 12, 'box_i': 13}
+# No game can extend these, so a call through one of them always means the same method.
+FINAL = {'java/lang/String', 'java/lang/StringBuffer', 'java/lang/StringBuilder', 'java/lang/Integer', 'java/lang/Long',
+         'java/lang/Character', 'java/lang/Boolean', 'java/lang/Byte', 'java/lang/Short', 'java/lang/Float', 'java/lang/Double'}
+
 def native(name, cls=None):
     if name == '.': return 0
     if name[:4] in ('get:', 'set:'):
@@ -53,9 +60,9 @@ for path in sorted(glob.glob(os.path.join(root, 'api', '*.api'))):
                 out.append(f'C 1 {name} {w[2]} -')
                 out.append(f'M 1 <init> ()V {native("throw_init")}')
                 out.append(f'M 1 <init> (Ljava/lang/String;)V {native("throw_init_msg")}')
-            elif kind in ('class', 'peer', 'abstractclass'):
+            elif kind in ('class', 'abstractclass'):
                 sup = w[2] if len(w) > 2 else 'java/lang/Object'
-                flags = 1 + (0x40000000 if kind == 'peer' else 0)
+                flags = 1 + (16 if name in FINAL else 0)
                 out.append(f'C {flags} {name} {sup} {w[3] if len(w) > 3 else "-"}')
             else: sys.exit(f'{where}: unknown declaration {kind}')
         elif w[0] == 'f':
@@ -107,6 +114,13 @@ with open(os.path.join(root, 'gen_api.blood'), 'w') as f:
     count = (len(names) + CHUNK) // CHUNK
     for p in range(count): f.write(f'        {p} => natives_{p}(mut vm, id, a)\n')
     f.write('        _ => {}\n    }\n}\n')
+    f.write('/// The case of web/js/jit.js that does the same as native `id`, or 0.\n')
+    f.write('pub fn shortcut(id: u32) -> u32 {\n    match id {\n')
+    for name, i in names:
+        if name in SHORT: f.write(f'        {i} => {SHORT[name]}\n')
+        elif re.fullmatch(r'get_words \d+', name): f.write(f'        {i} => {0x10000 + int(name.split()[1])}\n')
+        elif re.fullmatch(r'set_words \d+', name): f.write(f'        {i} => {0x20000 + int(name.split()[1])}\n')
+    f.write('        _ => 0\n    }\n}\n')
     for p in range(count):
         f.write(f'priv fn natives_{p}(mut vm: Vm, id: u32, a: u32) {{\n    match id {{\n')
         for name, i in names:

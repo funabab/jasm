@@ -157,7 +157,7 @@ needs camera
 # What `capture://video` opens: a player that is its own VideoControl, as in J2ME-Loader. `type`
 # of the player holds what was opened. `shows` is the Canvas the picture goes over, or the
 # ImageItem it goes into; `sw` and `sh` are the camera's own size.
-peer jasm/Cam jasm/Player javax/microedition/media/control/VideoControl
+class jasm/Cam jasm/Player javax/microedition/media/control/VideoControl
   f shows Ljava/lang/Object;
   f x I
   f y I

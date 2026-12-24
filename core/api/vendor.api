@@ -143,7 +143,7 @@ class com/siemens/mp/MIDlet
   static notifyDestroyed()V nothing
   static getSupportedProtocols()[Ljava/lang/String; media_protocols
 
-peer com/samsung/util/AudioClip
+class com/samsung/util/AudioClip
   f track I
   f static TYPE_MMF I = 1
   f static TYPE_MP3 I = 2
@@ -217,7 +217,7 @@ interface com/vodafone/v10/system/device/MailListener
   abstract received(I)V
 interface com/vodafone/v10/sound/SoundTrackListener
   abstract eventOccurred(I)V
-peer com/vodafone/v10/sound/Sound
+class com/vodafone/v10/sound/Sound
   f track I
   <init>(Ljava/lang/String;)V vdf_sound
   <init>([B)V vdf_sound_bytes

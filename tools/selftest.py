@@ -3,20 +3,22 @@
 
     selftest.py [JASM] [--keep DIR]
     selftest.py --probe OUT.jar
+    selftest.py --bench OUT.jar
 
 The test is compiled with javac against empty classes made from core/api/*.api, packed as a
 JAR and played by the command-line build (default .blood/jasm). It is never run on a JVM. Every
 check prints `ok NAME` or `FAIL NAME ...`; the script fails unless all pass and `done` is seen.
 `--probe` only builds tests/Probe.java, a MIDlet for trying a real host (tools/webhost.mjs, the
-macOS player), as a JAR and runs nothing.
+macOS player), as a JAR and runs nothing; `--bench` does so with tests/Bench.java.
 Needs a JDK (JAVA_HOME, or the newest one `/usr/libexec/java_home` knows).
 """
 import os, re, shutil, subprocess, sys, tempfile, zipfile
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 args = sys.argv[1:]
 keep = args[args.index('--keep') + 1] if '--keep' in args else None
-probe = args[args.index('--probe') + 1] if '--probe' in args else None
-jasm = next((a for i, a in enumerate(args) if not a.startswith('--') and (i == 0 or args[i - 1] not in ('--keep', '--probe'))), os.path.join(root, '.blood', 'jasm'))
+build = next((x for x in ('--probe', '--bench') if x in args), None)
+probe = args[args.index(build) + 1] if build else None
+jasm = next((a for i, a in enumerate(args) if not a.startswith('--') and (i == 0 or args[i - 1] not in ('--keep', '--probe', '--bench'))), os.path.join(root, '.blood', 'jasm'))
 home = os.environ.get('JAVA_HOME') or subprocess.run(['/usr/libexec/java_home'], capture_output=True, text=True).stdout.strip()
 javac = os.path.join(home, 'bin', 'javac') if home else shutil.which('javac')
 if not javac or not os.path.exists(javac): sys.exit('selftest: no JDK found (set JAVA_HOME)')
@@ -91,10 +93,14 @@ compile_(os.path.join(tmp, 'api'), files)
 tests = os.path.join(root, 'tests')
 compile_(os.path.join(tmp, 'out'), [os.path.join(tests, f) for f in sorted(os.listdir(tests)) if f.endswith('.java')], '-cp', os.path.join(tmp, 'api'))
 if probe:
+    name = build[2:].capitalize()
     with zipfile.ZipFile(probe, 'w', zipfile.ZIP_DEFLATED) as z:
-        z.writestr('META-INF/MANIFEST.MF', 'Manifest-Version: 1.0\r\nMIDlet-Name: Probe\r\nMIDlet-Version: 1.0\r\nMIDlet-Vendor: Bloody Jasm\r\nMIDlet-1: Probe,,Probe\r\nMicroEdition-Configuration: CLDC-1.1\r\nMicroEdition-Profile: MIDP-2.0\r\n')
+        z.writestr('META-INF/MANIFEST.MF', f'Manifest-Version: 1.0\r\nMIDlet-Name: {name}\r\nMIDlet-Version: 1.0\r\nMIDlet-Vendor: Bloody Jasm\r\nMIDlet-1: {name},,{name}\r\nMicroEdition-Configuration: CLDC-1.1\r\nMicroEdition-Profile: MIDP-2.0\r\n')
         for n in sorted(os.listdir(os.path.join(tmp, 'out'))):
-            if n.startswith('Probe'): z.write(os.path.join(tmp, 'out', n), n)
+            if n.startswith(name):
+                c = bytearray(open(os.path.join(tmp, 'out', n), 'rb').read())
+                c[4:8] = b'\0\3\0\x2d' # the version phones knew; some emulators refuse later ones
+                z.writestr(n, bytes(c))
     if not keep: shutil.rmtree(tmp, ignore_errors=True)
     print(probe)
     sys.exit(0)
@@ -102,7 +108,7 @@ jar = os.path.join(tmp, 'checks.jar')
 with zipfile.ZipFile(jar, 'w', zipfile.ZIP_DEFLATED) as z:
     z.writestr('META-INF/MANIFEST.MF', 'Manifest-Version: 1.0\r\nMIDlet-Name: Checks\r\nMIDlet-Version: 1.0\r\nMIDlet-Vendor: Bloody Jasm\r\nMIDlet-1: Checks,,Checks\r\nMicroEdition-Configuration: CLDC-1.1\r\nMicroEdition-Profile: MIDP-2.0\r\nChecks-Number: 42\r\n')
     for n in sorted(os.listdir(os.path.join(tmp, 'out'))):
-        if not n.startswith('Probe'): z.write(os.path.join(tmp, 'out', n), n)
+        if not n.startswith(('Probe', 'Bench')): z.write(os.path.join(tmp, 'out', n), n)
     z.writestr('data/hello.txt', 'hello from the jar')
     z.writestr('side.bin', bytes(range(16)))
 ok, bad, done = [], [], True
@@ -126,14 +132,17 @@ for host in ('31', '0'):
 # And in the browser build, which leaves out what a page can never do: there the checks of the run
 # without a host have to pass just the same. Skipped when that build or Node is not there.
 module, node = os.path.join(root, 'web', 'bin', 'jasm.wasm'), shutil.which('node')
-if module_wanted := os.path.exists(module) and node:
-    run = subprocess.run([node, os.path.join(root, 'tools', 'selftest.mjs'), module, jar, os.path.join(tmp, 'attrs.jad')], capture_output=True, text=True)
+module_wanted = os.path.exists(module) and node
+for way in ([], ['all']) if module_wanted else ():
+    # Once interpreted and once with everything translated to WebAssembly.
+    name = 'browser build' + (', translated' if way else '')
+    run = subprocess.run([node, os.path.join(root, 'tools', 'selftest.mjs'), module, jar, os.path.join(tmp, 'attrs.jad'), *way], capture_output=True, text=True)
     log = run.stdout.split('\n')
     ok += [l for l in log if l.startswith('ok ')]
-    bad += [f'browser build: {l}' for l in log if l.startswith('FAIL') or 'uncaught' in l or l.startswith('fault') or 'not found' in l]
+    bad += [f'{name}: {l}' for l in log if l.startswith('FAIL') or 'uncaught' in l or l.startswith('fault') or 'not found' in l]
     if run.returncode or 'done' not in log:
         done = False
-        print('browser build:\n' + (run.stderr or '\n'.join(l for l in log if not l.startswith('ok ')))[-3000:])
+        print(f'{name}:\n' + (run.stderr or '\n'.join(l for l in log if not l.startswith('ok ')))[-3000:])
 for l in bad: print(l)
 if not keep: shutil.rmtree(tmp, ignore_errors=True)
 if bad or not done: sys.exit(f'selftest: {len(ok)} passed, {len(bad)} failed' + ('' if done else ', and it did not finish'))
