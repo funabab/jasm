@@ -1,5 +1,5 @@
 /// A triangle rasteriser: depth buffered, perspective correct, with two textures, fog and the
-/// blending modes of JSR 184.
+/// blending modes of JSR 184 and of Micro3D.
 namespace jasm.raster
 
 pub struct Target {
@@ -34,7 +34,8 @@ pub struct Paint {
     tinted: bool
     foggy: bool
     fog: u32
-    /// 64 alpha, 65 alpha add, 66 modulate, 67 modulate twice, 68 replace.
+    /// 64 alpha, 65 alpha add, 66 modulate, 67 modulate twice, 68 replace, 69 half of each,
+    /// 70 subtract.
     blend: i32
     threshold: i32
     depth_test: bool
@@ -46,9 +47,17 @@ pub struct Paint {
     cull: i32
     cw: bool
     perspective: bool
+    /// A pixel as deep as the one already there is not drawn.
+    less: bool
+    /// Not 0 when the vertex alpha is how much light falls there, to darken the vertex color by.
+    /// With bit 30, light under the threshold in bits 0 to 8 is the level in bits 17 to 24, any
+    /// other the level in bits 9 to 16.
+    lit: u32
 }
+@overflow(wrap)
 pub fn no_tex() -> Tex { Tex { base: 0, w: 0, h: 0, format: 0, func: 0, color: 0, wrap_s: true, wrap_t: true, smooth: false } }
 
+@overflow(wrap)
 priv fn mix(a: Vert, b: Vert, t: f32) -> Vert {
     let r = a
     r.x += (b.x - a.x) * t
@@ -60,6 +69,7 @@ priv fn mix(a: Vert, b: Vert, t: f32) -> Vert {
 }
 /// Distance inside clip plane `k`: near, far, left, right, bottom, top.
 @inline
+@overflow(wrap)
 priv fn inside(v: Vert, k: u32) -> f32 {
     match k {
         0 => v.w + v.z
@@ -71,12 +81,14 @@ priv fn inside(v: Vert, k: u32) -> f32 {
     }
 }
 /// Whether the triangle faces the viewer, given its winding.
+@overflow(wrap)
 pub fn facing(a: Vert, b: Vert, c: Vert, cw: bool) -> bool {
     // The sign of the determinant of x, y and w works for vertices behind the eye too.
     let d = a.x * (b.y * c.w - c.y * b.w) - b.x * (a.y * c.w - c.y * a.w) + c.x * (a.y * b.w - b.y * a.w)
     if cw { d < 0.0 } else { d > 0.0 }
 }
 /// Draws one triangle given in clip space.
+@overflow(wrap)
 pub fn triangle(mut t: Target, m: [u8], p: Paint, a: Vert, b: Vert, c: Vert) {
     if p.cull != 162 && facing(a, b, c, p.cw) != (p.cull == 160) { return }
     let code: u32 = 0
@@ -109,6 +121,7 @@ pub fn triangle(mut t: Target, m: [u8], p: Paint, a: Vert, b: Vert, c: Vert) {
 priv struct Slope { z: f32, zx: f32, zy: f32, q: f32, qx: f32, qy: f32, at: [f32; 9], ax: [f32; 9], ay: [f32; 9] }
 
 /// Draws a triangle that lies in front of the viewer.
+@overflow(wrap)
 priv fn flat(mut t: Target, m: [u8], p: Paint, a: Vert, b: Vert, c: Vert) {
     if a.w <= 0.0 || b.w <= 0.0 || c.w <= 0.0 { return }
     let (qa, qb, qc) = (1.0 / a.w, 1.0 / b.w, 1.0 / c.w)
@@ -163,6 +176,7 @@ priv fn flat(mut t: Target, m: [u8], p: Paint, a: Vert, b: Vert, c: Vert) {
     }
 }
 @inline
+@overflow(wrap)
 priv fn cross(x0: f32, y0: f32, x1: f32, y1: f32, y: f32, mut lo: f32, mut hi: f32) {
     if (y0 <= y) == (y1 <= y) { return }
     let x = x0 + (y - y0) * (x1 - x0) / (y1 - y0)
@@ -172,6 +186,7 @@ priv fn cross(x0: f32, y0: f32, x1: f32, y1: f32, y: f32, mut lo: f32, mut hi: f
 
 priv const STEP: i32 = 16
 @inline
+@overflow(wrap)
 priv fn fixed(v: f32) -> i32 { std.num.clamp(v * 65536.0, -2.0e9, 2.0e9).to_i32() }
 
 @overflow(wrap)
@@ -199,13 +214,14 @@ priv fn row(mut t: Target, m: [u8], p: Paint, s: Slope, x0: i32, x1: i32, y: i32
             step[k] = (fixed(v[k] * r) - now[k]) / n
         }
         for j in 0..n {
-            if !p.depth_test || z <= t.depth[i] {
+            if !p.depth_test || z < t.depth[i] || z == t.depth[i] && !p.less {
                 let c: u32 = 0xFFFFFFFF
                 if p.tinted { c = (level(now[7]) << 24) | (level(now[4]) << 16) | (level(now[5]) << 8) | level(now[6]) }
+                if p.lit != 0 { c = shaded(c, p.lit) }
                 if p.tex0.w > 0 { c = blend_tex(c, fetch(m, p.tex0, now[0], now[1]), p.tex0) }
                 if p.tex1.w > 0 { c = blend_tex(c, fetch(m, p.tex1, now[2], now[3]), p.tex1) }
                 if (c >> 24).to_i32() >= p.threshold {
-                    if p.foggy { c = (c & 0xFF000000) | (lerp(p.fog, c, std.num.clamp(now[8] >> 8, 0, 256).to_u32()) & 0xFFFFFF) }
+                    if p.foggy { c = (c & 0xFF000000) | (lerp(p.fog, c, pin(now[8] >> 8, 0, 256).to_u32()) & 0xFFFFFF) }
                     if p.write_depth { t.depth[i] = z }
                     if p.write_color { t.px[i] = put(t.px[i], c, p.blend) }
                 }
@@ -217,8 +233,22 @@ priv fn row(mut t: Target, m: [u8], p: Paint, s: Slope, x0: i32, x1: i32, y: i32
         x += n
     }
 }
+/// `v` held between `lo` and `hi`. `std.num.clamp` is a call, with a check that the bounds are
+/// in order, which is too much to pay for every pixel.
+@inline(always)
+@overflow(wrap)
+priv fn pin(v: i32, lo: i32, hi: i32) -> i32 { if v < lo { lo } else if v > hi { hi } else { v } }
 @inline
-priv fn level(v: i32) -> u32 { std.num.clamp(v >> 16, 0, 255).to_u32() }
+@overflow(wrap)
+priv fn level(v: i32) -> u32 { pin(v >> 16, 0, 255).to_u32() }
+/// Color `c` darkened by the light in its alpha, as `Paint.lit` says, and opaque.
+@inline
+@overflow(wrap)
+priv fn shaded(c: u32, lit: u32) -> u32 {
+    let l = c >> 24
+    if lit & 0x40000000 != 0 { l = if l < lit & 511 { (lit >> 17) & 255 } else { (lit >> 9) & 255 } }
+    0xFF000000 | (times((c >> 16) & 255, l) << 16) | (times((c >> 8) & 255, l) << 8) | times(c & 255, l)
+}
 /// Part `t` of 256 of `b`, the rest of `a`, in all four channels.
 @inline
 @overflow(wrap)
@@ -229,19 +259,21 @@ priv fn lerp(a: u32, b: u32, t: u32) -> u32 {
     (rb & 0xFF00FF) | (ag & 0xFF00FF00)
 }
 @inline
+@overflow(wrap)
 priv fn times(a: u32, b: u32) -> u32 {
     let p = a * b + 128
     (p + (p >> 8)) >> 8
 }
 @inline
+@overflow(wrap)
 priv fn all_times(a: u32, b: u32) -> u32 {
     (times(a >> 24, b >> 24) << 24) | (times((a >> 16) & 255, (b >> 16) & 255) << 16) | (times((a >> 8) & 255, (b >> 8) & 255) << 8) | times(a & 255, b & 255)
 }
 @inline
 @overflow(wrap)
 priv fn texel(m: [u8], x: Tex, u: i32, v: i32) -> u32 {
-    let a = if x.wrap_s { u & (x.w - 1) } else { std.num.clamp(u, 0, x.w - 1) }
-    let b = if x.wrap_t { v & (x.h - 1) } else { std.num.clamp(v, 0, x.h - 1) }
+    let a = if x.wrap_s { u & (x.w - 1) } else { pin(u, 0, x.w - 1) }
+    let b = if x.wrap_t { v & (x.h - 1) } else { pin(v, 0, x.h - 1) }
     jasm.mem.ru32(m, x.base + (b * x.w + a).to_u32() * 4)
 }
 @inline
@@ -258,6 +290,7 @@ priv fn fetch(m: [u8], x: Tex, u: i32, v: i32) -> u32 {
 }
 /// Combines the color so far with a texel. Formats without color or alpha leave that part alone.
 @inline
+@overflow(wrap)
 priv fn blend_tex(c: u32, x: u32, t: Tex) -> u32 {
     let has_alpha = t.format == 96 || t.format == 98 || t.format == 100
     let has_color = t.format != 96
@@ -287,8 +320,10 @@ priv fn blend_tex(c: u32, x: u32, t: Tex) -> u32 {
         }
     }
 }
+@overflow(wrap)
 @inline priv fn blended(c: u32, x: u32, k: u32) -> u32 { std.num.min(times(c, 255 - x) + times(k, x), 255) }
 @inline priv fn sum(a: u32, b: u32) -> u32 { std.num.min(a + b, 255) }
+@inline priv fn less(a: u32, b: u32) -> u32 { if a > b { a - b } else { 0 } }
 @inline
 priv fn put(d: u32, c: u32, blend: i32) -> u32 {
     match blend {
@@ -303,6 +338,8 @@ priv fn put(d: u32, c: u32, blend: i32) -> u32 {
             0xFF000000 | (sum((d >> 16) & 255, times((c >> 16) & 255, a)) << 16) | (sum((d >> 8) & 255, times((c >> 8) & 255, a)) << 8) | sum(d & 255, times(c & 255, a))
         }
         66 => 0xFF000000 | (all_times(d, c) & 0xFFFFFF)
+        69 => 0xFF000000 | (((d & 0xFEFEFE) + (c & 0xFEFEFE)) >> 1)
+        70 => 0xFF000000 | (less((d >> 16) & 255, (c >> 16) & 255) << 16) | (less((d >> 8) & 255, (c >> 8) & 255) << 8) | less(d & 255, c & 255)
         67 => {
             let x = all_times(d, c)
             0xFF000000 | (std.num.min(((x >> 16) & 255) * 2, 255) << 16) | (std.num.min(((x >> 8) & 255) * 2, 255) << 8) | std.num.min((x & 255) * 2, 255)
@@ -313,7 +350,7 @@ priv fn put(d: u32, c: u32, blend: i32) -> u32 {
 
 test "triangles that share an edge cover each pixel once" {
     let t = Target { px: std.Vec.filled(400, 0xFF000000), depth: std.Vec.filled(400, 1.0), w: 20, h: 20, clip: jasm.gfx.Clip { x0: 0, y0: 0, x1: 20, y1: 20 }, vx: 0.0, vy: 0.0, vw: 20.0, vh: 20.0, near: 0.0, far: 1.0 }
-    let p = Paint { tex0: no_tex(), tex1: no_tex(), tinted: true, foggy: false, fog: 0, blend: 65, threshold: 0, depth_test: false, write_depth: false, write_color: true, offset_factor: 0.0, offset_units: 0.0, cull: 162, cw: false, perspective: true }
+    let p = Paint { tex0: no_tex(), tex1: no_tex(), tinted: true, foggy: false, fog: 0, blend: 65, threshold: 0, depth_test: false, write_depth: false, write_color: true, offset_factor: 0.0, offset_units: 0.0, cull: 162, cw: false, perspective: true, less: false, lit: 0 }
     let at: [f32; 9] = [0.0, 0.0, 0.0, 0.0, 100.5, 100.5, 100.5, 255.5, 1.0]
     let v: Vec<Vert> = []
     for (x, y, w) in [(-1.0f32, -1.0f32, 1.0f32), (1.0, -1.0, 2.0), (1.0, 1.0, 3.0), (-1.0, 1.0, 1.5)] { v.push(Vert { x: x * w, y: y * w, z: 0.0, w, at }) }
@@ -321,4 +358,44 @@ test "triangles that share an edge cover each pixel once" {
     triangle(mut t, m, p, v[0], v[1], v[2])
     triangle(mut t, m, p, v[0], v[2], v[3])
     for i in 0u64..400 { assert t.px[i] & 255 >= 99 && t.px[i] & 255 <= 101 }
+}
+
+test "Micro3D's blends, light and depth test do what their numbers say" {
+    let t = Target { px: std.Vec.filled(16, 0xFF204060), depth: std.Vec.filled(16, 1.0), w: 4, h: 4, clip: jasm.gfx.Clip { x0: 0, y0: 0, x1: 4, y1: 4 }, vx: 0.0, vy: 0.0, vw: 4.0, vh: 4.0, near: 0.0, far: 1.0 }
+    let p = Paint { tex0: no_tex(), tex1: no_tex(), tinted: true, foggy: false, fog: 0, blend: 69, threshold: 0, depth_test: true, write_depth: false, write_color: true, offset_factor: 0.0, offset_units: 0.0, cull: 162, cw: false, perspective: true, less: true, lit: 0 }
+    // Red 200, green 100, blue 50, with half the light in the alpha.
+    let at: [f32; 9] = [0.0, 0.0, 0.0, 0.0, 200.5, 100.5, 50.5, 128.5, 1.0]
+    let v: Vec<Vert> = []
+    for (x, y) in [(-1.0f32, -1.0f32), (3.0, -1.0), (-1.0, 3.0)] { v.push(Vert { x, y, z: 0.0, w: 1.0, at }) }
+    let m: Vec<u8> = []
+    // Half of each: (0x20 + 200) / 2, (0x40 + 100) / 2, (0x60 + 50) / 2.
+    triangle(mut t, m, p, v[0], v[1], v[2])
+    assert t.px[5] == 0xFF745249
+    // Subtracting stops at nothing.
+    p.blend = 70
+    triangle(mut t, m, p, v[0], v[1], v[2])
+    assert t.px[5] == 0xFF000017
+    // Lit, the color is scaled by the alpha and comes out opaque.
+    p.blend = 68
+    p.lit = 0x80000000
+    triangle(mut t, m, p, v[0], v[1], v[2])
+    assert t.px[5] == 0xFF643219
+    // Toon shading knows two levels: under the threshold 64 of 255, otherwise all of it.
+    p.lit = 0xC0000000 | 129 | (255 << 9) | (64 << 17)
+    triangle(mut t, m, p, v[0], v[1], v[2])
+    assert t.px[5] == 0xFF32190D
+    p.lit = 0xC0000000 | 128 | (255 << 9) | (64 << 17)
+    triangle(mut t, m, p, v[0], v[1], v[2])
+    assert t.px[5] == 0xFFC86432
+    // The strict test refuses what is exactly as deep as the picture; the other lets it in.
+    p.lit = 0
+    for i in 0u64..16 { t.depth[i] = 0.5 }
+    at[4] = 0.5
+    let w: Vec<Vert> = []
+    for (x, y) in [(-1.0f32, -1.0f32), (3.0, -1.0), (-1.0, 3.0)] { w.push(Vert { x, y, z: 0.0, w: 1.0, at }) }
+    triangle(mut t, m, p, w[0], w[1], w[2])
+    assert t.px[5] == 0xFFC86432
+    p.less = false
+    triangle(mut t, m, p, w[0], w[1], w[2])
+    assert t.px[5] == 0xFF006432
 }

@@ -1,0 +1,323 @@
+/// A host for tests. It answers what a game asks from memory, one step of the clock after it
+/// was asked, so that a thread's wait for the answer is exercised as well. Nothing here touches
+/// the network or the disk.
+namespace jasm.cli
+
+priv struct Due { id: u32, status: i32, data: Vec<u8> }
+/// A file or folder by its whole name, without a slash at the end: `c:/saves/one.dat`.
+priv struct Node { name: str, folder: bool, data: Vec<u8> }
+/// One end of a connection, or a listener (`port` above zero). What the other end wrote waits
+/// in `pending`; `read` is the READ or ACCEPT that waits for something to come.
+/// A Bluetooth one has a `tag`: `btspp` or `btl2cap`. A service has its UUID and the record the
+/// game gave it; `cuts` are the lengths of the packets that wait, for `btl2cap` keeps them apart.
+priv struct Sock { handle: i32, peer: i32, port: i32, pending: Vec<u8>, callers: Vec<i32>, read: u32, shut: bool, over: bool, tag: str, uuid: str, record: Vec<u8>, cuts: Vec<u64> }
+pub struct Mock { due: Vec<Due>, nodes: Vec<Node>, socks: Vec<Sock> }
+
+pub fn Mock.new() -> Mock { Mock { due: [], nodes: [Node { name: "c:", folder: true, data: [] }, Node { name: "e:", folder: true, data: [] }], socks: [] } }
+
+@overflow(wrap)
+priv fn word(d: [u8], at: u64) -> u32 { std.bytes.load_u32_le(d, at) }
+priv fn bytes(s: str) -> Vec<u8> {
+    let b: [u8] = s
+    b.to_vec()
+}
+
+/// Hands over the answers that are due and takes whatever the game has asked since.
+@overflow(wrap)
+pub fn Mock.serve(mut m: Mock, mut vm: jasm.Vm) {
+    for d in std.mem.replace(mut m.due, []) { vm.answer(d.id, d.status, d.data) }
+    while true {
+        let q = vm.next_ask()
+        if q.len() < 20 { break }
+        vm.asked()
+        let n = word(q, 16).to_u64()
+        let name = std.text.from_utf8_lossy(q[20..20 + n])
+        if word(q, 4) >= jasm.ASK_OPEN && word(q, 4) <= jasm.ASK_ACCEPT {
+            m.wire(word(q, 0), word(q, 4), word(q, 8).to_i32(), name, q[20 + n..])
+            continue
+        }
+        let (status, data) = m.reply(word(q, 4), word(q, 8).to_i32(), word(q, 12).to_i32(), name, q[20 + n..])
+        if word(q, 0) != 0 { m.due.push(Due { id: word(q, 0), status, data: move data }) }
+    }
+}
+
+@overflow(wrap)
+priv fn Mock.reply(mut m: Mock, what: u32, a: i32, b: i32, name: str, data: [u8]) -> (i32, Vec<u8>) {
+    match what {
+        jasm.ASK_HTTP => web(name, data)
+        x if x >= 20 && x <= 29 => m.file(what, a, b, name, data)
+        jasm.ASK_CAM_ON | jasm.ASK_CAM_SEE | jasm.ASK_CAM_SHOT => camera(what, a, b, name)
+        x if x >= jasm.ASK_BT_SELF && x <= jasm.ASK_BT_STOP => m.blue(what, a, name, data)
+        _ => (jasm.FAILED, bytes("not something this host does"))
+    }
+}
+
+/// The web as tests see it: the server `echo` sends back what it was sent, `moved` points
+/// there, and nothing else exists.
+@overflow(wrap)
+priv fn web(name: str, data: [u8]) -> (i32, Vec<u8>) {
+    let at = (try std.text.find(name, " ")).ok() ?? 0
+    let url: str = name[at + 1..].clone()
+    if url.starts_with("http://moved/") { return (302, bytes("Found\nLocation: http://echo/\n\n")) }
+    if !url.starts_with("http://echo/") && !url.starts_with("https://echo/") { return (jasm.FAILED, bytes("unknown host")) }
+    let out = bytes("OK\nContent-Type: text/plain\nDate: Sun, 06 Nov 1994 08:49:37 GMT\nX-Count: 7\n\n${name}\n")
+    for c in data { out.push(c) }
+    (200, move out)
+}
+
+/// A camera that sees stripes: the pixel at (x, y) is x of blue, y of green and 200 of red. Its
+/// photo is a PNG two pixels wide. It refuses a game that opens `capture://video?refuse` and
+/// takes no photo called `encoding=none`.
+@overflow(wrap)
+priv fn camera(what: u32, a: i32, b: i32, name: str) -> (i32, Vec<u8>) {
+    if what == jasm.ASK_CAM_ON {
+        if std.text.contains(name, "refuse") { return (jasm.DENIED, []) }
+        return (0, [128, 2, 0, 0, 224, 1, 0, 0])
+    }
+    if what == jasm.ASK_CAM_SHOT {
+        if std.text.contains(name, "none") { return (jasm.FAILED, []) }
+        return (0, [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 1, 8, 2, 0, 0, 0, 123, 64, 232, 221, 0, 0, 0, 15, 73, 68, 65, 84, 120, 156, 99, 248, 207, 192, 192, 240, 159, 1, 0, 7, 255, 1, 255, 1, 127, 137, 167, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130])
+    }
+    let out: Vec<u8> = Vec.with_capacity((a * b * 4).to_u64())
+    for y in 0..b {
+        for x in 0..a {
+            out.push(x.to_u8())
+            out.push(y.to_u8())
+            out.push(200)
+            out.push(0)
+        }
+    }
+    (0, move out)
+}
+
+/// This phone and the only other one there is, as Bluetooth names them.
+priv const SELF: str = "001122334455"
+priv const OTHER: str = "0A0B0C0D0E0F"
+priv fn four(mut out: Vec<u8>, v: u64) { for k in 0u64..4 { out.push((v >> (k * 8)).to_u8()) } }
+/// Bluetooth with one other phone in reach, which offers whatever this game offers itself.
+@overflow(wrap)
+priv fn Mock.blue(mut m: Mock, what: u32, a: i32, name: str, data: [u8]) -> (i32, Vec<u8>) {
+    match what {
+        jasm.ASK_BT_SELF => (0, bytes("${SELF}\nTest phone"))
+        jasm.ASK_BT_SHOW => (0, [])
+        jasm.ASK_BT_FIND => (0, bytes("${OTHER}\t516\tOther phone\nnot a device\n"))
+        jasm.ASK_BT_NAME => if name == OTHER { (0, bytes("Other phone")) } else { (jasm.FAILED, []) }
+        jasm.ASK_BT_SERVICES => {
+            if name.len() > 0 && name != OTHER { return (jasm.ABSENT, []) }
+            let out: Vec<u8> = []
+            let wanted = std.text.split(std.text.from_utf8_lossy(data), "\n")
+            for k in 0..m.socks.len() {
+                if m.socks[k].uuid.len() == 0 || m.socks[k].shut || m.socks[k].uuid != wanted[0] { continue }
+                let head = bytes("${m.socks[k].tag}://${OTHER}:${m.socks[k].port}")
+                four(mut out, head.len())
+                for c in head { out.push(c) }
+                four(mut out, m.socks[k].record.len())
+                for c in m.socks[k].record { out.push(c) }
+            }
+            (0, move out)
+        }
+        jasm.ASK_BT_RECORD => {
+            let i = m.sock(a)
+            if i < m.socks.len() { m.socks[i].record = data.to_vec() }
+            (0, [])
+        }
+        _ => (0, [])
+    }
+}
+
+priv fn eight(v: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for k in 0u64..8 { out.push((v >> (k * 8)).to_u8()) }
+    out
+}
+priv fn Mock.find(m: Mock, name: str) -> Option<u64> {
+    for i in 0..m.nodes.len() { if m.nodes[i].name == name { return .Some(i) } }
+    .None
+}
+/// Whether `name` lies in folder `dir`, directly or with `deep` anywhere under it.
+priv fn inside(name: str, dir: str, deep: bool) -> bool {
+    if name.len() <= dir.len() + 1 || !name.starts_with("${dir}/") { return false }
+    deep || !std.text.contains(name[dir.len() + 1..], "/")
+}
+/// Files kept in memory, on the drives `c:` and `e:`.
+@overflow(wrap)
+priv fn Mock.file(mut m: Mock, what: u32, a: i32, b: i32, full: str, data: [u8]) -> (i32, Vec<u8>) {
+    let name: str = if full.ends_with("/") { full[..full.len() - 1].clone() } else { full.clone() }
+    let at = m.find(name)
+    let none: Vec<u8> = []
+    match what {
+        jasm.ASK_FILE_STAT => {
+            let .Some(i) = at else { return (0, none) }
+            let out = eight(m.nodes[i].data.len())
+            for c in eight(1700000000000) { out.push(c) }
+            (if m.nodes[i].folder { 15 } else { 13 }, move out)
+        }
+        jasm.ASK_FILE_LOAD => {
+            let .Some(i) = at else { return (jasm.ABSENT, bytes("no such file")) }
+            if m.nodes[i].folder { return (jasm.FAILED, bytes("Unable to open Stream on directory")) }
+            (0, m.nodes[i].data.clone())
+        }
+        jasm.ASK_FILE_SAVE => {
+            let i = at ?? m.nodes.len()
+            if at is .None { m.nodes.push(Node { name: name.clone(), folder: false, data: [] }) }
+            let from = a.to_u64()
+            while m.nodes[i].data.len() < from + data.len() { m.nodes[i].data.push(0) }
+            for k in 0..data.len() { m.nodes[i].data[from + k] = data[k] }
+            if b != 0 { m.nodes[i].data.truncate(from + data.len()) }
+            (0, none)
+        }
+        jasm.ASK_FILE_MAKE => {
+            if at is .Some(_) { return (jasm.FAILED, bytes("File already exists")) }
+            m.nodes.push(Node { name: name.clone(), folder: a != 0, data: [] })
+            (0, none)
+        }
+        jasm.ASK_FILE_DROP => {
+            let .Some(i) = at else { return (jasm.ABSENT, bytes("Unable to delete")) }
+            // A folder with something in it stays, as on a phone.
+            for n in m.nodes { if inside(n.name, name, true) { return (jasm.FAILED, bytes("Unable to delete")) } }
+            let _ = try m.nodes.remove(i)
+            (0, none)
+        }
+        jasm.ASK_FILE_LIST => {
+            if !(at is .Some(i) && m.nodes[i].folder) { return (jasm.FAILED, bytes("Not a directory")) }
+            let out: str = ""
+            for n in m.nodes { if inside(n.name, name, false) { out = "${out}${n.name[name.len() + 1..]}${if n.folder { "/" } else { "" }}\n" } }
+            (0, bytes(out))
+        }
+        jasm.ASK_FILE_MOVE => {
+            let .Some(i) = at else { return (jasm.ABSENT, bytes("Unable to rename")) }
+            let cut = (try std.text.rfind(name, "/")).ok() ?? 0
+            m.nodes[i].name = "${name[..cut]}/${std.text.from_utf8_lossy(data)}"
+            (0, none)
+        }
+        jasm.ASK_FILE_CUT => {
+            let .Some(i) = at else { return (jasm.ABSENT, none) }
+            m.nodes[i].data.truncate(a.to_u64())
+            (0, none)
+        }
+        jasm.ASK_FILE_ROOM => {
+            let sum: u64 = 0
+            for n in m.nodes { if inside(n.name, name, a == 3) { sum += n.data.len() } }
+            (0, eight(if a == 0 { 0x100000 } else if a == 1 { 0x1000000 } else { sum }))
+        }
+        _ => (0, none)
+    }
+}
+
+priv fn Mock.sock(m: Mock, handle: i32) -> u64 {
+    for i in 0..m.socks.len() { if m.socks[i].handle == handle { return i } }
+    0
+}
+priv fn Mock.plug(mut m: Mock, peer: i32, port: i32) -> i32 {
+    let handle = m.socks.len().to_i32() + 1
+    m.socks.push(Sock { handle, peer: if peer == 0 { handle } else { peer }, port, pending: [], callers: [], read: 0, shut: false, over: false, tag: "", uuid: "", record: [], cuts: [] })
+    handle
+}
+/// Answers the READ or ACCEPT that waits on sock `i`, if what it waits for has come. Bytes go
+/// out three at a time, so that a game has to wait for the rest.
+@overflow(wrap)
+priv fn Mock.feed(mut m: Mock, i: u64) {
+    let id = m.socks[i].read
+    if id == 0 { return }
+    if m.socks[i].port > 0 {
+        if m.socks[i].callers.len() == 0 { return }
+        let h = (try m.socks[i].callers.remove(0)).ok() ?? 0
+        m.socks[i].read = 0
+        let who = if m.socks[i].tag.len() > 0 { "${OTHER}\n0\n${SELF}" } else { "127.0.0.1\n50001\n127.0.0.1" }
+        m.due.push(Due { id, status: h, data: bytes("${who}\n${m.socks[i].port}\n") })
+        return
+    }
+    let n = std.num.min(m.socks[i].pending.len(), 3)
+    if m.socks[i].tag == "btl2cap" { n = if m.socks[i].cuts.len() > 0 { (try m.socks[i].cuts.remove(0)).ok() ?? 0 } else { 0 } }
+    if n == 0 && !m.socks[i].over && !m.socks[i].shut { return }
+    let part: Vec<u8> = []
+    for k in 0..n { part.push(m.socks[i].pending[k]) }
+    let rest: Vec<u8> = []
+    for k in n..m.socks[i].pending.len() { rest.push(m.socks[i].pending[k]) }
+    m.socks[i].pending = move rest
+    m.socks[i].read = 0
+    m.due.push(Due { id, status: n.to_i32(), data: move part })
+}
+/// Connections, all inside this host: `echo` sends back what it gets, and `localhost` reaches
+/// a listener the same game has opened.
+@overflow(wrap)
+priv fn Mock.wire(mut m: Mock, id: u32, what: u32, a: i32, name: str, data: [u8]) {
+    let i = m.sock(a)
+    match what {
+        jasm.ASK_OPEN => {
+            let from = ((try std.text.find(name, "//")).ok() ?? 0) + 2
+            let colon = (try std.text.rfind(name, ":")).ok() ?? from
+            let host: str = name[from..colon].clone()
+            let port = (try std.text.parse_i64(name[colon + 1..])).ok() ?? 0
+            if name.starts_with("bt") {
+                // Bluetooth: a service offered here is found on the other phone, and calling
+                // that phone reaches it.
+                let tag: str = name[..from - 3].clone()
+                let rest: str = name[colon + 1..].clone()
+                let key: str = if (try std.text.find(rest, ";")).ok() is .Some(end) { rest[..end].clone() } else { rest }
+                if host == "localhost" {
+                    let at = m.socks.len().to_i32() + 1
+                    let h = m.plug(0, at)
+                    m.socks[h.to_u64() - 1].tag = tag
+                    let full: str = "00000000000000000000000000000000${std.text.ascii_upper_str(key)}"
+                    m.socks[h.to_u64() - 1].uuid = full[full.len() - 32..].clone()
+                    m.due.push(Due { id, status: h, data: bytes("\n0\n${SELF}\n${at}\n") })
+                    return
+                }
+                let at: Option<u64> = .None
+                let want = (try std.text.parse_i64(key)).ok() ?? 0
+                for k in 0..m.socks.len() { if m.socks[k].port == want.to_i32() && m.socks[k].tag == tag && !m.socks[k].shut { at = .Some(k) } }
+                let .Some(l) = at else {
+                    m.due.push(Due { id, status: jasm.FAILED, data: bytes("no such service") })
+                    return
+                }
+                let far = m.plug(m.socks.len().to_i32() + 2, 0)
+                let near = m.plug(far, 0)
+                m.socks[far.to_u64() - 1].tag = tag.clone()
+                m.socks[near.to_u64() - 1].tag = tag
+                m.socks[l].callers.push(far)
+                m.feed(l)
+                m.due.push(Due { id, status: near, data: bytes("${OTHER}\n${want}\n${SELF}\n0\n") })
+                return
+            }
+            if host.len() == 0 {
+                let h = m.plug(0, port.to_i32())
+                m.due.push(Due { id, status: h, data: bytes("\n0\n127.0.0.1\n${port}\n") })
+            } else if host == "echo" {
+                let h = m.plug(0, 0)
+                m.due.push(Due { id, status: h, data: bytes("echo\n${port}\n127.0.0.1\n50000\n") })
+            } else if host == "localhost" {
+                let at: Option<u64> = .None
+                for k in 0..m.socks.len() { if m.socks[k].port == port.to_i32() && !m.socks[k].shut { at = .Some(k) } }
+                let .Some(l) = at else {
+                    m.due.push(Due { id, status: jasm.FAILED, data: bytes("connection refused") })
+                    return
+                }
+                let far = m.plug(m.socks.len().to_i32() + 2, 0)
+                let near = m.plug(far, 0)
+                m.socks[l].callers.push(far)
+                m.feed(l)
+                m.due.push(Due { id, status: near, data: bytes("127.0.0.1\n${port}\n127.0.0.1\n50001\n") })
+            } else {
+                m.due.push(Due { id, status: jasm.FAILED, data: bytes("unknown host") })
+            }
+        }
+        jasm.ASK_READ | jasm.ASK_ACCEPT => {
+            m.socks[i].read = id
+            m.feed(i)
+        }
+        jasm.ASK_WRITE => {
+            let to = m.sock(m.socks[i].peer)
+            for c in data { m.socks[to].pending.push(c) }
+            m.socks[to].cuts.push(data.len())
+            m.feed(to)
+        }
+        _ => {
+            m.socks[i].shut = true
+            m.feed(i)
+            let to = m.sock(m.socks[i].peer)
+            m.socks[to].over = true
+            m.feed(to)
+        }
+    }
+}

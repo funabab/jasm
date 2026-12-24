@@ -11,14 +11,18 @@ priv const WHITE: u32 = 0xFFFFFFFF
 /// A surface to draw screens on: pixels borrowed from an image, or the front picture itself.
 priv struct Sheet { px: Vec<u32>, w: i32, h: i32, clip: jasm.gfx.Clip }
 
+@overflow(wrap)
 priv fn Sheet.fill(mut s: Sheet, x: i32, y: i32, w: i32, h: i32, color: u32) { jasm.gfx.fill_rect(mut s.px, s.w, s.clip, x, y, w, h, color) }
+@overflow(wrap)
 priv fn Sheet.pill(mut s: Sheet, x: i32, y: i32, w: i32, h: i32, r: i32, color: u32) { jasm.gfx.fill_round(mut s.px, s.w, s.clip, x, y, w, h, r * 2, r * 2, color) }
 
+@overflow(wrap)
 priv fn say_at(mut vm: Vm, mut s: Sheet, u: [u16], x: i32, y: i32, size: i32, style: u32, color: u32) {
     let base = y + jasm.font.ascent(size)
     vm.ui.fonts.draw(mut s.px, s.w, s.clip, u, x, base, size, style, color)
 }
 /// Breaks text into lines no wider than `width`, at spaces where there are any.
+@overflow(wrap)
 priv fn wrap(mut vm: Vm, u: [u16], size: i32, style: u32, width: i32) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = []
     let from: u64 = 0
@@ -56,6 +60,7 @@ priv fn wrap(mut vm: Vm, u: [u16], size: i32, style: u32, width: i32) -> Vec<(u6
     out
 }
 /// Draws wrapped text when `ink` is set, and answers its height either way.
+@overflow(wrap)
 priv fn prose(mut vm: Vm, mut s: Sheet, u: [u16], x: i32, y: i32, width: i32, size: i32, style: u32, color: u32, center: bool, ink: bool) -> i32 {
     let step = jasm.font.height(size)
     let at = y
@@ -69,6 +74,7 @@ priv fn prose(mut vm: Vm, mut s: Sheet, u: [u16], x: i32, y: i32, width: i32, si
     }
     at - y
 }
+@overflow(wrap)
 priv fn picture(mut vm: Vm, mut s: Sheet, im: u32, x: i32, y: i32) -> (i32, i32) {
     if im == 0 { return (0, 0) }
     let k = jasm.nat.image_id(vm, im)
@@ -76,6 +82,7 @@ priv fn picture(mut vm: Vm, mut s: Sheet, im: u32, x: i32, y: i32) -> (i32, i32)
     jasm.gfx.blit(mut s.px, s.w, s.clip, i.px, i.w, 0, 0, i.w, i.h, 0, x, y, i.opaque)
     (i.w, i.h)
 }
+@overflow(wrap)
 priv fn image_size(vm: Vm, im: u32) -> (i32, i32) {
     if im == 0 { return (0, 0) }
     let i: view Image = vm.ui.images[jasm.nat.image_id(vm, im)]
@@ -83,6 +90,7 @@ priv fn image_size(vm: Vm, im: u32) -> (i32, i32) {
 }
 
 /// Redraws the current screen and shows it.
+@overflow(wrap)
 pub fn Vm.draw_screen(mut vm: Vm) {
     let d = vm.ui.current
     let w = vm.ui.w
@@ -139,6 +147,7 @@ pub fn Vm.draw_screen(mut vm: Vm) {
     vm.present(b, jasm.gfx.Clip { x0: 0, y0: 0, x1: w, y1: h })
 }
 
+@overflow(wrap)
 priv fn draw_alert(mut vm: Vm, mut s: Sheet, d: u32, top: i32, bottom: i32) {
     let size = vm.ui.sizes[1]
     let w = s.w - 32
@@ -164,6 +173,7 @@ priv fn draw_alert(mut vm: Vm, mut s: Sheet, d: u32, top: i32, bottom: i32) {
     if gauge != 0 { draw_gauge(mut vm, mut s, gauge, 28, at + 8, w - 24) }
 }
 
+@overflow(wrap)
 priv fn draw_gauge(mut vm: Vm, mut s: Sheet, it: u32, x: i32, y: i32, w: i32) {
     let max = vm.i(it + jasm.nat.I_OWN + 4)
     let v = vm.i(it + jasm.nat.I_OWN + 8)
@@ -178,6 +188,7 @@ priv fn draw_gauge(mut vm: Vm, mut s: Sheet, it: u32, x: i32, y: i32, w: i32) {
 }
 
 /// One row of a list or choice group. Answers its height.
+@overflow(wrap)
 priv fn draw_row(mut vm: Vm, mut s: Sheet, c: u32, i: u32, x: i32, y: i32, w: i32, focus: bool, ink: bool) -> i32 {
     let size = vm.ui.sizes[1]
     let kind = vm.i(c + jasm.nat.C_TYPE)
@@ -207,6 +218,7 @@ priv fn draw_row(mut vm: Vm, mut s: Sheet, c: u32, i: u32, x: i32, y: i32, w: i3
     h
 }
 
+@overflow(wrap)
 priv fn draw_list(mut vm: Vm, mut s: Sheet, d: u32, top: i32, bottom: i32) {
     let c = vm.u(d + 24)
     let n = jasm.nat.vec_count(vm, vm.u(c + jasm.nat.C_ITEMS))
@@ -241,11 +253,13 @@ priv fn draw_list(mut vm: Vm, mut s: Sheet, d: u32, top: i32, bottom: i32) {
 }
 
 /// Text with its caret; a password shows as dots.
+@overflow(wrap)
 priv fn field_units(vm: Vm, text: u32, rule: u32) -> Vec<u16> {
     let u = vm.units(text)
     if rule & 0x10000 != 0 { for i in 0..u.len() { u[i] = 0x2022 } }
     u
 }
+@overflow(wrap)
 priv fn draw_textbox(mut vm: Vm, mut s: Sheet, d: u32, top: i32) {
     let u = field_units(vm, vm.u(d + 24), vm.u(d + 32))
     u.push('_')
@@ -255,6 +269,7 @@ priv fn draw_textbox(mut vm: Vm, mut s: Sheet, d: u32, top: i32) {
 }
 
 /// Whether the player can move the focus onto an item.
+@overflow(wrap)
 priv fn takes_focus(mut vm: Vm, it: u32) -> bool {
     if vm.is_named(it, "javax/microedition/lcdui/Gauge") { return vm.u(it + jasm.nat.I_OWN) != 0 }
     vm.is_named(it, "javax/microedition/lcdui/TextField") || vm.is_named(it, "javax/microedition/lcdui/ChoiceGroup") ||
@@ -262,6 +277,7 @@ priv fn takes_focus(mut vm: Vm, it: u32) -> bool {
         jasm.nat.vec_count(vm, vm.u(it + jasm.nat.I_COMMANDS)) > 0
 }
 
+@overflow(wrap)
 priv fn draw_item(mut vm: Vm, mut s: Sheet, it: u32, y: i32, focus: bool, ink: bool) -> i32 {
     let size = vm.ui.sizes[1]
     let small = vm.ui.sizes[0]
@@ -346,6 +362,7 @@ priv fn draw_custom(mut vm: Vm, mut s: Sheet, it: u32, x: i32, y: i32, w: i32, i
     h
 }
 
+@overflow(wrap)
 priv fn draw_form(mut vm: Vm, mut s: Sheet, d: u32, top: i32, bottom: i32) {
     let v = vm.u(d + jasm.nat.F_ITEMS)
     let n = jasm.nat.vec_count(vm, v)
@@ -390,6 +407,7 @@ priv fn draw_form(mut vm: Vm, mut s: Sheet, d: u32, top: i32, bottom: i32) {
 }
 
 /// The command menu, over whatever is on screen.
+@overflow(wrap)
 pub fn Vm.draw_menu(mut vm: Vm) {
     let (_, left) = vm.soft_keys(vm.ui.current)
     let w = vm.ui.w
@@ -419,17 +437,20 @@ pub fn Vm.draw_menu(mut vm: Vm) {
 
 // Keys and touches for the phone's own screens.
 
+@overflow(wrap)
 priv fn Vm.redraw(mut vm: Vm) {
     let w = vm.ui.w
     let h = vm.ui.h
     vm.repaint(0, 0, w, h)
 }
 /// Leaves an alert: through its command when the game listens, back to the next screen otherwise.
+@overflow(wrap)
 priv fn Vm.dismiss(mut vm: Vm, d: u32) {
     let next = vm.u(d + jasm.nat.A_NEXT)
     if next != 0 { vm.set_current(next) } else { vm.redraw() }
 }
 /// Closes an alert whose time is up.
+@overflow(wrap)
 pub fn Vm.tick_screen(mut vm: Vm) {
     let d = vm.ui.current
     if d == 0 || vm.clock < vm.ui.anim_at || vm.kind_of_screen() != Screen.Form { return }
@@ -442,6 +463,7 @@ pub fn Vm.tick_screen(mut vm: Vm) {
     if vm.u(d + D_TICKER) != 0 { vm.redraw() }
 }
 
+@overflow(wrap)
 pub fn Vm.screen_key(mut vm: Vm, code: i32) {
     let d = vm.ui.current
     if vm.is_named(d, "javax/microedition/lcdui/Alert") {
@@ -458,6 +480,7 @@ pub fn Vm.screen_key(mut vm: Vm, code: i32) {
 }
 /// Moves through a list and picks rows. `list` is the List it belongs to, or 0 inside a form.
 /// Answers false when the focus wants to leave at an end.
+@overflow(wrap)
 priv fn Vm.rows_key(mut vm: Vm, c: u32, code: i32, list: u32) -> bool {
     let n = jasm.nat.vec_count(vm, vm.u(c + jasm.nat.C_ITEMS))
     if n == 0 { return false }
@@ -490,6 +513,7 @@ priv fn Vm.rows_key(mut vm: Vm, c: u32, code: i32, list: u32) -> bool {
     }
     true
 }
+@overflow(wrap)
 priv fn Vm.form_key(mut vm: Vm, d: u32, code: i32) {
     let v = vm.u(d + jasm.nat.F_ITEMS)
     let n = jasm.nat.vec_count(vm, v).to_i32()
@@ -545,6 +569,7 @@ priv fn Vm.form_key(mut vm: Vm, d: u32, code: i32) {
     }
 }
 /// A tap on one of the phone's own screens or on the command menu.
+@overflow(wrap)
 pub fn Vm.screen_touch(mut vm: Vm, x: i32, y: i32) {
     let d = vm.ui.current
     let hit: i32 = -1
@@ -578,6 +603,7 @@ pub fn Vm.screen_touch(mut vm: Vm, x: i32, y: i32) {
     }
 }
 /// Whether typing goes into a text field right now, so the host can offer a keyboard.
+@overflow(wrap)
 pub fn Vm.wants_text(mut vm: Vm) -> bool {
     let d = vm.ui.current
     if vm.is_named(d, "javax/microedition/lcdui/TextBox") { return true }
@@ -586,6 +612,7 @@ pub fn Vm.wants_text(mut vm: Vm) -> bool {
     vm.is_named(it, "javax/microedition/lcdui/TextField")
 }
 /// The text on a soft key, empty when the game leaves the key to itself.
+@overflow(wrap)
 pub fn Vm.label(vm: Vm, right: bool) -> str {
     if vm.ui.current == 0 { return "" }
     let (r, l) = vm.soft_keys(vm.ui.current)

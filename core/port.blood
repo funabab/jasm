@@ -1,0 +1,348 @@
+/// What a game needs from outside the phone: the network, files, the camera, Bluetooth. The core
+/// has none of them. It asks its host, which answers when it can, and the thread that asked
+/// sleeps until then. A host says once what it is able to do (`jm_set` 3); whatever it cannot do
+/// fails for the game the way it fails on a phone without that part.
+///
+/// A build leaves out what its platform can never do, so that the code is not carried along:
+/// see `BUILT`.
+namespace jasm
+
+/// Web pages by `http:` and `https:`.
+pub const CAN_HTTP: u32 = 1
+/// Sockets: `socket:`, `ssl:`, `datagram:` and server sockets.
+pub const CAN_SOCKET: u32 = 2
+/// Files and folders: `file:`.
+pub const CAN_FILE: u32 = 4
+/// A camera: `capture://video` and snapshots.
+pub const CAN_CAMERA: u32 = 8
+/// Bluetooth: `btspp:`, `btl2cap:` and the search for devices.
+pub const CAN_BLUETOOTH: u32 = 16
+
+/// What this build can do when its host helps. A browser page cannot open a socket or speak
+/// classic Bluetooth, and none of the servers the games were written for lets a page read it
+/// (see docs/parity.md), so the WebAssembly build carries neither those nor HTTP.
+pub const BUILT: u32 = if std.os.target() is .Wasm { CAN_FILE | CAN_CAMERA } else { CAN_HTTP | CAN_SOCKET | CAN_FILE | CAN_CAMERA | CAN_BLUETOOTH }
+
+/// What is asked. `a`, `b`, `name` and `data` mean what each line says; an answer is a status,
+/// negative when it failed, and bytes.
+pub const ASK_HTTP: u32 = 1
+/// Connections that stay open: sockets and Bluetooth links. OPEN takes the whole address as
+/// the name (`socket://host:80`, `ssl://host:443`, `socket://:80` to listen, `btspp://...`)
+/// and answers a handle above zero with four lines: the far address and port, the near address
+/// and port. READ (`a` the handle, `b` the most bytes wanted) answers when bytes have come, with
+/// them and their count; 0 means the other side has closed. WRITE sends the data and CLOSE ends
+/// the connection; neither is answered. ACCEPT waits on a listening handle for a caller and
+/// answers like OPEN.
+pub const ASK_OPEN: u32 = 10
+pub const ASK_READ: u32 = 11
+pub const ASK_WRITE: u32 = 12
+pub const ASK_CLOSE: u32 = 13
+pub const ASK_ACCEPT: u32 = 14
+/// Files. The name is the file as the game names it after `file://host/`, such as
+/// `c:/saves/one.dat`; a host decides where its drives really are.
+/// STAT answers bits (1 it exists, 2 a folder, 4 readable, 8 writable, 16 hidden) with the size
+/// and the time it was last changed as two 64-bit numbers. LOAD answers the contents. SAVE puts
+/// the data at byte `a`, and with `b` 1 ends the file after it. MAKE makes a file, or with `a` 1
+/// a folder, and fails when it is there already. DROP deletes. LIST answers the names in a
+/// folder, a line each and folders with a slash at the end; `a` 1 includes hidden ones. MOVE
+/// renames to the name in the data. CUT ends the file at byte `a`. ROOM answers a 64-bit count
+/// of bytes: `a` 0 free on the drive, 1 its size, 2 the files in the folder, 3 with the folders
+/// under it. MODE sets readable (`a` 0), writable (1) or hidden (2) to `b`.
+pub const ASK_FILE_STAT: u32 = 20
+pub const ASK_FILE_LOAD: u32 = 21
+pub const ASK_FILE_SAVE: u32 = 22
+pub const ASK_FILE_MAKE: u32 = 23
+pub const ASK_FILE_DROP: u32 = 24
+pub const ASK_FILE_LIST: u32 = 25
+pub const ASK_FILE_MOVE: u32 = 26
+pub const ASK_FILE_CUT: u32 = 27
+pub const ASK_FILE_ROOM: u32 = 28
+pub const ASK_FILE_MODE: u32 = 29
+/// The camera. ON turns it on and answers its width and height as two words; the name is what
+/// the game opened, such as `capture://video`. SEE answers what the camera sees now as `a` by
+/// `b` pixels of four bytes each, blue first as on the screen, cut to fill that shape; a host
+/// answers when it has a picture newer than its last, which is what paces the game's
+/// viewfinder. SHOT takes a photo and answers it as a PNG or JPEG file; the name is what the
+/// game wants, such as `encoding=jpeg&width=640&height=480`, and PNG when it says nothing. OFF
+/// turns the camera off and is not answered. A host that lost its camera, as after a snapshot
+/// was brought back, turns it on again when it is asked to SEE or SHOT.
+pub const ASK_CAM_ON: u32 = 30
+pub const ASK_CAM_SEE: u32 = 31
+pub const ASK_CAM_SHOT: u32 = 32
+pub const ASK_CAM_OFF: u32 = 33
+/// Bluetooth. Its connections are opened as sockets are, by OPEN with the whole address:
+/// `btspp://0123456789AB:3;...` or `btl2cap://...` to call, `btspp://localhost:UUID;name=...`
+/// to offer a service, on which ACCEPT waits for a caller. The first line of what OPEN and
+/// ACCEPT answer is the far device's address as twelve hex digits, the fourth the channel or
+/// PSM a service was given. On `btl2cap:` every READ answers one packet and every WRITE sends
+/// one. So a build with Bluetooth has to have sockets too.
+/// SELF answers two lines, this device's address and its name; DENIED when the player will not
+/// have Bluetooth used. SHOW lets others find it: `a` is 0 to hide, else the access code.
+/// FIND looks for devices nearby (`a` the access code) and answers once it is done, a line
+/// each: address, class of device as a number, name, with tabs between. NAME answers the name
+/// of the device whose address is given. SERVICES asks the device named (any device nearby,
+/// when none is) for services with every UUID in the data, 32 hex digits a line; after an
+/// empty line come the attributes wanted, a number a line. It answers each service found as a
+/// 32-bit length and the address to OPEN without its options (`btl2cap://0123456789AB:1001`),
+/// then a 32-bit length and the service record as SDP writes an attribute list, which may be
+/// empty; ABSENT when the device cannot be reached. RECORD tells the record of the service
+/// listening on handle `a`, in that form: once as it starts and again when the game changes
+/// it. STOP gives up the FIND or SERVICES whose id is `a`. RECORD and STOP are not answered.
+pub const ASK_BT_SELF: u32 = 40
+pub const ASK_BT_SHOW: u32 = 41
+pub const ASK_BT_FIND: u32 = 42
+pub const ASK_BT_NAME: u32 = 43
+pub const ASK_BT_SERVICES: u32 = 44
+pub const ASK_BT_RECORD: u32 = 45
+pub const ASK_BT_STOP: u32 = 46
+
+/// Statuses below zero: it failed, there is no such thing, or the player said no.
+pub const FAILED: i32 = -1
+pub const ABSENT: i32 = -2
+pub const DENIED: i32 = -3
+
+pub struct Ask { id: u32, what: u32, a: i32, b: i32, name: str, data: Vec<u8> }
+pub struct Reply { id: u32, status: i32, data: Vec<u8> }
+
+/// What has come in on a connection and has not been read: `at` is the next byte to hand
+/// out, `asked` the READ that is with the host (0 for none), `waiter` the stream a thread
+/// sleeps on until more comes.
+pub struct Inbox { handle: i32, data: Vec<u8>, at: u64, end: bool, asked: u32, waiter: u32 }
+
+/// The camera that is on: its player (0 for none), the SEE that is with the host, when to ask
+/// next, and the last picture it gave, of `w` by `h`.
+pub struct Cam { o: u32, ask: u32, next: i64, px: Vec<u32>, w: i32, h: i32 }
+
+/// A search for services that is with the host.
+pub struct Search { ask: u32, trans: i32, listener: u32, device: u32 }
+/// Bluetooth: the LocalDevice once it was asked for, the FIND with the host and who hears of
+/// what it finds, and the searches for services.
+pub struct Blue { local: u32, find: u32, finder: u32, trans: i32, searches: Vec<Search> }
+
+pub struct Port {
+    /// What the host said it can do, less what the build left out.
+    can: u32
+    last: u32
+    /// Not yet fetched by the host.
+    asks: Vec<Ask>
+    /// Fetched by the host and not yet answered.
+    out: Vec<u32>
+    /// Answered and not yet taken by the thread that asked.
+    replies: Vec<Reply>
+    inboxes: Vec<Inbox>
+    cam: Cam
+    blue: Blue
+}
+
+pub fn Port.new() -> Port { Port { can: 0, last: 0, asks: [], out: [], replies: [], inboxes: [], cam: Cam { o: 0, ask: 0, next: 0, px: [], w: 0, h: 0 }, blue: Blue { local: 0, find: 0, finder: 0, trans: 0, searches: [] } } }
+
+/// Whether the host does `what` and the build has it.
+@inline(always)
+pub fn Vm.can(vm: Vm, what: u32) -> bool { BUILT & what != 0 && vm.port.can & what != 0 }
+
+/// The host says what it can do. Whatever an earlier host took and never answered is answered
+/// as failed, since a machine brought back from a snapshot has nobody working on it any more.
+@overflow(wrap)
+pub fn Vm.set_host(mut vm: Vm, can: u32) {
+    vm.port.can = can & BUILT
+    for id in std.mem.replace(mut vm.port.out, []) { vm.answer(id, FAILED, []) }
+}
+
+/// Asks the host without waiting for what it says.
+@overflow(wrap)
+pub fn Vm.tell(mut vm: Vm, what: u32, a: i32, b: i32, name: str, move data: Vec<u8>) {
+    vm.port.asks.push(Ask { id: 0, what, a, b, name: name.clone(), data: move data })
+}
+@overflow(wrap)
+priv fn Vm.next_id(mut vm: Vm) -> u32 {
+    vm.port.last = if vm.port.last >= 0x7FFFFFFE { 1 } else { vm.port.last + 1 }
+    vm.port.last
+}
+/// Asks the host for the thread that is running, which `answered` then puts to sleep.
+@overflow(wrap)
+pub fn Vm.request(mut vm: Vm, what: u32, a: i32, b: i32, name: str, move data: Vec<u8>) {
+    let id = vm.next_id()
+    vm.threads[vm.cur.to_u64()].ask = id
+    vm.port.asks.push(Ask { id, what, a, b, name: name.clone(), data: move data })
+}
+/// Asks the host for nobody in particular: whoever calls keeps the id and knows the answer by it.
+@overflow(wrap)
+pub fn Vm.poll(mut vm: Vm, what: u32, a: i32, b: i32, name: str, move data: Vec<u8>) -> u32 {
+    let id = vm.next_id()
+    vm.port.asks.push(Ask { id, what, a, b, name: name.clone(), data: move data })
+    id
+}
+/// Has the native that is running run again when its thread next wakes, with the arguments it
+/// has now: the two words a result can take are kept and put back, so the native may return
+/// through code that writes a result.
+@overflow(wrap)
+pub fn Vm.again(mut vm: Vm) {
+    let fp = vm.u(jasm.mem.R_FP)
+    vm.set_u(jasm.mem.R_PC, vm.u(jasm.mem.R_PC) - 8)
+    vm.kept = (vm.u(fp), vm.u(fp + 4))
+    vm.rerun = true
+    vm.park = true
+}
+/// Whether the running thread has asked and not yet had its answer.
+@inline(always)
+pub fn Vm.asking(vm: Vm) -> bool { vm.threads[vm.cur.to_u64()].ask != 0 }
+
+/// The answer to what the running thread asked. Until it is there this puts the thread to sleep
+/// and answers nothing; the native that called is then run again from its start, so it must not
+/// have changed anything yet. A thread that cannot sleep here, inside a callback, gets an
+/// `IOException` instead.
+@overflow(wrap)
+pub fn Vm.answered(mut vm: Vm) -> Option<Reply> {
+    let t = vm.cur.to_u64()
+    let id = vm.threads[t].ask
+    for i in 0..vm.port.replies.len() {
+        if vm.port.replies[i].id == id {
+            vm.threads[t].ask = 0
+            return (try vm.port.replies.swap_remove(i)).ok()
+        }
+    }
+    if vm.nested > 0 {
+        vm.threads[t].ask = 0
+        vm.throw_new("java/io/IOException", "cannot wait here")
+        return .None
+    }
+    vm.again()
+    vm.threads[t].wake = 0x7FFFFFFFFFFFFFFF
+    vm.threads[t].state = Run.Sleeping
+    .None
+}
+
+/// The host's answer to ask `id`. Wakes the thread that waits for it.
+@overflow(wrap)
+pub fn Vm.answer(mut vm: Vm, id: u32, status: i32, data: [u8]) {
+    for i in 0..vm.port.out.len() {
+        if vm.port.out[i] == id {
+            let _ = try vm.port.out.swap_remove(i)
+            break
+        }
+    }
+    if BUILT & CAN_CAMERA != 0 && vm.port.cam.ask == id {
+        vm.port.cam.ask = 0
+        return jasm.nat.cam_seen(mut vm, status, data)
+    }
+    if BUILT & CAN_BLUETOOTH != 0 && jasm.nat.blue_answer(mut vm, id, status, data) { return }
+    for i in 0..vm.port.inboxes.len() {
+        if vm.port.inboxes[i].asked == id {
+            vm.port.inboxes[i].asked = 0
+            if status > 0 { for c in data { vm.port.inboxes[i].data.push(c) } } else { vm.port.inboxes[i].end = true }
+            let o = std.mem.replace(mut vm.port.inboxes[i].waiter, 0)
+            if o != 0 { vm.wake_all(o) }
+            return
+        }
+    }
+    for i in 0..vm.threads.len() {
+        if vm.threads[i].ask == id && vm.threads[i].state != Run.Dead {
+            vm.port.replies.push(Reply { id, status, data: data.to_vec() })
+            if vm.threads[i].state == Run.Sleeping { vm.threads[i].wake = 0 }
+            return
+        }
+    }
+}
+
+/// The next ask for the host as bytes: id, what, a and b as four little-endian words, the length
+/// of the name, the name, then the data. Empty when there is none.
+@overflow(wrap)
+pub fn Vm.next_ask(vm: Vm) -> Vec<u8> {
+    if vm.port.asks.len() == 0 { return [] }
+    let q: view Ask = vm.port.asks[0]
+    let out: Vec<u8> = Vec.with_capacity(20 + q.name.len() + q.data.len())
+    for v in [q.id, q.what, q.a.to_u32(), q.b.to_u32(), q.name.len().to_u32()] {
+        for k in 0u32..4 { out.push((v >> (k * 8)).to_u8()) }
+    }
+    let name: [u8] = q.name
+    for c in name { out.push(c) }
+    for c in q.data { out.push(c) }
+    out
+}
+/// The host has taken the ask `next_ask` gave.
+@overflow(wrap)
+pub fn Vm.asked(mut vm: Vm) {
+    if vm.port.asks.len() == 0 { return }
+    if (try vm.port.asks.remove(0)).ok() is .Some(q) && q.id != 0 { vm.port.out.push(q.id) }
+}
+
+/// Where the inbox of connection `handle` is, making it if need be.
+@overflow(wrap)
+priv fn Vm.inbox(mut vm: Vm, handle: i32) -> u64 {
+    for i in 0..vm.port.inboxes.len() { if vm.port.inboxes[i].handle == handle { return i } }
+    vm.port.inboxes.push(Inbox { handle, data: [], at: 0, end: false, asked: 0, waiter: 0 })
+    vm.port.inboxes.len() - 1
+}
+/// How many bytes of connection `handle` can be read now. With none there it asks the host for
+/// more, without waiting.
+@overflow(wrap)
+pub fn Vm.buffered(mut vm: Vm, handle: i32) -> u64 {
+    let i = vm.inbox(handle)
+    let n = vm.port.inboxes[i].data.len() - vm.port.inboxes[i].at
+    if n == 0 && !vm.port.inboxes[i].end && vm.port.inboxes[i].asked == 0 {
+        let id = vm.next_id()
+        vm.port.inboxes[i].asked = id
+        vm.port.inboxes[i].data.clear()
+        vm.port.inboxes[i].at = 0
+        vm.port.asks.push(Ask { id, what: ASK_READ, a: handle, b: 4096, name: "", data: [] })
+    }
+    n
+}
+/// Whether `n` bytes of connection `handle` can be read now, or no more will ever come. When
+/// not, the thread sleeps on stream `o` until the host brings more and the native that is
+/// running is run again; inside a callback, where it cannot sleep, it gets an `IOException`.
+@overflow(wrap)
+pub fn Vm.need(mut vm: Vm, handle: i32, o: u32, n: u64) -> bool {
+    let i = vm.inbox(handle)
+    if vm.port.inboxes[i].data.len() - vm.port.inboxes[i].at >= n || vm.port.inboxes[i].end { return true }
+    if vm.port.inboxes[i].asked == 0 {
+        let id = vm.next_id()
+        vm.port.inboxes[i].asked = id
+        vm.port.asks.push(Ask { id, what: ASK_READ, a: handle, b: 4096, name: "", data: [] })
+    }
+    if vm.nested > 0 {
+        vm.throw_new("java/io/IOException", "cannot wait here")
+        return false
+    }
+    vm.port.inboxes[i].waiter = o
+    let t = vm.cur.to_u64()
+    vm.again()
+    vm.threads[t].on = o
+    vm.threads[t].wake = 0
+    vm.threads[t].depth = 0
+    vm.threads[t].state = Run.Waiting
+    false
+}
+/// Byte `k` of what waits on connection `handle`, -1 when there are not that many.
+@overflow(wrap)
+pub fn Vm.peek(mut vm: Vm, handle: i32, k: u64) -> i32 {
+    let i = vm.inbox(handle)
+    let at = vm.port.inboxes[i].at + k
+    if at < vm.port.inboxes[i].data.len() { vm.port.inboxes[i].data[at].to_i32() } else { -1 }
+}
+/// Moves up to `n` waiting bytes of connection `handle` to guest address `to` (nowhere when
+/// `to` is 0) and answers how many; -1 when none wait.
+@overflow(wrap)
+pub fn Vm.take(mut vm: Vm, handle: i32, to: u32, n: u32) -> i32 {
+    let i = vm.inbox(handle)
+    let at = vm.port.inboxes[i].at
+    let k = std.num.min(n.to_u64(), vm.port.inboxes[i].data.len() - at)
+    if k == 0 { return if n == 0 { 0 } else { -1 } }
+    if to != 0 { vm.mem.copy_from_slice(to.to_u64(), vm.port.inboxes[i].data, at, k) }
+    vm.port.inboxes[i].at = at + k
+    k.to_i32()
+}
+/// Forgets whatever of connection `handle` waits to be read: the rest of a packet.
+@overflow(wrap)
+pub fn Vm.skip_rest(mut vm: Vm, handle: i32) {
+    let i = vm.inbox(handle)
+    vm.port.inboxes[i].at = vm.port.inboxes[i].data.len()
+}
+/// Connection `handle` is over: nothing more comes, and whoever waits for it is woken.
+@overflow(wrap)
+pub fn Vm.hang_up(mut vm: Vm, handle: i32) {
+    let i = vm.inbox(handle)
+    vm.port.inboxes[i].end = true
+    let o = std.mem.replace(mut vm.port.inboxes[i].waiter, 0)
+    if o != 0 { vm.wake_all(o) }
+}

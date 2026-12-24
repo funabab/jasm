@@ -10,11 +10,13 @@ pub struct Song { events: Vec<Ev>, frames: i64 }
 priv const RATE: i64 = 44100
 
 priv struct Cur { at: u64, end: u64 }
+@overflow(wrap)
 priv fn Cur.byte(mut c: Cur, d: [u8]) -> u32 {
     if c.at >= c.end { return 0 }
     c.at += 1
     d[c.at - 1].to_u32()
 }
+@overflow(wrap)
 priv fn Cur.vlq(mut c: Cur, d: [u8]) -> u32 {
     let v: u32 = 0
     for i in 0..4 {
@@ -24,6 +26,7 @@ priv fn Cur.vlq(mut c: Cur, d: [u8]) -> u32 {
     }
     v
 }
+@overflow(wrap)
 priv fn be(d: [u8], at: u64, n: u64) -> u32 {
     let v: u32 = 0
     for i in 0u64..n { v = (v << 8) | (if at + i < d.len() { d[at + i].to_u32() } else { 0 }) }
@@ -33,8 +36,10 @@ priv fn be(d: [u8], at: u64, n: u64) -> u32 {
 @derive(Copy)
 priv struct Raw { tick: u32, order: u32, status: u8, a: u8, b: u8, tempo: u32 }
 
+@overflow(wrap)
 pub fn is_midi(d: [u8]) -> bool { d.len() > 14 && be(d, 0, 4) == 0x4D546864 }
 /// Parses a Standard MIDI File of any type. Files cut short keep what they have.
+@overflow(wrap)
 pub fn parse(d: [u8]) -> Option<Song> {
     if !is_midi(d) { return .None }
     let division = be(d, 12, 2)
@@ -106,12 +111,14 @@ pub fn parse(d: [u8]) -> Option<Song> {
     .Some(Song { events: move events, frames: us / ticks * RATE / 1000000 })
 }
 
+@overflow(wrap)
 priv fn note(mut v: Vec<Ev>, from: i64, to: i64, key: i32, loud: i32) {
     if key < 0 || key > 127 || loud <= 0 { return }
     v.push(Ev { at: from, status: 0x90, a: key.to_u8(), b: loud.to_u8() })
     v.push(Ev { at: to, status: 0x80, a: key.to_u8(), b: 0 })
 }
 /// A single tone, as `Manager.playTone` asks for.
+@overflow(wrap)
 pub fn tone(key: i32, ms: i32, volume: i32) -> Song {
     let events: Vec<Ev> = [Ev { at: 0, status: 0xC0, a: 80, b: 0 }]
     let frames = ms.to_i64() * RATE / 1000
@@ -120,6 +127,7 @@ pub fn tone(key: i32, ms: i32, volume: i32) -> Song {
 }
 
 /// One note after another: key, or below 0 for a rest, and milliseconds.
+@overflow(wrap)
 pub fn tune(keys: [(i32, i32)], volume: i32) -> Song {
     let events: Vec<Ev> = [Ev { at: 0, status: 0xC0, a: 80, b: 0 }]
     let at: i64 = 0
@@ -132,6 +140,7 @@ pub fn tune(keys: [(i32, i32)], volume: i32) -> Song {
 }
 
 priv struct Tones { events: Vec<Ev>, at: i64, tempo: i64, resolution: i64, volume: i32, blocks: Vec<(u64, u64)>, bad: bool }
+@overflow(wrap)
 priv fn Tones.run(mut t: Tones, d: [u8], mut i: u64, end: u64, depth: u32) {
     while i + 1 < end && !t.bad && t.events.len() < 100000 {
         let k = d[i].to_i8().to_i32()
@@ -167,6 +176,7 @@ priv fn Tones.run(mut t: Tones, d: [u8], mut i: u64, end: u64, depth: u32) {
         }
     }
 }
+@overflow(wrap)
 priv fn Tones.beat(mut t: Tones, key: i32, length: i32) {
     if key < -1 || length <= 0 {
         t.bad = true
@@ -177,6 +187,7 @@ priv fn Tones.beat(mut t: Tones, key: i32, length: i32) {
     t.at += n
 }
 /// A `ToneControl` sequence.
+@overflow(wrap)
 pub fn sequence(d: [u8]) -> Option<Song> {
     if d.len() < 4 || d[0].to_i8() != -2 || d[1] != 1 { return .None }
     let t = Tones { events: [Ev { at: 0, status: 0xC0, a: 80, b: 0 }], at: 0, tempo: 120, resolution: 64, volume: 100, blocks: [], bad: false }
@@ -194,6 +205,7 @@ pub fn sequence(d: [u8]) -> Option<Song> {
 }
 
 priv struct Bits { at: u64 }
+@overflow(wrap)
 priv fn Bits.take(mut b: Bits, d: [u8], n: u64) -> u32 {
     let v: u32 = 0
     for i in 0u64..n {
@@ -206,6 +218,7 @@ priv fn Bits.take(mut b: Bits, d: [u8], n: u64) -> u32 {
 /// Beats a minute by ringing tone tempo code.
 priv const BEATS: [i64; 32] = [25, 28, 31, 35, 40, 45, 50, 56, 63, 70, 80, 90, 100, 112, 125, 140, 160, 180, 200, 225, 250, 285, 320, 355, 400, 450, 500, 565, 635, 715, 800, 900]
 /// A Nokia ringing tone (Smart Messaging over the air format).
+@overflow(wrap)
 pub fn ringtone(d: [u8]) -> Option<Song> {
     if d.len() < 4 { return .None }
     let b = Bits { at: 0 }

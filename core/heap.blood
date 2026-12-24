@@ -12,6 +12,7 @@ priv const CHUNK: u32 = 0x40000
 /// Class flag: the object's first field indexes host-side data to release with it.
 pub const ACC_PEER: u32 = 0x40000000
 
+@overflow(wrap)
 pub fn Vm.heap_reset(mut vm: Vm) {
     let words = ((jasm.mem.HEAP_END - jasm.mem.HEAP_BASE) / 256).to_u64() + 1
     vm.bits = std.Vec.filled(words, 0)
@@ -23,6 +24,7 @@ pub fn Vm.heap_reset(mut vm: Vm) {
     vm.gap(jasm.mem.HEAP_BASE, jasm.mem.HEAP_END - 16 - jasm.mem.HEAP_BASE)
 }
 
+@overflow(wrap)
 priv fn Vm.gap(mut vm: Vm, at: u32, size: u32) {
     if size >= 8 {
         vm.set_u(at, GAP)
@@ -30,6 +32,7 @@ priv fn Vm.gap(mut vm: Vm, at: u32, size: u32) {
     }
 }
 
+@overflow(wrap)
 priv fn wipe(mut m: [u8], from: u64, to: u64) {
     let i = from
     while i + 8 <= to {
@@ -38,11 +41,13 @@ priv fn wipe(mut m: [u8], from: u64, to: u64) {
     }
 }
 
+@overflow(wrap)
 pub fn Vm.zero(mut vm: Vm, at: u32, size: u32) {
     wipe(mut vm.mem, at.to_u64(), (at + size).to_u64())
 }
 
 /// Opens a run with room for `size` bytes. False when none is left.
+@overflow(wrap)
 pub fn Vm.next_chunk(mut vm: Vm, size: u32) -> bool {
     let cur = vm.u(jasm.mem.R_CUR)
     let end = vm.u(jasm.mem.R_END)
@@ -74,6 +79,7 @@ pub fn Vm.next_chunk(mut vm: Vm, size: u32) -> bool {
 
 /// Zeroed storage for an object whose class record is `ptr`. Natives use this; it never
 /// collects, so addresses they already hold stay valid. Answers 0 when memory is gone.
+@overflow(wrap)
 pub fn Vm.alloc(mut vm: Vm, ptr: u32, size: u32) -> u32 {
     let n = (size + 7) & 0xFFFFFFF8
     if vm.u(jasm.mem.R_CUR) + n > vm.u(jasm.mem.R_END) {
@@ -88,17 +94,21 @@ pub fn Vm.alloc(mut vm: Vm, ptr: u32, size: u32) -> u32 {
     vm.set_u(at, ptr)
     at
 }
+@overflow(wrap)
 priv fn Vm.oom(mut vm: Vm) -> u32 { vm.host.oom }
 
+@overflow(wrap)
 pub fn Vm.new_object(mut vm: Vm, c: u32) -> u32 {
     let ptr = vm.classes[c.to_u64()].ptr
     vm.alloc(ptr, vm.u(ptr + C_SIZE))
 }
+@overflow(wrap)
 pub fn Vm.new_named(mut vm: Vm, name: str) -> u32 {
     let c = vm.class_named(name)
     if c is .Some(k) { vm.new_object(k) } else { 0 }
 }
 /// A new array of class `c` with `n` elements.
+@overflow(wrap)
 pub fn Vm.new_array(mut vm: Vm, c: u32, n: u32) -> u32 {
     let ptr = vm.classes[c.to_u64()].ptr
     if n > 0x1000000 {
@@ -109,6 +119,7 @@ pub fn Vm.new_array(mut vm: Vm, c: u32, n: u32) -> u32 {
     if o != 0 { vm.set_u(o + 8, n) }
     o
 }
+@overflow(wrap)
 pub fn Vm.new_bytes(mut vm: Vm, d: [u8]) -> u32 {
     let c = vm.known.bytes
     let o = vm.new_array(c, d.len().to_u32())
@@ -116,6 +127,7 @@ pub fn Vm.new_bytes(mut vm: Vm, d: [u8]) -> u32 {
     o
 }
 
+@overflow(wrap)
 priv fn Vm.size_of(vm: Vm, o: u32) -> u32 {
     let ptr = vm.u(o)
     let c: view Class = vm.classes[vm.u(ptr).to_u64()]
@@ -127,6 +139,7 @@ priv fn Vm.size_of(vm: Vm, o: u32) -> u32 {
 }
 
 @inline
+@overflow(wrap)
 priv fn Vm.reach(mut vm: Vm, mut work: Vec<u32>, o: u32) {
     if o < jasm.mem.HEAP_BASE || o >= jasm.mem.HEAP_END || o & 7 != 0 { return }
     let i = (o - jasm.mem.HEAP_BASE) >> 3
@@ -138,6 +151,7 @@ priv fn Vm.reach(mut vm: Vm, mut work: Vec<u32>, o: u32) {
     }
 }
 
+@overflow(wrap)
 pub fn Vm.collect(mut vm: Vm) {
     vm.want_gc = false
     vm.collections += 1

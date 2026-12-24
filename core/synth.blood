@@ -36,6 +36,7 @@ priv struct Patch {
 }
 
 /// The sound of a General MIDI program.
+@overflow(wrap)
 priv fn patch_of(p: u8) -> Patch {
     match p {
         0 | 1 | 2 => Patch { ratio: 1.0, depth: 1.5, hold: 0.25, settle: 0.5, pair: 2.003, pair_level: 0.22, decay: 2.8, release: 0.25, level: 1.1, track: true }
@@ -93,6 +94,7 @@ priv struct Drum {
     metal: f32 = 0.0
     group: u8 = 0
 }
+@overflow(wrap)
 priv fn drum_of(note: u8) -> Drum {
     match note {
         35 | 36 => Drum { tone: 1.7, start: 160.0, end: if note == 35 { 46.0 } else { 54.0 }, fall: 0.03, tone_decay: 0.24, noise: 0.25, color: 2500.0, noise_decay: 0.012 }
@@ -159,11 +161,14 @@ pub struct Synth {
     lfo: f32
 }
 
+@overflow(wrap)
 priv fn silent() -> Voice {
     Voice { stage: .Off, ch: 0, note: 0, drum: false, kept: false, age: 0, gain: 0.0, env: 0.0, env_step: 0.0, env_fall: 1.0, depth: 0.0, depth_fall: 1.0, p1: 0.0, p2: 0.0, pm: 0.0, freq: 0.0, patch: Patch {}, low: 0.0, band: 0.0, hit: Drum {} }
 }
+@overflow(wrap)
 priv fn channel() -> Channel { Channel { program: 0, volume: 0.62, expression: 1.0, pan: 0.5, bend: 0.0, range: 2.0, wheel: 0.0, pedal: false, rpn: 0x3FFF } }
 
+@overflow(wrap)
 pub fn Synth.new() -> Synth {
     let s = Synth { voices: [], ch: [], age: 0, noise: 0x1234567, lfo: 0.0 }
     for i in 0u64..VOICES { s.voices.push(silent()) }
@@ -171,28 +176,36 @@ pub fn Synth.new() -> Synth {
     s
 }
 /// A synthesiser without voices, for tracks that hold no notes.
+@overflow(wrap)
 pub fn Synth.none() -> Synth { Synth { voices: [], ch: [], age: 0, noise: 1, lfo: 0.0 } }
+@overflow(wrap)
 pub fn Synth.reset(mut s: Synth) {
     for i in 0..s.voices.len() { s.voices[i].stage = .Off }
     for i in 0..s.ch.len() { s.ch[i] = channel() }
 }
 /// Lets every sounding note die away.
+@overflow(wrap)
 pub fn Synth.hush(mut s: Synth) { for i in 0..s.voices.len() { s.release(i) } }
+@overflow(wrap)
 pub fn Synth.busy(s: Synth) -> bool {
     for v in s.voices { if v.stage != Stage.Off { return true } }
     false
 }
+@overflow(wrap)
 pub fn Synth.volume(s: Synth, ch: u32) -> i32 { (s.ch[(ch & 15).to_u64()].volume.sqrt() * 127.0 + 0.5).to_i32() }
 
 /// Multiplier that shrinks a value to a thousandth in `seconds`.
+@overflow(wrap)
 priv fn fall(seconds: f32) -> f32 { (-6.9 / (std.num.max(seconds, 0.001) * R)).exp() }
 
+@overflow(wrap)
 priv fn Synth.release(mut s: Synth, i: u64) {
     let v = s.voices[i]
     if v.stage == Stage.Off || v.stage == Stage.Release || v.drum { return }
     s.voices[i].stage = .Release
     s.voices[i].env_fall = fall(v.patch.release * 2.0)
 }
+@overflow(wrap)
 priv fn Synth.start(mut s: Synth, ch: u8, note: u8, velocity: u8) {
     let c = s.ch[ch.to_u64()]
     let drum = ch == 9
@@ -248,6 +261,7 @@ priv fn Synth.start(mut s: Synth, ch: u8, note: u8, velocity: u8) {
 }
 
 /// One MIDI message.
+@overflow(wrap)
 pub fn Synth.send(mut s: Synth, status: u8, a: u8, b: u8) {
     let ch = status & 15
     let c = ch.to_u64()
@@ -287,6 +301,7 @@ pub fn Synth.send(mut s: Synth, status: u8, a: u8, b: u8) {
         _ => {}
     }
 }
+@overflow(wrap)
 priv fn Synth.lift(mut s: Synth, ch: u8, note: u8) {
     for i in 0..s.voices.len() {
         let v = s.voices[i]
@@ -297,6 +312,7 @@ priv fn Synth.lift(mut s: Synth, ch: u8, note: u8) {
 
 /// Sine of `x` turns.
 @inline
+@overflow(wrap)
 priv fn wave(x: f32) -> f32 {
     let t = x - (x + 0.5).floor()
     let y = 8.0 * t - 16.0 * t * t.abs()
@@ -304,6 +320,7 @@ priv fn wave(x: f32) -> f32 {
 }
 /// Takes the corner off a step in a wave that moves `d` turns a sample.
 @inline
+@overflow(wrap)
 priv fn blep(p: f32, d: f32) -> f32 {
     if p < d {
         let t = p / d
@@ -316,6 +333,7 @@ priv fn blep(p: f32, d: f32) -> f32 {
     0.0
 }
 @inline
+@overflow(wrap)
 priv fn shape(w: Wave, p: f32, d: f32) -> f32 {
     if w == Wave.Saw { return 2.0 * p - 1.0 - blep(p, d) }
     let q = if p >= 0.6 { p - 0.6 } else { p + 0.4 }
@@ -323,6 +341,7 @@ priv fn shape(w: Wave, p: f32, d: f32) -> f32 {
 }
 
 /// Adds one block of stereo sound to `out`.
+@overflow(wrap)
 pub fn Synth.render(mut s: Synth, mut out: [f32], frames: u64, level: f32) {
     s.lfo += 5.4 * frames.to_f32() / R
     if s.lfo > 1.0 { s.lfo -= 1.0 }
@@ -340,12 +359,14 @@ pub fn Synth.render(mut s: Synth, mut out: [f32], frames: u64, level: f32) {
     }
 }
 @inline
+@overflow(wrap)
 priv fn hiss(mut n: u32) -> f32 {
     n ^= n << 13
     n ^= n >> 17
     n ^= n << 5
     n.to_i32().to_f32() * 4.6566e-10
 }
+@overflow(wrap)
 priv fn tone_block(mut v: Voice, mut noise: u32, mut out: [f32], frames: u64, left: f32, right: f32, bend: f32) {
     let p = v.patch
     let d1 = std.num.min(v.freq * bend / R, 0.45)
@@ -409,6 +430,7 @@ priv fn tone_block(mut v: Voice, mut noise: u32, mut out: [f32], frames: u64, le
     v.pm = pm
     if env < 0.0006 && v.stage != Stage.Attack { v.stage = .Off }
 }
+@overflow(wrap)
 priv fn drum_block(mut v: Voice, mut noise: u32, mut out: [f32], frames: u64, left: f32, right: f32) {
     let h = v.hit
     let f = std.num.min(2.0 * std.f32.sin(3.14159 * h.color / R), 0.98)

@@ -25,10 +25,13 @@ priv struct Dec {
     run: i32
 }
 
+@overflow(wrap)
 pub fn is_jpeg(d: [u8]) -> bool { d.len() > 4 && d[0] == 0xFF && d[1] == 0xD8 }
 
+@overflow(wrap)
 priv fn w16(d: [u8], i: u64) -> i32 { if i + 1 < d.len() { d[i].to_i32() << 8 | d[i + 1].to_i32() } else { 0 } }
 
+@overflow(wrap)
 priv fn Dec.bit(mut s: Dec, d: [u8]) -> i32 {
     if s.have == 0 {
         s.bits = 0
@@ -50,17 +53,20 @@ priv fn Dec.bit(mut s: Dec, d: [u8]) -> i32 {
     s.have -= 1
     ((s.bits >> s.have.to_u32()) & 1).to_i32()
 }
+@overflow(wrap)
 priv fn Dec.take(mut s: Dec, d: [u8], n: i32) -> i32 {
     let v: i32 = 0
     for i in 0..n { v = v << 1 | s.bit(d) }
     v
 }
 /// A signed value of `n` bits as JPEG packs them.
+@overflow(wrap)
 priv fn Dec.value(mut s: Dec, d: [u8], n: i32) -> i32 {
     if n == 0 { return 0 }
     let v = s.take(d, n)
     if v < 1 << (n - 1) { v - (1 << n) + 1 } else { v }
 }
+@overflow(wrap)
 priv fn Dec.symbol(mut s: Dec, d: [u8], h: Huff) -> i32 {
     let code: i32 = 0
     for n in 0u64..16 {
@@ -72,6 +78,7 @@ priv fn Dec.symbol(mut s: Dec, d: [u8], h: Huff) -> i32 {
     }
     0
 }
+@overflow(wrap)
 priv fn table(d: [u8], at: u64) -> Huff {
     let h = Huff { max: [], skew: [], values: [] }
     let code: i32 = 0
@@ -88,6 +95,7 @@ priv fn table(d: [u8], at: u64) -> Huff {
 }
 
 /// One block's share of a scan.
+@overflow(wrap)
 priv fn block(mut s: Dec, d: [u8], mut c: [i16], b: u64, mut last: i32, dc: Huff, ac: Huff, from: i32, to: i32, high: i32, low: i32, whole: bool) {
     if whole {
         last += s.value(d, s.symbol(d, dc) & 15)
@@ -178,6 +186,7 @@ priv fn block(mut s: Dec, d: [u8], mut c: [i16], b: u64, mut last: i32, dc: Huff
         s.run -= 1
     }
 }
+@overflow(wrap)
 priv fn Dec.refine(mut s: Dec, d: [u8], mut c: [i16], i: u64, one: i32) {
     if s.bit(d) == 0 { return }
     let v = c[i].to_i32()
@@ -185,6 +194,7 @@ priv fn Dec.refine(mut s: Dec, d: [u8], mut c: [i16], i: u64, one: i32) {
 }
 
 /// The inverse transform, in 16.12 fixed point.
+@overflow(wrap)
 priv fn idct(c: [i16], b: u64, q: [i32], mut out: [u8], at: u64, stride: u64) {
     let t: [i32; 64] = [0; 64]
     for i in 0u64..8 {
@@ -226,6 +236,7 @@ priv fn wave(s0: i32, s1: i32, s2: i32, s3: i32, s4: i32, s5: i32, s6: i32, s7: 
     [a0 + b3, a1 + b2, a2 + b1, a3 + b0, a3 - b0, a2 - b1, a1 - b2, a0 - b3]
 }
 
+@overflow(wrap)
 pub fn decode(d: [u8]) -> Option<jasm.png.Picture> {
     let quant: Vec<Vec<i32>> = [std.Vec.filled(64, 1), std.Vec.filled(64, 1), std.Vec.filled(64, 1), std.Vec.filled(64, 1)]
     let dcs: Vec<Huff> = []
@@ -406,6 +417,7 @@ pub fn decode(d: [u8]) -> Option<jasm.png.Picture> {
     .Some(jasm.png.Picture { w, h, px: move out, opaque: true })
 }
 /// A component at an image position. Halved components are blended between their samples.
+@overflow(wrap)
 priv fn sample(p: Part, x: i32, y: i32, hm: i32, vm: i32) -> i32 {
     let stride = p.bw * 8
     if p.h == hm && p.v == vm { return p.px[(y * stride + x).to_u64()].to_i32() }

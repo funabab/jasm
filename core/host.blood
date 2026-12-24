@@ -24,14 +24,26 @@ pub struct Host {
 /// A scheduled TimerTask, and the thread it last ran on.
 pub struct Job { timer: u32, task: u32, at: i64, period: i64, slot: u32, serial: u32 }
 
+@overflow(wrap)
 pub fn Host.new() -> Host {
     Host { slept: 0, oom: 0, yielded: false, spins: 0, ui: NONE, thread_no: 0, done: false, seed: 0x2545F4914F6CDD1D, zone: 0, out: "", jobs: [] }
 }
+@overflow(wrap)
 pub fn Host.is_ui(h: Host, slot: u32) -> bool { h.ui == slot }
 
+@overflow(wrap)
 pub fn Vm.host_roots(vm: Vm) -> Vec<u32> {
-    let v: Vec<u32> = [vm.host.oom, vm.three.instance]
+    let v: Vec<u32> = [vm.host.oom, vm.three.instance, vm.port.cam.o]
     vm.ui_roots(mut v)
+    if BUILT & CAN_BLUETOOTH != 0 {
+        v.push(vm.port.blue.local)
+        v.push(vm.port.blue.finder)
+        for s in vm.port.blue.searches {
+            v.push(s.listener)
+            v.push(s.device)
+        }
+    }
+    jasm.nat.mc_roots(vm, mut v)
     for t in vm.audio.tracks { if t.playing { v.push(t.owner) } }
     for t in vm.rms.stores { v.push(t.obj) }
     for j in vm.host.jobs {
@@ -40,11 +52,19 @@ pub fn Vm.host_roots(vm: Vm) -> Vec<u32> {
     }
     v
 }
+@overflow(wrap)
 pub fn Vm.release_peer(mut vm: Vm, c: u32, p: u32) {
     if vm.class_name(c) == "javax/microedition/lcdui/Image" { vm.free_image(p) } else if p != 0 { vm.audio.drop(p) }
 }
 
+/// Keeps one attribute. A name that starts with `@` is a system property, which the game reads
+/// with `System.getProperty` and which comes before the emulator's own answer.
+@overflow(wrap)
+priv fn Vm.attribute(mut vm: Vm, name: str, move value: str) {
+    if name.starts_with("@") { vm.props.insert(name[1..].clone(), move value) } else { vm.manifest.insert(name.clone(), move value) }
+}
 /// Reads `Name: value` lines, joining the ones a leading space continues.
+@overflow(wrap)
 pub fn Vm.read_attributes(mut vm: Vm, d: [u8]) {
     let text = std.text.from_utf8_lossy(d)
     let name: str = ""
@@ -55,17 +75,20 @@ pub fn Vm.read_attributes(mut vm: Vm, d: [u8]) {
             value.push(l[1..])
             continue
         }
-        if name.len() > 0 { vm.manifest.insert(name.clone(), std.text.trim(value)) }
+        if name.len() > 0 { vm.attribute(name, std.text.trim(value)) }
         name = ""
         if (try l.find(":")).ok() is .Some(i) {
             name = std.text.trim(l[0..i])
             value = l[i + 1..].clone()
         }
     }
-    if name.len() > 0 { vm.manifest.insert(name.clone(), std.text.trim(value)) }
+    if name.len() > 0 { vm.attribute(name, std.text.trim(value)) }
 }
+@overflow(wrap)
 pub fn Vm.read_manifest(mut vm: Vm) {
     if vm.resource("META-INF/MANIFEST.MF") is .Some(d) { vm.read_attributes(d) }
+    // System properties are the host's to set, not the game's.
+    vm.props = Map.new()
     // MIDlet-1: title, icon, class
     if vm.manifest.lookup_str("MIDlet-1") is .Some(v) {
         let parts = v.split(",")
@@ -77,6 +100,7 @@ pub fn Vm.read_manifest(mut vm: Vm) {
     }
 }
 /// Starts whatever the host side has due. Runs between thread switches.
+@overflow(wrap)
 pub fn Vm.pump(mut vm: Vm) {
     vm.serve()
     let i: u64 = 0
@@ -118,14 +142,31 @@ pub fn Vm.pump(mut vm: Vm) {
 }
 
 /// Ends the game.
+@overflow(wrap)
 pub fn Vm.quit(mut vm: Vm) {
     vm.host.done = true
     vm.host.yielded = true
     vm.park = true
 }
-/// A file from the JAR. Names are tried as given and then without regard to case.
+/// `a\\b//c` and `/a/b/c` as `a/b/c`.
+@overflow(wrap)
+pub fn tidy_path(name: [u8]) -> str {
+    let out: str = ""
+    let slash = true
+    for i in 0..name.len() {
+        let c = if name[i] == 92 { 47u8 } else { name[i] }
+        if c == 47 && slash { continue }
+        slash = c == 47
+        out.push_byte(c)
+    }
+    out
+}
+/// A file from the JAR. As on the phones and in J2ME-Loader a backslash is a slash, several
+/// slashes are one and a leading one is dropped. Names are tried as given and then without
+/// regard to case.
+@overflow(wrap)
 pub fn Vm.resource(vm: Vm, name: str) -> Option<Vec<u8>> {
-    let key: str = if name.starts_with("/") { name[1..].clone() } else { name.clone() }
+    let key: str = jasm.tidy_path(name)
     let hit = vm.jar.find(key)
     if hit is .None {
         let want = std.text.ascii_lower_str(key)
@@ -138,6 +179,7 @@ pub fn Vm.resource(vm: Vm, name: str) -> Option<Vec<u8>> {
     }
     if hit is .Some(i) { vm.jar.read(i) } else { .None }
 }
+@overflow(wrap)
 pub fn Vm.system_property(vm: Vm, name: str) -> Option<str> {
     if vm.props.lookup_str(name) is .Some(v) { return .Some(v) }
     match name {
@@ -147,34 +189,53 @@ pub fn Vm.system_property(vm: Vm, name: str) -> Option<str> {
         "microedition.encoding" => .Some("ISO-8859-1")
         "microedition.locale" => .Some("en-US")
         "microedition.m3g.version" => .Some("1.1")
-        "microedition.media.version" => .Some("1.1")
+        "microedition.media.version" => .Some("1.0")
         "supports.mixing" => .Some("true")
-        "supports.audio.capture" | "supports.video.capture" | "supports.recording" => .Some("false")
-        "audio.encodings" => .Some("encoding=pcm")
+        "microedition.io.file.FileConnection.version" => if vm.can(CAN_FILE) { .Some("1.0") } else { .None }
+        // J2ME-Loader says true to all of these, having a microphone and a camera. Here the
+        // camera is the host's to give, and there is no microphone.
+        "supports.video.capture" => .Some(if vm.can(CAN_CAMERA) { "true" } else { "false" })
+        "video.snapshot.encodings" => if vm.can(CAN_CAMERA) { .Some("encoding=png encoding=jpeg") } else { .None }
+        "supports.audio.capture" | "supports.recording" => .Some("false")
         "device.model" => .Some("6233")
+        "device.imei" | "com.siemens.IMEI" => .Some("000000000000000")
+        "com.sonyericsson.imei" => .Some("IMEI 00460101-501594-5-00")
+        "com.siemens.OSVersion" => .Some("11")
+        "com.siemens.mp.systemfolder.ringingtone" => .Some("fs/MyStuff/Ringtones")
+        "com.siemens.mp.systemfolder.pictures" => .Some("fs/MyStuff/Pictures")
+        "com.nokia.mid.impl.isa.visual_radio_operator_id" | "com.nokia.mid.impl.isa.visual_radio_channel_freq" => .Some("0")
+        "com.nokia.mid.ui.DirectGraphics.PIXEL_FORMAT" => .Some("565")
+        "wireless.messaging.sms.smsc" => .Some("+8613800010000")
         _ => .None
     }
 }
 
+@overflow(wrap)
 pub fn Vm.unfinished(mut vm: Vm, name: str) { vm.say("unfinished native ${name}") }
 
-/// Finds where each built-in class starts in the table.
+/// Finds where each built-in class starts in the table: the part in the high half of the number,
+/// the place in it in the low half.
+@overflow(wrap)
 pub fn Vm.index_api(mut vm: Vm) {
-    let d: [u8] = API
-    let i: u64 = 0
-    while i < d.len() {
-        let end = i
-        while end < d.len() && d[end] != 10 { end += 1 }
-        if d[i] == 'C' {
-            let w = Words { at: i + 2, end }
-            let _ = w.next(d)
-            vm.api.insert(w.next(d), i)
+    for part in 0..API_PARTS {
+        let own: str = if part == 0 { "" } else { api_part(part) }
+        let d: [u8] = if part == 0 { API } else { own }
+        let i: u64 = 0
+        while i < d.len() {
+            let end = i
+            while end < d.len() && d[end] != 10 { end += 1 }
+            if d[i] == 'C' {
+                let w = Words { at: i + 2, end }
+                let _ = w.next(d)
+                vm.api.insert(w.next(d), part << 32 | i)
+            }
+            i = end + 1
         }
-        i = end + 1
     }
 }
 
 priv struct Words { at: u64, end: u64 }
+@overflow(wrap)
 priv fn Words.next(mut w: Words, d: [u8]) -> str {
     let from = w.at
     while w.at < w.end && d[w.at] != ' ' { w.at += 1 }
@@ -182,10 +243,14 @@ priv fn Words.next(mut w: Words, d: [u8]) -> str {
     w.at += 1
     s
 }
+@overflow(wrap)
 priv fn number(s: str) -> i64 { std.text.parse_i64(s) ?? 0 }
 
-pub fn Vm.load_api(mut vm: Vm, s: u32, at: u64) -> Option<u32> {
-    let d: [u8] = API
+@overflow(wrap)
+pub fn Vm.load_api(mut vm: Vm, s: u32, place: u64) -> Option<u32> {
+    let own: str = if place >> 32 == 0 { "" } else { api_part(place >> 32) }
+    let d: [u8] = if place >> 32 == 0 { API } else { own }
+    let at = place & 0xFFFFFFFF
     let end = at
     while d[end] != 10 { end += 1 }
     let w = Words { at: at + 2, end }

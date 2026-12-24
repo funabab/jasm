@@ -2,6 +2,9 @@
 # `alias` in vm.blood sends them there.
 
 class com/siemens/mp/misc/NativeMem
+class com/siemens/mp/misc/Debug
+  static print(Ljava/lang/String;)V nothing
+  static println(Ljava/lang/String;)V nothing
 class com/siemens/mp/game/Light
   static setLightOn()V nothing
   static setLightOff()V nothing
@@ -126,7 +129,7 @@ class com/siemens/mp/io/Connection com/siemens/mp/misc/NativeMem
   <init>(Ljava/lang/String;)V nothing
   getListener()Lcom/siemens/mp/io/ConnectionListener; get:listener
   setListener(Lcom/siemens/mp/io/ConnectionListener;)V set:listener
-  send([B)V nothing
+  send([B)V siemens_send
 throwable com/siemens/mp/NotAllowedException java/lang/Exception
 class com/siemens/mp/gsm/SMS
   static send(Ljava/lang/String;Ljava/lang/String;)I yes
@@ -177,6 +180,12 @@ class com/motorola/multimedia/Vibrator
   static setVibrateTone(I)V nothing
   static vibratePeriodically(I)V nothing
   static vibratePeriodically(II)V nothing
+class com/mot/iden/multimedia/Vibrator
+  static vibrateFor(I)V vib_ms
+  static vibratorOn()V vib_start
+  static vibratorOff()V device_still
+  static vibratePeriodicaly(I)V nothing
+  static vibratePeriodicaly(II)V nothing
 class com/motorola/multimedia/Lighting
   static backlightOn()V nothing
   static backlightOff()V nothing
@@ -245,6 +254,8 @@ class com/sprintpcs/media/Clip
   f data [B
   <init>(Ljava/lang/String;Ljava/lang/String;II)V nothing
   <init>([BLjava/lang/String;II)V nothing
+class com/sprintpcs/media/Vibrator
+  static vibrate(I)V vib_ms
 class com/sprintpcs/media/Vibration
   <init>(I)V nothing
 class com/sprintpcs/media/Player

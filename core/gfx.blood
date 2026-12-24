@@ -5,6 +5,7 @@ namespace jasm.gfx
 @derive(Copy)
 pub struct Clip { x0: i32, y0: i32, x1: i32, y1: i32 }
 
+@overflow(wrap)
 pub fn Clip.cut(c: Clip, x0: i32, y0: i32, x1: i32, y1: i32) -> Clip {
     let r = Clip {
         x0: std.num.max(c.x0, x0), y0: std.num.max(c.y0, y0)
@@ -12,10 +13,12 @@ pub fn Clip.cut(c: Clip, x0: i32, y0: i32, x1: i32, y1: i32) -> Clip {
     }
     if r.x1 <= r.x0 || r.y1 <= r.y0 { Clip { x0: r.x0, y0: r.y0, x1: r.x0, y1: r.y0 } } else { r }
 }
+@overflow(wrap)
 pub fn Clip.empty(c: Clip) -> bool { c.x1 <= c.x0 || c.y1 <= c.y0 }
 
 /// `s` over `d`, both straight alpha.
 @inline
+@overflow(wrap)
 pub fn over(d: u32, s: u32) -> u32 {
     let a = s >> 24
     if a == 255 { return s }
@@ -37,9 +40,11 @@ pub fn over(d: u32, s: u32) -> u32 {
 }
 
 @inline
+@overflow(wrap)
 priv fn at(w: i32, x: i32, y: i32) -> u64 { (y * w + x).to_u64() }
 
 /// A horizontal run, `x1` exclusive.
+@overflow(wrap)
 pub fn span(mut px: [u32], w: i32, c: Clip, y: i32, x0: i32, x1: i32, color: u32) {
     if y < c.y0 || y >= c.y1 { return }
     let a = std.num.max(x0, c.x0)
@@ -59,15 +64,18 @@ pub fn span(mut px: [u32], w: i32, c: Clip, y: i32, x0: i32, x1: i32, color: u32
         }
     }
 }
+@overflow(wrap)
 pub fn dot(mut px: [u32], w: i32, c: Clip, x: i32, y: i32, color: u32) {
     if x >= c.x0 && x < c.x1 && y >= c.y0 && y < c.y1 { px[at(w, x, y)] = over(px[at(w, x, y)], color) }
 }
+@overflow(wrap)
 pub fn fill_rect(mut px: [u32], w: i32, c: Clip, x: i32, y: i32, rw: i32, rh: i32, color: u32) {
     let r = c.cut(x, y, x.wrapping_add(rw), y.wrapping_add(rh))
     for j in r.y0..r.y1 { span(mut px, w, r, j, r.x0, r.x1, color) }
 }
 
 /// Bresenham's line, ends included. A dotted one leaves out every other group of `gap` pixels.
+@overflow(wrap)
 pub fn line(mut px: [u32], w: i32, c: Clip, x0: i32, y0: i32, x1: i32, y1: i32, color: u32, dotted: bool) {
     if !dotted && y0 == y1 { return span(mut px, w, c, y0, std.num.min(x0, x1), std.num.max(x0, x1) + 1, color) }
     // Wild coordinates would loop for ages, so pull them in first.
@@ -97,6 +105,7 @@ pub fn line(mut px: [u32], w: i32, c: Clip, x0: i32, y0: i32, x1: i32, y1: i32, 
         n += 1
     }
 }
+@overflow(wrap)
 pub fn draw_rect(mut px: [u32], w: i32, c: Clip, x: i32, y: i32, rw: i32, rh: i32, color: u32, dotted: bool) {
     if rw < 0 || rh < 0 { return }
     if rh == 0 || rw == 0 { return line(mut px, w, c, x, y, x + rw, y + rh, color, dotted) }
@@ -109,17 +118,20 @@ pub fn draw_rect(mut px: [u32], w: i32, c: Clip, x: i32, y: i32, rw: i32, rh: i3
 }
 
 /// Half-width of an ellipse of radii (rx, ry) at height `dy` above its centre.
+@overflow(wrap)
 priv fn half(rx: f32, ry: f32, dy: f32) -> f32 {
     if ry <= 0.0 { return 0.0 }
     let t = 1.0f32 - (dy / ry) * (dy / ry)
     if t <= 0.0 { 0.0 } else { rx * t.sqrt() }
 }
 /// How far a corner of radii (rx, ry) cuts into row `j` of a rectangle `h` rows high.
+@overflow(wrap)
 priv fn inset(rx: f32, ry: f32, j: i32, h: i32) -> i32 {
     let edge = std.num.min(j, h - 1 - j).to_f32() + 0.5
     if edge >= ry { return 0 }
     (rx - half(rx, ry, ry - edge) + 0.5).floor().to_i32()
 }
+@overflow(wrap)
 pub fn fill_round(mut px: [u32], w: i32, c: Clip, x: i32, y: i32, rw: i32, rh: i32, aw: i32, ah: i32, color: u32) {
     if rw <= 0 || rh <= 0 { return }
     let rx = std.num.clamp(aw.abs(), 0, rw).to_f32() / 2.0
@@ -130,6 +142,7 @@ pub fn fill_round(mut px: [u32], w: i32, c: Clip, x: i32, y: i32, rw: i32, rh: i
     }
 }
 /// The outline is what a filled shape loses when it shrinks by one pixel on each side.
+@overflow(wrap)
 pub fn draw_round(mut px: [u32], w: i32, c: Clip, x: i32, y: i32, rw: i32, rh: i32, aw: i32, ah: i32, color: u32) {
     if rw < 0 || rh < 0 { return }
     let ow = rw + 1
@@ -156,6 +169,7 @@ pub fn draw_round(mut px: [u32], w: i32, c: Clip, x: i32, y: i32, rw: i32, rh: i
 }
 
 /// Arcs of the ellipse inscribed in the rectangle, in degrees, counter-clockwise from 3 o'clock.
+@overflow(wrap)
 pub fn arc(mut px: [u32], w: i32, c: Clip, x: i32, y: i32, aw: i32, ah: i32, start: i32, sweep: i32, color: u32, fill: bool) {
     let ow = if fill { aw } else { aw + 1 }
     let oh = if fill { ah } else { ah + 1 }
@@ -188,6 +202,7 @@ pub fn arc(mut px: [u32], w: i32, c: Clip, x: i32, y: i32, aw: i32, ah: i32, sta
 }
 
 /// Fills a polygon, edges included, by the even-odd rule. `pts` holds x, y pairs.
+@overflow(wrap)
 pub fn fill_poly(mut px: [u32], w: i32, c: Clip, pts: [i32], color: u32) {
     let n = pts.len() / 2
     if n == 0 { return }
@@ -235,6 +250,7 @@ pub fn fill_poly(mut px: [u32], w: i32, c: Clip, pts: [i32], color: u32) {
     }
 }
 @inline
+@overflow(wrap)
 priv fn cross(x0: i32, y0: i32, x1: i32, y1: i32, y: i32) -> i32 {
     let num = (y - y0).to_i64() * (x1 - x0).to_i64()
     let den = (y1 - y0).to_i64()
@@ -246,6 +262,7 @@ priv fn cross(x0: i32, y0: i32, x1: i32, y1: i32, y: i32) -> i32 {
     x0 + q.to_i32()
 }
 /// A filled triangle, edges included.
+@overflow(wrap)
 pub fn fill_tri(mut px: [u32], w: i32, c: Clip, x0: i32, y0: i32, x1: i32, y1: i32, x2: i32, y2: i32, color: u32) {
     let (ax, ay, bx, by, cx, cy) = sorted(x0, y0, x1, y1, x2, y2)
     for y in std.num.max(ay, c.y0)..std.num.min(cy + 1, c.y1) {
@@ -263,6 +280,7 @@ pub fn fill_tri(mut px: [u32], w: i32, c: Clip, x0: i32, y0: i32, x1: i32, y1: i
         span(mut px, w, c, y, std.num.min(l, r), std.num.max(l, r) + 1, color)
     }
 }
+@overflow(wrap)
 priv fn sorted(x0: i32, y0: i32, x1: i32, y1: i32, x2: i32, y2: i32) -> (i32, i32, i32, i32, i32, i32) {
     if y0 > y1 { return sorted(x1, y1, x0, y0, x2, y2) }
     if y1 > y2 { return sorted(x0, y0, x2, y2, x1, y1) }
@@ -270,11 +288,14 @@ priv fn sorted(x0: i32, y0: i32, x1: i32, y1: i32, x2: i32, y2: i32) -> (i32, i3
 }
 
 /// Copies a `sw` by `sh` region of `src` to (x, y) under one of Sprite's eight transforms.
+@overflow(wrap)
 pub fn blit(mut px: [u32], w: i32, c: Clip, src: [u32], stride: i32, sx: i32, sy: i32, sw: i32, sh: i32, turn: u32, x: i32, y: i32, opaque: bool) {
     let dw = if turn >= 4 { sh } else { sw }
     let dh = if turn >= 4 { sw } else { sh }
     let r = c.cut(x, y, x.wrapping_add(dw), y.wrapping_add(dh))
-    if r.empty() { return }
+    if r.empty() || stride <= 0 { return }
+    let rows = (src.len() / stride.to_u64()).to_i32()
+    let whole = sx >= 0 && sy >= 0 && sw >= 0 && sh >= 0 && sx <= stride - sw && sy <= rows - sh
     // Source position is base + i * across + j * down, in pixels.
     let r1 = sx + sw - 1
     let b1 = sy + sh - 1
@@ -296,7 +317,17 @@ pub fn blit(mut px: [u32], w: i32, c: Clip, src: [u32], stride: i32, sx: i32, sy
         let k = j - y
         let s = ((oy + k * by + i0 * ay) * stride + ox + k * bx + i0 * ax).to_i64()
         let d = at(w, r.x0, j)
-        if across == 1 {
+        if !whole {
+            // A region that reaches past the picture: what lies inside is drawn, as on Android.
+            for q in 0..n {
+                let i = i0 + q.to_i32()
+                let cx = ox + k * bx + i * ax
+                let cy = oy + k * by + i * ay
+                if cx < 0 || cy < 0 || cx >= stride || cy >= rows { continue }
+                let v = src[(cy * stride + cx).to_u64()]
+                px[d + q] = if opaque { v } else { over(px[d + q], v) }
+            }
+        } else if across == 1 {
             row(mut px, d, src, s.to_u64(), n, opaque)
         } else {
             for q in 0..n {
@@ -306,6 +337,7 @@ pub fn blit(mut px: [u32], w: i32, c: Clip, src: [u32], stride: i32, sx: i32, sy
         }
     }
 }
+@overflow(wrap)
 priv fn row(mut px: [u32], d: u64, src: [u32], s: u64, n: u64, opaque: bool) {
     if opaque {
         for q in 0..n { px[d + q] = src[s + q] }
@@ -319,6 +351,7 @@ priv fn row(mut px: [u32], d: u64, src: [u32], s: u64, n: u64, opaque: bool) {
 }
 
 /// Moves a rectangle within one surface.
+@overflow(wrap)
 pub fn copy_area(mut px: [u32], w: i32, c: Clip, sx: i32, sy: i32, aw: i32, ah: i32, x: i32, y: i32) {
     let r = c.cut(x, y, x + aw, y + ah)
     if r.empty() { return }
@@ -331,6 +364,7 @@ pub fn copy_area(mut px: [u32], w: i32, c: Clip, sx: i32, sy: i32, aw: i32, ah: 
 }
 
 /// Adds coverage `cov` (0..255 per pixel) in `color`.
+@overflow(wrap)
 pub fn mask(mut px: [u32], w: i32, c: Clip, x: i32, y: i32, mw: i32, mh: i32, cov: [u8], color: u32) {
     let r = c.cut(x, y, x + mw, y + mh)
     let alpha = color >> 24

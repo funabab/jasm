@@ -1,10 +1,14 @@
 /// The first picture of a GIF or a plain BMP, for the few games that carry them.
 namespace jasm.gif
 
+@overflow(wrap)
 pub fn is_gif(d: [u8]) -> bool { d.len() > 13 && d[0] == 'G' && d[1] == 'I' && d[2] == 'F' }
+@overflow(wrap)
 pub fn is_bmp(d: [u8]) -> bool { d.len() > 54 && d[0] == 'B' && d[1] == 'M' }
 
+@overflow(wrap)
 priv fn le(d: [u8], i: u64) -> i32 { if i + 1 < d.len() { d[i].to_i32() | d[i + 1].to_i32() << 8 } else { 0 } }
+@overflow(wrap)
 priv fn palette(d: [u8], at: u64, n: u64) -> Vec<u32> {
     let v: Vec<u32> = std.Vec.filled(256, 0xFF000000)
     for i in 0u64..n {
@@ -13,6 +17,7 @@ priv fn palette(d: [u8], at: u64, n: u64) -> Vec<u32> {
     }
     v
 }
+@overflow(wrap)
 pub fn decode(d: [u8]) -> Option<jasm.png.Picture> {
     let w = le(d, 6)
     let h = le(d, 8)
@@ -67,6 +72,7 @@ pub fn decode(d: [u8]) -> Option<jasm.png.Picture> {
     }
     .None
 }
+@overflow(wrap)
 priv fn unpack(d: [u8], start: u64, n: u64) -> Vec<u8> {
     let out: Vec<u8> = Vec.with_capacity(n)
     let low = std.num.min(d[start], 8).to_u32()
@@ -138,6 +144,7 @@ priv fn unpack(d: [u8], start: u64, n: u64) -> Vec<u8> {
     out
 }
 /// An uncompressed BMP of 1, 4, 8, 24 or 32 bits.
+@overflow(wrap)
 pub fn decode_bmp(d: [u8]) -> Option<jasm.png.Picture> {
     let w = le(d, 18)
     let raw = std.bytes.load_u32_le(d, 22).to_i32()

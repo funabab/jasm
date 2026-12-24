@@ -39,7 +39,7 @@ class javax/microedition/lcdui/Display
   vibrate(I)Z display_vibrate
   flashBacklight(I)Z yes
   getColor(I)I display_color
-  getBorderStyle(Z)I .
+  getBorderStyle(Z)I no
   getBestImageWidth(I)I display_best
   getBestImageHeight(I)I display_best
 
@@ -189,6 +189,7 @@ peer javax/microedition/lcdui/Image
   static createImage(II)Ljavax/microedition/lcdui/Image; image_new
   static createImage(Ljava/lang/String;)Ljavax/microedition/lcdui/Image; image_load
   static createImage([BII)Ljavax/microedition/lcdui/Image; image_bytes
+  static createImageFromBitmap([BII)Ljavax/microedition/lcdui/Image; smn_bits
   static createImage(Ljava/io/InputStream;)Ljavax/microedition/lcdui/Image; image_stream
   static createImage(Ljavax/microedition/lcdui/Image;)Ljavax/microedition/lcdui/Image; image_copy
   static createImage(Ljavax/microedition/lcdui/Image;IIIII)Ljavax/microedition/lcdui/Image; image_part
@@ -198,7 +199,7 @@ peer javax/microedition/lcdui/Image
   getHeight()I image_height
   isMutable()Z image_mutable
   getRGB([IIIIIII)V image_get_rgb
-class javax/microedition/lcdui/Graphics
+class javax/microedition/lcdui/Graphics java/lang/Object jasm/J3D
   f image Ljavax/microedition/lcdui/Image;
   f id I
   f tx I
@@ -257,6 +258,13 @@ class javax/microedition/lcdui/Graphics
   drawRegion(Ljavax/microedition/lcdui/Image;IIIIIIII)V g_region
   drawRGB([IIIIIIIZ)V g_rgb
   copyArea(IIIIIII)V g_copy
+# Micro3D's older Graphics3D, which Graphics implements.
+  drawCommandList([Lcom/mascotcapsule/micro3d/v3/Texture;IILcom/mascotcapsule/micro3d/v3/FigureLayout;Lcom/mascotcapsule/micro3d/v3/Effect3D;[I)V j3_list_many
+  drawCommandList(Lcom/mascotcapsule/micro3d/v3/Texture;IILcom/mascotcapsule/micro3d/v3/FigureLayout;Lcom/mascotcapsule/micro3d/v3/Effect3D;[I)V j3_list_one
+  drawFigure(Lcom/mascotcapsule/micro3d/v3/Figure;IILcom/mascotcapsule/micro3d/v3/FigureLayout;Lcom/mascotcapsule/micro3d/v3/Effect3D;)V j3_draw
+  flush()V j3_flush
+  renderFigure(Lcom/mascotcapsule/micro3d/v3/Figure;IILcom/mascotcapsule/micro3d/v3/FigureLayout;Lcom/mascotcapsule/micro3d/v3/Effect3D;)V j3_render
+  renderPrimitives(Lcom/mascotcapsule/micro3d/v3/Texture;IILcom/mascotcapsule/micro3d/v3/FigureLayout;Lcom/mascotcapsule/micro3d/v3/Effect3D;II[I[I[I[I)V j3_primitives
 
 class javax/microedition/lcdui/game/Layer
   f x I
@@ -314,6 +322,7 @@ class javax/microedition/lcdui/game/Sprite javax/microedition/lcdui/game/Layer
   getRefPixelX()I sprite_ref_x
   getRefPixelY()I sprite_ref_y
   defineCollisionRectangle(IIII)V sprite_bounds
+  setCollisionRectangle(IIII)V sprite_bounds
   collidesWith(Ljavax/microedition/lcdui/game/Sprite;Z)Z sprite_hits_sprite
   collidesWith(Ljavax/microedition/lcdui/game/TiledLayer;Z)Z sprite_hits_tiles
   collidesWith(Ljavax/microedition/lcdui/Image;IIZ)Z sprite_hits_image
@@ -426,7 +435,7 @@ class javax/microedition/lcdui/List javax/microedition/lcdui/Screen javax/microe
   getSelectedFlags([Z)I choice_flags
   setSelectedFlags([Z)V choice_set_flags
   setFitPolicy(I)V .
-  getFitPolicy()I .
+  getFitPolicy()I no
   setFont(ILjavax/microedition/lcdui/Font;)V .
   getFont(I)Ljavax/microedition/lcdui/Font; choice_font
 class javax/microedition/lcdui/TextBox javax/microedition/lcdui/Screen
@@ -519,7 +528,7 @@ class javax/microedition/lcdui/StringItem javax/microedition/lcdui/Item
   <init>(Ljava/lang/String;Ljava/lang/String;I)V string_item_new
   getText()Ljava/lang/String; item_text
   setText(Ljava/lang/String;)V item_set_text
-  getAppearanceMode()I .
+  getAppearanceMode()I no
   setFont(Ljavax/microedition/lcdui/Font;)V string_item_set_font
   getFont()Ljavax/microedition/lcdui/Font; font_default
 class javax/microedition/lcdui/ImageItem javax/microedition/lcdui/Item
@@ -529,7 +538,7 @@ class javax/microedition/lcdui/ImageItem javax/microedition/lcdui/Item
   <init>(Ljava/lang/String;Ljavax/microedition/lcdui/Image;ILjava/lang/String;I)V image_item_new
   getImage()Ljavax/microedition/lcdui/Image; item_text
   setImage(Ljavax/microedition/lcdui/Image;)V item_set_text
-  getAltText()Ljava/lang/String; .
+  getAltText()Ljava/lang/String; null
   setAltText(Ljava/lang/String;)V .
 class javax/microedition/lcdui/TextField javax/microedition/lcdui/Item
   f text Ljava/lang/String;
@@ -582,7 +591,7 @@ class javax/microedition/lcdui/ChoiceGroup javax/microedition/lcdui/Item javax/m
   getSelectedFlags([Z)I choice_flags
   setSelectedFlags([Z)V choice_set_flags
   setFitPolicy(I)V .
-  getFitPolicy()I .
+  getFitPolicy()I no
   setFont(ILjavax/microedition/lcdui/Font;)V .
   getFont(I)Ljavax/microedition/lcdui/Font; choice_font
 class javax/microedition/lcdui/Gauge javax/microedition/lcdui/Item
@@ -637,7 +646,7 @@ class javax/microedition/lcdui/CustomItem javax/microedition/lcdui/Item
   repaint()V canvas_repaint_any
   repaint(IIII)V canvas_repaint_any
   sizeChanged(II)V .
-  traverse(III[I)Z .
+  traverse(III[I)Z no
   traverseOut()V .
   keyPressed(I)V .
   keyReleased(I)V .

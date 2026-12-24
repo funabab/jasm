@@ -1,7 +1,9 @@
 // One running game: a worker, a canvas, sound and keys.
 import { CODE, Presser } from './keys.js';
+import { Camera, hasCamera } from './camera.js';
 
 const here = new URL('..', import.meta.url).href;
+const players = new Set(); // every game on the page, to tell them when the speaker goes and comes
 let audio; // one context for the page: browsers cap them, and it must start from a key or click
 
 export function sound() {
@@ -9,8 +11,17 @@ export function sound() {
     const ctx = new AudioContext({ sampleRate: 44100, latencyHint: 'interactive' }), gain = ctx.createGain();
     gain.connect(ctx.destination);
     audio = { ctx, gain, node: ctx.audioWorklet.addModule(here + 'js/speaker.js').then(() => { const n = new AudioWorkletNode(ctx, 'speaker', { outputChannelCount: [2] }); n.connect(gain); return n; }) };
-    const wake = () => { if (ctx.state === 'suspended' && !document.hidden) ctx.resume(); };
+    // A phone takes the speaker away for a call, an alarm or another app (Safari says
+    // `interrupted`); it comes back on the next touch, or by itself on returning to the page.
+    const wake = () => { if (ctx.state !== 'running' && !document.hidden) ctx.resume().catch(() => {}); };
     for (const e of ['pointerdown', 'keydown', 'touchend']) addEventListener(e, wake, true);
+    document.addEventListener('visibilitychange', wake);
+    // While nothing plays, games stop sending sound; what was queued before is old by then.
+    ctx.addEventListener('statechange', () => {
+      const on = ctx.state === 'running';
+      if (on) audio.node.then((n) => n.port.postMessage('flush'));
+      for (const p of players) p.post('sound', { on });
+    });
     audio.wake = wake;
   }
   audio.wake();
@@ -18,8 +29,19 @@ export function sound() {
 }
 export function volume(v) { const a = sound(); a.gain.gain.setTargetAtTime(v * v, a.ctx.currentTime, 0.02); }
 
+/** The browser's language as phones gave it, language and country: `de-DE`. */
+function locale() {
+  try { const l = new Intl.Locale(navigator.language).maximize(); return l.region ? `${l.language}-${l.region}` : 'en-US'; } catch { return 'en-US'; }
+}
+
 export class Player extends EventTarget {
-  /** @param {{jar?: ArrayBuffer, width: number, height: number, save?: Uint8Array, attrs?: string, maker?: number, frameMs?: number, look?: object, state?: object, silent?: boolean}} game */
+  /**
+   * `can` limits what the game may ask of the browser, as bits: 4 files of its own, 8 the camera;
+   * left out, it may have whatever the browser has. `files` names the folder its files are kept
+   * in, which games share when they name none. `background` keeps it running while the page is
+   * out of sight; `tune({ background })` changes that later.
+   * @param {{jar?: ArrayBuffer, width: number, height: number, save?: Uint8Array, attrs?: string, maker?: number, frameMs?: number, aside?: boolean, props?: Record<string, string>, look?: object, state?: object, silent?: boolean, can?: number, files?: string, background?: boolean}} game
+   */
   constructor(holder, game) {
     super();
     this.game = game; this.width = game.width; this.height = game.height;
@@ -31,11 +53,26 @@ export class Player extends EventTarget {
     this.worker = new Worker(here + 'js/worker.js', { type: 'module' });
     this.worker.onmessage = ({ data }) => this.hear(data);
     this.worker.onerror = (e) => this.emit('state', { fault: `The emulator stopped: ${e.message}` });
+    // Drawing happens in the worker. Browsers without that (before Safari 16.4) cannot run the emulator either.
+    if (!this.canvas.transferControlToOffscreen) { setTimeout(() => this.emit('state', { fault: 'This browser is too old to run the emulator (it needs Safari 16.4, Chrome 91 or Firefox 105).' })); return; }
     const off = this.canvas.transferControlToOffscreen();
     this.worker.postMessage({ t: 'init', canvas: off, core: here + 'bin/jasm.wasm', models: here + 'models/' }, [off]);
     this.look(game.look ?? {});
     if (!game.silent) this.listen();
-    this.post('open', { jar: game.jar, save: game.save, attrs: game.attrs, width: game.width, height: game.height, maker: game.maker, frameMs: game.frameMs, state: game.state, zone: -new Date().getTimezoneOffset() * 60000 });
+    // System properties the game may ask for. Its language is the browser's unless told otherwise,
+    // as J2ME-Loader gives it the phone's.
+    const props = { 'microedition.locale': locale(), ...game.props };
+    const attrs = (game.attrs ? game.attrs.replace(/\s*$/, '\n') : '') + Object.entries(props).map(([k, v]) => `@${k}: ${String(v).replace(/[\r\n]+/g, ' ')}\n`).join('');
+    // Whether there is a camera takes the browser a moment to say, and the game has to know
+    // from its first instruction. What is posted meanwhile waits behind `open`.
+    const can = game.can ?? 31;
+    this.held = [];
+    (can & 8 ? hasCamera() : Promise.resolve(false)).then((camera) => {
+      const held = this.held;
+      this.held = null;
+      this.post('open', { jar: game.jar, save: game.save, attrs, width: game.width, height: game.height, maker: game.maker, frameMs: game.frameMs, aside: game.aside, state: game.state, zone: -new Date().getTimezoneOffset() * 60000, can: can & (camera ? 12 : 4), files: game.files, background: game.background });
+      for (const [m, move] of held) this.worker.postMessage(m, move);
+    });
     this.fit = new ResizeObserver(([e]) => {
       const box = e.devicePixelContentBoxSize?.[0], r = devicePixelRatio;
       const w = box ? box.inlineSize : Math.round(e.contentRect.width * r), h = box ? box.blockSize : Math.round(e.contentRect.height * r);
@@ -43,19 +80,26 @@ export class Player extends EventTarget {
     });
     try { this.fit.observe(this.canvas, { box: 'device-pixel-content-box' }); } catch { this.fit.observe(this.canvas); }
     this.touch();
+    // Out of sight a game stands still: no work, and what it saved is written out first.
+    this.sight = () => this.post('hide', { on: document.hidden });
+    document.addEventListener('visibilitychange', this.sight);
+    if (document.hidden) this.sight();
+    players.add(this);
   }
   emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
-  post(t, o = {}, move = []) { this.worker.postMessage({ t, ...o }, move); }
+  post(t, o = {}, move = []) { if (this.held) this.held.push([{ t, ...o }, move]); else this.worker.postMessage({ t, ...o }, move); }
   async listen() {
     const { node } = sound(), n = await node, ch = new MessageChannel();
     n.port.postMessage('flush');
     n.port.postMessage({ port: ch.port1 }, [ch.port1]);
-    this.post('sound', { port: ch.port2 }, [ch.port2]);
+    this.post('sound', { port: ch.port2, on: audio.ctx.state === 'running' }, [ch.port2]);
   }
   ask(t) { const id = ++this.n; return new Promise((ok) => { this.asks.set(id, ok); this.post(t, { id }); }); }
   hear(m) {
     if (m.t === 'answer') { this.asks.get(m.id)?.(m.value); this.asks.delete(m.id); return; }
     if (m.t === 'decode') { this.decode(m); return; }
+    // The game asks for the camera, which only the page has.
+    if (m.t === 'ask') { (this.camera ??= new Camera()).serve(m.q).then(([status, data]) => { if (m.q.id) this.post('told', { id: m.q.id, of: m.of, status, data }, data ? [data.buffer] : []); }); return; }
     if (m.t === 'state' || m.t === 'stats' || m.t === 'ready') Object.assign(this.info, m);
     if (m.t === 'opened') { this.width = m.width; this.height = m.height; }
     this.emit(m.t, m);
@@ -94,8 +138,11 @@ export class Player extends EventTarget {
     this.emit('pause', { on });
   }
   async close() {
-    this.fit.disconnect();
+    players.delete(this);
+    document.removeEventListener('visibilitychange', this.sight);
+    this.fit?.disconnect();
     this.presser.clear();
+    this.camera?.close();
     await Promise.race([this.ask('close'), new Promise((ok) => setTimeout(ok, 800))]);
     this.worker.terminate();
     this.canvas.remove();

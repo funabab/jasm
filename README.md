@@ -18,16 +18,37 @@ Apart from that file, `web/` is a static site with no build step. Any static hos
 | What | Command | Result |
 | --- | --- | --- |
 | Browser | `sh tools/wasm.sh` | `web/bin/jasm.wasm` |
-| macOS player | `sh native/mac.sh` | `.blood/jasm-mac GAME.jar` |
+| macOS player | `sh native/mac.sh` | `.blood/jasm-mac GAME.jar [240x320] [GAME.jad]`; with `JASM_LOG=1` it prints what the game says |
 | Command line | `blood build jasm.cli.main -o .blood/jasm` | plays a JAR without a window, for tests |
-| Tests | `blood test` | |
+| Tests | `blood test`, `python3 tools/selftest.py` | |
 
-Written for Blood 0.0.19. The browser build also needs `wasm-ld` (`brew install lld@21`).
+Written for Blood 0.0.19. The browser build also needs `wasm-ld` (`brew install lld@21`). If Binaryen's `wasm-opt` is installed, `tools/wasm.sh` runs the module through it, which takes a tenth off its size; without it the build is the same, only larger.
+
+Browsers need WebAssembly SIMD and OffscreenCanvas: Safari 16.4, Chrome 91, Firefox 105.
+
+## Check a change
+
+| What | Command |
+| --- | --- |
+| Unit tests | `blood test` |
+| The class library, from a MIDlet run in the emulator (needs a JDK to compile it). It is played three times: with a test host that has a network, files, a camera and Bluetooth, with a host that has none, and with none in the browser build when `web/bin/jasm.wasm` and Node are there | `python3 tools/selftest.py` |
+| A real host: files and the camera in headless Chrome | `python3 tools/selftest.py --probe .blood/probe.jar`, then `node tools/webhost.mjs .blood/probe.jar` |
+| Same pictures and sound from two builds | `python3 tools/same.py OLD NEW GAME.jar...`, and `node tools/same.mjs OLD.wasm NEW.wasm GAME.jar...` for the browser build |
+| How many games of a folder play | `python3 tools/survey.py .blood/jasm DIR OUT.json --work 20000`, then `--report` |
+| What games use that the class library lacks | `python3 tools/refs.py DIR...` |
+| Speed of the browser build | `node tools/bench.mjs web/bin/jasm.wasm 20000 "$(cat tools/keys.txt)" GAME.jar...`, and `node tools/phone.mjs GAME.jar...` for Chrome with its CPU throttled as a rough stand-in for a phone |
+| What the browser build is made of | `python3 tools/wasm_sections.py web/bin/jasm.wasm` |
+
+What matches J2ME-Loader and what does not is in [docs/parity.md](docs/parity.md).
+
+## The network, files, the camera, Bluetooth
+
+The core does none of these itself. It asks the program around it, which answers with what its platform has: the web player keeps a game's files in the browser and shows it the camera through `getUserMedia`; the macOS player also gives it HTTP and sockets. A build carries only what its platform can do, so the browser build has no code for HTTP, sockets or Bluetooth; a game that asks for them there is told that the network is down or that Bluetooth is off, as on a phone. [docs/ports.md](docs/ports.md) lists every ask and says how to write a host.
 
 ## Where things are
 
-- `core/`: the emulator. Java bytecode is translated to register code, and runs in a 64 MB block of guest memory with its own garbage collector and green threads. The Java and MIDP classes are declared in `core/api/*.api`, which `tools/gen_api.py` turns into `core/gen_api.blood`.
-- `wasm/abi.blood`: the 15 functions every host calls. `native/mac.m` is the shortest full example of a host.
+- `core/`: the emulator. Java bytecode is translated to register code, and runs in a 64 MB block of guest memory with its own garbage collector and green threads. Only the pages a game touches are used: natively the system sees to that, and the web player opens a game in a helper worker and keeps the pages that hold something (`Machine.open` in `web/js/core.js`). The Java and MIDP classes are declared in `core/api/*.api`, which `tools/gen_api.py` turns into `core/gen_api.blood`.
+- `wasm/abi.blood`: the 18 functions every host calls. `native/mac.m` is the shortest full example of a host, and `native/ports.m` is its network, files and camera.
 - `web/js/`: the browser host. One worker per game, sound in an AudioWorklet, the picture in WebGPU.
 - `web/play/`: the games page and the player. `web/index.html` is the landing page.
 - `tools/upscaler/`: how the upscaler was trained. `pack.sh` makes a Colab notebook with every script inside it; the notebook fetches the games, plays them for pictures and trains both networks.
@@ -59,7 +80,7 @@ Every game has an address, such as `play/#/play/bounce-tales`. For a source that
 
 ## What does not work
 
-Online play, Bluetooth, the camera, AMR and SMAF sound, and games that need Mascot Capsule 3D. Blood 0.0.19 does not build static libraries for Android, so Android phones use the web version.
+Online play in the browser (no server a game names lets a web page read it; the macOS player has HTTP and sockets), Bluetooth outside the test host, datagrams, AMR and SMAF sound. [docs/parity.md](docs/parity.md) has the whole list. Blood 0.0.19 does not build static libraries for Android, so Android phones use the web version.
 
 ## Licence
 

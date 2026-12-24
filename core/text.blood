@@ -1,6 +1,7 @@
 /// Java strings. A string has the layout of a char array: length, then UTF-16 units inline.
 namespace jasm
 
+@overflow(wrap)
 pub fn Vm.new_string(mut vm: Vm, units: [u16]) -> u32 {
     let c = vm.known.string
     let o = vm.new_array(c, units.len().to_u32())
@@ -12,6 +13,7 @@ pub fn Vm.new_string(mut vm: Vm, units: [u16]) -> u32 {
     }
     o
 }
+@overflow(wrap)
 pub fn units_of(s: str) -> Vec<u16> {
     let v: Vec<u16> = Vec.with_capacity(s.len())
     for c in s.chars() {
@@ -24,11 +26,14 @@ pub fn units_of(s: str) -> Vec<u16> {
     }
     v
 }
+@overflow(wrap)
 pub fn Vm.string(mut vm: Vm, s: str) -> u32 {
     let u = units_of(s)
     vm.new_string(u)
 }
+@overflow(wrap)
 pub fn Vm.unit(vm: Vm, s: u32, i: u32) -> u16 { jasm.mem.ru16(vm.mem, s + ARR + i * 2).to_u16() }
+@overflow(wrap)
 pub fn Vm.units(vm: Vm, s: u32) -> Vec<u16> {
     let n = vm.len(s)
     let v: Vec<u16> = Vec.with_capacity(n.to_u64())
@@ -36,6 +41,7 @@ pub fn Vm.units(vm: Vm, s: u32) -> Vec<u16> {
     v
 }
 
+@overflow(wrap)
 pub fn push_unit(mut out: std.bytes.Bytes, c: u32) {
     if c < 0x80 {
         out.push_byte(c.to_u8())
@@ -54,6 +60,7 @@ pub fn push_unit(mut out: std.bytes.Bytes, c: u32) {
     }
 }
 /// UTF-8 for `units`, with lone surrogates replaced.
+@overflow(wrap)
 pub fn text_of(units: [u16]) -> str {
     let out = std.bytes.Bytes.with_capacity(units.len())
     let i: u64 = 0
@@ -71,11 +78,13 @@ pub fn text_of(units: [u16]) -> str {
     std.text.from_utf8_lossy(out)
 }
 /// Host text for a guest string; empty for null.
+@overflow(wrap)
 pub fn Vm.text(vm: Vm, s: u32) -> str {
     if s == 0 { return "" }
     text_of(vm.units(s))
 }
 
+@overflow(wrap)
 pub fn Vm.string_eq(vm: Vm, a: u32, b: u32) -> bool {
     if a == b { return true }
     if a == 0 || b == 0 || vm.len(a) != vm.len(b) { return false }
@@ -86,6 +95,7 @@ pub fn Vm.string_eq(vm: Vm, a: u32, b: u32) -> bool {
 }
 
 /// Modified UTF-8, as class files and `readUTF` store it, to UTF-16 units.
+@overflow(wrap)
 pub fn decode_mutf(d: [u8]) -> Vec<u16> {
     let v: Vec<u16> = Vec.with_capacity(d.len())
     let i: u64 = 0
@@ -109,6 +119,7 @@ pub fn decode_mutf(d: [u8]) -> Vec<u16> {
 }
 
 /// The interned string for a constant's bytes.
+@overflow(wrap)
 pub fn Vm.string_const(mut vm: Vm, d: [u8]) -> u32 {
     let u = decode_mutf(d)
     let key = text_of(u)
@@ -117,6 +128,7 @@ pub fn Vm.string_const(mut vm: Vm, d: [u8]) -> u32 {
     vm.interned.insert(move key, o)
     o
 }
+@overflow(wrap)
 pub fn Vm.intern(mut vm: Vm, s: u32) -> u32 {
     let key = vm.text(s)
     if vm.interned.lookup_str(key) is .Some(o) { return o }
@@ -125,6 +137,7 @@ pub fn Vm.intern(mut vm: Vm, s: u32) -> u32 {
 }
 
 /// The `java.lang.Class` object of class `c`.
+@overflow(wrap)
 pub fn Vm.mirror(mut vm: Vm, c: u32) -> u32 {
     let had = vm.classes[c.to_u64()].mirror
     if had != 0 { return had }

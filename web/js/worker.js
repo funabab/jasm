@@ -1,42 +1,64 @@
 // Runs one game off the main thread and draws it. See `Player` in player.js for the other end.
 import { load, Machine } from './core.js';
 import { openScreen } from './screen.js';
+import { Files, hasFiles } from './files.js';
 
 // How much work one millisecond on the phone allows, in calls and loops. Several times what a
 // fast phone managed, and it stops a game that spins from taking a whole processor.
 const WORK = 20000;
-let machine, screen, port, clock = 0, speed = 1, paused = true, last = 0, seen = -1, busy = 0, shown = 0, polled = 0, saved = 0, state = '', drawn, lively;
+// A slice of work gives way to waiting messages after SLICE milliseconds. With nothing due the
+// worker sleeps, NAP at the longest, or BEAT while sound has to be fetched for the speaker.
+const SLICE = 12, NAP = 250, BEAT = 12;
+let machine, screen, port, clock = 0, speed = 1, paused = true, hidden = false, heard = false, last = 0, slept = 0, plan = 0, seen = -1, shown = 0, polled = 0, saved = 0, state = '', lively, loud = false, tell = true;
+let busy = 0, wakes = 0, worst = 0;
+// `away`: the page is out of sight. `background`: the game runs on all the same. `era` counts the
+// games opened, so that an answer for an earlier one is known. `files` is this game's drive.
+let away = false, background = false, era = 0, files = null;
 const say = (t, o = {}, move = []) => postMessage({ t, ...o }, move);
 
 const handlers = {
   async init({ canvas, core, models }) {
+    // The module uses fixed-width SIMD, which every browser has had since Safari 16.4 (2023).
+    if (!WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]))) throw new Error('this browser is too old for it (it needs Safari 16.4, Chrome 91 or Firefox 89)');
     await load(fetch(core));
     screen = await openScreen(canvas, (tier) => fetch(`${models}${tier}.bin`).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }));
     say('ready', { graphics: screen.kind });
-    requestAnimationFrame(tick);
   },
-  open(o) {
-    machine?.close();
-    seen = -1; saved = 0; state = ''; drawn = null; lively = false;
+  async open(o) {
+    machine?.close(); machine = null;
+    seen = -1; saved = 0; state = ''; lively = false; loud = false;
     if (o.state) {
       machine = Machine.restore(o.state);
       clock = o.state.clock;
     } else {
       clock = Date.now();
-      machine = new Machine({ jar: o.jar, width: o.width, height: o.height, now: clock, zone: o.zone, save: o.save, attrs: o.attrs });
+      machine = await Machine.open({ jar: o.jar, width: o.width, height: o.height, now: clock, zone: o.zone, save: o.save, attrs: o.attrs });
       if (o.maker) machine.maker = o.maker;
     }
     machine.frameMs = o.frameMs ?? 0;
+    // What the game may ask of this host: its files are kept here, its camera is the page's.
+    const can = (o.can ?? 0) & ((hasFiles ? 4 : 0) | 8);
+    era++; files = can & 4 ? new Files(o.files ?? 'shared') : null;
+    machine.can = can;
+    tell = o.aside !== false;
+    background = !!o.background; hidden = away && !background;
     paused = false; last = 0;
     say('opened', { width: machine.width, height: machine.height });
+    next(0);
   },
-  tune(o) { if (machine) { if ('frameMs' in o) machine.frameMs = o.frameMs; } if ('speed' in o) speed = o.speed; },
+  tune(o) { if (machine) { if ('frameMs' in o) machine.frameMs = o.frameMs; } if ('speed' in o) speed = o.speed; if ('background' in o) sight(away, !!o.background); },
   look(o) { screen?.set(o.look); },
   size({ w, h }) { screen?.resize(w, h); },
-  sound(o) { port = o.port; },
-  key({ code, down }) { if (!paused) machine?.key(code, down); },
-  pointer({ x, y, what }) { if (!paused) machine?.pointer(x, y, what); },
-  pause({ on }) { paused = on; last = 0; if (on) keep(); },
+  /** `port` leads to the speaker; `on` tells whether anything is listening at its other end. */
+  sound(o) { if (o.port) port = o.port; if ('on' in o) heard = o.on; },
+  // A game asleep until its next frame still answers a key at once.
+  key({ code, down }) { if (!paused) { machine?.key(code, down); next(-1); } },
+  pointer({ x, y, what }) { if (!paused) { machine?.pointer(x, y, what); next(-1); } },
+  pause({ on }) { paused = on; rest(); },
+  /** The page went out of sight, or came back. */
+  hide({ on }) { sight(on, background); },
+  /** The page's answer to something the game asked of it. */
+  told({ id, status, data, of }) { if (machine && of === era) { machine.answer(id, status, data); if (!paused && !hidden) next(-1); } },
   fill({ track, samples, channels, rate }) { machine?.fill(track, samples, channels, rate); },
   /** The whole machine, for a save state. */
   snapshot({ id }) { if (!machine) { say('answer', { id }); return; } const s = { ...machine.snapshot(), clock }; say('answer', { id, value: s }, [s.memory.buffer]); },
@@ -44,44 +66,104 @@ const handlers = {
   log({ id }) { say('answer', { id, value: machine?.log ?? '' }); },
   close({ id }) { keep(); machine?.close(); machine = null; say('answer', { id, value: true }); },
 };
-// Messages wait their turn behind `init`, which has to fetch the emulator first.
-let turn = Promise.resolve(), open = false;
+// Messages are done one at a time, in the order they came, each when the one before is finished:
+// `init` has to fetch the emulator first, and `open` takes a moment to bring a game up.
+let turn = Promise.resolve(), dead = false;
 onmessage = ({ data }) => {
-  if (open) { handlers[data.t]?.(data); return; }
-  turn = turn.then(() => handlers[data.t]?.(data));
-  if (data.t === 'init') turn.then(() => { setTimeout(() => { open = true; }); }, (e) => say('state', { fault: `The emulator did not load: ${e.message}` }));
+  turn = turn.then(() => dead ? undefined : handlers[data.t]?.(data)).catch((e) => {
+    if (data.t === 'init') { dead = true; say('state', { fault: `The emulator did not load: ${e.message}` }); }
+    else setTimeout(() => { throw e; }); // as if thrown from the message itself, so the page hears of it
+  });
 };
+
+/**
+ * Out of sight a game stands still, unless it was opened or tuned to run in the background. It is
+ * told, as a phone tells it of a call (hideNotify and pauseApp, then startApp and showNotify),
+ * unless it was opened with `aside: false`; it gets a tenth of a second of its own time to take
+ * the news before it stops.
+ */
+function sight(gone, running) {
+  const now = gone && !running, was = hidden;
+  away = gone; background = running;
+  if (machine && tell && now !== was && !paused) {
+    machine.aside = now;
+    if (now) for (let i = 0, end = clock + 100; i < 50 && clock < end; i++) clock = Math.min(end, clock + Math.max(machine.advance(clock, WORK), 1));
+  }
+  hidden = now;
+  if (now !== was) rest();
+}
+
+// What the game asks of its host (core/port.blood). Files are kept here; the camera is the
+// page's, which answers by `told`. This build has nothing else to ask for.
+function serve(q) {
+  const m = machine, of = era;
+  const done = ([status, data]) => { if (q.id && m === machine && of === era) { m.answer(q.id, status, data); if (!paused && !hidden) next(-1); } };
+  if (q.what >= 20 && q.what < 30 && files) files.serve(q).then(done);
+  else if (q.what >= 30 && q.what < 40) say('ask', { of, q: { ...q, data: null } });
+  else done([-1]);
+}
 
 function keep() {
   if (machine?.unsaved) { const d = machine.save(); say('save', { data: d }, [d.buffer]); }
 }
 
-function tick(now) {
-  requestAnimationFrame(tick);
-  if (!machine || paused) return;
-  const gone = last ? Math.min(now - last, 80) : 16;
+// Stopping and starting: saves go out, and time spent stopped does not count as played.
+function rest() {
+  last = 0;
+  if (paused || hidden) { plan++; keep(); if (loud) { loud = false; port?.postMessage('rest'); } } else next(0);
+}
+
+// Runs `slice` in `ms` milliseconds; whatever was planned before is off. Under 4 ms a timer
+// cannot be trusted, so that waits for the display's next picture; below 0 means at once.
+// A page out of sight is shown no pictures, so there the timer has to do.
+const beat = (f) => (self.requestAnimationFrame && !away ? requestAnimationFrame(f) : setTimeout(f, 4));
+const now0 = new MessageChannel();
+let go0;
+now0.port1.onmessage = () => go0?.();
+function next(ms) {
+  const id = ++plan, go = () => { if (id === plan) slice(); };
+  slept = Math.max(ms, 0);
+  if (ms < 0) { go0 = go; now0.port2.postMessage(0); } else if (ms < 4) beat(go); else setTimeout(go, ms);
+}
+
+// One turn of the game: brings it up to the present, shows what it drew, hands on its sound and
+// decides when to look again. Nothing here depends on how often the display refreshes.
+function slice() {
+  if (!machine || paused || hidden) return;
+  const now = performance.now();
+  // A stall (another tab, a breakpoint) is not played through; a sleep the game asked for is.
+  const gone = last ? Math.min(now - last, slept + 80) : 16;
   last = now;
-  const from = performance.now(), until = clock + gone * speed;
-  while (clock < until) {
-    const wait = machine.advance(clock, WORK);
-    clock = Math.min(clock + Math.max(wait, 1), until);
-    if (performance.now() - from > 14) { break; } // too slow for real time: the game runs late rather than jumping
+  const until = clock + gone * speed;
+  let ahead = 0;
+  for (;;) {
+    const at = clock + Math.max(machine.advance(clock, WORK), 1);
+    if (at >= until) { ahead = at - until; clock = until; break; }
+    clock = at;
+    if (performance.now() - now > SLICE) { ahead = -1; break; } // too slow for real time: the game runs late rather than jumping
   }
+  for (let q; (q = machine.ask());) serve(q);
   if (machine.frame !== seen) {
     seen = machine.frame; shown++;
     // Many games repaint the same picture over and over. Those cost nothing further.
-    const px = machine.pixels(), a = new Uint32Array(px.buffer);
-    if (a.length !== drawn?.length || a.some((v, i) => v !== drawn[i])) screen.frame(px, machine.width, machine.height);
-    drawn = a;
-    // Tell once there is something to look at, since many games open on a black screen.
-    if (!lively) { const hues = new Set(); for (let i = 0; i < a.length && hues.size < 6; i += 7) hues.add(a[i]); if (hues.size > 5) { lively = true; say('lively'); } }
+    const px = machine.picture();
+    if (px) {
+      screen.frame(px, machine.width, machine.height);
+      // Tell once there is something to look at, since many games open on a black screen.
+      if (!lively) { const a = new Uint32Array(px.buffer, px.byteOffset, px.length >> 2), hues = new Set(); for (let i = 0; i < a.length && hues.size < 6; i += 7) hues.add(a[i]); if (hues.size > 5) { lively = true; say('lively'); } }
+    }
   }
-  busy += performance.now() - from;
-  const sound = machine.audio();
-  if (port && sound.length && speed <= 1.01) port.postMessage(sound, [sound.buffer]);
+  const sound = machine.audio(), sounding = machine.sounding && heard && speed <= 1.01;
+  if (sound && port && heard && speed <= 1.01) { port.postMessage(sound, [sound.buffer]); loud = true; } else if (loud && !sounding) { loud = false; port?.postMessage('rest'); }
   const buzz = machine.vibrate;
   if (buzz > 0) say('buzz', { ms: buzz });
   if (now - polled > 200) poll(now);
+  const took = performance.now() - now;
+  busy += took; wakes++; if (took > worst) worst = took;
+  if (paused) return; // the game ended or failed
+  // Behind: carry on once waiting messages are through. Otherwise sleep until the game wants to
+  // run, but not so long that sound runs dry or its state goes unwatched.
+  next(ahead < 0 ? -1 : Math.min(ahead / speed, sounding ? BEAT : NAP));
 }
 
 function poll(now) {
@@ -92,8 +174,8 @@ function poll(now) {
   const next = JSON.stringify([fault, ended, left, right, machine.typing]);
   if (next !== state) { state = next; say('state', { fault, ended, left, right, typing: machine.typing }); }
   if (url) say('url', { url });
-  say('stats', { fps: shown * 1000 / span, load: busy / span, using: screen.using, cost: screen.costs?.[screen.using] });
-  shown = 0; busy = 0;
+  say('stats', { fps: shown * 1000 / span, load: busy / span, wakes: wakes * 1000 / span, worst, using: screen.using, cost: screen.costs?.[screen.using] });
+  shown = 0; busy = 0; wakes = 0; worst = 0;
   if (now - saved > 1500) { saved = now; keep(); }
-  if (fault || ended) paused = true;
+  if (fault || ended) { paused = true; keep(); }
 }

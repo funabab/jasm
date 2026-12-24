@@ -11,6 +11,7 @@ pub const A_NEXT: u32 = 44
 pub const A_DUE: u32 = 48
 
 /// Fills the reference statics of a class, in declaration order, with new objects.
+@overflow(wrap)
 priv fn statics(mut vm: jasm.Vm, cls: str, kind: str, n: u64) -> Vec<u32> {
     let c = (vm.class_named(cls) ?? 0).to_u64()
     let out: Vec<u32> = []
@@ -24,6 +25,7 @@ priv fn statics(mut vm: jasm.Vm, cls: str, kind: str, n: u64) -> Vec<u32> {
     }
     out
 }
+@overflow(wrap)
 priv fn stock_command(mut vm: jasm.Vm, cls: str, label: str, kind: i32) {
     let v = statics(mut vm, cls, "javax/microedition/lcdui/Command", 1)
     if v.len() == 0 { return }
@@ -31,41 +33,58 @@ priv fn stock_command(mut vm: jasm.Vm, cls: str, label: str, kind: i32) {
     vm.set_u(v[0] + HDR, s)
     vm.set_i(v[0] + HDR + 4, kind)
 }
+@overflow(wrap)
 pub fn alert_types(mut vm: jasm.Vm, a: u32) {
     let v = statics(mut vm, "javax/microedition/lcdui/AlertType", "javax/microedition/lcdui/AlertType", 5)
     for i in 0..v.len() { vm.set_u(v[i] + HDR, i.to_u32() + 1) }
 }
+@overflow(wrap)
 pub fn alert_init(mut vm: jasm.Vm, a: u32) { stock_command(mut vm, "javax/microedition/lcdui/Alert", "OK", 4) }
+@overflow(wrap)
 pub fn list_init(mut vm: jasm.Vm, a: u32) { stock_command(mut vm, "javax/microedition/lcdui/List", "Select", 8) }
 
 // Alert.
 
+@overflow(wrap)
 pub fn alert_new(mut vm: jasm.Vm, a: u32) {
     vm.set_u(vm.u(a) + jasm.D_TITLE, vm.u(a + 4))
     vm.set_i(vm.u(a) + A_TIMEOUT, 3000)
 }
+@overflow(wrap)
 pub fn alert_new_full(mut vm: jasm.Vm, a: u32) {
     alert_new(mut vm, a)
     copy(mut vm, a + 8, vm.u(a) + A_TEXT, 12)
 }
+@overflow(wrap)
 pub fn alert_default_timeout(mut vm: jasm.Vm, a: u32) { vm.set_i(a, 3000) }
+@overflow(wrap)
 pub fn alert_timeout(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + A_TIMEOUT)) }
+@overflow(wrap)
 pub fn alert_set_timeout(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     vm.set_u(o + A_TIMEOUT, vm.u(a + 4))
     if o == vm.ui.current { vm.set_l(o + A_DUE, if vm.i(a + 4) > 0 { vm.clock + vm.i(a + 4).to_i64() } else { 0 }) }
 }
+@overflow(wrap)
 priv fn alert_put(mut vm: jasm.Vm, a: u32, at: u32) {
     vm.set_u(vm.u(a) + at, vm.u(a + 4))
     touch(mut vm, vm.u(a))
 }
+@overflow(wrap)
 pub fn alert_type(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + A_TYPE)) }
+@overflow(wrap)
 pub fn alert_set_type(mut vm: jasm.Vm, a: u32) { alert_put(mut vm, a, A_TYPE) }
+@overflow(wrap)
 pub fn screen_text(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + A_TEXT)) }
+@overflow(wrap)
 pub fn alert_set_text(mut vm: jasm.Vm, a: u32) { alert_put(mut vm, a, A_TEXT) }
+@overflow(wrap)
 pub fn alert_image(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + A_IMAGE)) }
+@overflow(wrap)
 pub fn alert_set_image(mut vm: jasm.Vm, a: u32) { alert_put(mut vm, a, A_IMAGE) }
+@overflow(wrap)
 pub fn alert_set_gauge(mut vm: jasm.Vm, a: u32) { alert_put(mut vm, a, A_GAUGE) }
+@overflow(wrap)
 pub fn alert_gauge(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + A_GAUGE)) }
 
 // Choices: type, strings, images, which are picked, and the row in focus. `List` and
@@ -78,13 +97,16 @@ pub const C_PICKED: u32 = 20
 pub const C_FOCUS: u32 = 24
 pub const I_OWN: u32 = 40
 
+@overflow(wrap)
 pub fn choices(mut vm: jasm.Vm, o: u32) -> u32 {
     if vm.is_named(o, "javax/microedition/lcdui/List") { vm.u(o + 24) } else { vm.u(o + I_OWN) }
 }
 /// The screen `o` belongs to, itself if it is one, repainted if on show.
+@overflow(wrap)
 priv fn changed(mut vm: jasm.Vm, o: u32) {
     if vm.is_named(o, "javax/microedition/lcdui/Item") { touch(mut vm, vm.u(o + I_SCREEN)) } else { touch(mut vm, o) }
 }
+@overflow(wrap)
 priv fn choices_new(mut vm: jasm.Vm, a: u32, at: u32, words: bool) {
     let o = vm.u(a)
     let kind = vm.i(a + 8)
@@ -108,16 +130,25 @@ priv fn choices_new(mut vm: jasm.Vm, a: u32, at: u32, words: bool) {
         if vm.pending != 0 { return }
     }
 }
+@overflow(wrap)
 pub fn list_new(mut vm: jasm.Vm, a: u32) { choices_new(mut vm, a, 24, false) }
+@overflow(wrap)
 pub fn list_new_items(mut vm: jasm.Vm, a: u32) { choices_new(mut vm, a, 24, true) }
+@overflow(wrap)
 pub fn group_new(mut vm: jasm.Vm, a: u32) { choices_new(mut vm, a, I_OWN, false) }
+@overflow(wrap)
 pub fn group_new_items(mut vm: jasm.Vm, a: u32) { choices_new(mut vm, a, I_OWN, true) }
+@overflow(wrap)
 pub fn list_set_select(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + 28, vm.u(a + 4)) }
+@overflow(wrap)
 priv fn vec_put_at(mut vm: jasm.Vm, v: u32, i: u32, x: u32) {
     if vec_open(mut vm, v, i) { vm.set_u(vm.u(v + HDR) + ARR + i * 4, x) }
 }
+@overflow(wrap)
 pub fn vec_item(vm: jasm.Vm, v: u32, i: u32) -> u32 { if v != 0 && i < vm.u(v + HDR + 4) { vm.u(vm.u(v + HDR) + ARR + i * 4) } else { 0 } }
+@overflow(wrap)
 pub fn vec_count(vm: jasm.Vm, v: u32) -> u32 { if v == 0 { 0 } else { vm.u(v + HDR + 4) } }
+@overflow(wrap)
 priv fn choice_put(mut vm: jasm.Vm, c: u32, i: u32, s: u32, im: u32) {
     if s == 0 { return vm.npe() }
     if i > vec_count(vm, vm.u(c + C_ITEMS)) { return vm.throw_new(IOOB, "") }
@@ -126,6 +157,7 @@ priv fn choice_put(mut vm: jasm.Vm, c: u32, i: u32, s: u32, im: u32) {
     vec_put_at(mut vm, vm.u(c + C_IMAGES), i, im)
     vec_put_at(mut vm, vm.u(c + C_PICKED), i, if first { s } else { 0 })
 }
+@overflow(wrap)
 pub fn choice_append(mut vm: jasm.Vm, a: u32) {
     let c = choices(mut vm, vm.u(a))
     let n = vec_count(vm, vm.u(c + C_ITEMS))
@@ -133,19 +165,23 @@ pub fn choice_append(mut vm: jasm.Vm, a: u32) {
     changed(mut vm, vm.u(a))
     vm.set_u(a, n)
 }
+@overflow(wrap)
 pub fn choice_insert(mut vm: jasm.Vm, a: u32) {
     let c = choices(mut vm, vm.u(a))
     choice_put(mut vm, c, vm.u(a + 4), vm.u(a + 8), vm.u(a + 12))
     changed(mut vm, vm.u(a))
 }
 /// Checks the row index in the second argument and answers the choices object, or 0.
+@overflow(wrap)
 priv fn choice_row(mut vm: jasm.Vm, a: u32) -> u32 {
     let c = choices(mut vm, vm.u(a))
     if vm.u(a + 4) < vec_count(vm, vm.u(c + C_ITEMS)) { return c }
     vm.throw_new(IOOB, "")
     0
 }
+@overflow(wrap)
 priv fn vec_write(mut vm: jasm.Vm, v: u32, i: u32, x: u32) { vm.set_u(vm.u(v + HDR) + ARR + i * 4, x) }
+@overflow(wrap)
 pub fn choice_set(mut vm: jasm.Vm, a: u32) {
     let c = choice_row(mut vm, a)
     if c == 0 { return }
@@ -154,6 +190,7 @@ pub fn choice_set(mut vm: jasm.Vm, a: u32) {
     vec_write(mut vm, vm.u(c + C_IMAGES), vm.u(a + 4), vm.u(a + 12))
     changed(mut vm, vm.u(a))
 }
+@overflow(wrap)
 pub fn choice_delete(mut vm: jasm.Vm, a: u32) {
     let c = choice_row(mut vm, a)
     if c == 0 { return }
@@ -165,28 +202,34 @@ pub fn choice_delete(mut vm: jasm.Vm, a: u32) {
     if vm.u(c + C_FOCUS) >= n { vm.set_u(c + C_FOCUS, if n == 0 { 0 } else { n - 1 }) }
     changed(mut vm, vm.u(a))
 }
+@overflow(wrap)
 pub fn choice_clear(mut vm: jasm.Vm, a: u32) {
     let c = choices(mut vm, vm.u(a))
     for f in [C_ITEMS, C_IMAGES, C_PICKED] { while vec_count(vm, vm.u(c + f)) > 0 { vec_close(mut vm, vm.u(c + f), vec_count(vm, vm.u(c + f)) - 1) } }
     vm.set_u(c + C_FOCUS, 0)
     changed(mut vm, vm.u(a))
 }
+@overflow(wrap)
 pub fn choice_size(mut vm: jasm.Vm, a: u32) {
     let c = choices(mut vm, vm.u(a))
     vm.set_u(a, vec_count(vm, vm.u(c + C_ITEMS)))
 }
+@overflow(wrap)
 pub fn choice_string(mut vm: jasm.Vm, a: u32) {
     let c = choice_row(mut vm, a)
     if c != 0 { vm.set_u(a, vec_item(vm, vm.u(c + C_ITEMS), vm.u(a + 4))) }
 }
+@overflow(wrap)
 pub fn choice_image(mut vm: jasm.Vm, a: u32) {
     let c = choice_row(mut vm, a)
     if c != 0 { vm.set_u(a, vec_item(vm, vm.u(c + C_IMAGES), vm.u(a + 4))) }
 }
+@overflow(wrap)
 pub fn choice_is_selected(mut vm: jasm.Vm, a: u32) {
     let c = choice_row(mut vm, a)
     if c != 0 { vm.set_b(a, vec_item(vm, vm.u(c + C_PICKED), vm.u(a + 4)) != 0) }
 }
+@overflow(wrap)
 pub fn picked_row(vm: jasm.Vm, c: u32) -> i32 {
     if vm.i(c + C_TYPE) == 2 { return -1 }
     // An implicit list selects whatever row is in focus.
@@ -194,10 +237,12 @@ pub fn picked_row(vm: jasm.Vm, c: u32) -> i32 {
     for i in 0..vec_count(vm, vm.u(c + C_PICKED)) { if vec_item(vm, vm.u(c + C_PICKED), i) != 0 { return i.to_i32() } }
     -1
 }
+@overflow(wrap)
 pub fn choice_selected(mut vm: jasm.Vm, a: u32) {
     let c = choices(mut vm, vm.u(a))
     vm.set_i(a, picked_row(vm, c))
 }
+@overflow(wrap)
 pub fn pick(mut vm: jasm.Vm, c: u32, i: u32, on: bool) {
     let v = vm.u(c + C_PICKED)
     let s = vec_item(vm, vm.u(c + C_ITEMS), i)
@@ -206,12 +251,14 @@ pub fn pick(mut vm: jasm.Vm, c: u32, i: u32, on: bool) {
     for k in 0..vec_count(vm, v) { vec_write(mut vm, v, k, if k == i { s } else { 0 }) }
     if vm.i(c + C_TYPE) == 3 { vm.set_u(c + C_FOCUS, i) }
 }
+@overflow(wrap)
 pub fn choice_select(mut vm: jasm.Vm, a: u32) {
     let c = choice_row(mut vm, a)
     if c == 0 { return }
     pick(mut vm, c, vm.u(a + 4), vm.i(a + 8) != 0)
     changed(mut vm, vm.u(a))
 }
+@overflow(wrap)
 pub fn choice_flags(mut vm: jasm.Vm, a: u32) {
     let c = choices(mut vm, vm.u(a))
     let arr = vm.u(a + 4)
@@ -224,6 +271,7 @@ pub fn choice_flags(mut vm: jasm.Vm, a: u32) {
     }
     vm.set_i(a, count)
 }
+@overflow(wrap)
 pub fn choice_set_flags(mut vm: jasm.Vm, a: u32) {
     let c = choices(mut vm, vm.u(a))
     let arr = vm.u(a + 4)
@@ -235,11 +283,14 @@ pub fn choice_set_flags(mut vm: jasm.Vm, a: u32) {
     }
     changed(mut vm, vm.u(a))
 }
+@overflow(wrap)
 pub fn choice_font(mut vm: jasm.Vm, a: u32) { font_default(mut vm, a) }
 
 // Text entry, shared by TextBox and TextField: text, maximum, constraints.
 
+@overflow(wrap)
 priv fn text_base(mut vm: jasm.Vm, o: u32) -> u32 { if vm.is_named(o, "javax/microedition/lcdui/TextBox") { o + 24 } else { o + I_OWN } }
+@overflow(wrap)
 priv fn text_new(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     vm.set_u(o + HDR, vm.u(a + 4))
@@ -249,12 +300,16 @@ priv fn text_new(mut vm: jasm.Vm, a: u32) {
     vm.set_u(b + 4, vm.u(a + 12))
     vm.set_u(b + 8, vm.u(a + 16))
 }
+@overflow(wrap)
 pub fn textbox_new(mut vm: jasm.Vm, a: u32) { text_new(mut vm, a) }
+@overflow(wrap)
 pub fn textfield_new(mut vm: jasm.Vm, a: u32) { text_new(mut vm, a) }
+@overflow(wrap)
 pub fn text_get(mut vm: jasm.Vm, a: u32) {
     let b = text_base(mut vm, vm.u(a))
     vm.set_u(a, vm.u(b))
 }
+@overflow(wrap)
 priv fn text_put(mut vm: jasm.Vm, o: u32, u: [u16]) {
     let b = text_base(mut vm, o)
     if u.len() > vm.u(b + 4).to_u64() { return vm.throw_new(IAE, "text too long") }
@@ -262,10 +317,12 @@ priv fn text_put(mut vm: jasm.Vm, o: u32, u: [u16]) {
     vm.set_u(b, s)
     changed(mut vm, o)
 }
+@overflow(wrap)
 pub fn text_set(mut vm: jasm.Vm, a: u32) {
     let u: Vec<u16> = if vm.u(a + 4) == 0 { [] } else { vm.units(vm.u(a + 4)) }
     text_put(mut vm, vm.u(a), u)
 }
+@overflow(wrap)
 pub fn text_chars(mut vm: jasm.Vm, a: u32) {
     let b = text_base(mut vm, vm.u(a))
     let s = vm.u(b)
@@ -275,11 +332,13 @@ pub fn text_chars(mut vm: jasm.Vm, a: u32) {
     copy(mut vm, s + ARR, to + ARR, vm.len(s) * 2)
     vm.set_u(a, vm.len(s))
 }
+@overflow(wrap)
 pub fn text_set_chars(mut vm: jasm.Vm, a: u32) {
     let s = vm.u(a + 4)
     if s == 0 { return text_put(mut vm, vm.u(a), []) }
     if span(mut vm, vm.len(s), vm.i(a + 8), vm.i(a + 12), AIOOB) { text_put(mut vm, vm.u(a), part(vm, s, vm.u(a + 8), vm.u(a + 12))) }
 }
+@overflow(wrap)
 priv fn text_splice(mut vm: jasm.Vm, o: u32, at: i32, drop: i32, add: [u16]) {
     let b = text_base(mut vm, o)
     let u = vm.units(vm.u(b))
@@ -290,41 +349,52 @@ priv fn text_splice(mut vm: jasm.Vm, o: u32, at: i32, drop: i32, add: [u16]) {
     for i in std.num.min(from + drop.to_u64(), u.len())..u.len() { out.push(u[i]) }
     text_put(mut vm, o, out)
 }
+@overflow(wrap)
 pub fn text_insert(mut vm: jasm.Vm, a: u32) {
     if vm.u(a + 4) == 0 { return vm.npe() }
     text_splice(mut vm, vm.u(a), vm.i(a + 8), 0, vm.units(vm.u(a + 4)))
 }
+@overflow(wrap)
 pub fn text_insert_chars(mut vm: jasm.Vm, a: u32) {
     let s = vm.u(a + 4)
     if s == 0 { return vm.npe() }
     if span(mut vm, vm.len(s), vm.i(a + 8), vm.i(a + 12), AIOOB) { text_splice(mut vm, vm.u(a), vm.i(a + 16), 0, part(vm, s, vm.u(a + 8), vm.u(a + 12))) }
 }
+@overflow(wrap)
 pub fn text_delete(mut vm: jasm.Vm, a: u32) {
     let b = text_base(mut vm, vm.u(a))
     if span(mut vm, vm.len(vm.u(b)), vm.i(a + 4), vm.i(a + 8), SIOOB) { text_splice(mut vm, vm.u(a), vm.i(a + 4), vm.i(a + 8), []) }
 }
+@overflow(wrap)
 priv fn text_word(mut vm: jasm.Vm, a: u32, at: u32) {
     let b = text_base(mut vm, vm.u(a))
     vm.set_u(a, vm.u(b + at))
 }
+@overflow(wrap)
 pub fn text_max(mut vm: jasm.Vm, a: u32) { text_word(mut vm, a, 4) }
+@overflow(wrap)
 pub fn text_set_max(mut vm: jasm.Vm, a: u32) {
     let b = text_base(mut vm, vm.u(a))
     if vm.i(a + 4) <= 0 { return vm.throw_new(IAE, "") }
     vm.set_u(b + 4, vm.u(a + 4))
     vm.set_u(a, vm.u(a + 4))
 }
+@overflow(wrap)
 pub fn text_size(mut vm: jasm.Vm, a: u32) {
     let b = text_base(mut vm, vm.u(a))
     vm.set_u(a, vm.len(vm.u(b)))
 }
+@overflow(wrap)
 pub fn text_caret(mut vm: jasm.Vm, a: u32) { text_size(mut vm, a) }
+@overflow(wrap)
 pub fn text_constraints(mut vm: jasm.Vm, a: u32) { text_word(mut vm, a, 8) }
+@overflow(wrap)
 pub fn text_set_constraints(mut vm: jasm.Vm, a: u32) {
     let b = text_base(mut vm, vm.u(a))
     vm.set_u(b + 8, vm.u(a + 4))
 }
 /// A character typed by the player into text entry `o`; 8 rubs out the last one.
+@overflow(wrap)
 pub fn text_type(mut vm: jasm.Vm, o: u32, c: u32) {
     let b = text_base(mut vm, o)
     let rule = vm.u(b + 8)
@@ -353,6 +423,7 @@ pub const I_DEFAULT: u32 = 24
 pub const I_LAYOUT: u32 = 28
 pub const I_PW: u32 = 32
 
+@overflow(wrap)
 pub fn form_new(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     vm.set_u(o + HDR, vm.u(a + 4))
@@ -360,6 +431,7 @@ pub fn form_new(mut vm: jasm.Vm, a: u32) {
     vm.set_u(o + F_ITEMS, v)
     vm.set_i(o + F_FOCUS, -1)
 }
+@overflow(wrap)
 priv fn form_take(mut vm: jasm.Vm, form: u32, i: u32, it: u32) {
     if it == 0 { return vm.npe() }
     if vm.u(it + I_SCREEN) != 0 { return vm.throw_new("java/lang/IllegalStateException", "item in use") }
@@ -368,17 +440,20 @@ priv fn form_take(mut vm: jasm.Vm, form: u32, i: u32, it: u32) {
     vec_put_at(mut vm, vm.u(form + F_ITEMS), i, it)
     touch(mut vm, form)
 }
+@overflow(wrap)
 pub fn form_new_items(mut vm: jasm.Vm, a: u32) {
     form_new(mut vm, a)
     let arr = vm.u(a + 8)
     if arr == 0 { return }
     for i in 0..vm.len(arr) { form_take(mut vm, vm.u(a), i, vm.u(arr + ARR + i * 4)) }
 }
+@overflow(wrap)
 pub fn form_append(mut vm: jasm.Vm, a: u32) {
     let n = vec_count(vm, vm.u(vm.u(a) + F_ITEMS))
     form_take(mut vm, vm.u(a), n, vm.u(a + 4))
     vm.set_u(a, n)
 }
+@overflow(wrap)
 priv fn append_made(mut vm: jasm.Vm, a: u32, cls: str) {
     let x = vm.u(a + 4)
     if x == 0 { return vm.npe() }
@@ -387,9 +462,13 @@ priv fn append_made(mut vm: jasm.Vm, a: u32, cls: str) {
     vm.set_u(a + 4, it)
     form_append(mut vm, a)
 }
+@overflow(wrap)
 pub fn form_append_text(mut vm: jasm.Vm, a: u32) { append_made(mut vm, a, "javax/microedition/lcdui/StringItem") }
+@overflow(wrap)
 pub fn form_append_image(mut vm: jasm.Vm, a: u32) { append_made(mut vm, a, "javax/microedition/lcdui/ImageItem") }
+@overflow(wrap)
 pub fn form_insert(mut vm: jasm.Vm, a: u32) { form_take(mut vm, vm.u(a), vm.u(a + 4), vm.u(a + 8)) }
+@overflow(wrap)
 priv fn form_drop(mut vm: jasm.Vm, form: u32, i: u32) -> bool {
     let v = vm.u(form + F_ITEMS)
     let it = vec_item(vm, v, i)
@@ -402,87 +481,120 @@ priv fn form_drop(mut vm: jasm.Vm, form: u32, i: u32) -> bool {
     touch(mut vm, form)
     true
 }
+@overflow(wrap)
 pub fn form_delete(mut vm: jasm.Vm, a: u32) { let _ = form_drop(mut vm, vm.u(a), vm.u(a + 4)) }
+@overflow(wrap)
 pub fn form_clear(mut vm: jasm.Vm, a: u32) {
     while vec_count(vm, vm.u(vm.u(a) + F_ITEMS)) > 0 { let _ = form_drop(mut vm, vm.u(a), 0) }
     vm.set_i(vm.u(a) + F_FOCUS, -1)
     vm.set_u(vm.u(a) + F_SCROLL, 0)
 }
+@overflow(wrap)
 pub fn form_set(mut vm: jasm.Vm, a: u32) {
     if form_drop(mut vm, vm.u(a), vm.u(a + 4)) { form_take(mut vm, vm.u(a), vm.u(a + 4), vm.u(a + 8)) }
 }
+@overflow(wrap)
 pub fn form_get(mut vm: jasm.Vm, a: u32) {
     let it = vec_item(vm, vm.u(vm.u(a) + F_ITEMS), vm.u(a + 4))
     if it == 0 { return vm.throw_new(IOOB, "") }
     vm.set_u(a, it)
 }
+@overflow(wrap)
 pub fn form_size(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vec_count(vm, vm.u(vm.u(a) + F_ITEMS))) }
+@overflow(wrap)
 pub fn form_set_state(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + F_STATE, vm.u(a + 4)) }
 
 // Items.
 
+@overflow(wrap)
 priv fn item_put(mut vm: jasm.Vm, a: u32, at: u32) {
     vm.set_u(vm.u(a) + at, vm.u(a + 4))
     touch(mut vm, vm.u(vm.u(a) + I_SCREEN))
 }
+@overflow(wrap)
 pub fn item_set_label(mut vm: jasm.Vm, a: u32) { item_put(mut vm, a, HDR) }
+@overflow(wrap)
 pub fn item_layout(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + I_LAYOUT)) }
+@overflow(wrap)
 pub fn item_set_layout(mut vm: jasm.Vm, a: u32) { item_put(mut vm, a, I_LAYOUT) }
+@overflow(wrap)
 pub fn item_add_command(mut vm: jasm.Vm, a: u32) {
     let at = vm.u(a) + I_COMMANDS
     if vm.u(a + 4) == 0 { return vm.npe() }
     if list_has(vm, at, vm.u(a + 4)) is .None { list_add(mut vm, at, vm.u(a + 4)) }
 }
+@overflow(wrap)
 pub fn item_remove_command(mut vm: jasm.Vm, a: u32) {
     let at = vm.u(a) + I_COMMANDS
     if list_has(vm, at, vm.u(a + 4)) is .Some(i) { vec_close(mut vm, vm.u(at), i) }
 }
+@overflow(wrap)
 pub fn item_set_default(mut vm: jasm.Vm, a: u32) {
     if vm.u(a + 4) != 0 { item_add_command(mut vm, a) }
     vm.set_u(vm.u(a) + I_DEFAULT, vm.u(a + 4))
 }
+@overflow(wrap)
 pub fn item_set_listener(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + I_LISTENER, vm.u(a + 4)) }
+@overflow(wrap)
 pub fn item_set_size(mut vm: jasm.Vm, a: u32) {
     vm.set_u(vm.u(a) + I_PW + 4, vm.u(a + 8))
     item_put(mut vm, a, I_PW)
 }
+@overflow(wrap)
 pub fn spacer_new(mut vm: jasm.Vm, a: u32) { item_set_size(mut vm, a) }
+@overflow(wrap)
 pub fn item_width(mut vm: jasm.Vm, a: u32) {
     let w = vm.i(vm.u(a) + I_PW)
     vm.set_i(a, if w > 0 { w } else { vm.ui.w - 8 })
 }
+@overflow(wrap)
 pub fn item_height(mut vm: jasm.Vm, a: u32) {
     let h = vm.i(vm.u(a) + I_PW + 4)
     vm.set_i(a, if h > 0 { h } else { jasm.font.height(vm.ui.sizes[1]) + 4 })
 }
+@overflow(wrap)
 pub fn item_notify(mut vm: jasm.Vm, a: u32) { vm.post(jasm.Kind.ItemState, 0, 0, vm.u(a), 0) }
+@overflow(wrap)
 pub fn item_text(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + I_OWN)) }
+@overflow(wrap)
 pub fn item_set_text(mut vm: jasm.Vm, a: u32) { item_put(mut vm, a, I_OWN) }
+@overflow(wrap)
 pub fn string_item_new(mut vm: jasm.Vm, a: u32) {
     vm.set_u(vm.u(a) + HDR, vm.u(a + 4))
     vm.set_u(vm.u(a) + I_OWN, vm.u(a + 8))
 }
+@overflow(wrap)
 pub fn string_item_set_font(mut vm: jasm.Vm, a: u32) { item_put(mut vm, a, I_OWN + 8) }
+@overflow(wrap)
 pub fn image_item_new(mut vm: jasm.Vm, a: u32) {
     string_item_new(mut vm, a)
     vm.set_u(vm.u(a) + I_LAYOUT, vm.u(a + 12))
 }
+@overflow(wrap)
 pub fn gauge_new(mut vm: jasm.Vm, a: u32) {
     vm.set_u(vm.u(a) + HDR, vm.u(a + 4))
     copy(mut vm, a + 8, vm.u(a) + I_OWN, 12)
 }
+@overflow(wrap)
 pub fn gauge_value(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + I_OWN + 8)) }
+@overflow(wrap)
 pub fn gauge_max(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + I_OWN + 4)) }
+@overflow(wrap)
 pub fn gauge_set(mut vm: jasm.Vm, a: u32) {
     let max = vm.i(vm.u(a) + I_OWN + 4)
     if max > 0 { vm.set_i(a + 4, std.num.clamp(vm.i(a + 4), 0, max)) }
     item_put(mut vm, a, I_OWN + 8)
 }
+@overflow(wrap)
 pub fn gauge_set_max(mut vm: jasm.Vm, a: u32) { item_put(mut vm, a, I_OWN + 4) }
+@overflow(wrap)
 pub fn date_field_new(mut vm: jasm.Vm, a: u32) {
     vm.set_u(vm.u(a) + HDR, vm.u(a + 4))
     vm.set_u(vm.u(a) + I_OWN + 4, vm.u(a + 8))
 }
+@overflow(wrap)
 pub fn date_field_mode(mut vm: jasm.Vm, a: u32) { gauge_max(mut vm, a) }
+@overflow(wrap)
 pub fn date_field_set_mode(mut vm: jasm.Vm, a: u32) { item_put(mut vm, a, I_OWN + 4) }
+@overflow(wrap)
 pub fn custom_modes(mut vm: jasm.Vm, a: u32) { vm.set_i(a, 0xFF) }

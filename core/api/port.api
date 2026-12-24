@@ -1,0 +1,371 @@
+# What a game reaches only through its host: see core/port.blood. A build without a capability
+# has none of the classes under its `needs` line.
+
+needs http
+# What `http:` and `https:` open. `asked` holds the request headers and `reply` the reason and
+# the response headers, a line each; `state` is 1 once the answer is in, 2 added when closed.
+class jasm/Http java/lang/Object javax/microedition/io/HttpsConnection
+  f url Ljava/lang/String;
+  f method Ljava/lang/String;
+  f asked Ljava/lang/String;
+  f out Ljava/io/ByteArrayOutputStream;
+  f reply Ljava/lang/String;
+  f body [B
+  f code I
+  f state I
+  getURL()Ljava/lang/String; get:url
+  getProtocol()Ljava/lang/String; http_protocol
+  getHost()Ljava/lang/String; http_host
+  getFile()Ljava/lang/String; http_file
+  getRef()Ljava/lang/String; http_ref
+  getQuery()Ljava/lang/String; http_query
+  getPort()I http_port
+  getRequestMethod()Ljava/lang/String; get:method
+  setRequestMethod(Ljava/lang/String;)V http_method
+  getRequestProperty(Ljava/lang/String;)Ljava/lang/String; http_asked
+  setRequestProperty(Ljava/lang/String;Ljava/lang/String;)V http_ask
+  getResponseCode()I http_code
+  getResponseMessage()Ljava/lang/String; http_message
+  getHeaderField(Ljava/lang/String;)Ljava/lang/String; http_field
+  getHeaderField(I)Ljava/lang/String; http_field_at
+  getHeaderFieldKey(I)Ljava/lang/String; http_key_at
+  getHeaderFieldInt(Ljava/lang/String;I)I http_field_int
+  getHeaderFieldDate(Ljava/lang/String;J)J http_field_date
+  getDate()J http_date
+  getExpiration()J http_expires
+  getLastModified()J http_modified
+  getType()Ljava/lang/String; http_type
+  getEncoding()Ljava/lang/String; http_encoding
+  getLength()J http_length
+  openInputStream()Ljava/io/InputStream; http_in
+  openDataInputStream()Ljava/io/DataInputStream; http_data_in
+  openOutputStream()Ljava/io/OutputStream; http_out
+  openDataOutputStream()Ljava/io/DataOutputStream; http_data_out
+  close()V http_close
+  getSecurityInfo()Ljavax/microedition/io/SecurityInfo; http_security
+class jasm/Secure java/lang/Object javax/microedition/io/SecurityInfo
+  getProtocolName()Ljava/lang/String; secure_name
+  getProtocolVersion()Ljava/lang/String; secure_version
+  getCipherSuite()Ljava/lang/String; secure_suite
+  getServerCertificate()Ljava/lang/Object; null
+needs -
+
+needs file
+# What `file:` opens. `host` is the part between `file://` and the next slash, `root` the drive
+# with its slash (`c:/`), `path` the folders under it and `name` the last part. `ins` and `outs`
+# count the streams that are open.
+class jasm/File java/lang/Object javax/microedition/io/file/FileConnection
+  f host Ljava/lang/String;
+  f root Ljava/lang/String;
+  f path Ljava/lang/String;
+  f name Ljava/lang/String;
+  f shut I
+  f out Ljava/lang/Object;
+  isOpen()Z fc_is_open
+  openInputStream()Ljava/io/InputStream; fc_in
+  openDataInputStream()Ljava/io/DataInputStream; fc_data_in
+  openOutputStream()Ljava/io/OutputStream; fc_out
+  openOutputStream(J)Ljava/io/OutputStream; fc_out_at
+  openDataOutputStream()Ljava/io/DataOutputStream; fc_data_out
+  totalSize()J fc_total
+  availableSize()J fc_free
+  usedSize()J fc_used
+  directorySize(Z)J fc_folder_size
+  fileSize()J fc_size
+  canRead()Z fc_can_read
+  canWrite()Z fc_can_write
+  isHidden()Z fc_hidden
+  setReadable(Z)V fc_set_readable
+  setWritable(Z)V fc_set_writable
+  setHidden(Z)V fc_set_hidden
+  list()Ljava/util/Enumeration; fc_list
+  list(Ljava/lang/String;Z)Ljava/util/Enumeration; fc_list_some
+  create()V fc_create
+  mkdir()V fc_mkdir
+  exists()Z fc_exists
+  isDirectory()Z fc_is_folder
+  delete()V fc_delete
+  rename(Ljava/lang/String;)V fc_rename
+  truncate(J)V fc_truncate
+  setFileConnection(Ljava/lang/String;)V fc_move_to
+  getName()Ljava/lang/String; get:name
+  getPath()Ljava/lang/String; fc_path
+  getURL()Ljava/lang/String; fc_url
+  lastModified()J fc_modified
+  close()V fc_close
+# What a file is written through: bytes gather here and go to the host when the stream is
+# flushed or closed. `at` is where in the file the next of them belongs.
+class jasm/FileOut java/io/ByteArrayOutputStream
+  f file Ljava/lang/String;
+  f owner Ljava/lang/Object;
+  f at J
+  flush()V fcout_flush
+  close()V fcout_close
+needs -
+
+needs socket
+# What `socket:` and `ssl:` open, and what a listening socket hands out. `info` holds the far
+# address, the far port, the near address and the near port, a line each. The five options
+# follow one another in the order of their numbers.
+class jasm/Link java/lang/Object javax/microedition/io/SecureConnection
+  f handle I
+  f info Ljava/lang/String;
+  f shut I
+  f in Ljava/io/InputStream;
+  f out Ljava/io/OutputStream;
+  f delay I
+  f linger I
+  f keepalive I
+  f rcvbuf I
+  f sndbuf I
+  openInputStream()Ljava/io/InputStream; link_in
+  openDataInputStream()Ljava/io/DataInputStream; link_data_in
+  openOutputStream()Ljava/io/OutputStream; link_out
+  openDataOutputStream()Ljava/io/DataOutputStream; link_data_out
+  close()V link_close
+  getAddress()Ljava/lang/String; link_address
+  getPort()I link_port
+  getLocalAddress()Ljava/lang/String; link_near_address
+  getLocalPort()I link_near_port
+  setSocketOption(BI)V link_set_option
+  getSocketOption(B)I link_option
+  getSecurityInfo()Ljavax/microedition/io/SecurityInfo; link_security
+# The two ends of a connection. What comes in waits in the port until it is read; what goes out
+# is handed to the host at once.
+class jasm/LinkIn java/io/InputStream
+  f handle I
+  read()I linkin_read
+  read([B)I linkin_read_all
+  read([BII)I linkin_read_part
+  available()I linkin_available
+class jasm/LinkOut java/io/OutputStream
+  f handle I
+  write(I)V linkout_write
+  write([BII)V linkout_write_part
+# What `socket://:80` opens: it waits for callers.
+class jasm/Listener java/lang/Object javax/microedition/io/ServerSocketConnection
+  f handle I
+  f info Ljava/lang/String;
+  f shut I
+  acceptAndOpen()Ljavax/microedition/io/StreamConnection; listener_accept
+  getLocalAddress()Ljava/lang/String; link_near_address
+  getLocalPort()I link_near_port
+  close()V link_close
+needs -
+
+needs camera
+# What `capture://video` opens: a player that is its own VideoControl, as in J2ME-Loader. `type`
+# of the player holds what was opened. `shows` is the Canvas the picture goes over, or the
+# ImageItem it goes into; `sw` and `sh` are the camera's own size.
+peer jasm/Cam jasm/Player javax/microedition/media/control/VideoControl
+  f shows Ljava/lang/Object;
+  f x I
+  f y I
+  f w I
+  f h I
+  f sized I
+  f hidden I
+  f full I
+  f sw I
+  f sh I
+  realize()V cam_realize
+  prefetch()V cam_prefetch
+  start()V cam_start
+  stop()V cam_stop
+  deallocate()V cam_deallocate
+  close()V cam_close
+  getContentType()Ljava/lang/String; cam_type
+  getDuration()J cam_time
+  getMediaTime()J cam_time
+  setMediaTime(J)J cam_time
+  setLoopCount(I)V .
+  getControl(Ljava/lang/String;)Ljavax/microedition/media/Control; cam_control
+  getControls()[Ljavax/microedition/media/Control; cam_controls
+  initDisplayMode(ILjava/lang/Object;)Ljava/lang/Object; cam_mode
+  setDisplayLocation(II)V set:x,y
+  setDisplaySize(II)V cam_size
+  setDisplayFullScreen(Z)V cam_full
+  setVisible(Z)V cam_visible
+  getSourceWidth()I get:sw
+  getSourceHeight()I get:sh
+  getDisplayX()I cam_x
+  getDisplayY()I cam_y
+  getDisplayWidth()I cam_w
+  getDisplayHeight()I cam_h
+  getSnapshot(Ljava/lang/String;)[B cam_shot
+
+names bluetooth
+# Bluetooth (JSR-82). The host has the radio; connections ride on the socket classes above.
+# These classes are in every build, so that a game which only looks for Bluetooth finds them and
+# is told it is off; a build without Bluetooth has none of the code behind them but UUID.
+throwable javax/bluetooth/BluetoothStateException java/io/IOException
+throwable javax/bluetooth/ServiceRegistrationException java/io/IOException
+class javax/bluetooth/BluetoothConnectionException java/io/IOException
+  f status I
+  f static UNKNOWN_PSM I = 1
+  f static SECURITY_BLOCK I = 2
+  f static NO_RESOURCES I = 3
+  f static FAILED_NOINFO I = 4
+  f static TIMEOUT I = 5
+  f static UNACCEPTABLE_PARAMS I = 6
+  <init>(I)V bt_fault_new
+  <init>(ILjava/lang/String;)V bt_fault_new_msg
+  getStatus()I get:status
+# All 32 hex digits, in capitals.
+class javax/bluetooth/UUID
+  f hex Ljava/lang/String;
+  <init>(J)V uuid_new_long!
+  <init>(Ljava/lang/String;Z)V uuid_new!
+  toString()Ljava/lang/String; uuid_string!
+  equals(Ljava/lang/Object;)Z uuid_equals!
+  hashCode()I uuid_hash!
+# `value` is a String, a UUID, a byte array, or for the two lists a Vector of elements.
+class javax/bluetooth/DataElement
+  f type I
+  f value Ljava/lang/Object;
+  f number J
+  f static NULL I = 0
+  f static U_INT_1 I = 8
+  f static U_INT_2 I = 9
+  f static U_INT_4 I = 10
+  f static U_INT_8 I = 11
+  f static U_INT_16 I = 12
+  f static INT_1 I = 16
+  f static INT_2 I = 17
+  f static INT_4 I = 18
+  f static INT_8 I = 19
+  f static INT_16 I = 20
+  f static UUID I = 24
+  f static STRING I = 32
+  f static BOOL I = 40
+  f static DATSEQ I = 48
+  f static DATALT I = 56
+  f static URL I = 64
+  <init>(I)V de_new
+  <init>(Z)V de_new_bool
+  <init>(IJ)V de_new_long
+  <init>(ILjava/lang/Object;)V de_new_object
+  addElement(Ljavax/bluetooth/DataElement;)V de_add
+  insertElementAt(Ljavax/bluetooth/DataElement;I)V de_insert
+  getSize()I de_size
+  removeElement(Ljavax/bluetooth/DataElement;)Z de_remove
+  getDataType()I get:type
+  getLong()J de_long
+  getBoolean()Z de_bool
+  getValue()Ljava/lang/Object; de_value
+class javax/bluetooth/DeviceClass
+  f bits I
+  <init>(I)V set:bits
+  getServiceClasses()I devclass_services
+  getMajorDeviceClass()I devclass_major
+  getMinorDeviceClass()I devclass_minor
+class javax/bluetooth/RemoteDevice
+  f address Ljava/lang/String;
+  f name Ljava/lang/String;
+  f kind Ljavax/bluetooth/DeviceClass;
+  protected <init>(Ljava/lang/String;)V remote_new
+  getBluetoothAddress()Ljava/lang/String; get:address
+  getFriendlyName(Z)Ljava/lang/String; remote_name
+  equals(Ljava/lang/Object;)Z remote_equals
+  hashCode()I remote_hash
+  static getRemoteDevice(Ljavax/microedition/io/Connection;)Ljavax/bluetooth/RemoteDevice; remote_of!
+  isTrustedDevice()Z no
+  authenticate()Z no
+  authorize(Ljavax/microedition/io/Connection;)Z no
+  encrypt(Ljavax/microedition/io/Connection;Z)Z no
+  isAuthenticated()Z no
+  isAuthorized(Ljavax/microedition/io/Connection;)Z no
+  isEncrypted()Z no
+interface javax/bluetooth/ServiceRecord
+  f static NOAUTHENTICATE_NOENCRYPT I = 0
+  f static AUTHENTICATE_NOENCRYPT I = 1
+  f static AUTHENTICATE_ENCRYPT I = 2
+  abstract getAttributeValue(I)Ljavax/bluetooth/DataElement;
+  abstract getHostDevice()Ljavax/bluetooth/RemoteDevice;
+  abstract getAttributeIDs()[I
+  abstract populateRecord([I)Z
+  abstract getConnectionURL(IZ)Ljava/lang/String;
+  abstract setDeviceServiceClasses(I)V
+  abstract setAttributeValue(ILjavax/bluetooth/DataElement;)Z
+needs bluetooth
+# `attrs` holds the attributes as SDP lists them: an id, its value, the next id. `head` is the
+# address to open without its options; `owner` is the listener of a service this phone offers.
+class jasm/Record java/lang/Object javax/bluetooth/ServiceRecord
+  f attrs Ljava/util/Vector;
+  f host Ljavax/bluetooth/RemoteDevice;
+  f head Ljava/lang/String;
+  f owner Ljava/lang/Object;
+  getAttributeValue(I)Ljavax/bluetooth/DataElement; record_value
+  getHostDevice()Ljavax/bluetooth/RemoteDevice; get:host
+  getAttributeIDs()[I record_ids
+  populateRecord([I)Z record_populate
+  getConnectionURL(IZ)Ljava/lang/String; record_url
+  setDeviceServiceClasses(I)V .
+  setAttributeValue(ILjavax/bluetooth/DataElement;)Z record_set
+names bluetooth
+interface javax/bluetooth/DiscoveryListener
+  f static INQUIRY_COMPLETED I = 0
+  f static INQUIRY_TERMINATED I = 5
+  f static INQUIRY_ERROR I = 7
+  f static SERVICE_SEARCH_COMPLETED I = 1
+  f static SERVICE_SEARCH_TERMINATED I = 2
+  f static SERVICE_SEARCH_ERROR I = 3
+  f static SERVICE_SEARCH_NO_RECORDS I = 4
+  f static SERVICE_SEARCH_DEVICE_NOT_REACHABLE I = 6
+  abstract deviceDiscovered(Ljavax/bluetooth/RemoteDevice;Ljavax/bluetooth/DeviceClass;)V
+  abstract servicesDiscovered(I[Ljavax/bluetooth/ServiceRecord;)V
+  abstract serviceSearchCompleted(II)V
+  abstract inquiryCompleted(I)V
+class javax/bluetooth/DiscoveryAgent
+  f found Ljava/util/Vector;
+  f static NOT_DISCOVERABLE I = 0
+  f static GIAC I = 10390323
+  f static LIAC I = 10390272
+  f static CACHED I = 0
+  f static PREKNOWN I = 1
+  startInquiry(ILjavax/bluetooth/DiscoveryListener;)Z agent_find
+  cancelInquiry(Ljavax/bluetooth/DiscoveryListener;)Z agent_stop
+  searchServices([I[Ljavax/bluetooth/UUID;Ljavax/bluetooth/RemoteDevice;Ljavax/bluetooth/DiscoveryListener;)I agent_search
+  cancelServiceSearch(I)Z agent_stop_search
+  retrieveDevices(I)[Ljavax/bluetooth/RemoteDevice; agent_devices
+  selectService(Ljavax/bluetooth/UUID;IZ)Ljava/lang/String; agent_select
+class javax/bluetooth/LocalDevice
+  f address Ljava/lang/String;
+  f name Ljava/lang/String;
+  f agent Ljavax/bluetooth/DiscoveryAgent;
+  f mode I
+  static getLocalDevice()Ljavax/bluetooth/LocalDevice; local_get!
+  static getProperty(Ljava/lang/String;)Ljava/lang/String; local_property!
+  static isPowerOn()Z local_on!
+  getDiscoveryAgent()Ljavax/bluetooth/DiscoveryAgent; get:agent
+  getFriendlyName()Ljava/lang/String; get:name
+  getBluetoothAddress()Ljava/lang/String; get:address
+  getDeviceClass()Ljavax/bluetooth/DeviceClass; local_class
+  setDiscoverable(I)Z local_show
+  getDiscoverable()I get:mode
+  getRecord(Ljavax/microedition/io/Connection;)Ljavax/bluetooth/ServiceRecord; local_record
+  updateRecord(Ljavax/bluetooth/ServiceRecord;)V local_update
+interface javax/bluetooth/L2CAPConnection javax/microedition/io/Connection
+  f static DEFAULT_MTU I = 672
+  f static MINIMUM_MTU I = 48
+  abstract getTransmitMTU()I
+  abstract getReceiveMTU()I
+  abstract send([B)V
+  abstract receive([B)I
+  abstract ready()Z
+interface javax/bluetooth/L2CAPConnectionNotifier javax/microedition/io/Connection
+  abstract acceptAndOpen()Ljavax/bluetooth/L2CAPConnection;
+needs bluetooth
+# What `btspp://localhost:...` opens, with the record of the service it offers.
+class jasm/BlueListener jasm/Listener
+  f record Ljavax/bluetooth/ServiceRecord;
+class jasm/PacketListener jasm/BlueListener javax/bluetooth/L2CAPConnectionNotifier
+  acceptAndOpen()Ljavax/bluetooth/L2CAPConnection; packets_accept
+# A `btl2cap:` connection: whole packets, no streams.
+class jasm/Packets jasm/Link javax/bluetooth/L2CAPConnection
+  f mtu I
+  getTransmitMTU()I get:mtu
+  getReceiveMTU()I get:mtu
+  send([B)V packets_send
+  receive([B)I packets_receive
+  ready()Z packets_ready

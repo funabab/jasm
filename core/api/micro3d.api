@@ -1,0 +1,265 @@
+# Mascot Capsule Micro3D v3, after J2ME-Loader. Objects keep their state in guest fields; a
+# figure's vertices, bones and triangles live in guest arrays that nat_micro.blood fills. The
+# older packages (com.vodafone.v10.graphics.j3d, com.motorola.graphics.j3d,
+# com.jblend.graphics.j3d) are these classes under other names: `alias` in vm.blood sends them
+# here, and their Graphics3D, an interface of javax.microedition.lcdui.Graphics, to jasm/J3D.
+
+class com/mascotcapsule/micro3d/v3/Util3D
+  static sqrt(I)I mc_sqrt
+  static sin(I)I mc_sin
+  static cos(I)I mc_cos
+class com/mascotcapsule/micro3d/v3/Vector3D
+  f x I
+  f y I
+  f z I
+  <init>()V nothing
+  <init>(III)V set:x,y,z
+  <init>(Lcom/mascotcapsule/micro3d/v3/Vector3D;)V mc_vec_copy
+  getX()I get:x
+  getY()I get:y
+  getZ()I get:z
+  setX(I)V set:x
+  setY(I)V set:y
+  setZ(I)V set:z
+  set(III)V set:x,y,z
+  set(Lcom/mascotcapsule/micro3d/v3/Vector3D;)V mc_vec_copy
+  innerProduct(Lcom/mascotcapsule/micro3d/v3/Vector3D;)I mc_vec_dot
+  static innerProduct(Lcom/mascotcapsule/micro3d/v3/Vector3D;Lcom/mascotcapsule/micro3d/v3/Vector3D;)I mc_vec_dot
+  outerProduct(Lcom/mascotcapsule/micro3d/v3/Vector3D;)V mc_vec_cross
+  static outerProduct(Lcom/mascotcapsule/micro3d/v3/Vector3D;Lcom/mascotcapsule/micro3d/v3/Vector3D;)Lcom/mascotcapsule/micro3d/v3/Vector3D; mc_vec_crossed
+  unit()V mc_vec_unit
+class com/mascotcapsule/micro3d/v3/AffineTrans
+  f m00 I
+  f m01 I
+  f m02 I
+  f m03 I
+  f m10 I
+  f m11 I
+  f m12 I
+  f m13 I
+  f m20 I
+  f m21 I
+  f m22 I
+  f m23 I
+  <init>()V nothing
+  <init>(Lcom/mascotcapsule/micro3d/v3/AffineTrans;)V mc_at_copy
+  <init>([I)V mc_at_set
+  <init>([[I)V mc_at_set_rows
+  <init>([II)V mc_at_set_from
+  <init>(IIIIIIIIIIII)V set:m00,m01,m02,m03,m10,m11,m12,m13,m20,m21,m22,m23
+  get([I)V mc_at_get
+  get([II)V mc_at_get_from
+  lookAt(Lcom/mascotcapsule/micro3d/v3/Vector3D;Lcom/mascotcapsule/micro3d/v3/Vector3D;Lcom/mascotcapsule/micro3d/v3/Vector3D;)V mc_at_look
+  setViewTrans(Lcom/mascotcapsule/micro3d/v3/Vector3D;Lcom/mascotcapsule/micro3d/v3/Vector3D;Lcom/mascotcapsule/micro3d/v3/Vector3D;)V mc_at_look
+  mul(Lcom/mascotcapsule/micro3d/v3/AffineTrans;)V mc_at_mul
+  multiply(Lcom/mascotcapsule/micro3d/v3/AffineTrans;)V mc_at_mul
+  mul(Lcom/mascotcapsule/micro3d/v3/AffineTrans;Lcom/mascotcapsule/micro3d/v3/AffineTrans;)V mc_at_mul_both
+  multiply(Lcom/mascotcapsule/micro3d/v3/AffineTrans;Lcom/mascotcapsule/micro3d/v3/AffineTrans;)V mc_at_mul_both
+  rotationV(Lcom/mascotcapsule/micro3d/v3/Vector3D;I)V mc_at_turn_about
+  setRotation(Lcom/mascotcapsule/micro3d/v3/Vector3D;I)V mc_at_turn_about
+  rotationX(I)V mc_at_turn_x
+  setRotationX(I)V mc_at_turn_x
+  rotationY(I)V mc_at_turn_y
+  setRotationY(I)V mc_at_turn_y
+  rotationZ(I)V mc_at_turn_z
+  setRotationZ(I)V mc_at_turn_z
+  set(Lcom/mascotcapsule/micro3d/v3/AffineTrans;)V mc_at_copy
+  set([I)V mc_at_set
+  set([[I)V mc_at_set_rows
+  set([II)V mc_at_set_from
+  set(IIIIIIIIIIII)V set:m00,m01,m02,m03,m10,m11,m12,m13,m20,m21,m22,m23
+  setIdentity()V mc_at_identity
+  transform(Lcom/mascotcapsule/micro3d/v3/Vector3D;)Lcom/mascotcapsule/micro3d/v3/Vector3D; mc_at_transform
+  transPoint(Lcom/mascotcapsule/micro3d/v3/Vector3D;)Lcom/mascotcapsule/micro3d/v3/Vector3D; mc_at_point
+class com/mascotcapsule/micro3d/v3/Light
+  f direction Lcom/mascotcapsule/micro3d/v3/Vector3D;
+  f dirIntensity I
+  f ambIntensity I
+  <init>()V mc_light_new
+  <init>(Lcom/mascotcapsule/micro3d/v3/Vector3D;II)V mc_light_init
+  getAmbientIntensity()I get:ambIntensity
+  getAmbIntensity()I get:ambIntensity
+  getDirection()Lcom/mascotcapsule/micro3d/v3/Vector3D; get:direction
+  getParallelLightDirection()Lcom/mascotcapsule/micro3d/v3/Vector3D; get:direction
+  getDirIntensity()I get:dirIntensity
+  getParallelLightIntensity()I get:dirIntensity
+  setAmbientIntensity(I)V set:ambIntensity
+  setAmbIntensity(I)V set:ambIntensity
+  setDirection(Lcom/mascotcapsule/micro3d/v3/Vector3D;)V mc_light_aim
+  setParallelLightDirection(Lcom/mascotcapsule/micro3d/v3/Vector3D;)V mc_light_aim
+  setDirIntensity(I)V set:dirIntensity
+  setParallelLightIntensity(I)V set:dirIntensity
+class com/mascotcapsule/micro3d/v3/Texture
+  f px [I
+  f w I
+  f h I
+  f isForModel I
+  <init>([BZ)V mc_tex_bytes
+  <init>(Ljava/lang/String;Z)V mc_tex_named
+  <init>(Ljavax/microedition/lcdui/Image;IIIIZ)V mc_tex_image
+  dispose()V nothing
+class com/mascotcapsule/micro3d/v3/Effect3D
+  f light Lcom/mascotcapsule/micro3d/v3/Light;
+  f texture Lcom/mascotcapsule/micro3d/v3/Texture;
+  f shading I
+  f toonHigh I
+  f toonLow I
+  f toonThreshold I
+  f isTransparency I
+  f static NORMAL_SHADING I = 0
+  f static TOON_SHADING I = 1
+  <init>()V mc_effect_new
+  <init>(Lcom/mascotcapsule/micro3d/v3/Light;IZLcom/mascotcapsule/micro3d/v3/Texture;)V mc_effect_init
+  getLight()Lcom/mascotcapsule/micro3d/v3/Light; get:light
+  getShading()I get:shading
+  getShadingType()I get:shading
+  getSphereMap()Lcom/mascotcapsule/micro3d/v3/Texture; get:texture
+  getSphereTexture()Lcom/mascotcapsule/micro3d/v3/Texture; get:texture
+  getThreshold()I get:toonThreshold
+  getToonThreshold()I get:toonThreshold
+  getThresholdHigh()I get:toonHigh
+  getToonHigh()I get:toonHigh
+  getThresholdLow()I get:toonLow
+  getToonLow()I get:toonLow
+  isSemiTransparentEnabled()Z get:isTransparency
+  isTransparency()Z get:isTransparency
+  setLight(Lcom/mascotcapsule/micro3d/v3/Light;)V set:light
+  setSemiTransparentEnabled(Z)V set:isTransparency
+  setTransparency(Z)V set:isTransparency
+  setShading(I)V mc_effect_shading
+  setShadingType(I)V mc_effect_shading
+  setSphereMap(Lcom/mascotcapsule/micro3d/v3/Texture;)V mc_effect_sphere
+  setSphereTexture(Lcom/mascotcapsule/micro3d/v3/Texture;)V mc_effect_sphere
+  setThreshold(III)V mc_effect_toon
+  setToonParams(III)V mc_effect_toon
+class com/mascotcapsule/micro3d/v3/FigureLayout
+  f affineArray [Lcom/mascotcapsule/micro3d/v3/AffineTrans;
+  f affine Lcom/mascotcapsule/micro3d/v3/AffineTrans;
+  f scaleX I
+  f scaleY I
+  f centerX I
+  f centerY I
+  f parallelWidth I
+  f parallelHeight I
+  f near I
+  f far I
+  f angle I
+  f perspectiveWidth I
+  f perspectiveHeight I
+  f projection I
+  <init>()V mc_layout_new
+  <init>(Lcom/mascotcapsule/micro3d/v3/AffineTrans;IIII)V mc_layout_init
+  getAffineTrans()Lcom/mascotcapsule/micro3d/v3/AffineTrans; get:affine
+  getCenterX()I get:centerX
+  getCenterY()I get:centerY
+  getParallelHeight()I get:parallelHeight
+  getParallelWidth()I get:parallelWidth
+  getScaleX()I get:scaleX
+  getScaleY()I get:scaleY
+  selectAffineTrans(I)V mc_layout_select
+  setAffineTrans(Lcom/mascotcapsule/micro3d/v3/AffineTrans;)V mc_layout_affine
+  setAffineTrans([Lcom/mascotcapsule/micro3d/v3/AffineTrans;)V mc_layout_affines
+  setAffineTransArray([Lcom/mascotcapsule/micro3d/v3/AffineTrans;)V mc_layout_affines
+  setCenter(II)V set:centerX,centerY
+  setParallelSize(II)V mc_layout_parallel
+  setPerspective(III)V mc_layout_fov
+  setPerspective(IIII)V mc_layout_size
+  setScale(II)V mc_layout_scale
+class com/mascotcapsule/micro3d/v3/ActionTable
+  f data [B
+  f index [I
+  f bones I
+  <init>([B)V mc_act_bytes
+  <init>(Ljava/lang/String;)V mc_act_named
+  dispose()V mc_act_dispose
+  getNumAction()I mc_act_count
+  getNumActions()I mc_act_count
+  getNumFrame(I)I mc_act_frames
+  getNumFrames(I)I mc_act_frames
+class com/mascotcapsule/micro3d/v3/Figure
+  f textures [Lcom/mascotcapsule/micro3d/v3/Texture;
+  f textureIndex I
+  f src [S
+  f bones [S
+  f tris [I
+  f verts [F
+  f pattern I
+  f patterns I
+  f lit I
+  <init>([B)V mc_fig_bytes
+  <init>(Ljava/lang/String;)V mc_fig_named
+  dispose()V mc_fig_dispose
+  getNumPattern()I mc_fig_patterns
+  getNumTextures()I mc_fig_textures
+  getTexture()Lcom/mascotcapsule/micro3d/v3/Texture; mc_fig_texture
+  selectTexture(I)V mc_fig_select
+  setPattern(I)V mc_fig_pattern
+  setPosture(Lcom/mascotcapsule/micro3d/v3/ActionTable;II)V mc_fig_posture
+  setTexture(Lcom/mascotcapsule/micro3d/v3/Texture;)V mc_fig_set_texture
+  setTexture([Lcom/mascotcapsule/micro3d/v3/Texture;)V mc_fig_set_textures
+class com/mascotcapsule/micro3d/v3/Graphics3D
+  f target Ljavax/microedition/lcdui/Graphics;
+  f static COMMAND_AFFINE_INDEX I = -2030043136
+  f static COMMAND_AMBIENT_LIGHT I = -1610612736
+  f static COMMAND_ATTRIBUTE I = -2097152000
+  f static COMMAND_CENTER I = -2063597568
+  f static COMMAND_CLIP I = -2080374784
+  f static COMMAND_DIRECTION_LIGHT I = -1593835520
+  f static COMMAND_END I = -2147483648
+  f static COMMAND_FLUSH I = -2113929216
+  f static COMMAND_LIST_VERSION_1_0 I = -33554431
+  f static COMMAND_NOP I = -2130706432
+  f static COMMAND_PARALLEL_SCALE I = -1879048192
+  f static COMMAND_PARALLEL_SIZE I = -1862270976
+  f static COMMAND_PERSPECTIVE_FOV I = -1845493760
+  f static COMMAND_PERSPECTIVE_WH I = -1828716544
+  f static COMMAND_TEXTURE_INDEX I = -2046820352
+  f static COMMAND_THRESHOLD I = -1358954496
+  f static ENV_ATTR_LIGHTING I = 1
+  f static ENV_ATTR_SEMI_TRANSPARENT I = 8
+  f static ENV_ATTR_SPHERE_MAP I = 2
+  f static ENV_ATTR_TOON_SHADING I = 4
+  f static PATTR_BLEND_ADD I = 64
+  f static PATTR_BLEND_HALF I = 32
+  f static PATTR_BLEND_NORMAL I = 0
+  f static PATTR_BLEND_SUB I = 96
+  f static PATTR_COLORKEY I = 16
+  f static PATTR_LIGHTING I = 1
+  f static PATTR_SPHERE_MAP I = 2
+  f static PDATA_COLOR_NONE I = 0
+  f static PDATA_COLOR_PER_COMMAND I = 1024
+  f static PDATA_COLOR_PER_FACE I = 2048
+  f static PDATA_NORMAL_NONE I = 0
+  f static PDATA_NORMAL_PER_FACE I = 512
+  f static PDATA_NORMAL_PER_VERTEX I = 768
+  f static PDATA_POINT_SPRITE_PARAMS_PER_CMD I = 4096
+  f static PDATA_POINT_SPRITE_PARAMS_PER_FACE I = 8192
+  f static PDATA_POINT_SPRITE_PARAMS_PER_VERTEX I = 12288
+  f static PDATA_TEXURE_COORD I = 12288
+  f static PDATA_TEXURE_COORD_NONE I = 0
+  f static POINT_SPRITE_LOCAL_SIZE I = 0
+  f static POINT_SPRITE_NO_PERS I = 2
+  f static POINT_SPRITE_PERSPECTIVE I = 0
+  f static POINT_SPRITE_PIXEL_SIZE I = 1
+  f static PRIMITVE_LINES I = 33554432
+  f static PRIMITVE_POINTS I = 16777216
+  f static PRIMITVE_POINT_SPRITES I = 83886080
+  f static PRIMITVE_QUADS I = 67108864
+  f static PRIMITVE_TRIANGLES I = 50331648
+  <init>()V nothing
+  bind(Ljavax/microedition/lcdui/Graphics;)V mc_bind
+  release(Ljavax/microedition/lcdui/Graphics;)V mc_release
+  dispose()V nothing
+  drawCommandList([Lcom/mascotcapsule/micro3d/v3/Texture;IILcom/mascotcapsule/micro3d/v3/FigureLayout;Lcom/mascotcapsule/micro3d/v3/Effect3D;[I)V mc_list_many
+  drawCommandList(Lcom/mascotcapsule/micro3d/v3/Texture;IILcom/mascotcapsule/micro3d/v3/FigureLayout;Lcom/mascotcapsule/micro3d/v3/Effect3D;[I)V mc_list_one
+  drawFigure(Lcom/mascotcapsule/micro3d/v3/Figure;IILcom/mascotcapsule/micro3d/v3/FigureLayout;Lcom/mascotcapsule/micro3d/v3/Effect3D;)V mc_draw
+  flush()V mc_flush
+  renderFigure(Lcom/mascotcapsule/micro3d/v3/Figure;IILcom/mascotcapsule/micro3d/v3/FigureLayout;Lcom/mascotcapsule/micro3d/v3/Effect3D;)V mc_render
+  renderPrimitives(Lcom/mascotcapsule/micro3d/v3/Texture;IILcom/mascotcapsule/micro3d/v3/FigureLayout;Lcom/mascotcapsule/micro3d/v3/Effect3D;II[I[I[I[I)V mc_primitives
+interface jasm/J3D
+  abstract drawCommandList([Lcom/mascotcapsule/micro3d/v3/Texture;IILcom/mascotcapsule/micro3d/v3/FigureLayout;Lcom/mascotcapsule/micro3d/v3/Effect3D;[I)V
+  abstract drawCommandList(Lcom/mascotcapsule/micro3d/v3/Texture;IILcom/mascotcapsule/micro3d/v3/FigureLayout;Lcom/mascotcapsule/micro3d/v3/Effect3D;[I)V
+  abstract drawFigure(Lcom/mascotcapsule/micro3d/v3/Figure;IILcom/mascotcapsule/micro3d/v3/FigureLayout;Lcom/mascotcapsule/micro3d/v3/Effect3D;)V
+  abstract flush()V
+  abstract renderFigure(Lcom/mascotcapsule/micro3d/v3/Figure;IILcom/mascotcapsule/micro3d/v3/FigureLayout;Lcom/mascotcapsule/micro3d/v3/Effect3D;)V
+  abstract renderPrimitives(Lcom/mascotcapsule/micro3d/v3/Texture;IILcom/mascotcapsule/micro3d/v3/FigureLayout;Lcom/mascotcapsule/micro3d/v3/Effect3D;II[I[I[I[I)V
