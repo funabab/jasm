@@ -4,12 +4,12 @@ import { KEYBOARD, PAD } from '../js/keys.js';
 
 export const DEFAULTS = {
   look: 'detail', strength: 1, tier: 'auto', fit: 'fill',
-  volume: 0.8, rumble: true, tick: true, dead: 0.35, diagonals: 'arrows', keypad: true, stats: false,
+  volume: 0.8, rumble: true, tick: true, dead: 0.35, diagonals: 'arrows', keypad: true, stats: false, background: false,
   keyboard: KEYBOARD, pad: PAD,
-  screen: 'auto', maker: 0, frameMs: 0, speed: 1,
+  screen: 'auto', maker: 0, frameMs: 0, speed: 1, midlet: 0,
 };
 /** These describe the game, not the player's taste, so they never apply to other games. */
-const OWN = new Set(['screen', 'maker', 'frameMs', 'speed']);
+const OWN = new Set(['screen', 'maker', 'frameMs', 'speed', 'midlet']);
 let shared = {}, own = {}, id = null;
 export const cfg = { ...DEFAULTS };
 export const alone = () => !!own.alone;

@@ -2,9 +2,9 @@
 //
 //   { "name": "My games", "base": "https://example.org/jars/",
 //     "games": [{ "title": "Snake", "file": "snake.jar", "maker": "Nokia", "size": 61440,
-//                 "screen": "240x320", "cover": "covers/snake.webp" }] }
+//                 "screen": "240x320", "cover": "covers/snake.webp", "jad": "snake.jad" }] }
 //
-// `file` is relative to `base`, `cover` to the JSON file. Only `title` and `file` are needed.
+// `file` and `jad` are relative to `base`, `cover` to the JSON file. `attrs`, an object, can stand in for `jad`. Only `title` and `file` are needed.
 import { fetched } from './index.js';
 
 export async function list(s) {

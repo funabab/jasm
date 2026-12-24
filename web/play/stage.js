@@ -10,7 +10,7 @@ import { h, $, kb, reicon } from './dom.js';
 
 const { cfg } = conf;
 export let player = null, game = null;
-let started = 0, played = 0, jar = null, tab = 'Picture', waiting = null, idle, size = '240x320', pads, said;
+let started = 0, played = 0, jar = null, attrs = '', suite = [], tab = 'Picture', waiting = null, idle, size = '240x320', pads, said;
 const SIZES = ['128x128', '128x160', '176x208', '176x220', '240x320', '320x240', '240x400', '360x640'];
 const shrink = async (stream) => new Response(stream).blob();
 const zip = (b) => shrink(new Blob([b]).stream().pipeThrough(new CompressionStream('gzip')));
@@ -41,7 +41,7 @@ export function setup(p, leave) {
   touch.addEventListener('change', () => layout());
   $('stage').addEventListener('pointermove', stir);
   addEventListener('resize', () => layout());
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { if (player && !player.paused) { player.pause(true); player.hid = true; } } else if (player?.hid) { player.hid = false; if ($('panel').hidden) player.pause(false); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && player && !player.paused) wake(true); }); // the worker stops the game; the browser takes the wake lock
   addEventListener('pagehide', () => { player?.pause(true); remember(); });
 }
 const touch = matchMedia('(pointer: coarse)');
@@ -113,6 +113,7 @@ export async function start(g) {
       jar = await sources.open(g);
       if (g.source.kind !== 'folder' && g.source.kind !== 'mine') store.put('jars', g.id, jar).catch(() => {});
     }
+    attrs = await sources.attrs(g);
     if (game !== g) return;
     await load(fetch('../bin/jasm.wasm'));
     if (new Uint8Array(jar, 0, 2).join() !== '80,75') { await store.del('jars', g.id); throw new Error('What came back is not a JAR file.'); }
@@ -123,12 +124,20 @@ export async function start(g) {
     $('holder').querySelector('button').focus();
   }
 }
+/** The programs in the JAR: one, but for a few collections. */
+function programs() {
+  const all = new Map();
+  for (const [, n, what] of `${attrs}\n${probe(jar).manifest}`.matchAll(/^MIDlet-(\d+):[ \t]*(.+?)\s*$/gm)) if (!all.has(what.split(',').pop().trim())) all.set(what.split(',').pop().trim(), [+n, what]);
+  return [...all.values()].sort((a, b) => a[0] - b[0]);
+}
 async function run(state) {
   await player?.close();
+  suite = programs();
+  const one = suite.find(([n]) => n === cfg.midlet);
   const auto = game.screen || probe(jar).screen || '240x320';
   size = cfg.screen === 'auto' ? auto : cfg.screen;
   const [width, height] = size.split('x').map(Number);
-  player = new Player($('holder'), { jar, width, height, state, save: await store.get('saves', game.id), maker: +cfg.maker, frameMs: cfg.frameMs, look: { look: cfg.look, strength: cfg.strength, tier: cfg.tier, light: touch.matches } });
+  player = new Player($('holder'), { jar, attrs: one ? `${attrs}\nMIDlet-1: ${one[1]}\n` : attrs, width, height, state, background: cfg.background, save: await store.get('saves', game.id), maker: +cfg.maker, frameMs: cfg.frameMs, look: { look: cfg.look, strength: cfg.strength, tier: cfg.tier, light: touch.matches } });
   volume(cfg.volume); loud(); softs();
   $('stage').classList.remove('held'); reicon($('hush'), 'pause'); $('hush').dataset.tip = 'Pause';
   player.tune({ speed: cfg.speed });
@@ -149,7 +158,6 @@ async function run(state) {
   p.addEventListener('url', (e) => { if (/^https?:/.test(e.detail.url)) say(`The game wanted to open ${e.detail.url}`, 5000); });
   layout(); stir(); wake(true);
   if (!$('panel').hidden) fill();
-  if (document.hidden) { p.pause(true); p.hid = true; }
 }
 async function over(s) {
   const p = player; if (!p || p.over) return;
@@ -180,8 +188,8 @@ async function remember() {
   let thumb = was?.thumb;
   const s = await Promise.race([player.ask('shot'), new Promise((ok) => setTimeout(ok, 500))]);
   if (s && new Set(new Uint32Array(s.px.buffer).filter((_, i) => i % 37 === 0)).size > 12) thumb = await new Promise((ok) => picture(s).toBlob(ok, 'image/webp', 0.9));
-  const { id, title, maker, size: bytes, screen, cover, file, zip: z, slug } = g, { handle, ...source } = g.source;
-  await store.put('games', 'seen/' + g.id, { id, title, maker, size: bytes, screen, cover, file, zip: z, slug, source: handle ? { ...source, handle } : source, ...(g.handle && { handle: g.handle }), last: Date.now(), secs: (was?.secs ?? 0) + secs, thumb });
+  const { id, title, maker, size: bytes, screen, cover, file, zip: z, slug, jad, attrs } = g, { handle, ...source } = g.source;
+  await store.put('games', 'seen/' + g.id, { id, title, maker, size: bytes, screen, cover, file, zip: z, slug, source: handle ? { ...source, handle } : source, ...(g.handle && { handle: g.handle, paper: g.paper }), jad, attrs, last: Date.now(), secs: (was?.secs ?? 0) + secs, thumb });
 }
 
 const live = () => player;
@@ -223,14 +231,14 @@ function apply(k) {
   if (k === 'volume') loud();
   if (!player) return;
   if (['look', 'strength', 'tier'].includes(k)) player.look({ [k]: cfg[k] });
-  if (k === 'frameMs' || k === 'speed') player.tune({ [k]: cfg[k] });
+  if (k === 'frameMs' || k === 'speed' || k === 'background') player.tune({ [k]: cfg[k] });
   if (k === 'volume') { volume(cfg.volume); loud(); }
   if (k === 'fit' || k === 'keypad') layout();
-  if (k === 'screen' || k === 'maker') { run().then(() => player.pause(!$('panel').hidden)); }
+  if (k === 'screen' || k === 'maker' || k === 'midlet') { run().then(() => player.pause(!$('panel').hidden)); }
   if (k === 'dead' || k === 'diagonals') tunePads();
 }
 export function tunePads() { pads.dead = cfg.dead; pads.diagonals = cfg.diagonals !== 'off'; }
-const pick = (key, options, many) => h(many ? 'div.pick.many' : 'div.pick', { role: 'group' }, Object.entries(options).map(([v, l]) => h('button', { 'aria-pressed': String(String(cfg[key]) === v), onclick: () => change(key, typeof conf.DEFAULTS[key] === 'number' ? +v : v), 'data-f': key + v }, l)));
+const pick = (key, options, many) => h(many ? 'div.pick.many' : 'div.pick', { role: 'group' }, (Array.isArray(options) ? options : Object.entries(options)).map(([v, l]) => h('button', { 'aria-pressed': String(String(cfg[key]) === String(v)), onclick: () => change(key, typeof conf.DEFAULTS[key] === 'number' ? +v : v), 'data-f': key + v }, l)));
 const set = (name, ...kids) => h('fieldset', null, h('legend', null, name), ...kids);
 const slide = (key, name, min, max, step, show) => {
   const out = h('output', null, show(cfg[key]));
@@ -249,10 +257,12 @@ const TABS = {
     toggle('keypad', 'Show the phone keys'), toggle('stats', 'Show frame rate'),
   ],
   Game: () => [
+    suite.length > 1 && set('Start', pick('midlet', suite.map(([n, what], i) => [i ? n : 0, what.split(',')[0].trim() || `Program ${n}`]), true), h('p', null, 'This file holds more than one program.')),
     set('Screen', pick('screen', { auto: 'Automatic', ...Object.fromEntries(SIZES.map((s) => [s, s.replace('x', ' × ')])) }, true), h('p', null, `Running at ${size.replace('x', ' × ')}. Changing this restarts the game.`)),
-    set('Speed', pick('speed', { 0.5: 'Half', 1: 'Normal', 2: 'Double', 4: '4×' })),
+    set('Speed', pick('speed', [[0.5, 'Half'], [1, 'Normal'], [2, 'Double'], [4, '4×']])),
     set('Frame limit', pick('frameMs', { 0: 'Automatic', 16: '60', 33: '30', 50: '20', 66: '15' }), h('p', null, 'For games that run too fast.')),
-    set('Phone', pick('maker', { 0: 'Nokia', 1: 'Siemens', 2: 'Motorola' }), h('p', null, 'Try another if the arrows or soft keys do nothing. Changing this restarts the game.')),
+    set('Phone', pick('maker', [[0, 'Automatic'], [4, 'Nokia'], [1, 'Siemens'], [2, 'Motorola'], [3, 'Older Motorola']], true), h('p', null, 'Whose key codes the game gets. Automatic reads them from the game; try another if the arrows or soft keys do nothing. Changing this restarts the game.')),
+    toggle('background', 'Keep running when the page is hidden'),
     h('button.key', { onclick: async () => { panel(false); await remember(); run(); } }, 'Restart the game'),
   ],
   Saves: () => {

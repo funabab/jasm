@@ -3,11 +3,15 @@
 //
 //   list(source)         -> [{ file, title, maker?, size?, screen?, cover? }]
 //   open(source, entry)  -> ArrayBuffer of the JAR
+//
+// An entry with a .jad file has its address in `jad`, or what it says in `attrs`: the text, or an
+// object. Some games keep settings there that the JAR lacks.
 import * as catalog from './catalog.js';
 import * as archive from './archive.js';
 import * as github from './github.js';
 import * as folder from './folder.js';
 import * as mine from './mine.js';
+import * as store from '../store.js';
 
 export const KINDS = { catalog, archive, github, folder, mine };
 
@@ -23,6 +27,24 @@ export async function list(source) {
   });
 }
 export const open = (game) => KINDS[game.source.kind].open(game.source, game);
+/** What the game's .jad file says, as text: empty when it has none or it cannot be had. */
+export async function attrs(game) {
+  const a = game.attrs;
+  if (a) return typeof a === 'string' ? a : Object.entries(a).map(([k, v]) => `${k}: ${v}\n`).join('');
+  if (!game.jad) return '';
+  const key = game.id + '.jad', here = game.source.kind === 'folder';
+  try {
+    let b = !here && await store.get('jars', key);
+    if (!b) { b = await open({ ...game, file: game.jad, handle: game.paper }); if (!here) store.put('jars', key, b).catch(() => {}); }
+    return new TextDecoder().decode(b);
+  } catch { return ''; }
+}
+/** Gives each game the .jad beside it: the same path but for the ending. */
+export function paired(games, jads) {
+  const stem = (f) => f.toLowerCase().replace(/\.ja[rd]$/, ''), by = new Map(jads.map((j) => [stem(j.file), j]));
+  for (const g of games) { const j = by.get(stem(g.file)); if (j) { g.jad = j.file; if (j.handle) g.paper = j.handle; } }
+  return games;
+}
 
 const plain = (t) => t.normalize('NFKD').toLowerCase().replace(/[’'\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 /** The address of a source, as `fromAddress` reads it. Folders and added files have none. */

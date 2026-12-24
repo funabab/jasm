@@ -188,16 +188,16 @@ async function preview(g) {
     let jar = !own && await store.get('jars', g.id) || null;
     if (off()) return;
     if (!jar) { jar = await sources.open(g); if (!own) store.put('jars', g.id, jar).catch(() => {}); }
+    const attrs = await sources.attrs(g);
     if (off()) return;
     await load(fetch('../bin/jasm.wasm'));
     const [width, height] = (g.screen || probe(jar).screen || '240x320').split('x').map(Number);
     if (off()) return;
-    const p = show = new Player($('reel'), { jar, width, height, silent: true });
+    const p = show = new Player($('reel'), { jar, attrs, width, height, silent: true });
     document.querySelector('#look .window').style.setProperty('--r', width / height);
     p.addEventListener('opened', () => { if (!off()) { $('boot').children[1].textContent = 'Starting'; setTimeout(() => !off() && p.emit('lively'), 9000); } });
     p.addEventListener('lively', () => { if (!off()) { $('boot').hidden = true; document.querySelector('#look .window').classList.add('on'); } });
     p.addEventListener('state', ({ detail: s }) => { if (s.fault) fail('The preview stopped. Play may still work.'); else if (s.ended && !off()) preview(g); });
-    if (document.hidden) p.pause(true);
     demo(p, () => !off() && show === p);
   } catch (e) { fail(e.message); }
 }
@@ -263,8 +263,9 @@ async function join(s) {
 }
 export async function take(files) {
   await load(fetch('../bin/jasm.wasm'));
+  const jads = files.filter((f) => /\.jad$/i.test(f.name)), jars = files.filter((f) => /\.jar$/i.test(f.name)), stem = (f) => f.name.toLowerCase().slice(0, -4);
   let last;
-  for (const f of files.filter((f) => /\.jar$/i.test(f.name))) {
+  for (const f of jars) {
     const b = await f.arrayBuffer();
     let facts = fromFile(f.name);
     try {
@@ -272,12 +273,14 @@ export async function take(files) {
       const named = get('MIDlet-Name');
       facts = { title: named && !/\w\.(ru|com|net|org|ua|cn)\b/i.test(named) ? named : facts.title, maker: get('MIDlet-Vendor'), screen: facts.screen ?? (p.screen || undefined) };
     } catch { /* the file name will do */ }
+    const jad = jads.find((j) => stem(j) === stem(f)) ?? (jars.length === 1 && jads.length === 1 ? jads[0] : null);
+    if (jad) facts.attrs = await jad.text();
     last = await mine.add(f.name, b, facts);
   }
   if (!last) return;
   at = 'mine';
   await refresh(MINE);
-  if (files.length === 1) launch(byId('mine/' + last));
+  if (jars.length === 1) launch(byId('mine/' + last));
 }
 function dropping() {
   let deep = 0;

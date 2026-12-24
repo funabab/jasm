@@ -84,12 +84,12 @@ async function put(g, a) {
   $('large').href = a.href; $('large').hidden = false; $('large').textContent = `Play ${g.title} large`;
   title.textContent = g.title; note.textContent = 'Fetching from the Internet Archive'; $('boot').hidden = false;
   try {
-    const jar = await sources.open(g); if (off()) return;
+    const jar = await sources.open(g), attrs = await sources.attrs(g); if (off()) return;
     await load(fetch('bin/jasm.wasm'));
     const [width, height] = (g.screen ?? probe(jar).screen ?? '240x320').split('x').map(Number);
     if (off()) return;
     if (on === demo) demo.pause(true); else on.close();
-    const p = on = new Player($('live'), { jar, width, height, silent: !loud, look: { light: matchMedia('(pointer: coarse)').matches } }); p.heard = loud;
+    const p = on = new Player($('live'), { jar, attrs, width, height, silent: !loud, look: { light: matchMedia('(pointer: coarse)').matches } }); p.heard = loud;
     const lit = () => { if (!off()) $('boot').hidden = true; };
     p.addEventListener('lively', lit); setTimeout(lit, 9000);
     p.addEventListener('state', ({ detail: s }) => { if ((s.fault || s.ended) && !off()) { note.textContent = s.fault ? 'This one stopped.' : 'The game has ended.'; $('boot').hidden = false; } });
