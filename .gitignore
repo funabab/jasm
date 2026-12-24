@@ -9,7 +9,7 @@ web/bin/
 # Caches
 __pycache__/
 *.pyc
-node_modules/
+node_modules
 .DS_Store
 
 # Test and training leftovers

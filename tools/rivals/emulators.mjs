@@ -1,0 +1,100 @@
+// How to give each web emulator a JAR and its keys, the way a visitor would: with its own file
+// button. `open` answers with the time at which the game was started: when the file was handed
+// over, or, where starting is a separate step, when that step was taken.
+const wait = (p, ms) => p.waitForTimeout(ms);
+export const emulators = {
+  jasm: {
+    name: 'Jasm', page: 'http://localhost:8123/play/', view: 'canvas',
+    keys: { fire: 'Enter', left: 'q', right: 'w', up: 'ArrowUp', down: 'ArrowDown', west: 'ArrowLeft', east: 'ArrowRight', five: '5' },
+    async open(p, jar, o) {
+      if (o.log) await p.evaluate(async () => {
+        const { Player } = await import('/js/player.js'), was = Player.prototype.hear;
+        Player.prototype.hear = function (m) {
+          if (!this.told) { this.told = true; setInterval(async () => { const l = await this.ask('log'); if (l) console.log(l); }, 500); }
+          return was.call(this, m);
+        };
+      });
+      // The setting `Let it use the whole processor`: the others have no limit either.
+      if (o.swift) await p.evaluate(async () => (await import('/play/config.js')).set('swift', true));
+      const t0 = Date.now();
+      await p.setInputFiles('#files', jar);
+      return t0;
+    },
+  },
+  j2meweb: { // `python3 server.py 8131` in a clone of https://github.com/MyHoldFast/j2me-web
+    name: 'j2me-web (Mozilla pluotsorbet)', page: 'http://localhost:8131/', view: '#canvas',
+    keys: { fire: 'Enter', left: 'q', right: 'e', up: 'ArrowUp', down: 'ArrowDown', west: 'ArrowLeft', east: 'ArrowRight', five: '5' },
+    async open(p, jar, o) {
+      await p.setInputFiles('#upload', jar);
+      await p.waitForSelector('a.app.local:not(.pending)');
+      const h = await p.getAttribute('a.app.local', 'href'), t0 = Date.now();
+      await p.goto(`http://localhost:8131/${h}&screen=${o.size}&scale=1${o.log ? '&debug=1' : ''}`);
+      return t0;
+    },
+  },
+  freej2me: {
+    name: 'freej2me-web', page: 'https://zb3.me/freej2me-web/web/', view: '#display',
+    keys: { fire: 'Enter', left: 'q', right: 'w', up: 'ArrowUp', down: 'ArrowDown', west: 'ArrowLeft', east: 'ArrowRight', five: '5' },
+    ready: (p) => p.waitForSelector('#main', { state: 'visible', timeout: 90000 }),
+    async open(p, jar) {
+      const games = () => p.$$eval('a', (a) => a.map((x) => x.href).filter((h) => /run\?app/.test(h)));
+      const had = await games();
+      await p.setInputFiles('#game-file-input', jar);
+      await p.waitForFunction(() => ['continue-without-jad', 'add-save-button'].some((i) => document.getElementById(i).offsetParent), null, { timeout: 60000 });
+      if (await p.isVisible('#continue-without-jad')) {
+        await p.click('#continue-without-jad');
+        await p.waitForSelector('#add-save-button', { state: 'visible' });
+      }
+      await wait(p, 500);
+      await p.evaluate(() => document.getElementById('add-save-button').click());
+      let h;
+      for (let i = 0; i < 100 && !h; i++) { await wait(p, 200); h = (await games()).find((x) => !had.includes(x)); }
+      const t0 = Date.now();
+      await p.goto(h);
+      return t0;
+    },
+  },
+  plus: {
+    name: 'FreeJ2ME-Plus (web player)', page: 'https://tasemulators.github.io/freej2me-plus/_html/webplayer.html', view: '#cheerpjDisplay',
+    keys: { fire: 'Enter', left: 'q', right: 'w', up: 'ArrowUp', down: 'ArrowDown', west: 'ArrowLeft', east: 'ArrowRight', five: '5' },
+    async open(p, jar, o) {
+      await wait(p, 800);
+      await p.setInputFiles('#jarFileInput', jar);
+      await wait(p, 1200);
+      await p.evaluate(() => document.getElementById('skipDescFile').click());
+      await wait(p, 1200);
+      if ((await p.$$eval('#screenResSelector option', (x) => x.map((y) => y.text))).includes(o.size)) await p.selectOption('#screenResSelector', o.size);
+      const t0 = Date.now();
+      await p.evaluate(() => document.getElementById('startFreeJ2ME').click());
+      return t0;
+    },
+  },
+  wie: {
+    name: 'wie', page: 'https://wie.dlunch.net/', view: 'canvas',
+    keys: { fire: 'Enter', left: 'ShiftLeft', right: 'ShiftRight', up: 'ArrowUp', down: 'ArrowDown', west: 'ArrowLeft', east: 'ArrowRight', five: 'w' },
+    async open(p, jar) {
+      const close = () => p.evaluate(() => { for (const d of document.querySelectorAll('dialog[open]')) [...d.querySelectorAll('button')].find((b) => /^(close|닫기)$/i.test(b.textContent.trim()))?.click(); });
+      await wait(p, 1500);
+      await close();
+      await p.setInputFiles('#archive-input', jar);
+      await wait(p, 2500);
+      await close();
+      const t0 = Date.now();
+      await p.evaluate(() => document.querySelector('button.app-launch').click());
+      await wait(p, 700);
+      await close();
+      return t0;
+    },
+  },
+  js2me: { // a clone of https://github.com/szatkus/js2me on port 8132; j2me.online runs the same, when its server is well
+    name: 'js2me (j2me.online)', page: 'http://localhost:8132/index.html', view: '#screen',
+    keys: { fire: ' ', left: 'z', right: 'x', up: 'ArrowUp', down: 'ArrowDown', west: 'ArrowLeft', east: 'ArrowRight', five: '5' },
+    async open(p, jar) {
+      const pick = p.waitForEvent('filechooser');
+      await p.click('#file-selector');
+      const f = await pick, t0 = Date.now();
+      await f.setFiles(jar);
+      return t0;
+    },
+  },
+};

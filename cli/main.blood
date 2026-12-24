@@ -1,11 +1,11 @@
 /// Headless host: runs a game on a virtual clock, feeds it scripted keys and records what it shows.
 namespace jasm.cli
 
-priv struct Options { jar: str, w: i32, h: i32, end: i64, every: i64, keys: str, frames: str, sound: str, save: str, attrs: str, check: bool, image: bool, dump: bool, work: i64, host: u32, phone: u32, play: bool }
+priv struct Options { jar: str, w: i32, h: i32, end: i64, every: i64, keys: str, frames: str, sound: str, save: str, attrs: str, check: bool, image: bool, dump: bool, work: i64, host: u32, phone: u32, play: bool, live: bool }
 
 pub fn main() -> u8 needs { std.sys.Host } {
     let args = std.os.args()
-    let o = Options { jar: "", w: 0, h: 0, end: 10000, every: 1000, keys: "", frames: "", sound: "", save: "", attrs: "", check: false, image: false, dump: false, work: 240000, host: 0, phone: 0, play: false }
+    let o = Options { jar: "", w: 0, h: 0, end: 10000, every: 1000, keys: "", frames: "", sound: "", save: "", attrs: "", check: false, image: false, dump: false, work: 240000, host: 0, phone: 0, play: false, live: false }
     let i: u64 = 0
     while i < args.len() {
         let a: str = args[i].clone()
@@ -15,6 +15,7 @@ pub fn main() -> u8 needs { std.sys.Host } {
             "--dump" => o.dump = true
             "--image" => o.image = true
             "--play" => o.play = true
+            "--live" => o.live = true
             "--size" => {
                 let x = v.split("x")
                 let n: u64 = 0
@@ -39,7 +40,7 @@ pub fn main() -> u8 needs { std.sys.Host } {
         i += 1
     }
     if o.jar.len() == 0 {
-        std.sys.Stdio.eprintln("usage: jasm GAME.jar [--check] [--size WxH] [--ms 10000] [--work 240000] [--keys '1000:-5 2000:d50 2500:u50 3000:aside 4000:back']\n    [--every 1000 --frames OUT.raw] [--sound OUT.wav] [--save FILE] [--attrs FILE] [--host 31] [--phone 0..4] [--image] [--dump]\n    jasm SOUND --play [--ms 10000] --sound OUT.wav [--frames SAMPLES.pcm]")
+        std.sys.Stdio.eprintln("usage: jasm GAME.jar [--check] [--size WxH] [--ms 10000] [--work 240000] [--keys '1000:-5 2000:d50 2500:u50 3000:aside 4000:back']\n    [--every 1000 --frames OUT.raw] [--sound OUT.wav] [--save FILE] [--attrs FILE] [--host 31] [--phone 0..4] [--image] [--dump] [--live]\n    jasm SOUND --play [--ms 10000] --sound OUT.wav [--frames SAMPLES.pcm]")
         return 2
     }
     let data = (try std.sys.Fs.read(o.jar)).ok() ?? []
@@ -162,6 +163,12 @@ priv fn play(mut vm: jasm.Vm, o: view Options) needs { std.sys.Host } {
         // calls and loops for every millisecond. The web player allows 20000.
         mock.serve(mut vm)
         let left = o.work * 5
+        // With `--live` the phone's clock is the real one and work has no limit, for measuring.
+        if o.live {
+            while vm.advance(epoch + now, 100000) == 0 && now <= o.end { now = (std.sys.Clock.now().to_i64() - began) / 1000000 }
+            left = 0
+            now = (std.sys.Clock.now().to_i64() - began) / 1000000
+        }
         while left > 0 {
             left -= 100000
             ops += 1
@@ -173,7 +180,7 @@ priv fn play(mut vm: jasm.Vm, o: view Options) needs { std.sys.Host } {
         }
         if o.sound.len() > 0 { for x in vm.audio.out { sound.push(x) } }
         vm.audio.out.clear()
-        now += 5
+        if !o.live { now += 5 }
     }
     let spent = (std.sys.Clock.now().to_i64() - began) / 1000000
     std.sys.Stdio.eprintln("${o.w}x${o.h} ${now} ms played in ${spent} ms, ${vm.ui.frame} frames, ${ops} slices, ${vm.collections} collections, ${vm.live / 1024} KB live, code ${vm.perm / 1024} KB")
