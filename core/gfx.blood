@@ -39,6 +39,31 @@ pub fn over(d: u32, s: u32) -> u32 {
     (oa << 24) | (r << 16) | (g << 8) | b
 }
 
+/// Four pixels of `s` over four at `i`. Nearly everything is drawn on an opaque picture, where
+/// this comes to the same as `over` for each.
+@inline(always)
+@overflow(wrap)
+priv fn over4(mut px: [u32], i: u64, s: simd<u32, 4>) {
+    let full = std.simd.u32x4.splat(0xFF000000)
+    if !std.simd.boolx4.any(s >= std.simd.u32x4.splat(0x1000000)) { return }
+    if std.simd.boolx4.all(s >= full) { return std.simd.u32x4.store_slice(s, mut px, i) }
+    let d = std.simd.u32x4.load_slice(px, i)
+    if !std.simd.boolx4.all(d >= full) { return one_by_one(mut px, i, s) }
+    let a = s >> 24
+    let t = a + (a >> 7)
+    let m = std.simd.u32x4.splat(0xFF00FF)
+    let g = std.simd.u32x4.splat(0xFF00)
+    let rb = (d & m) + (((s & m) - (d & m)) * t >> 8)
+    let gg = (d & g) + (((s & g) - (d & g)) * t >> 8)
+    std.simd.u32x4.store_slice((rb & m) | (gg & g) | full, mut px, i)
+}
+
+@inline(never)
+priv fn one_by_one(mut px: [u32], i: u64, s: simd<u32, 4>) {
+    let four = std.simd.u32x4.to_array(s)
+    for q in 0u64..4u64 { px[i + q] = over(px[i + q], four[q]) }
+}
+
 @inline
 @overflow(wrap)
 priv fn at(w: i32, x: i32, y: i32) -> u64 { (y * w + x).to_u64() }
@@ -52,12 +77,21 @@ pub fn span(mut px: [u32], w: i32, c: Clip, y: i32, x0: i32, x1: i32, color: u32
     if a >= b { return }
     let i = at(w, a, y)
     let end = i + (b - a).to_u64()
+    let four = std.simd.u32x4.splat(color)
     if color >> 24 == 255 {
+        while i + 4 <= end {
+            std.simd.u32x4.store_slice(four, mut px, i)
+            i += 4
+        }
         while i < end {
             px[i] = color
             i += 1
         }
     } else {
+        while i + 4 <= end {
+            over4(mut px, i, four)
+            i += 4
+        }
         while i < end {
             px[i] = over(px[i], color)
             i += 1
@@ -330,23 +364,63 @@ pub fn blit(mut px: [u32], w: i32, c: Clip, src: [u32], stride: i32, sx: i32, sy
         } else if across == 1 {
             row(mut px, d, src, s.to_u64(), n, opaque)
         } else {
-            for q in 0..n {
-                let v = src[(s + q.to_i64() * across).to_u64()]
+            let q: u64 = 0
+            while q + 4 <= n {
+                let v = std.simd.u32x4.from_array([src[s.to_u64()], src[(s + across).to_u64()], src[(s + across * 2).to_u64()], src[(s + across * 3).to_u64()]])
+                if opaque { std.simd.u32x4.store_slice(v, mut px, d + q) } else { over4(mut px, d + q, v) }
+                s += across * 4
+                q += 4
+            }
+            while q < n {
+                let v = src[s.to_u64()]
                 px[d + q] = if opaque { v } else { over(px[d + q], v) }
+                s += across
+                q += 1
             }
         }
     }
 }
 @overflow(wrap)
 priv fn row(mut px: [u32], d: u64, src: [u32], s: u64, n: u64, opaque: bool) {
-    if opaque {
-        for q in 0..n { px[d + q] = src[s + q] }
-        return
+    let q: u64 = 0
+    while q + 4 <= n {
+        let v = std.simd.u32x4.load_slice(src, s + q)
+        if opaque { std.simd.u32x4.store_slice(v, mut px, d + q) } else { over4(mut px, d + q, v) }
+        q += 4
     }
-    for q in 0..n {
-        let v = src[s + q]
-        let a = v >> 24
-        if a == 255 { px[d + q] = v } else if a != 0 { px[d + q] = over(px[d + q], v) }
+    while q < n {
+        px[d + q] = if opaque { src[s + q] } else { over(px[d + q], src[s + q]) }
+        q += 1
+    }
+}
+
+/// `n` pixels as they lie in the bytes `m` from `s` on, drawn over those at `d`, or put there.
+@overflow(wrap)
+pub fn row_from(mut px: [u32], d: u64, m: [u8], s: u64, n: u64, opaque: bool) {
+    let full = std.simd.u32x4.splat(0xFF000000)
+    let q: u64 = 0
+    while q + 4 <= n {
+        let v = std.simd.u32x4.load(m, s + q * 4)
+        if opaque { std.simd.u32x4.store_slice(v | full, mut px, d + q) } else { over4(mut px, d + q, v) }
+        q += 4
+    }
+    while q < n {
+        let v = std.bytes.load_u32_le(m, s + q * 4)
+        px[d + q] = if opaque { v | 0xFF000000 } else { over(px[d + q], v) }
+        q += 1
+    }
+}
+/// The `n` pixels at `s` as bytes from `d` on.
+@overflow(wrap)
+pub fn row_to(mut m: [u8], d: u64, px: [u32], s: u64, n: u64) {
+    let q: u64 = 0
+    while q + 4 <= n {
+        std.simd.u32x4.store(std.simd.u32x4.load_slice(px, s + q), mut m, d + q * 4)
+        q += 4
+    }
+    while q < n {
+        std.bytes.store_u32_le_slice(mut m, d + q * 4, px[s + q])
+        q += 1
     }
 }
 
