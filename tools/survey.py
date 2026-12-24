@@ -2,9 +2,11 @@
 """Runs every JAR below a directory and reports what stops them.
 
     survey.py JASM DIR OUT.json [--ms 40000] [--limit N] [--skip N] [--step N] [--frames DIR] [--work N]
-              [--jobs 6] [--timeout 25] [--only NAMES.txt]
+              [--jobs 6] [--timeout 25] [--only NAMES.txt] [--jads DIR]
 
-Each game gets a scripted player that presses soft keys, fire and arrows. Every result is
+Each game gets a scripted player that presses soft keys, fire and arrows. A soft key is Exit in
+many games, so a game that ends early or stays on one screen is played again by scripts that
+leave keys out, and its best run counts (`try` says which). Every result is
 appended to OUT.json.part as soon as it is known, and a run that finds that file carries on
 from it, so a survey can be stopped and resumed, or done a slice at a time. `--report` only
 prints the summary of what OUT.json (or its .part) holds.
@@ -13,25 +15,55 @@ import argparse, collections, concurrent.futures as cf, hashlib, json, os, re, s
 
 SIZE = re.compile(r'(?<!\d)(\d{3})[xX_](\d{3})(?!\d)')
 
-def keys(ms):
-    t, out, i = 3000, [], 0
-    turn = ['-5', '-6', '53', '-5', '-7', '-2']
+TURNS = [['-5', '-6', '53', '-5', '-7', '-2'], ['-5', '-6', '53', '-5', '-2', '-6'], ['-5', '-7', '53', '-5', '-2'],
+         ['-5', '53', '-2', '-5', '49', '-4'], ['-2', '-5', '-2', '-6', '53', '48'], ['-6', '-6', '-5', '-1', '-6', '42', '35'],
+         ['-1', '52', '55', '50', '-5', '-7', '54', '56', '-6']]
+# Screens that cannot be worked out from the JAR.
+KNOWN = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'known.json')))
+
+def keys(ms, turn, late):
+    t, out, i = 9000 if late else 3000, [], 0
     while t < ms * 0.6:
-        out.append(f'{t}:{turn[i % 6]}'); i += 1; t += 1100
+        out.append(f'{t}:{turn[i % len(turn)]}'); i += 1; t += 1100
     while t < ms:
         k = ['-4', '-5', '-1', '-3', '53'][i % 5]
         out += [f'{t}:d{k}', f'{t + 500}:u{k}']; i += 1; t += 650
     return ' '.join(out)
 
 def run(a, path):
+    best = None
+    for i, turn in enumerate(TURNS + TURNS[:4]):
+        r = once(a, path, turn, i >= len(TURNS)); r['try'] = i
+        if best is None or rank(r) > rank(best): best = r
+        if verdict(best) in ('plays', 'crash'): break
+    return best
+
+def jad(a, path, md5):
+    """The game's descriptor: next to the JAR, or MD5.jad in the --jads folder. What is known of the game goes on the end."""
+    more = KNOWN.get(md5, {}).get('attrs', {})
+    for p in (path[:-4] + '.jad', os.path.join(a.jads or '', md5 + '.jad')):
+        if os.path.exists(p):
+            if not more: return ['--attrs', p]
+            break
+    else:
+        if not more: return []
+        p = os.devnull
+    out = os.path.join(a.tmp, md5 + '.jad')
+    with open(out, 'wb') as f: f.write(open(p, 'rb').read() + b'\n' + ''.join(f'{k}: {v}\n' for k, v in more.items()).encode())
+    return ['--attrs', out]
+
+def rank(r): return (verdict(r) == 'plays', r['code'] == 0, r.get('views', 0), r.get('at', 0), r.get('colors', 0))
+
+def once(a, path, turn, late):
     d = open(path, 'rb').read()
     size = []
-    m = SIZE.search(os.path.basename(path))
-    if m: size = ['--size', f'{m[1]}x{m[2]}']
     raw = os.path.join(a.tmp, hashlib.md5(path.encode()).hexdigest())
     r = {'path': os.path.relpath(path, a.dir), 'md5': hashlib.md5(d).hexdigest(), 'size': len(d)}
+    m, known = SIZE.search(os.path.basename(path)), KNOWN.get(r['md5'])
+    if known: size = ['--size', known['screen']]
+    elif m: size = ['--size', f'{m[1]}x{m[2]}']
     try:
-        p = subprocess.run([a.jasm, path, '--ms', str(a.ms), '--keys', keys(a.ms), '--every', '2000', '--frames', raw] + size + (['--work', str(a.work)] if a.work else []),
+        p = subprocess.run([a.jasm, path, '--ms', str(a.ms), '--keys', keys(a.ms, turn, late), '--every', '2000', '--frames', raw] + size + (['--work', str(a.work)] if a.work else []) + jad(a, path, r['md5']),
                            capture_output=True, timeout=a.timeout)
         e = p.stderr.decode('utf8', 'replace')
         r['code'] = p.returncode
@@ -59,7 +91,7 @@ def run(a, path):
 
 def verdict(r):
     l = ' '.join(r['log'])
-    return 'timeout' if r['code'] == 'timeout' else 'fault' if 'fault:' in l else 'crash' if r['code'] else 'blank' if r.get('views', 0) <= 1 or r.get('colors', 0) < 4 else 'still' if r['views'] < 4 else 'plays'
+    return 'timeout' if r['code'] == 'timeout' else 'fault' if re.search(r'(^| )fault: ', l) else 'crash' if r['code'] else 'blank' if r.get('views', 0) <= 1 or r.get('colors', 0) < 4 else 'still' if r['views'] < 4 else 'plays'
 
 def report(rs):
     c = collections.Counter(verdict(r) for r in rs)
@@ -73,6 +105,7 @@ if __name__ == '__main__':
     q = argparse.ArgumentParser(); q.add_argument('jasm'); q.add_argument('dir'); q.add_argument('out')
     q.add_argument('--ms', type=int, default=40000); q.add_argument('--limit', type=int, default=0); q.add_argument('--frames'); q.add_argument('--step', type=int, default=1)
     q.add_argument('--skip', type=int, default=0); q.add_argument('--jobs', type=int, default=6); q.add_argument('--timeout', type=int, default=25)
+    q.add_argument('--jads', help='folder of descriptors named after the MD5 of their JAR')
     q.add_argument('--only'); q.add_argument('--report', action='store_true')
     q.add_argument('--work', type=int, default=0, help='calls and loops allowed per millisecond; the web player allows 20000')
     a = q.parse_args(); a.tmp = tempfile.mkdtemp()

@@ -10,6 +10,7 @@
 //   wakes    how often a second the worker woke up, and how many of those found nothing to do
 //   worst    longest slice in milliseconds, and the 95th percentile
 //   shown    pictures a second that differed from the one before
+//   pace     the phone's clock against the real one, in hundredths: under 100 the game runs late
 // JARs are read from where they lie and handed to the page; nothing is copied or uploaded.
 import http from 'node:http';
 import fs from 'node:fs';
@@ -41,7 +42,7 @@ r.began = performance.now();
 const p = window.__p = new Player(document.getElementById('h'), { jar, width: 240, height: 320, silent: q.get('silent') === '1' });
 p.addEventListener('opened', () => { r.opened = performance.now() - r.began; });
 p.addEventListener('lively', () => { r.lively = performance.now() - r.began; });
-p.addEventListener('stats', (e) => r.stats.push({ fps: e.detail.fps, load: e.detail.load }));
+p.addEventListener('stats', (e) => r.stats.push({ fps: e.detail.fps, load: e.detail.load, clock: e.detail.clock, at: performance.now() }));
 p.addEventListener('state', (e) => { if (e.detail.fault) r.fault = e.detail.fault; });
 // The keys a player would try to get past the menus: fire, then the left soft key, in turn.
 let n = 0;
@@ -112,17 +113,19 @@ async function measure(jar, rate) {
   if (process.env.PHONE_EVAL) console.error(await read(process.env.PHONE_EVAL, page));
   await send('Target.closeTarget', { targetId });
   const mean = (k) => r.stats.length ? r.stats.reduce((a, s) => a + s[k], 0) / r.stats.length : 0;
-  return { start: r.lively ?? null, opened: r.opened ?? null, fault: r.fault, shown: mean('fps'), load: mean('load'), throttled: !!worker,
+  return { start: r.lively ?? null, opened: r.opened ?? null, fault: r.fault, shown: mean('fps'), load: mean('load'), pace: pace(r.stats), throttled: !!worker,
     busy: b ? b.busy / b.span : null, wakes: b ? b.n * 1000 / b.span : null, idle: b ? b.idle * 1000 / b.span : null, worst: b?.worst ?? null, p95: b?.p95 ?? null };
 }
 
+// How fast the phone's clock ran against the real one: 100 is on time.
+function pace(s) { const a = s[0], b = s[s.length - 1]; return a?.clock != null && b.at > a.at ? (b.clock - a.clock) * 100 / (b.at - a.at) : null; }
 const out = [], f = (v, d = 0) => (v == null ? '-' : v.toFixed(d)).padStart(8);
-console.log(`${'game'.padEnd(28)} rate   start    busy   wakes    idle   worst     p95   shown`);
+console.log(`${'game'.padEnd(28)} rate   start    busy   wakes    idle   worst     p95   shown    pace`);
 for (const rate of opt.rates.split(',').map(Number)) {
   for (let j = 0; j < jars.length; j++) {
     const r = await measure(j, rate), name = path.basename(jars[j]).replace(/\.jar$/i, '').slice(0, 27);
     out.push({ game: name, rate, ...r });
-    console.log(`${name.padEnd(28)} ${String(rate).padStart(3)}x${f(r.start)}${f(r.busy == null ? null : r.busy * 100, 1)}%${f(r.wakes).slice(1)}${f(r.idle)}${f(r.worst, 1)}${f(r.p95, 1)}${f(r.shown, 1)}${r.fault ? '  FAULT ' + r.fault : ''}`);
+    console.log(`${name.padEnd(28)} ${String(rate).padStart(3)}x${f(r.start)}${f(r.busy == null ? null : r.busy * 100, 1)}%${f(r.wakes).slice(1)}${f(r.idle)}${f(r.worst, 1)}${f(r.p95, 1)}${f(r.shown, 1)}${f(r.pace)}${r.fault ? '  FAULT ' + r.fault : ''}`);
   }
 }
 if (opt.json) fs.writeFileSync(opt.json, JSON.stringify(out, null, 1));
