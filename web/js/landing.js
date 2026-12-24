@@ -85,7 +85,7 @@ async function put(g, a) {
   title.textContent = g.title; note.textContent = 'Fetching from the Internet Archive'; $('boot').hidden = false;
   try {
     const jar = await sources.open(g), attrs = await sources.attrs(g); if (off()) return;
-    await load(fetch('bin/jasm.wasm'));
+    await load(() => fetch('bin/jasm.wasm'));
     const [width, height] = (g.screen ?? probe(jar).screen ?? '240x320').split('x').map(Number);
     if (off()) return;
     if (on === demo) demo.pause(true); else on.close();

@@ -7,11 +7,13 @@ let module; // compiled once; every game gets an instance and memory of its own
 /** Compiles the module. `source` is a Response, a promise of one, bytes, or a module compiled elsewhere. */
 export async function load(source) {
   if (module) return;
-  source = await source;
+  source = await (typeof source === 'function' ? source() : source);
   module = source instanceof WebAssembly.Module ? source
     : source instanceof ArrayBuffer || ArrayBuffer.isView(source) ? await WebAssembly.compile(source)
     : await WebAssembly.compileStreaming(source);
 }
+/** The module once it is loaded, for handing it to a worker. */
+export const loaded = () => module;
 
 class Memory {
   constructor() {

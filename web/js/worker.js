@@ -3,18 +3,20 @@ import { load, Machine } from './core.js';
 import { openScreen } from './screen.js';
 import { Files, hasFiles } from './files.js';
 
-// How much work one millisecond on the phone allows, in calls and loops. WORK is several times
-// what a fast phone managed. A game that wants more gets it as long as that takes no more than
-// SHARE of a processor, so that one which waits by going round in circles does not empty a
-// battery; with `swift` it may take nearly all of one. A device that cannot do WORK in a
-// millisecond gets less, down to LEAST: the game then runs on a slower phone but on time, with
-// its sound whole, where it would have run late.
-const WORK = 20000, LEAST = 2000, MOST = 5e6, SHARE = 0.1;
+// How much work a millisecond on the phone allows, in calls and loops, handed out in portions.
+// WORK is several times what a fast phone managed: a game has it as long as this device keeps
+// up, and a slower one gives it less, so that the game runs on a slower phone but on time, with
+// its sound whole, where it would have run late. A game that wants more gets it as long as all
+// it did took no more than SHARE of a processor, so that one which waits by going round in
+// circles does not empty a battery; with `swift` it may take nearly all of one. A portion is
+// so small that it takes less than a millisecond here, whatever the game does with it: one call
+// may draw a dot or the whole screen.
+const WORK = 20000, LEAST = 50, MOST = 1e6, SHARE = 0.1, ALL = 0.8;
 // A slice of work gives way to waiting messages after SLICE milliseconds. With nothing due the
 // worker sleeps, NAP at the longest, or BEAT while sound has to be fetched for the speaker.
 const SLICE = 12, NAP = 250, BEAT = 12;
 let machine, screen, port, clock = 0, speed = 1, paused = true, hidden = false, heard = false, last = 0, slept = 0, plan = 0, seen = -1, shown = 0, polled = 0, saved = 0, state = '', lively, loud = false, tell = true;
-let busy = 0, wakes = 0, worst = 0, work = WORK, swift = false;
+let busy = 0, wakes = 0, worst = 0, done = 0, portion = LEAST, swift = false;
 // `away`: the page is out of sight. `background`: the game runs on all the same. `era` counts the
 // games opened, so that an answer for an earlier one is known. `files` is this game's drive.
 let away = false, background = false, era = 0, files = null;
@@ -24,12 +26,12 @@ const handlers = {
   async init({ canvas, core, models }) {
     // The module uses fixed-width SIMD, which every browser has had since Safari 16.4 (2023).
     if (!WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]))) throw new Error('this browser is too old for it (it needs Safari 16.4, Chrome 91 or Firefox 89)');
-    await load(fetch(core));
+    await load(core instanceof WebAssembly.Module ? core : fetch(core));
     screen = await openScreen(canvas, (tier) => fetch(`${models}${tier}.bin`).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }));
     say('ready', { graphics: screen.kind });
   },
   async open(o) {
-    machine?.close(); machine = null; work = WORK;
+    machine?.close(); machine = null; portion = LEAST;
     seen = -1; saved = 0; state = ''; lively = false; loud = false;
     if (o.state) {
       machine = Machine.restore(o.state);
@@ -139,19 +141,22 @@ function slice() {
   const gone = last ? Math.min(now - last, slept + 80) : 16;
   last = now;
   const until = clock + gone * speed;
-  let ahead = 0, short = false;
+  const from = clock, share = swift ? 0.95 : SHARE;
+  let ahead = 0, t = now;
   for (;;) {
-    const wait = machine.advance(clock, work), at = clock + Math.max(wait, 1);
-    if (wait <= 0) short = true; // it had more to do in this millisecond than it was allowed
+    let wait, had = 0;
+    // One millisecond of the phone's time, or up to when the game wants to run again.
+    do {
+      wait = machine.advance(clock, portion); had += portion;
+      const was = t; t = performance.now();
+      if (t - was < 0.6) portion = Math.min(portion * 2, MOST); else if (t - was > 2) portion = Math.max(portion >> 1, LEAST);
+    } while (wait <= 0 && t - now < (had < WORK ? ALL : share) * (clock + 1 - from) / speed);
+    done += had;
+    const at = clock + Math.max(wait, 1);
     if (at >= until) { ahead = at - until; clock = until; break; }
     clock = at;
-    if (performance.now() - now > SLICE) { ahead = -1; break; } // too slow for real time: the game runs late rather than jumping
+    if (t - now > SLICE) { ahead = -1; break; } // too slow for real time: the game runs late rather than jumping
   }
-  const load = (performance.now() - now) / gone, share = swift ? 0.8 : SHARE;
-  if (ahead < 0) work = Math.max(work * 0.8, LEAST);
-  else if (work < WORK) { if (load < 0.5) work = Math.min(work * 1.05, WORK); }
-  else if (load > share * 1.2) work = Math.max(work * 0.8, WORK);
-  else if (short && load < share * 0.8) work = Math.min(work * 1.2, MOST);
   for (let q; (q = machine.ask());) serve(q);
   // Right away: a game may have started the sound already.
   for (let t; (t = machine.foreign);) { const data = machine.track(t); say('decode', { track: t, data }, [data.buffer]); }
@@ -185,8 +190,8 @@ function poll(now) {
   const next = JSON.stringify([fault, ended, left, right, machine.typing]);
   if (next !== state) { state = next; say('state', { fault, ended, left, right, typing: machine.typing }); }
   if (url) say('url', { url });
-  say('stats', { fps: shown * 1000 / span, load: busy / span, wakes: wakes * 1000 / span, worst, work: work / WORK, clock, using: screen.using, cost: screen.costs?.[screen.using] });
-  shown = 0; busy = 0; wakes = 0; worst = 0;
+  say('stats', { fps: shown * 1000 / span, load: busy / span, wakes: wakes * 1000 / span, worst, work: done / span / WORK, clock, using: screen.using, cost: screen.costs?.[screen.using] });
+  shown = 0; busy = 0; done = 0; wakes = 0; worst = 0;
   if (now - saved > 1500) { saved = now; keep(); }
   if (fault || ended) { paused = true; keep(); }
 }

@@ -1,6 +1,7 @@
 // One running game: a worker, a canvas, sound and keys.
 import { CODE, Presser } from './keys.js';
 import { Camera, hasCamera } from './camera.js';
+import { loaded } from './core.js';
 
 const here = new URL('..', import.meta.url).href;
 const players = new Set(); // every game on the page, to tell them when the speaker goes and comes
@@ -57,7 +58,7 @@ export class Player extends EventTarget {
     // Drawing happens in the worker. Browsers without that (before Safari 16.4) cannot run the emulator either.
     if (!this.canvas.transferControlToOffscreen) { setTimeout(() => this.emit('state', { fault: 'This browser is too old to run the emulator (it needs Safari 16.4, Chrome 91 or Firefox 105).' })); return; }
     const off = this.canvas.transferControlToOffscreen();
-    this.worker.postMessage({ t: 'init', canvas: off, core: here + 'bin/jasm.wasm', models: here + 'models/' }, [off]);
+    this.worker.postMessage({ t: 'init', canvas: off, core: loaded() ?? here + 'bin/jasm.wasm', models: here + 'models/' }, [off]);
     this.look(game.look ?? {});
     if (!game.silent) this.listen();
     // System properties the game may ask for. Its language is the browser's unless told otherwise,

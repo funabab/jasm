@@ -190,7 +190,7 @@ async function preview(g) {
     if (!jar) { jar = await sources.open(g); if (!own) store.put('jars', g.id, jar).catch(() => {}); }
     const attrs = await sources.attrs(g);
     if (off()) return;
-    await load(fetch('../bin/jasm.wasm'));
+    await load(() => fetch('../bin/jasm.wasm'));
     const [width, height] = (g.screen || probe(jar).screen || '240x320').split('x').map(Number);
     if (off()) return;
     const p = show = new Player($('reel'), { jar, attrs, width, height, silent: true });
@@ -262,7 +262,7 @@ async function join(s) {
   await remember(); await refresh(s);
 }
 export async function take(files) {
-  await load(fetch('../bin/jasm.wasm'));
+  await load(() => fetch('../bin/jasm.wasm'));
   const jads = files.filter((f) => /\.jad$/i.test(f.name)), jars = files.filter((f) => /\.jar$/i.test(f.name)), stem = (f) => f.name.toLowerCase().slice(0, -4);
   let last;
   for (const f of jars) {
