@@ -70,6 +70,31 @@ pub const ASK_CAM_ON: u32 = 30
 pub const ASK_CAM_SEE: u32 = 31
 pub const ASK_CAM_SHOT: u32 = 32
 pub const ASK_CAM_OFF: u32 = 33
+/// Bluetooth. Its connections are opened as sockets are, by OPEN with the whole address:
+/// `btspp://0123456789AB:3;...` or `btl2cap://...` to call, `btspp://localhost:UUID;name=...`
+/// to offer a service, on which ACCEPT waits for a caller. The first line of what OPEN and
+/// ACCEPT answer is the far device's address as twelve hex digits, the fourth the channel or
+/// PSM a service was given. On `btl2cap:` every READ answers one packet and every WRITE sends
+/// one. So a build with Bluetooth has to have sockets too.
+/// SELF answers two lines, this device's address and its name; DENIED when the player will not
+/// have Bluetooth used. SHOW lets others find it: `a` is 0 to hide, else the access code.
+/// FIND looks for devices nearby (`a` the access code) and answers once it is done, a line
+/// each: address, class of device as a number, name, with tabs between. NAME answers the name
+/// of the device whose address is given. SERVICES asks the device named (any device nearby,
+/// when none is) for services with every UUID in the data, 32 hex digits a line; after an
+/// empty line come the attributes wanted, a number a line. It answers each service found as a
+/// 32-bit length and the address to OPEN without its options (`btl2cap://0123456789AB:1001`),
+/// then a 32-bit length and the service record as SDP writes an attribute list, which may be
+/// empty; ABSENT when the device cannot be reached. RECORD tells the record of the service
+/// listening on handle `a`, in that form: once as it starts and again when the game changes
+/// it. STOP gives up the FIND or SERVICES whose id is `a`. RECORD and STOP are not answered.
+pub const ASK_BT_SELF: u32 = 40
+pub const ASK_BT_SHOW: u32 = 41
+pub const ASK_BT_FIND: u32 = 42
+pub const ASK_BT_NAME: u32 = 43
+pub const ASK_BT_SERVICES: u32 = 44
+pub const ASK_BT_RECORD: u32 = 45
+pub const ASK_BT_STOP: u32 = 46
 
 /// Statuses below zero: it failed, there is no such thing, or the player said no.
 pub const FAILED: i32 = -1
@@ -88,6 +113,12 @@ pub struct Inbox { handle: i32, data: Vec<u8>, at: u64, end: bool, asked: u32, w
 /// next, and the last picture it gave, of `w` by `h`.
 pub struct Cam { o: u32, ask: u32, next: i64, px: Vec<u32>, w: i32, h: i32 }
 
+/// A search for services that is with the host.
+pub struct Search { ask: u32, trans: i32, listener: u32, device: u32 }
+/// Bluetooth: the LocalDevice once it was asked for, the FIND with the host and who hears of
+/// what it finds, and the searches for services.
+pub struct Blue { local: u32, find: u32, finder: u32, trans: i32, searches: Vec<Search> }
+
 pub struct Port {
     /// What the host said it can do, less what the build left out.
     can: u32
@@ -100,9 +131,10 @@ pub struct Port {
     replies: Vec<Reply>
     inboxes: Vec<Inbox>
     cam: Cam
+    blue: Blue
 }
 
-pub fn Port.new() -> Port { Port { can: 0, last: 0, asks: [], out: [], replies: [], inboxes: [], cam: Cam { o: 0, ask: 0, next: 0, px: [], w: 0, h: 0 } } }
+pub fn Port.new() -> Port { Port { can: 0, last: 0, asks: [], out: [], replies: [], inboxes: [], cam: Cam { o: 0, ask: 0, next: 0, px: [], w: 0, h: 0 }, blue: Blue { local: 0, find: 0, finder: 0, trans: 0, searches: [] } } }
 
 /// Whether the host does `what` and the build has it.
 @inline(always)
@@ -135,9 +167,9 @@ pub fn Vm.request(mut vm: Vm, what: u32, a: i32, b: i32, name: str, move data: V
 }
 /// Asks the host for nobody in particular: whoever calls keeps the id and knows the answer by it.
 @overflow(wrap)
-pub fn Vm.poll(mut vm: Vm, what: u32, a: i32, b: i32) -> u32 {
+pub fn Vm.poll(mut vm: Vm, what: u32, a: i32, b: i32, name: str, move data: Vec<u8>) -> u32 {
     let id = vm.next_id()
-    vm.port.asks.push(Ask { id, what, a, b, name: "", data: [] })
+    vm.port.asks.push(Ask { id, what, a, b, name: name.clone(), data: move data })
     id
 }
 /// Has the native that is running run again when its thread next wakes, with the arguments it
@@ -193,6 +225,7 @@ pub fn Vm.answer(mut vm: Vm, id: u32, status: i32, data: [u8]) {
         vm.port.cam.ask = 0
         return jasm.nat.cam_seen(mut vm, status, data)
     }
+    if BUILT & CAN_BLUETOOTH != 0 && jasm.nat.blue_answer(mut vm, id, status, data) { return }
     for i in 0..vm.port.inboxes.len() {
         if vm.port.inboxes[i].asked == id {
             vm.port.inboxes[i].asked = 0
@@ -298,6 +331,12 @@ pub fn Vm.take(mut vm: Vm, handle: i32, to: u32, n: u32) -> i32 {
     if to != 0 { vm.mem.copy_from_slice(to.to_u64(), vm.port.inboxes[i].data, at, k) }
     vm.port.inboxes[i].at = at + k
     k.to_i32()
+}
+/// Forgets whatever of connection `handle` waits to be read: the rest of a packet.
+@overflow(wrap)
+pub fn Vm.skip_rest(mut vm: Vm, handle: i32) {
+    let i = vm.inbox(handle)
+    vm.port.inboxes[i].at = vm.port.inboxes[i].data.len()
 }
 /// Connection `handle` is over: nothing more comes, and whoever waits for it is woken.
 @overflow(wrap)

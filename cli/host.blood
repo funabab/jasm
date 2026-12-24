@@ -8,7 +8,9 @@ priv struct Due { id: u32, status: i32, data: Vec<u8> }
 priv struct Node { name: str, folder: bool, data: Vec<u8> }
 /// One end of a connection, or a listener (`port` above zero). What the other end wrote waits
 /// in `pending`; `read` is the READ or ACCEPT that waits for something to come.
-priv struct Sock { handle: i32, peer: i32, port: i32, pending: Vec<u8>, callers: Vec<i32>, read: u32, shut: bool, over: bool }
+/// A Bluetooth one has a `tag`: `btspp` or `btl2cap`. A service has its UUID and the record the
+/// game gave it; `cuts` are the lengths of the packets that wait, for `btl2cap` keeps them apart.
+priv struct Sock { handle: i32, peer: i32, port: i32, pending: Vec<u8>, callers: Vec<i32>, read: u32, shut: bool, over: bool, tag: str, uuid: str, record: Vec<u8>, cuts: Vec<u64> }
 pub struct Mock { due: Vec<Due>, nodes: Vec<Node>, socks: Vec<Sock> }
 
 pub fn Mock.new() -> Mock { Mock { due: [], nodes: [Node { name: "c:", folder: true, data: [] }, Node { name: "e:", folder: true, data: [] }], socks: [] } }
@@ -45,6 +47,7 @@ priv fn Mock.reply(mut m: Mock, what: u32, a: i32, b: i32, name: str, data: [u8]
         jasm.ASK_HTTP => web(name, data)
         x if x >= 20 && x <= 29 => m.file(what, a, b, name, data)
         jasm.ASK_CAM_ON | jasm.ASK_CAM_SEE | jasm.ASK_CAM_SHOT => camera(what, a, b, name)
+        x if x >= jasm.ASK_BT_SELF && x <= jasm.ASK_BT_STOP => m.blue(what, a, name, data)
         _ => (jasm.FAILED, bytes("not something this host does"))
     }
 }
@@ -85,6 +88,41 @@ priv fn camera(what: u32, a: i32, b: i32, name: str) -> (i32, Vec<u8>) {
         }
     }
     (0, move out)
+}
+
+/// This phone and the only other one there is, as Bluetooth names them.
+priv const SELF: str = "001122334455"
+priv const OTHER: str = "0A0B0C0D0E0F"
+priv fn four(mut out: Vec<u8>, v: u64) { for k in 0u64..4 { out.push((v >> (k * 8)).to_u8()) } }
+/// Bluetooth with one other phone in reach, which offers whatever this game offers itself.
+@overflow(wrap)
+priv fn Mock.blue(mut m: Mock, what: u32, a: i32, name: str, data: [u8]) -> (i32, Vec<u8>) {
+    match what {
+        jasm.ASK_BT_SELF => (0, bytes("${SELF}\nTest phone"))
+        jasm.ASK_BT_SHOW => (0, [])
+        jasm.ASK_BT_FIND => (0, bytes("${OTHER}\t516\tOther phone\nnot a device\n"))
+        jasm.ASK_BT_NAME => if name == OTHER { (0, bytes("Other phone")) } else { (jasm.FAILED, []) }
+        jasm.ASK_BT_SERVICES => {
+            if name.len() > 0 && name != OTHER { return (jasm.ABSENT, []) }
+            let out: Vec<u8> = []
+            let wanted = std.text.split(std.text.from_utf8_lossy(data), "\n")
+            for k in 0..m.socks.len() {
+                if m.socks[k].uuid.len() == 0 || m.socks[k].shut || m.socks[k].uuid != wanted[0] { continue }
+                let head = bytes("${m.socks[k].tag}://${OTHER}:${m.socks[k].port}")
+                four(mut out, head.len())
+                for c in head { out.push(c) }
+                four(mut out, m.socks[k].record.len())
+                for c in m.socks[k].record { out.push(c) }
+            }
+            (0, move out)
+        }
+        jasm.ASK_BT_RECORD => {
+            let i = m.sock(a)
+            if i < m.socks.len() { m.socks[i].record = data.to_vec() }
+            (0, [])
+        }
+        _ => (0, [])
+    }
 }
 
 priv fn eight(v: u64) -> Vec<u8> {
@@ -170,7 +208,7 @@ priv fn Mock.sock(m: Mock, handle: i32) -> u64 {
 }
 priv fn Mock.plug(mut m: Mock, peer: i32, port: i32) -> i32 {
     let handle = m.socks.len().to_i32() + 1
-    m.socks.push(Sock { handle, peer: if peer == 0 { handle } else { peer }, port, pending: [], callers: [], read: 0, shut: false, over: false })
+    m.socks.push(Sock { handle, peer: if peer == 0 { handle } else { peer }, port, pending: [], callers: [], read: 0, shut: false, over: false, tag: "", uuid: "", record: [], cuts: [] })
     handle
 }
 /// Answers the READ or ACCEPT that waits on sock `i`, if what it waits for has come. Bytes go
@@ -183,10 +221,12 @@ priv fn Mock.feed(mut m: Mock, i: u64) {
         if m.socks[i].callers.len() == 0 { return }
         let h = (try m.socks[i].callers.remove(0)).ok() ?? 0
         m.socks[i].read = 0
-        m.due.push(Due { id, status: h, data: bytes("127.0.0.1\n50001\n127.0.0.1\n${m.socks[i].port}\n") })
+        let who = if m.socks[i].tag.len() > 0 { "${OTHER}\n0\n${SELF}" } else { "127.0.0.1\n50001\n127.0.0.1" }
+        m.due.push(Due { id, status: h, data: bytes("${who}\n${m.socks[i].port}\n") })
         return
     }
     let n = std.num.min(m.socks[i].pending.len(), 3)
+    if m.socks[i].tag == "btl2cap" { n = if m.socks[i].cuts.len() > 0 { (try m.socks[i].cuts.remove(0)).ok() ?? 0 } else { 0 } }
     if n == 0 && !m.socks[i].over && !m.socks[i].shut { return }
     let part: Vec<u8> = []
     for k in 0..n { part.push(m.socks[i].pending[k]) }
@@ -207,6 +247,37 @@ priv fn Mock.wire(mut m: Mock, id: u32, what: u32, a: i32, name: str, data: [u8]
             let colon = (try std.text.rfind(name, ":")).ok() ?? from
             let host: str = name[from..colon].clone()
             let port = (try std.text.parse_i64(name[colon + 1..])).ok() ?? 0
+            if name.starts_with("bt") {
+                // Bluetooth: a service offered here is found on the other phone, and calling
+                // that phone reaches it.
+                let tag: str = name[..from - 3].clone()
+                let rest: str = name[colon + 1..].clone()
+                let key: str = if (try std.text.find(rest, ";")).ok() is .Some(end) { rest[..end].clone() } else { rest }
+                if host == "localhost" {
+                    let at = m.socks.len().to_i32() + 1
+                    let h = m.plug(0, at)
+                    m.socks[h.to_u64() - 1].tag = tag
+                    let full: str = "00000000000000000000000000000000${std.text.ascii_upper_str(key)}"
+                    m.socks[h.to_u64() - 1].uuid = full[full.len() - 32..].clone()
+                    m.due.push(Due { id, status: h, data: bytes("\n0\n${SELF}\n${at}\n") })
+                    return
+                }
+                let at: Option<u64> = .None
+                let want = (try std.text.parse_i64(key)).ok() ?? 0
+                for k in 0..m.socks.len() { if m.socks[k].port == want.to_i32() && m.socks[k].tag == tag && !m.socks[k].shut { at = .Some(k) } }
+                let .Some(l) = at else {
+                    m.due.push(Due { id, status: jasm.FAILED, data: bytes("no such service") })
+                    return
+                }
+                let far = m.plug(m.socks.len().to_i32() + 2, 0)
+                let near = m.plug(far, 0)
+                m.socks[far.to_u64() - 1].tag = tag.clone()
+                m.socks[near.to_u64() - 1].tag = tag
+                m.socks[l].callers.push(far)
+                m.feed(l)
+                m.due.push(Due { id, status: near, data: bytes("${OTHER}\n${want}\n${SELF}\n0\n") })
+                return
+            }
             if host.len() == 0 {
                 let h = m.plug(0, port.to_i32())
                 m.due.push(Due { id, status: h, data: bytes("\n0\n127.0.0.1\n${port}\n") })
@@ -236,6 +307,7 @@ priv fn Mock.wire(mut m: Mock, id: u32, what: u32, a: i32, name: str, data: [u8]
         jasm.ASK_WRITE => {
             let to = m.sock(m.socks[i].peer)
             for c in data { m.socks[to].pending.push(c) }
+            m.socks[to].cuts.push(data.len())
             m.feed(to)
         }
         _ => {

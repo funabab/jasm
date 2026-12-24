@@ -4,7 +4,7 @@ namespace jasm
 pub struct Image { w: i32, h: i32, px: Vec<u32>, opaque: bool, free: bool }
 
 @derive(Copy, Eq)
-pub enum Kind { Press, Release, Repeat, PointDown, PointUp, PointMove, Command, ItemCommand, ItemState, Call, Show, Hide, Size, Media, Sound, Pause, Resume }
+pub enum Kind { Press, Release, Repeat, PointDown, PointUp, PointMove, Command, ItemCommand, ItemState, Call, Show, Hide, Size, Media, Sound, Pause, Resume, Blue }
 
 /// Something to deliver on the UI thread. `o` and `p` are guest objects, kept alive while queued.
 @derive(Copy)
@@ -609,6 +609,18 @@ priv fn Vm.deliver(mut vm: Vm, e: Event) -> bool {
             // Games compare these with ==.
             let s = vm.intern(raw)
             vm.send(e.o, "playerUpdate", "(Ljavax/microedition/media/Player;Ljava/lang/String;Ljava/lang/Object;)V", [e.o, e.p, s, 0])
+        }
+        // What a search by Bluetooth found, for a DiscoveryListener: `a` holds which of its
+        // four calls in two bits and the number of the search above them.
+        .Blue => {
+            if BUILT & CAN_BLUETOOTH == 0 { return false }
+            let no = (e.a >> 2).to_u32()
+            match e.a & 3 {
+                0 => vm.send(e.o, "deviceDiscovered", "(Ljavax/bluetooth/RemoteDevice;Ljavax/bluetooth/DeviceClass;)V", [e.o, e.p, vm.u(e.p + jasm.at.REMOTEDEVICE_KIND)])
+                1 => vm.send(e.o, "servicesDiscovered", "(I[Ljavax/bluetooth/ServiceRecord;)V", [e.o, no, e.p])
+                2 => vm.send(e.o, "serviceSearchCompleted", "(II)V", [e.o, no, e.b.to_u32()])
+                _ => vm.send(e.o, "inquiryCompleted", "(I)V", [e.o, e.b.to_u32()])
+            }
         }
     }
 }

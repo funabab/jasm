@@ -9,6 +9,19 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.util.Date;
+import java.util.Enumeration;
+import java.util.Vector;
+import javax.bluetooth.DataElement;
+import javax.bluetooth.DeviceClass;
+import javax.bluetooth.DiscoveryAgent;
+import javax.bluetooth.DiscoveryListener;
+import javax.bluetooth.L2CAPConnection;
+import javax.bluetooth.L2CAPConnectionNotifier;
+import javax.bluetooth.LocalDevice;
+import javax.bluetooth.RemoteDevice;
+import javax.bluetooth.ServiceRecord;
+import javax.bluetooth.UUID;
+import javax.microedition.io.StreamConnectionNotifier;
 import java.util.TimeZone;
 import java.util.Timer;
 import java.util.TimerTask;
@@ -80,6 +93,7 @@ public class Checks extends MIDlet implements Runnable {
             try { files(); } catch (Throwable t) { fail("files", t); }
             try { sockets(); } catch (Throwable t) { fail("sockets", t); }
             try { camera(); } catch (Throwable t) { fail("camera", t); }
+            try { bluetooth(); } catch (Throwable t) { fail("bluetooth", t); }
         } else {
             try { alone(); } catch (Throwable t) { fail("alone", t); }
         }
@@ -219,6 +233,9 @@ public class Checks extends MIDlet implements Runnable {
         check("alone.http", "java.io.IOException".equals(refusal("http://echo/")));
         check("alone.socket", "java.io.IOException".equals(refusal("socket://echo:7")));
         check("alone.file", refusal("file:///c:/a.txt").endsWith("ConnectionNotFoundException"));
+        String radio = "none";
+        try { LocalDevice.getLocalDevice(); } catch (Exception e) { radio = e.getClass().getName(); }
+        check("alone.bluetooth", radio.endsWith("BluetoothStateException") && !LocalDevice.isPowerOn() && refusal("btspp://0A0B0C0D0E0F:1").endsWith("ConnectionNotFoundException"));
         String camera = "none";
         try { Manager.createPlayer("capture://video"); } catch (Exception e) { camera = e.getClass().getName(); }
         check("alone.camera", camera.endsWith("MediaException"));
@@ -380,6 +397,183 @@ public class Checks extends MIDlet implements Runnable {
         String sound = "none";
         try { Manager.createPlayer("capture://audio"); } catch (Exception e) { if (e instanceof MediaException) sound = "refused"; }
         check("camera.sound", sound.equals("refused"));
+    }
+    /** Hears what a search by Bluetooth finds. */
+    static class Finder implements DiscoveryListener {
+        Vector devices = new Vector();
+        int major = -1, inquiry = -1, search = -1, searched = -1;
+        ServiceRecord[] records = new ServiceRecord[0];
+        public void deviceDiscovered(RemoteDevice d, DeviceClass c) { devices.addElement(d); major = c.getMajorDeviceClass(); }
+        public void inquiryCompleted(int how) { inquiry = how; }
+        public void servicesDiscovered(int id, ServiceRecord[] found) { records = found; searched = id; }
+        public void serviceSearchCompleted(int id, int how) { search = how; searched = id; }
+        void await(boolean services) throws Exception { for (int i = 0; i < 100 && (services ? search : inquiry) < 0; i++) Thread.sleep(20); }
+    }
+    static class Far extends RemoteDevice { Far(String address) { super(address); } }
+    static String packets = "";
+    static String served = "";
+    void bluetooth() throws Exception {
+        final LocalDevice me = LocalDevice.getLocalDevice();
+        check("bt.self", me == LocalDevice.getLocalDevice() && "001122334455".equals(me.getBluetoothAddress()) && "Test phone".equals(me.getFriendlyName()) && LocalDevice.isPowerOn());
+        check("bt.property", "1.1".equals(LocalDevice.getProperty("bluetooth.api.version")) && LocalDevice.getProperty("nothing") == null && me.getDeviceClass().getMajorDeviceClass() == 0x200);
+        check("bt.show", me.setDiscoverable(DiscoveryAgent.GIAC) && me.getDiscoverable() == DiscoveryAgent.GIAC);
+        String hidden = "none";
+        try { me.setDiscoverable(77); } catch (IllegalArgumentException e) { hidden = "refused"; }
+        check("bt.show.bad", hidden.equals("refused"));
+
+        UUID u = new UUID("F0E0D0C0B0A000908070605040302010", false);
+        check("bt.uuid", new UUID(0x1101).toString().equals("110100001000800000805F9B34FB") && new UUID("1101", true).equals(new UUID(0x1101))
+            && u.toString().equals("F0E0D0C0B0A000908070605040302010") && !u.equals(new UUID(0x1101)) && !u.equals("F0E0")
+            && u.hashCode() == new UUID("f0e0d0c0b0a000908070605040302010", false).hashCode() && new UUID("0", true).toString().equals("1000800000805F9B34FB"));
+        String bad = "";
+        try { new UUID("", false); } catch (IllegalArgumentException e) { bad += "empty "; }
+        try { new UUID("123456789", true); } catch (IllegalArgumentException e) { bad += "long "; }
+        try { new UUID("12G4", true); } catch (NumberFormatException e) { bad += "digit "; }
+        try { new UUID(-1); } catch (IllegalArgumentException e) { bad += "negative "; }
+        try { new UUID(null, true); } catch (NullPointerException e) { bad += "null"; }
+        check("bt.uuid.bad", bad.equals("empty long digit negative null"));
+
+        DataElement list = new DataElement(DataElement.DATSEQ);
+        list.addElement(new DataElement(DataElement.U_INT_2, 513));
+        list.addElement(new DataElement(DataElement.STRING, "level 3"));
+        DataElement yes = new DataElement(true);
+        list.addElement(yes);
+        list.addElement(new DataElement(DataElement.UUID, u));
+        list.addElement(new DataElement(DataElement.U_INT_8, new byte[] { 1, 2, 3, 4, 5, 6, 7, -8 }));
+        list.insertElementAt(new DataElement(DataElement.INT_4, -7), 0);
+        Enumeration e = (Enumeration) list.getValue();
+        check("bt.element", list.getSize() == 6 && ((DataElement) e.nextElement()).getLong() == -7 && ((DataElement) e.nextElement()).getLong() == 513
+            && list.getDataType() == DataElement.DATSEQ && yes.getBoolean() && new DataElement(DataElement.NULL).getDataType() == 0);
+        check("bt.element.remove", list.removeElement(yes) && !list.removeElement(yes) && list.getSize() == 5);
+        list.insertElementAt(yes, 3);
+        bad = "";
+        try { new DataElement(DataElement.STRING, "x").getLong(); } catch (ClassCastException x) { bad += "cast "; }
+        try { new DataElement(DataElement.U_INT_1, 256); } catch (IllegalArgumentException x) { bad += "range "; }
+        try { new DataElement(DataElement.STRING, u); } catch (IllegalArgumentException x) { bad += "type "; }
+        try { new DataElement(DataElement.U_INT_2); } catch (IllegalArgumentException x) { bad += "kind "; }
+        try { yes.addElement(yes); } catch (ClassCastException x) { bad += "list "; }
+        try { list.insertElementAt(yes, 9); } catch (IndexOutOfBoundsException x) { bad += "index"; }
+        check("bt.element.bad", bad.equals("cast range type kind list index"));
+
+        // A service of this phone, whose record the game adds to.
+        final L2CAPConnectionNotifier server = (L2CAPConnectionNotifier) Connector.open("btl2cap://localhost:F0E0D0C0B0A000908070605040302010;name=Checks");
+        ServiceRecord mine = me.getRecord(server);
+        check("bt.record", "Checks".equals(mine.getAttributeValue(0x0100).getValue()) && mine.getHostDevice() == null && mine.getAttributeIDs().length == 3 && mine.getAttributeValue(0x4321) == null
+            && "btl2cap://localhost:F0E0D0C0B0A000908070605040302010;authenticate=true;encrypt=false;master=true".equals(mine.getConnectionURL(ServiceRecord.AUTHENTICATE_NOENCRYPT, true)));
+        check("bt.record.set", mine.setAttributeValue(0x4321, list) && mine.setAttributeValue(0x4322, yes) && mine.setAttributeValue(0x4322, null) && !mine.setAttributeValue(0x4322, null) && mine.getAttributeIDs().length == 4);
+        me.updateRecord(mine);
+
+        DiscoveryAgent agent = me.getDiscoveryAgent();
+        Finder f = new Finder();
+        check("bt.find", agent.startInquiry(DiscoveryAgent.GIAC, f) && !agent.startInquiry(DiscoveryAgent.GIAC, f));
+        f.await(false);
+        RemoteDevice other = f.devices.size() == 1 ? (RemoteDevice) f.devices.elementAt(0) : new Far("000000000000");
+        check("bt.found", f.devices.size() == 1 && f.inquiry == DiscoveryListener.INQUIRY_COMPLETED && "0A0B0C0D0E0F".equals(other.getBluetoothAddress()) && f.major == 0x200
+            && agent.retrieveDevices(DiscoveryAgent.CACHED).length == 1 && agent.retrieveDevices(DiscoveryAgent.PREKNOWN) == null);
+        check("bt.name", "Other phone".equals(other.getFriendlyName(false)) && "Other phone".equals(other.getFriendlyName(true)) && other.equals(new Far("0a0b0c0d0e0f")) && !other.isAuthenticated());
+        Finder gone = new Finder();
+        check("bt.find.stop", agent.startInquiry(DiscoveryAgent.LIAC, gone) && agent.cancelInquiry(gone) && !agent.cancelInquiry(gone));
+        gone.await(false);
+        Thread.sleep(100);
+        check("bt.find.stopped", gone.inquiry == DiscoveryListener.INQUIRY_TERMINATED && gone.devices.size() == 0);
+
+        int id = agent.searchServices(new int[] { 0x0100, 0x4321 }, new UUID[] { u }, other, f);
+        f.await(true);
+        check("bt.search", id > 0 && f.searched == id && f.search == DiscoveryListener.SERVICE_SEARCH_COMPLETED && f.records.length == 1);
+        ServiceRecord found = f.records.length == 1 ? f.records[0] : mine;
+        DataElement sent = found.getAttributeValue(0x4321);
+        Enumeration got = (Enumeration) sent.getValue();
+        boolean same = ((DataElement) got.nextElement()).getLong() == -7 && ((DataElement) got.nextElement()).getLong() == 513 && "level 3".equals(((DataElement) got.nextElement()).getValue())
+            && ((DataElement) got.nextElement()).getBoolean() && u.equals(((DataElement) got.nextElement()).getValue());
+        DataElement wide = (DataElement) got.nextElement();
+        check("bt.attributes", same && sent.getSize() == 6 && wide.getDataType() == DataElement.U_INT_8 && ((byte[]) wide.getValue())[7] == -8 && "Checks".equals(found.getAttributeValue(0x0100).getValue())
+            && other.equals(found.getHostDevice()) && found.populateRecord(new int[] { 0x4321 }));
+        DataElement classes = found.getAttributeValue(0x0001);
+        DataElement ways = found.getAttributeValue(0x0004);
+        check("bt.classes", classes.getSize() == 1 && u.equals(((DataElement) ((Enumeration) classes.getValue()).nextElement()).getValue()) && ways.getSize() == 1);
+        Finder none = new Finder();
+        agent.searchServices(null, new UUID[] { new UUID(0x1234) }, other, none);
+        none.await(true);
+        Finder far = new Finder();
+        int farId = agent.searchServices(null, new UUID[] { u }, new Far("111111111111"), far);
+        far.await(true);
+        check("bt.search.none", none.search == DiscoveryListener.SERVICE_SEARCH_NO_RECORDS && far.search == DiscoveryListener.SERVICE_SEARCH_DEVICE_NOT_REACHABLE && far.searched == farId && !agent.cancelServiceSearch(farId));
+        Finder dropped = new Finder();
+        int droppedId = agent.searchServices(null, new UUID[] { u }, other, dropped);
+        check("bt.search.stop", agent.cancelServiceSearch(droppedId));
+        dropped.await(true);
+        Thread.sleep(100);
+        check("bt.search.stopped", dropped.search == DiscoveryListener.SERVICE_SEARCH_TERMINATED && dropped.records.length == 0);
+
+        // Packets both ways. One too long for the array it is read into loses its end and no more.
+        final String url = found.getConnectionURL(ServiceRecord.NOAUTHENTICATE_NOENCRYPT, false);
+        check("bt.url", url.startsWith("btl2cap://0A0B0C0D0E0F:") && url.endsWith(";authenticate=false;encrypt=false;master=false") && url.equals(agent.selectService(u, 0, false)));
+        Thread host = new Thread() {
+            public void run() {
+                try {
+                    L2CAPConnection in = server.acceptAndOpen();
+                    byte[] big = new byte[in.getReceiveMTU()];
+                    byte[] small = new byte[2];
+                    int a = in.receive(big);
+                    int b = in.receive(small);
+                    int c = in.receive(big);
+                    packets = a + " " + b + " " + c + " " + small[0] + small[1] + big[0] + " " + RemoteDevice.getRemoteDevice(in).getBluetoothAddress();
+                    in.send(new byte[] { 7, 7 });
+                    try { in.receive(big); packets += " open"; } catch (Exception e) { packets += e instanceof IOException ? " closed" : " odd"; }
+                    in.close();
+                } catch (Throwable t) { packets = "failed " + t; }
+            }
+        };
+        host.start();
+        L2CAPConnection out = (L2CAPConnection) Connector.open(url);
+        boolean quiet = !out.ready();
+        out.send(new byte[] { 1, 2, 3 });
+        out.send(new byte[] { 4, 5, 6, 7, 8 });
+        out.send(new byte[] { 9 });
+        byte[] back = new byte[10];
+        int n = out.receive(back);
+        check("bt.packets", quiet && n == 2 && back[0] == 7 && out.getTransmitMTU() == 672 && "0A0B0C0D0E0F".equals(RemoteDevice.getRemoteDevice(out).getBluetoothAddress()));
+        out.close();
+        host.join();
+        check("bt.packets.far", packets.equals("3 2 1 459 0A0B0C0D0E0F closed"));
+        String shut = "none";
+        try { out.send(back); } catch (Exception x) { if (x instanceof IOException) shut = "refused"; }
+        server.close();
+        check("bt.closed", shut.equals("refused") && agent.selectService(u, 0, false) == null);
+
+        // A serial port: streams.
+        final StreamConnectionNotifier port = (StreamConnectionNotifier) Connector.open("btspp://localhost:" + new UUID(0x1101) + ";name=Serial;authenticate=false");
+        ServiceRecord serial = me.getRecord(port);
+        check("bt.serial.record", serial.getAttributeValue(0x0004).getSize() == 2 && serial.getAttributeValue(0x0001).getSize() == 2 && "Serial".equals(serial.getAttributeValue(0x0100).getValue()));
+        String line = agent.selectService(new UUID(0x1101), ServiceRecord.NOAUTHENTICATE_NOENCRYPT, false);
+        Thread other2 = new Thread() {
+            public void run() {
+                try {
+                    StreamConnection c = port.acceptAndOpen();
+                    DataInputStream in = c.openDataInputStream();
+                    served = in.readUTF() + " from " + RemoteDevice.getRemoteDevice(c).getBluetoothAddress();
+                    OutputStream o = c.openOutputStream();
+                    o.write(42);
+                    o.close();
+                    c.close();
+                } catch (Throwable t) { served = "failed " + t; }
+            }
+        };
+        other2.start();
+        StreamConnection c = (StreamConnection) Connector.open(line);
+        DataOutputStream o = c.openDataOutputStream();
+        o.writeUTF("hello by radio");
+        o.flush();
+        InputStream in = c.openInputStream();
+        int answer = in.read();
+        int end = in.read();
+        other2.join();
+        check("bt.serial", line != null && line.startsWith("btspp://0A0B0C0D0E0F:") && answer == 42 && end == -1 && served.equals("hello by radio from 0A0B0C0D0E0F"));
+        c.close();
+        port.close();
+        String plain = "none";
+        try { RemoteDevice.getRemoteDevice(Connector.open("socket://echo:7")); } catch (IllegalArgumentException x) { plain = "refused"; }
+        check("bt.not", plain.equals("refused"));
     }
     void viewfinder() throws Exception {
         Player p = Manager.createPlayer("capture://video");

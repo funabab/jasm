@@ -52,17 +52,17 @@ priv fn link_new(mut vm: jasm.Vm, name: str) -> u32 {
     }
     if !vm.asking() { vm.request(jasm.ASK_OPEN, 0, 0, name, []) }
     let .Some(r) = vm.answered() else { return 0 }
-    link_made(mut vm, move r, colon == from + 1)
+    link_made(mut vm, move r, if colon == from + 1 { "jasm/Listener" } else { "jasm/Link" })
 }
 /// The connection an OPEN or ACCEPT answered with, or its failure thrown.
 @overflow(wrap)
-priv fn link_made(mut vm: jasm.Vm, move r: jasm.Reply, listens: bool) -> u32 {
+priv fn link_made(mut vm: jasm.Vm, move r: jasm.Reply, class: str) -> u32 {
     if r.status <= 0 {
         let why: str = if r.data.len() > 0 { std.text.from_utf8_lossy(r.data) } else { "no connection" }
         vm.throw_new(if r.status == jasm.ABSENT { "javax/microedition/io/ConnectionNotFoundException" } else { IOE }, why)
         return 0
     }
-    let o = vm.new_named(if listens { "jasm/Listener" } else { "jasm/Link" })
+    let o = vm.new_named(class)
     if o == 0 { return 0 }
     vm.pins.push(o)
     let info = vm.string(std.text.from_utf8_lossy(r.data))
@@ -77,7 +77,7 @@ pub fn listener_accept(mut vm: jasm.Vm, a: u32) {
     if vm.u(o + jasm.at.LINK_SHUT) != 0 { return vm.throw_new(IOE, "closed") }
     if !vm.asking() { vm.request(jasm.ASK_ACCEPT, vm.i(o + jasm.at.LINK_HANDLE), 0, "", []) }
     let .Some(r) = vm.answered() else { return }
-    let made = link_made(mut vm, move r, false)
+    let made = link_made(mut vm, move r, "jasm/Link")
     if made != 0 { vm.set_u(a, made) }
 }
 /// Line `k` of what the host told about the connection; throws once it is closed.

@@ -193,3 +193,174 @@ peer jasm/Cam jasm/Player javax/microedition/media/control/VideoControl
   getDisplayWidth()I cam_w
   getDisplayHeight()I cam_h
   getSnapshot(Ljava/lang/String;)[B cam_shot
+
+needs bluetooth
+# Bluetooth (JSR-82). The host has the radio; connections ride on the socket classes above.
+throwable javax/bluetooth/BluetoothStateException java/io/IOException
+throwable javax/bluetooth/ServiceRegistrationException java/io/IOException
+class javax/bluetooth/BluetoothConnectionException java/io/IOException
+  f status I
+  f static UNKNOWN_PSM I = 1
+  f static SECURITY_BLOCK I = 2
+  f static NO_RESOURCES I = 3
+  f static FAILED_NOINFO I = 4
+  f static TIMEOUT I = 5
+  f static UNACCEPTABLE_PARAMS I = 6
+  <init>(I)V bt_fault_new
+  <init>(ILjava/lang/String;)V bt_fault_new_msg
+  getStatus()I get:status
+# All 32 hex digits, in capitals.
+class javax/bluetooth/UUID
+  f hex Ljava/lang/String;
+  <init>(J)V uuid_new_long
+  <init>(Ljava/lang/String;Z)V uuid_new
+  toString()Ljava/lang/String; uuid_string
+  equals(Ljava/lang/Object;)Z uuid_equals
+  hashCode()I uuid_hash
+# `value` is a String, a UUID, a byte array, or for the two lists a Vector of elements.
+class javax/bluetooth/DataElement
+  f type I
+  f value Ljava/lang/Object;
+  f number J
+  f static NULL I = 0
+  f static U_INT_1 I = 8
+  f static U_INT_2 I = 9
+  f static U_INT_4 I = 10
+  f static U_INT_8 I = 11
+  f static U_INT_16 I = 12
+  f static INT_1 I = 16
+  f static INT_2 I = 17
+  f static INT_4 I = 18
+  f static INT_8 I = 19
+  f static INT_16 I = 20
+  f static UUID I = 24
+  f static STRING I = 32
+  f static BOOL I = 40
+  f static DATSEQ I = 48
+  f static DATALT I = 56
+  f static URL I = 64
+  <init>(I)V de_new
+  <init>(Z)V de_new_bool
+  <init>(IJ)V de_new_long
+  <init>(ILjava/lang/Object;)V de_new_object
+  addElement(Ljavax/bluetooth/DataElement;)V de_add
+  insertElementAt(Ljavax/bluetooth/DataElement;I)V de_insert
+  getSize()I de_size
+  removeElement(Ljavax/bluetooth/DataElement;)Z de_remove
+  getDataType()I get:type
+  getLong()J de_long
+  getBoolean()Z de_bool
+  getValue()Ljava/lang/Object; de_value
+class javax/bluetooth/DeviceClass
+  f bits I
+  <init>(I)V set:bits
+  getServiceClasses()I devclass_services
+  getMajorDeviceClass()I devclass_major
+  getMinorDeviceClass()I devclass_minor
+class javax/bluetooth/RemoteDevice
+  f address Ljava/lang/String;
+  f name Ljava/lang/String;
+  f kind Ljavax/bluetooth/DeviceClass;
+  protected <init>(Ljava/lang/String;)V remote_new
+  getBluetoothAddress()Ljava/lang/String; get:address
+  getFriendlyName(Z)Ljava/lang/String; remote_name
+  equals(Ljava/lang/Object;)Z remote_equals
+  hashCode()I remote_hash
+  static getRemoteDevice(Ljavax/microedition/io/Connection;)Ljavax/bluetooth/RemoteDevice; remote_of
+  isTrustedDevice()Z no
+  authenticate()Z no
+  authorize(Ljavax/microedition/io/Connection;)Z no
+  encrypt(Ljavax/microedition/io/Connection;Z)Z no
+  isAuthenticated()Z no
+  isAuthorized(Ljavax/microedition/io/Connection;)Z no
+  isEncrypted()Z no
+interface javax/bluetooth/ServiceRecord
+  f static NOAUTHENTICATE_NOENCRYPT I = 0
+  f static AUTHENTICATE_NOENCRYPT I = 1
+  f static AUTHENTICATE_ENCRYPT I = 2
+  abstract getAttributeValue(I)Ljavax/bluetooth/DataElement;
+  abstract getHostDevice()Ljavax/bluetooth/RemoteDevice;
+  abstract getAttributeIDs()[I
+  abstract populateRecord([I)Z
+  abstract getConnectionURL(IZ)Ljava/lang/String;
+  abstract setDeviceServiceClasses(I)V
+  abstract setAttributeValue(ILjavax/bluetooth/DataElement;)Z
+# `attrs` holds the attributes as SDP lists them: an id, its value, the next id. `head` is the
+# address to open without its options; `owner` is the listener of a service this phone offers.
+class jasm/Record java/lang/Object javax/bluetooth/ServiceRecord
+  f attrs Ljava/util/Vector;
+  f host Ljavax/bluetooth/RemoteDevice;
+  f head Ljava/lang/String;
+  f owner Ljava/lang/Object;
+  getAttributeValue(I)Ljavax/bluetooth/DataElement; record_value
+  getHostDevice()Ljavax/bluetooth/RemoteDevice; get:host
+  getAttributeIDs()[I record_ids
+  populateRecord([I)Z record_populate
+  getConnectionURL(IZ)Ljava/lang/String; record_url
+  setDeviceServiceClasses(I)V .
+  setAttributeValue(ILjavax/bluetooth/DataElement;)Z record_set
+interface javax/bluetooth/DiscoveryListener
+  f static INQUIRY_COMPLETED I = 0
+  f static INQUIRY_TERMINATED I = 5
+  f static INQUIRY_ERROR I = 7
+  f static SERVICE_SEARCH_COMPLETED I = 1
+  f static SERVICE_SEARCH_TERMINATED I = 2
+  f static SERVICE_SEARCH_ERROR I = 3
+  f static SERVICE_SEARCH_NO_RECORDS I = 4
+  f static SERVICE_SEARCH_DEVICE_NOT_REACHABLE I = 6
+  abstract deviceDiscovered(Ljavax/bluetooth/RemoteDevice;Ljavax/bluetooth/DeviceClass;)V
+  abstract servicesDiscovered(I[Ljavax/bluetooth/ServiceRecord;)V
+  abstract serviceSearchCompleted(II)V
+  abstract inquiryCompleted(I)V
+class javax/bluetooth/DiscoveryAgent
+  f found Ljava/util/Vector;
+  f static NOT_DISCOVERABLE I = 0
+  f static GIAC I = 10390323
+  f static LIAC I = 10390272
+  f static CACHED I = 0
+  f static PREKNOWN I = 1
+  startInquiry(ILjavax/bluetooth/DiscoveryListener;)Z agent_find
+  cancelInquiry(Ljavax/bluetooth/DiscoveryListener;)Z agent_stop
+  searchServices([I[Ljavax/bluetooth/UUID;Ljavax/bluetooth/RemoteDevice;Ljavax/bluetooth/DiscoveryListener;)I agent_search
+  cancelServiceSearch(I)Z agent_stop_search
+  retrieveDevices(I)[Ljavax/bluetooth/RemoteDevice; agent_devices
+  selectService(Ljavax/bluetooth/UUID;IZ)Ljava/lang/String; agent_select
+class javax/bluetooth/LocalDevice
+  f address Ljava/lang/String;
+  f name Ljava/lang/String;
+  f agent Ljavax/bluetooth/DiscoveryAgent;
+  f mode I
+  static getLocalDevice()Ljavax/bluetooth/LocalDevice; local_get
+  static getProperty(Ljava/lang/String;)Ljava/lang/String; local_property
+  static isPowerOn()Z local_on
+  getDiscoveryAgent()Ljavax/bluetooth/DiscoveryAgent; get:agent
+  getFriendlyName()Ljava/lang/String; get:name
+  getBluetoothAddress()Ljava/lang/String; get:address
+  getDeviceClass()Ljavax/bluetooth/DeviceClass; local_class
+  setDiscoverable(I)Z local_show
+  getDiscoverable()I get:mode
+  getRecord(Ljavax/microedition/io/Connection;)Ljavax/bluetooth/ServiceRecord; local_record
+  updateRecord(Ljavax/bluetooth/ServiceRecord;)V local_update
+interface javax/bluetooth/L2CAPConnection javax/microedition/io/Connection
+  f static DEFAULT_MTU I = 672
+  f static MINIMUM_MTU I = 48
+  abstract getTransmitMTU()I
+  abstract getReceiveMTU()I
+  abstract send([B)V
+  abstract receive([B)I
+  abstract ready()Z
+interface javax/bluetooth/L2CAPConnectionNotifier javax/microedition/io/Connection
+  abstract acceptAndOpen()Ljavax/bluetooth/L2CAPConnection;
+# What `btspp://localhost:...` opens, with the record of the service it offers.
+class jasm/BlueListener jasm/Listener
+  f record Ljavax/bluetooth/ServiceRecord;
+class jasm/PacketListener jasm/BlueListener javax/bluetooth/L2CAPConnectionNotifier
+  acceptAndOpen()Ljavax/bluetooth/L2CAPConnection; packets_accept
+# A `btl2cap:` connection: whole packets, no streams.
+class jasm/Packets jasm/Link javax/bluetooth/L2CAPConnection
+  f mtu I
+  getTransmitMTU()I get:mtu
+  getReceiveMTU()I get:mtu
+  send([B)V packets_send
+  receive([B)I packets_receive
+  ready()Z packets_ready

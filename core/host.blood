@@ -35,6 +35,14 @@ pub fn Host.is_ui(h: Host, slot: u32) -> bool { h.ui == slot }
 pub fn Vm.host_roots(vm: Vm) -> Vec<u32> {
     let v: Vec<u32> = [vm.host.oom, vm.three.instance, vm.port.cam.o]
     vm.ui_roots(mut v)
+    if BUILT & CAN_BLUETOOTH != 0 {
+        v.push(vm.port.blue.local)
+        v.push(vm.port.blue.finder)
+        for s in vm.port.blue.searches {
+            v.push(s.listener)
+            v.push(s.device)
+        }
+    }
     jasm.nat.mc_roots(vm, mut v)
     for t in vm.audio.tracks { if t.playing { v.push(t.owner) } }
     for t in vm.rms.stores { v.push(t.obj) }

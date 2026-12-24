@@ -42,7 +42,7 @@ pub fn cam_look(mut vm: jasm.Vm) {
     if w <= 0 || h <= 0 || w > 4096 || h > 4096 { return }
     vm.port.cam.w = w
     vm.port.cam.h = h
-    vm.port.cam.ask = vm.poll(jasm.ASK_CAM_SEE, w, h)
+    vm.port.cam.ask = vm.poll(jasm.ASK_CAM_SEE, w, h, "", [])
 }
 /// The host's picture has come.
 @overflow(wrap)
