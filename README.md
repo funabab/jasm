@@ -37,6 +37,7 @@ Browsers need WebAssembly SIMD and OffscreenCanvas: Safari 16.4, Chrome 91, Fire
 | Same pictures and sound from two builds | `python3 tools/same.py OLD NEW GAME.jar...`, and `node tools/same.mjs OLD.wasm NEW.wasm GAME.jar...` for the browser build. `node tools/same.mjs X.wasm:plain X.wasm GAME.jar...` compares interpreted with translated play |
 | How many games of a folder play | `python3 tools/survey.py .blood/jasm DIR OUT.json --work 20000`, then `--report` |
 | Speed, start, load and compatibility against other emulators, in Chrome on this machine or on an Android phone | [tools/rivals](tools/rivals), as [docs/benchmarks.md](docs/benchmarks.md) says |
+| The keys that lead a game into play, and the moment worth a picture | `node tools/opening.mjs GAME.jar OUT.png --keys "3000:-5 ..."` lays its pictures out; `node tools/stills.mjs GAMES.json OUT.jsonl` finds the moments |
 | What games use that the class library lacks | `python3 tools/refs.py DIR...` |
 | Speed of the browser build | `node tools/bench.mjs web/bin/jasm.wasm 20000 "$(cat tools/keys.txt)" GAME.jar...`, and `node tools/phone.mjs GAME.jar...` for Chrome with its CPU throttled as a rough stand-in for a phone |
 | What the browser build is made of | `python3 tools/wasm_sections.py web/bin/jasm.wasm` |
@@ -81,6 +82,10 @@ A game with a `.jad` file may need it: some keep settings there. In a folder, a 
 Every game has an address, such as `play/#/play/bounce-tales`. For a source that is not built in, the address carries it: `?from=archive.org/details/ITEM`.
 
 `web/catalog/archive.json` was made by `tools/survey.py`, which plays each JAR unattended, and `tools/catalog.py`, which keeps those that reached moving pictures. `tools/known.json` has what cannot be read from a JAR, such as the one screen size a game runs on.
+
+No pictures of the games are kept here either. `web/js/still.js` takes them in the visitor's browser: it runs the game unseen, as fast as the device can, up to the moment `still` in the list names (`a12500` is 12.5 seconds in, by the keys called `a` in `web/js/opening.js`), and keeps the PNG in IndexedDB. The clock and the portions of work are the same everywhere, so the picture is too. `tools/stills.mjs` found the moments; where it says `""` the game shows nothing worth a picture.
+
+`web/catalog/showcase.json` lists the well-known games the landing page picks from. Each comes with its `opening`: the keys that lead through its menus, pressed out of sight before the first picture, and those that show it off until the visitor presses one. `web/js/showcase.js` fetches, opens and falls back.
 
 ## Screens and keys
 

@@ -2,6 +2,7 @@
 import { load, Machine } from './core.js';
 import { openScreen } from './screen.js';
 import { Files, hasFiles } from './files.js';
+import { play, Round, DAWN } from './opening.js';
 
 // How much work a millisecond on the phone allows, in calls and loops, handed out in portions.
 // WORK is several times what a fast phone managed: a game has it as long as this device keeps
@@ -20,6 +21,12 @@ let busy = 0, wakes = 0, worst = 0, done = 0, portion = LEAST, swift = false;
 // `away`: the page is out of sight. `background`: the game runs on all the same. `era` counts the
 // games opened, so that an answer for an earlier one is known. `files` is this game's drive.
 let away = false, background = false, era = 0, files = null;
+// The presses that show a game off until somebody plays it, see `Round` in opening.js. After
+// `rounds` of them it goes back to where play began, before the game is lost for want of a player.
+let round = null, dawn = null;
+function show(o) { round = o.again ? new Round(machine, o, clock) : null; if (round) dawn ??= { o, clock, was: machine.snapshot() }; }
+function taken() { if (round) { round.stop(); round = dawn = null; say('taken'); } }
+function anew() { machine.close(); machine = Machine.restore(dawn.was); clock = dawn.clock; seen = -1; show(dawn.o); }
 const say = (t, o = {}, move = []) => postMessage({ t, ...o }, move);
 
 const handlers = {
@@ -44,14 +51,20 @@ const handlers = {
   },
   async open(o) {
     machine?.close(); machine = null; portion = LEAST;
-    seen = -1; saved = 0; state = ''; lively = false; loud = false;
+    seen = -1; saved = 0; state = ''; lively = false; loud = false; round = dawn = null;
     if (o.state) {
       machine = Machine.restore(o.state);
       clock = o.state.clock;
     } else {
-      clock = Date.now();
-      machine = await Machine.open({ jar: o.jar, width: o.width, height: o.height, now: clock, zone: o.zone, save: o.save, attrs: o.attrs });
+      clock = o.opening ? DAWN : Date.now();
+      machine = await Machine.open({ jar: o.jar, width: o.width, height: o.height, now: clock, zone: o.opening ? 0 : o.zone, save: o.save, attrs: o.attrs });
       if (o.maker) machine.maker = o.maker;
+    }
+    if (o.opening && !o.state) {
+      for (const at of play(machine, o.opening, { slice: 40 })) { say('opening', { part: at / o.opening.until }); await new Promise((ok) => setTimeout(ok)); }
+      clock = DAWN + o.opening.until;
+      machine.vibrate; // reading it is taking it: nobody is to feel what happened out of sight
+      show(o.opening);
     }
     machine.frameMs = o.frameMs ?? 0;
     // What the game may ask of this host: its files are kept here, its camera is the page's.
@@ -71,8 +84,8 @@ const handlers = {
    *  `idle` that it was switched off for want of sound. */
   sound(o) { if (o.port) port = o.port; if ('on' in o) heard = o.on; if ('idle' in o) idle = o.idle; },
   // A game asleep until its next frame still answers a key at once.
-  key({ code, down }) { if (!paused) { machine?.key(code, down); next(-1); } },
-  pointer({ x, y, what }) { if (!paused) { machine?.pointer(x, y, what); next(-1); } },
+  key({ code, down }) { if (!paused) { taken(); machine?.key(code, down); next(-1); } },
+  pointer({ x, y, what }) { if (!paused) { if (what === 0) taken(); machine?.pointer(x, y, what); next(-1); } },
   pause({ on }) { paused = on; rest(); },
   /** The page went out of sight, or came back. */
   hide({ on }) { sight(on, background); },
@@ -150,12 +163,14 @@ function next(ms) {
 function slice() {
   if (!machine || paused || hidden) return;
   const now = performance.now();
+  if (round && round.laps >= (dawn.o.rounds ?? Infinity)) anew();
   // A stall (another tab, a breakpoint) is not played through; a sleep the game asked for is.
   const gone = last ? Math.min(now - last, slept + 80) : 16;
   last = now;
   const until = clock + gone * speed;
   const from = clock, share = swift ? 0.95 : SHARE;
   let ahead = 0, t = now;
+  const press = round ? round.at(clock) : Infinity;
   for (;;) {
     let wait, had = 0;
     // One millisecond of the phone's time, or up to when the game wants to run again.
@@ -194,7 +209,7 @@ function slice() {
   if (paused) return; // the game ended or failed
   // Behind: carry on once waiting messages are through. Otherwise sleep until the game wants to
   // run, but not so long that sound runs dry or its state goes unwatched.
-  next(ahead < 0 ? -1 : Math.min(ahead / speed, sounding ? BEAT : NAP));
+  next(ahead < 0 ? -1 : Math.min(ahead / speed, sounding ? BEAT : NAP, Math.max(4, press / speed)));
 }
 
 function poll(now) {

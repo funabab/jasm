@@ -3,6 +3,7 @@ import { CODE, Presser } from './keys.js';
 import { Camera, hasCamera } from './camera.js';
 import { loaded } from './core.js';
 
+const DIGIT = { up: '2', down: '8', left: '4', right: '6', fire: '5' };
 const here = new URL('..', import.meta.url).href;
 const players = new Set(); // every game on the page, to tell them when the speaker goes and comes
 let audio; // one context for the page: browsers cap them, and it must start from a key or click
@@ -47,7 +48,11 @@ export class Player extends EventTarget {
    * in, which games share when they name none. `background` keeps it running while the page is
    * out of sight; `tune({ background })` changes that later. `swift` lets a game use nearly all
    * of a processor, which costs battery; without it a tenth is the limit.
-   * @param {{jar?: ArrayBuffer, width: number, height: number, save?: Uint8Array, attrs?: string, maker?: number, frameMs?: number, aside?: boolean, props?: Record<string, string>, look?: object, state?: object, silent?: boolean, can?: number, files?: string, background?: boolean, swift?: boolean}} game
+   * `opening` is the way into play (opening.js), run through out of sight before the first
+   * picture: `opening` events tell how far it is. With `again` and `span` it goes on to show the
+   * game off until somebody presses a key, which is a `taken` event. `digits` turns the arrows
+   * and fire into 2 4 6 8 and 5, for games that know nothing else.
+   * @param {{jar?: ArrayBuffer, width: number, height: number, save?: Uint8Array, attrs?: string, maker?: number, frameMs?: number, aside?: boolean, props?: Record<string, string>, look?: object, state?: object, silent?: boolean, can?: number, files?: string, background?: boolean, swift?: boolean, opening?: {keys: string, until: number, again?: string, span?: number, rounds?: number}, digits?: boolean}} game
    */
   constructor(holder, game) {
     super();
@@ -60,7 +65,7 @@ export class Player extends EventTarget {
     const canvas = this.surface();
     holder.replaceChildren(canvas);
     this.asks = new Map(); this.n = 0; this.paused = false; this.info = {};
-    this.presser = new Presser((name, down) => { this.post('key', { code: CODE[name], down }); this.emit('press', { name, down }); });
+    this.presser = new Presser((name, down) => { this.post('key', { code: CODE[game.digits && DIGIT[name] || name], down }); this.emit('press', { name, down }); });
     this.worker = new Worker(here + 'js/worker.js', { type: 'module' });
     this.worker.onmessage = ({ data }) => this.hear(data);
     this.worker.onerror = (e) => this.emit('state', { fault: `The emulator stopped: ${e.message}` });
@@ -73,16 +78,16 @@ export class Player extends EventTarget {
     if (!game.silent) this.listen();
     // System properties the game may ask for. Its language is the browser's unless told otherwise,
     // as J2ME-Loader gives it the phone's.
-    const props = { 'microedition.locale': locale(), ...game.props };
+    const props = { 'microedition.locale': game.opening ? 'en-US' : locale(), ...game.props };
     const attrs = (game.attrs ? game.attrs.replace(/\s*$/, '\n') : '') + Object.entries(props).map(([k, v]) => `@${k}: ${String(v).replace(/[\r\n]+/g, ' ')}\n`).join('');
     // Whether there is a camera takes the browser a moment to say, and the game has to know
     // from its first instruction. What is posted meanwhile waits behind `open`.
-    const can = game.can ?? 31;
+    const can = game.opening ? 0 : game.can ?? 31;
     this.held = [];
     (can & 8 ? hasCamera() : Promise.resolve(false)).then((camera) => {
       const held = this.held;
       this.held = null;
-      this.post('open', { jar: game.jar, save: game.save, attrs, width: game.width, height: game.height, maker: game.maker, frameMs: game.frameMs, swift: game.swift, aside: game.aside, state: game.state, zone: -new Date().getTimezoneOffset() * 60000, can: can & (camera ? 12 : 4), files: game.files, background: game.background });
+      this.post('open', { jar: game.jar, save: game.save, attrs, width: game.width, height: game.height, maker: game.maker, frameMs: game.frameMs, swift: game.swift, aside: game.aside, state: game.state, opening: game.opening, zone: -new Date().getTimezoneOffset() * 60000, can: can & (camera ? 12 : 4), files: game.files, background: game.background });
       for (const [m, move] of held) this.worker.postMessage(m, move);
     });
     // Out of sight a game stands still: no work, and what it saved is written out first.
