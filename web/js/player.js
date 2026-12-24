@@ -39,8 +39,9 @@ export class Player extends EventTarget {
    * `can` limits what the game may ask of the browser, as bits: 4 files of its own, 8 the camera;
    * left out, it may have whatever the browser has. `files` names the folder its files are kept
    * in, which games share when they name none. `background` keeps it running while the page is
-   * out of sight; `tune({ background })` changes that later.
-   * @param {{jar?: ArrayBuffer, width: number, height: number, save?: Uint8Array, attrs?: string, maker?: number, frameMs?: number, aside?: boolean, props?: Record<string, string>, look?: object, state?: object, silent?: boolean, can?: number, files?: string, background?: boolean}} game
+   * out of sight; `tune({ background })` changes that later. `swift` lets a game use nearly all
+   * of a processor, which costs battery; without it a tenth is the limit.
+   * @param {{jar?: ArrayBuffer, width: number, height: number, save?: Uint8Array, attrs?: string, maker?: number, frameMs?: number, aside?: boolean, props?: Record<string, string>, look?: object, state?: object, silent?: boolean, can?: number, files?: string, background?: boolean, swift?: boolean}} game
    */
   constructor(holder, game) {
     super();
@@ -70,7 +71,7 @@ export class Player extends EventTarget {
     (can & 8 ? hasCamera() : Promise.resolve(false)).then((camera) => {
       const held = this.held;
       this.held = null;
-      this.post('open', { jar: game.jar, save: game.save, attrs, width: game.width, height: game.height, maker: game.maker, frameMs: game.frameMs, aside: game.aside, state: game.state, zone: -new Date().getTimezoneOffset() * 60000, can: can & (camera ? 12 : 4), files: game.files, background: game.background });
+      this.post('open', { jar: game.jar, save: game.save, attrs, width: game.width, height: game.height, maker: game.maker, frameMs: game.frameMs, swift: game.swift, aside: game.aside, state: game.state, zone: -new Date().getTimezoneOffset() * 60000, can: can & (camera ? 12 : 4), files: game.files, background: game.background });
       for (const [m, move] of held) this.worker.postMessage(m, move);
     });
     this.fit = new ResizeObserver(([e]) => {

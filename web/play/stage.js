@@ -137,7 +137,7 @@ async function run(state) {
   const auto = game.screen || probe(jar).screen || '240x320';
   size = cfg.screen === 'auto' ? auto : cfg.screen;
   const [width, height] = size.split('x').map(Number);
-  player = new Player($('holder'), { jar, attrs: one ? `${attrs}\nMIDlet-1: ${one[1]}\n` : attrs, width, height, state, background: cfg.background, save: await store.get('saves', game.id), maker: +cfg.maker, frameMs: cfg.frameMs, look: { look: cfg.look, strength: cfg.strength, tier: cfg.tier, light: touch.matches } });
+  player = new Player($('holder'), { jar, attrs: one ? `${attrs}\nMIDlet-1: ${one[1]}\n` : attrs, width, height, state, background: cfg.background, swift: cfg.swift, save: await store.get('saves', game.id), maker: +cfg.maker, frameMs: cfg.frameMs, look: { look: cfg.look, strength: cfg.strength, tier: cfg.tier, light: touch.matches } });
   volume(cfg.volume); loud(); softs();
   $('stage').classList.remove('held'); reicon($('hush'), 'pause'); $('hush').dataset.tip = 'Pause';
   player.tune({ speed: cfg.speed });
@@ -231,7 +231,7 @@ function apply(k) {
   if (k === 'volume') loud();
   if (!player) return;
   if (['look', 'strength', 'tier'].includes(k)) player.look({ [k]: cfg[k] });
-  if (k === 'frameMs' || k === 'speed' || k === 'background') player.tune({ [k]: cfg[k] });
+  if (k === 'frameMs' || k === 'speed' || k === 'background' || k === 'swift') player.tune({ [k]: cfg[k] });
   if (k === 'volume') { volume(cfg.volume); loud(); }
   if (k === 'fit' || k === 'keypad') layout();
   if (k === 'screen' || k === 'maker' || k === 'midlet') { run().then(() => player.pause(!$('panel').hidden)); }
@@ -262,6 +262,7 @@ const TABS = {
     set('Speed', pick('speed', [[0.5, 'Half'], [1, 'Normal'], [2, 'Double'], [4, '4×']])),
     set('Frame limit', pick('frameMs', { 0: 'Automatic', 16: '60', 33: '30', 50: '20', 66: '15' }), h('p', null, 'For games that run too fast.')),
     set('Phone', pick('maker', [[0, 'Automatic'], [4, 'Nokia'], [1, 'Siemens'], [2, 'Motorola'], [3, 'Older Motorola']], true), h('p', null, 'Whose key codes the game gets. Automatic reads them from the game; try another if the arrows or soft keys do nothing. Changing this restarts the game.')),
+    toggle('swift', 'Let it use the whole processor'),
     toggle('background', 'Keep running when the page is hidden'),
     h('button.key', { onclick: async () => { panel(false); await remember(); run(); } }, 'Restart the game'),
   ],

@@ -4,7 +4,7 @@ import { KEYBOARD, PAD } from '../js/keys.js';
 
 export const DEFAULTS = {
   look: 'detail', strength: 1, tier: 'auto', fit: 'fill',
-  volume: 0.8, rumble: true, tick: true, dead: 0.35, diagonals: 'arrows', keypad: true, stats: false, background: false,
+  volume: 0.8, rumble: true, tick: true, dead: 0.35, diagonals: 'arrows', keypad: true, stats: false, background: false, swift: false,
   keyboard: KEYBOARD, pad: PAD,
   screen: 'auto', maker: 0, frameMs: 0, speed: 1, midlet: 0,
 };
