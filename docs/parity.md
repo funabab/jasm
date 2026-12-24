@@ -96,8 +96,8 @@ status; section 5 is not counted):
 | Status | Section 2 (class library) | Section 3 (media formats) | Section 4 (behaviour) | Total |
 |---|---|---|---|---|
 | done | 83 | 8 | 35 | 126 |
-| partial | 60 | 2 | 25 | 87 |
-| missing | 38 | 6 | 18 | 62 |
+| partial | 60 | 4 | 25 | 89 |
+| missing | 38 | 4 | 18 | 60 |
 | not applicable | 5 | 1 | 4 | 10 |
 | unknown | 3 | 0 | 0 | 3 |
 
@@ -110,13 +110,13 @@ these games stop without it.
 | Gap | Games | Measured as | Status here |
 |---|---|---|---|
 | HTTP: `Connector.open("http://…")`, `HttpConnection`, `ContentConnection` | 165 | corpus count: class `javax/microedition/io/HttpConnection` (169 hold an `http://` string constant, 5 an `https://` one) | partial: real in the native build, through the host; left out of the browser build, where no server a game names lets a page read it (2.6) |
-| AMR sound | 18 | corpus count: resources starting `#!AMR` | missing: silent |
+| AMR sound | 18 | corpus count: resources starting `#!AMR` | partial: narrowband plays; one game with wideband AMR is silent |
 | `com.siemens.mp.io.Connection` static listener | at most 10 | corpus count: class named (9 call `setListener`; a constant pool does not show whether the call is the static form) | partial: `send` reaches the connection's own listener only |
-| SMAF/MMF sound | 10 | corpus count: resources starting `MMMD` | missing: silent |
+| SMAF/MMF sound | 10 | corpus count: resources starting `MMMD` | partial: notes and recordings play, with General MIDI instruments |
 | iMelody sound | 7 | corpus count: resources containing `IMELODY` | missing: silent (upstream is also silent without a sound bank) |
 | `socket://` connections | 6 | corpus count: `socket://` string constant (15 name `StreamConnection`) | partial: real in the native build, through the host; a browser page cannot open a socket (2.6) |
 | `DateField` editing | 5 | corpus count: class named | partial: shows the date, cannot change it |
-| MP3 sound outside the browser | 3 | corpus count: `ID3` header or `.mp3` name | partial: browser decodes, Mac and CLI hosts are silent |
+| MP3 sound outside the browser | 3 | corpus count: `ID3` header or `.mp3` name | partial: the browser and the Mac decode it, the command line is silent |
 | Bluetooth (`javax.bluetooth`, `btl2cap://`) | 2 | refs.py: each of 11 classes named by 2 games | partial: the classes and both link kinds are real in the native build, and a mock that says Bluetooth is off in the browser build; no host has a radio behind them yet (2.10) |
 | `FileConnection` (JSR-75) | 2 | corpus count: class named (9 hold a `file://` string) | partial: real in every build; the web and macOS players keep the files (2.6) |
 | `VideoControl`, `capture://` | 2 | corpus count: class named; `capture://` string in 2 | done for the camera, in every build (2.8) |
@@ -287,10 +287,10 @@ Formats are in section 3.
 | Item | Status | Here | Upstream | How checked |
 |---|---|---|---|---|
 | `Manager.createPlayer(InputStream, type)` | done | `core/nat_media.blood`: drains the stream and decides by content; `type` is kept only for `getContentType` | cache file, plugins, then by type (`media/Manager.java:114-132`) | read handler; corpus count 392 |
-| `Manager.createPlayer(String)` | partial | `device://…` gives a synth player; `resource:` or a leading `/` loads from the JAR; `capture://video` and `capture://image` give the camera player when the host has a camera; anything else (`http`, `file`, `capture://audio`, `rtsp`) throws `MediaException` | silent `BasePlayer` for unknown schemes; recorder and camera players for `capture://` (`Manager.java:66-90`) | read handler; self-test "camera.new", "alone.camera"; corpus count 18 |
+| `Manager.createPlayer(String)` | partial | `device://…` gives a synth player; `resource:NAME`, `file://NAME` and a bare `NAME` (as Siemens games write it) load from the JAR; `capture://video` and `capture://image` give the camera player when the host has a camera; anything else (`http`, a `file://` that is not in the JAR, `capture://audio`, `rtsp`) throws `MediaException` | silent `BasePlayer` for unknown schemes; recorder and camera players for `capture://` (`Manager.java:66-90`) | read handler; self-test "camera.new", "alone.camera"; corpus count 18 |
 | `Manager.createPlayer(DataSource)`, package `javax.microedition.media.protocol` | missing | not declared | `Manager.java:93-112` | cmp script |
 | `Manager.playTone` | done | `core/nat_media.blood`, `core/synth.blood`; bad note or duration throws `IllegalArgumentException` | `media/tone/ToneManager.java:50-117` | read handler; corpus count 19 |
-| `Manager.getSupportedContentTypes`, `getSupportedProtocols` | partial | argument ignored: always the same ten types (MIDI, WAV, tone, `audio/mpeg`, `audio/mp3`, `audio/amr`) and `device`, `resource`, with `capture` when the host has a camera. `audio/amr` is listed but not decoded | answers depend on the argument (`Manager.java:134-168`) | read handler |
+| `Manager.getSupportedContentTypes`, `getSupportedProtocols` | partial | argument ignored: always the same ten types (MIDI, WAV, tone, `audio/mpeg`, `audio/mp3`, `audio/amr`), two for SMAF when the JAR holds an `.mmf` file, and `device`, `resource`, with `capture` when the host has a camera. | answers depend on the argument (`Manager.java:134-168`) | read handler |
 | `Player` state machine: `realize`, `prefetch`, `start`, `stop`, `deallocate`, `close`, `setLoopCount`, `setMediaTime`, `getMediaTime`, `getDuration`, `getState`, `getContentType` | done | `jasm/Player` in `core/nat_media.blood`, `core/audio.blood`; duration is `TIME_UNKNOWN` for host-decoded sound | `media/BasePlayer.java:47-277` | read handler |
 | `PlayerListener` events | partial | `started`, `stopped`, `endOfMedia`, `closed` posted with event data null; `volumeChanged` never posted | data is `Long` media time; `volumeChanged` posted (`BasePlayer.java:73-296`) | read handler |
 | `Player.setTimeBase`, `getTimeBase`, `TimeBase` | partial | `setTimeBase` is `.`; `jasm/Clock` gives the time | stores any time base (`BasePlayer.java:369-380`) | read api |
@@ -381,7 +381,7 @@ the key layout to Siemens until the game's own key handler says otherwise (4.2).
 
 | Item | Status | Here | Upstream | How checked |
 |---|---|---|---|---|
-| `com.samsung.util.AudioClip` | partial | `core/nat_vendor.blood`: sound chosen by content, so MIDI and (in the browser) MP3 play and MMF is silent; no range check in `play(loop, volume)` | every type handed to `createPlayer` as `audio/midi` (`com/samsung/util/AudioClip.java:33-122`) | read handler; corpus count 1 |
+| `com.samsung.util.AudioClip` | partial | `core/nat_vendor.blood`: sound chosen by content, so MIDI, SMAF and (in the browser and on the Mac) MP3 play; no range check in `play(loop, volume)` | every type handed to `createPlayer` as `audio/midi` (`com/samsung/util/AudioClip.java:33-122`) | read handler; corpus count 1 |
 | `com.samsung.util.Vibration` | done | seconds times 1000, capped at 10 s | `com/samsung/util/Vibration.java:22-31` | read handler |
 | `com.samsung.util.LCDLight` | done | stub, as upstream | `com/samsung/util/LCDLight.java:20-27` | read api |
 | `com.samsung.util.SM`, `SMS` | partial | `SM` setters do nothing and its getters are not declared (upstream keeps the values); `SMS.isSupported` false (upstream true); `send` does nothing, as upstream | `com/samsung/util/SM.java:19-55`, `SMS.java:20-24` | read api |
@@ -400,7 +400,7 @@ the key layout to Siemens until the game's own key handler says otherwise (4.2).
 |---|---|---|---|---|
 | `com.vodafone.v10.system.device.DeviceControl`, `MailListener` | partial | `core/nat_vendor.blood`: `getDeviceState(3)` answers the GameCanvas key bits, not the Vodafone bit layout; other devices answer 100 without `IllegalStateException`; vibration 500 ms (upstream 2000); `blink` and key repeat answer true (upstream false); three listener setters not declared | `com/vodafone/v10/system/device/DeviceControl.java:24-93`, key bits `lcdui/keyboard/VirtualKeyboard.java:1160-1199` | read handler; corpus count 4 |
 | `RingStateListener`, `ScheduledAlarmListener`, `TelephonyListener` | missing | not declared | interfaces, never called | cmp script |
-| `com.vodafone.v10.sound.Sound`, `SoundTrack`, `SoundPlayer`, `SoundTrackListener` | partial | sound chosen by content, so SMAF data is silent; `SoundTrack` play, stop, pause, resume and volume applied; `getVolume` and `Sound.getSize` constant 0; listener never called (as upstream); `SoundPlayer.pause`/`resume`/`kill` do nothing; no limit of 16 tracks | SMAF handed to `createPlayer` as `audio/xmf` (`com/vodafone/v10/sound/Sound.java:29-43`, `SoundTrack.java:23-95`) | read handler; corpus count 2 |
+| `com.vodafone.v10.sound.Sound`, `SoundTrack`, `SoundPlayer`, `SoundTrackListener` | partial | sound chosen by content, SMAF phrases (`MMMG`) included; an instrument the phrase describes itself is played as one General MIDI lead; `SoundTrack` play, stop, pause, resume and volume applied; `getVolume` and `Sound.getSize` constant 0; listener never called (as upstream); `SoundPlayer.pause`/`resume`/`kill` do nothing; no limit of 16 tracks | SMAF handed to `createPlayer` as `audio/xmf` (`com/vodafone/v10/sound/Sound.java:29-43`, `SoundTrack.java:23-95`) | read handler; corpus count 2 |
 | `com.vodafone.v10.sound.SoundEventType` | missing | not declared | constants | cmp script |
 | `com.vodafone.v10.graphics.sprite.SpriteCanvas` | missing | not declared | partial upstream (`com/vodafone/v10/graphics/sprite/SpriteCanvas.java:33-84`) | cmp script |
 | `com.vodafone.v10.system.media.*`, `com.vodafone.util.ImageEncoder`, `com.vodafone.media.audio3d.*` | missing | not declared | stubs, except `ImageEncoder` (`com/vodafone/util/ImageEncoder.java:27-54`) | cmp script |
@@ -448,10 +448,13 @@ Upstream's default configuration (no sound bank chosen) hands almost everything 
 `MediaPlayer`. With a sound bank, MIDI goes to Sonivox EAS (DLS) or TinySoundFont (SF2). This port
 decodes MIDI, tone sequences, ringtones and WAV in the core and mixes them itself (stereo float,
 44,100 Hz, `jm_audio`). Any other non-empty sound is "foreign": the core offers the bytes to the host
-(`jm_state 7`, `jm_track`) and takes decoded samples back (`jm_track_fill`). Only the web host does
-that, with the browser's `decodeAudioData` (`web/js/worker.js`, `web/js/player.js`). `native/mac.m`
-and the CLI do not, so foreign sound is silent there. A sound that cannot be decoded counts as one
-second of silence.
+(`jm_state 7`, `jm_track`) and takes decoded samples back (`jm_track_fill`). The web host uses the
+browser's `decodeAudioData`, `native/mac.m` AudioToolbox. The command line does neither, so foreign
+sound is silent there. A sound that cannot be decoded counts as one second of silence.
+
+AMR and SMAF are decoded in the core, because browsers do not decode them. That is 54 KB of
+`jasm.wasm`, 35 KB compressed; half of it is the tables of the AMR standard.
+`jasm FILE --play --sound OUT.wav` plays one sound file by itself.
 
 | Item | Status | Here | Upstream | How checked |
 |---|---|---|---|---|
@@ -463,9 +466,9 @@ second of silence.
 | Siemens `MelodyComposer` melodies | done | played by the synth | silent stub | read handler |
 | WAV: PCM 8 and 16 bit, mu-law, A-law | done | `core/audio.blood` | Android `MediaPlayer` | read handler; unit test "wav samples come out as they went in" in `core/audio.blood`; corpus count 100 (RIFF WAVE files) |
 | WAV: IMA ADPCM and Microsoft ADPCM | done | `core/audio.blood`; other ADPCM kinds (for example Yamaha) are not decoded | FFmpeg to 8-bit PCM at 16 kHz, then `MediaPlayer` (`media/InternalDataSource.java:67-95`) | read handler |
-| MP3, AAC, MP4 audio | partial | foreign: decoded by the browser when it can; silent on the Mac and CLI hosts | Android `MediaPlayer` (`Manager.java:53-55`) | read handler; corpus count 3 (MP3) |
-| AMR, AMR-WB | missing | foreign, and no browser decodes it, so silent (README lists it as not working); `audio/amr` is still listed by `getSupportedContentTypes` | Android `MediaPlayer` | read handler; corpus count 18 |
-| SMAF/MMF through `Manager`, Samsung `AudioClip`, Vodafone `Sound` | missing | foreign and not decodable: silent | handed to `MediaPlayer` unconverted (`Manager.java:53-55`); whether it plays depends on the device | read handler; corpus count 10 |
+| MP3, AAC, MP4 audio | partial | foreign: decoded by the browser when it can, and by AudioToolbox on the Mac; silent on the command line | Android `MediaPlayer` (`Manager.java:53-55`) | read handler; corpus count 3 (MP3) |
+| AMR, AMR-WB | partial | narrowband: `core/amr.blood`, all eight rates, in floating point; comfort noise and lost frames are silence. Wideband is silent | Android `MediaPlayer` | `tools/sounds_test.py`: 164 clips from the corpus against OpenCORE, signal to noise 21 dB at the lowest and 38 dB in the middle; corpus count 18 |
+| SMAF/MMF through `Manager`, Samsung `AudioClip`, Vodafone `Sound` | partial | `core/smaf.blood`: Handy Phone and MIDI-like sequences, Vodafone phrases, Yamaha ADPCM and PCM recordings. Notes get the General MIDI instrument of the same number, not the FM voice a file describes; sequences packed with Huffman codes are not read, and an effect made only of register writes to the chip is silent | handed to `MediaPlayer` unconverted (`Manager.java:53-55`); whether it plays depends on the device | `tools/sounds_test.py`: 26 recordings the same as from ffmpeg, sample for sample; unit test "a phone's sequence of notes"; corpus count 10 |
 | SMAF/MMF to MIDI conversion (`MMFConverter`) for `com.kddi.media.MediaResource` | missing | not ported | `media/MMFConverter.java:409-456`, `com/kddi/media/MediaResource.java:48-74` | cmp script |
 | iMelody, RTTTL, XMF | missing | foreign and not decodable: silent | only with a sound bank, through EAS; silent by default (`cpp/sonivox/Android.mk:66-91`) | read handler; corpus count 7 (iMelody) |
 | Video playback | not applicable | none | none upstream either: `video/*` gives a silent `BasePlayer` (`Manager.java:126-131`) | read handler |

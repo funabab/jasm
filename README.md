@@ -33,6 +33,7 @@ Browsers need WebAssembly SIMD and OffscreenCanvas: Safari 16.4, Chrome 91, Fire
 | Unit tests | `blood test` |
 | The class library, from a MIDlet run in the emulator (needs a JDK to compile it). It is played three times: with a test host that has a network, files, a camera and Bluetooth, with a host that has none, and with none in the browser build when `web/bin/jasm.wasm` and Node are there | `python3 tools/selftest.py` |
 | A real host: files and the camera in headless Chrome | `python3 tools/selftest.py --probe .blood/probe.jar`, then `node tools/webhost.mjs .blood/probe.jar` |
+| AMR and SMAF decoding, against OpenCORE and ffmpeg (`brew install opencore-amr ffmpeg`) | `python3 tools/sounds_test.py [FILE.amr FILE.mmf ...]` |
 | Same pictures and sound from two builds | `python3 tools/same.py OLD NEW GAME.jar...`, and `node tools/same.mjs OLD.wasm NEW.wasm GAME.jar...` for the browser build |
 | How many games of a folder play | `python3 tools/survey.py .blood/jasm DIR OUT.json --work 20000`, then `--report` |
 | What games use that the class library lacks | `python3 tools/refs.py DIR...` |
@@ -90,7 +91,7 @@ Each millisecond on the emulated phone allows 20,000 calls and loops. When a dev
 
 ## What does not work
 
-Online play in the browser (no server a game names lets a web page read it; the macOS player has HTTP and sockets), Bluetooth outside the test host, datagrams, AMR and SMAF sound. [docs/parity.md](docs/parity.md) has the whole list. Blood 0.0.19 does not build static libraries for Android, so Android phones use the web version.
+Online play in the browser (no server a game names lets a web page read it; the macOS player has HTTP and sockets), Bluetooth outside the test host, datagrams, wideband AMR, iMelody. SMAF tunes play with General MIDI instruments, not the ones a file describes for Yamaha's chip. [docs/parity.md](docs/parity.md) has the whole list. Blood 0.0.19 does not build static libraries for Android, so Android phones use the web version.
 
 ## Licence
 

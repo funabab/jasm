@@ -32,6 +32,38 @@ static void put_sound(void) {
   os_unfair_lock_unlock(&lock);
 }
 
+// Sounds the core has no decoder for, such as MP3: macOS has them.
+typedef struct { const uint8_t *b; int64_t n; } Bytes;
+static OSStatus bytes_read(void *u, SInt64 at, UInt32 n, void *out, UInt32 *got) { Bytes *d = u; int64_t k = MIN(MAX(d->n - at, 0), n); memcpy(out, d->b + at, k); *got = (UInt32)k; return noErr; }
+static SInt64 bytes_size(void *u) { return ((Bytes *)u)->n; }
+static NSData *samples(NSData *file, uint32_t *channels, int32_t *rate) {
+  Bytes d = { file.bytes, file.length }; AudioFileID a = NULL; ExtAudioFileRef e = NULL; NSMutableData *out = [NSMutableData new];
+  if (AudioFileOpenWithCallbacks(&d, bytes_read, NULL, bytes_size, NULL, 0, &a) == noErr && ExtAudioFileWrapAudioFileID(a, false, &e) == noErr) {
+    AudioStreamBasicDescription f; UInt32 size = sizeof f;
+    if (ExtAudioFileGetProperty(e, kExtAudioFileProperty_FileDataFormat, &size, &f) == noErr && f.mSampleRate > 0) {
+      *channels = MIN(MAX(f.mChannelsPerFrame, 1), 2); *rate = f.mSampleRate;
+      AudioStreamBasicDescription to = { f.mSampleRate, kAudioFormatLinearPCM, kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, *channels * 2, 1, *channels * 2, *channels, 16, 0 };
+      static int16_t b[16384];
+      if (ExtAudioFileSetProperty(e, kExtAudioFileProperty_ClientDataFormat, sizeof to, &to) == noErr) for (;;) {
+        AudioBufferList l = { 1, { { *channels, sizeof b, b } } }; UInt32 n = sizeof b / to.mBytesPerFrame;
+        if (ExtAudioFileRead(e, &n, &l) != noErr || !n || out.length > 1 << 26) break;
+        [out appendBytes:b length:n * to.mBytesPerFrame];
+      }
+    }
+  }
+  if (e) ExtAudioFileDispose(e);
+  if (a) AudioFileClose(a);
+  return out;
+}
+static void decode_sounds(void) {
+  for (int t; (t = jm_state(game, 7));) {
+    uint32_t n = jm_track(game, t, NULL, 0), channels = 1; int32_t rate = 8000;
+    NSMutableData *d = [NSMutableData dataWithLength:n]; jm_track(game, t, d.mutableBytes, n);
+    NSData *pcm = samples(d, &channels, &rate);
+    jm_track_fill(game, t, pcm.bytes, pcm.length, channels, rate);
+  }
+}
+
 @interface Phone : NSView
 @end
 @implementation Phone { int w, h; NSMutableData *px; int seen; NSURL *saves; AVAudioEngine *engine; double clock, last; }
@@ -61,6 +93,7 @@ static void put_sound(void) {
   ports_serve();
   while (clock < until && now_ms() - from < 14) clock = MIN(clock + MAX(jm_advance(game, clock, 20000), 1), until);
   ports_serve();
+  decode_sounds();
   if (getenv("JASM_LOG")) { NSString *said = text(1); if (said.length) fputs(said.UTF8String, stderr); }
   put_sound();
   int frame = jm_state(game, 0);

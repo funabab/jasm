@@ -153,6 +153,12 @@ of their own at the address a game uses. None of them sends an `Access-Control-A
 header, which a browser demands before a page may read an answer from another site. With no
 proxy in the plan, HTTP in the browser build would be code that can only fail.
 
+### Sounds the core cannot decode
+
+`jm_state(game, 7)` names a track whose file the core does not understand, and `jm_track` gives its
+bytes. The host answers with `jm_track_fill`: channels, rate and 16-bit samples. With nothing to give,
+answer no samples. The web player asks the browser, the macOS player AudioToolbox.
+
 ### What a game sees without a capability
 
 The same thing whether the build lacks it or the host does not offer it, and in both cases what

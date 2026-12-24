@@ -146,6 +146,8 @@ function slice() {
   }
   if (ahead < 0) work = Math.max(work * 0.8, LEAST); else if (work < WORK && performance.now() - now < gone * 0.5) work = Math.min(work * 1.05, WORK);
   for (let q; (q = machine.ask());) serve(q);
+  // Right away: a game may have started the sound already.
+  for (let t; (t = machine.foreign);) { const data = machine.track(t); say('decode', { track: t, data }, [data.buffer]); }
   if (machine.frame !== seen) {
     seen = machine.frame; shown++;
     // Many games repaint the same picture over and over. Those cost nothing further.
@@ -172,7 +174,6 @@ function slice() {
 function poll(now) {
   const span = now - polled;
   polled = now;
-  for (let t; (t = machine.foreign);) { const data = machine.track(t); say('decode', { track: t, data }, [data.buffer]); }
   const fault = machine.fault, ended = machine.ended, [left, right] = machine.softKeys, url = machine.url;
   const next = JSON.stringify([fault, ended, left, right, machine.typing]);
   if (next !== state) { state = next; say('state', { fault, ended, left, right, typing: machine.typing }); }

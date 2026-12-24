@@ -97,9 +97,20 @@ pub fn Mixer.new() -> Mixer { Mixer { tracks: [], out: [], made: 0, from: 0, end
 @overflow(wrap)
 pub fn Mixer.add(mut m: Mixer, d: [u8]) -> u32 {
     if jasm.midi.parse(d) is .Some(s) { return m.add_song(s) }
+    // Recordings come out as samples at once: AMR, and those in SMAF files.
+    let pcm: Vec<i16> = jasm.amr.decode(d)
+    let rate: i32 = jasm.amr.RATE
+    if jasm.smaf.read(d) is .Some(s) {
+        if s.events.len() > 0 { return m.add_song(jasm.midi.Song { events: s.events.clone(), frames: s.frames }) }
+        pcm = s.samples.clone()
+        rate = s.rate
+    }
     let t = m.fresh()
     let i = t.to_u64() - 1
-    if wav(d) is .Some(w) {
+    if pcm.len() > 0 {
+        m.tracks[i].kind = .Pcm
+        m.tracks[i].wave = Wave { data: move pcm, channels: 1, rate }
+    } else if wav(d) is .Some(w) {
         m.tracks[i].kind = .Pcm
         m.tracks[i].wave = Wave { data: w.data.clone(), channels: w.channels, rate: w.rate }
     } else if d.len() > 0 {
@@ -152,6 +163,8 @@ pub fn Mixer.fill(mut m: Mixer, t: u32, move data: Vec<i16>, channels: u32, rate
     m.tracks[i].kind = .Pcm
     m.tracks[i].wave = Wave { data: move data, channels, rate }
     m.tracks[i].raw = []
+    // The game may have started it already. Most are shorter than the wait was, so from the top.
+    m.tracks[i].at = 0.0
 }
 @overflow(wrap)
 pub fn Mixer.drop(mut m: Mixer, t: u32) {
