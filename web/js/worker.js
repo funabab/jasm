@@ -4,13 +4,15 @@ import { openScreen } from './screen.js';
 import { Files, hasFiles } from './files.js';
 
 // How much work one millisecond on the phone allows, in calls and loops. Several times what a
-// fast phone managed, and it stops a game that spins from taking a whole processor.
-const WORK = 20000;
+// fast phone managed, and it stops a game that spins from taking a whole processor. A device that
+// cannot do that much in a millisecond gets less, down to LEAST: the game then runs on a slower
+// phone but on time, with its sound whole, where it would have run late.
+const WORK = 20000, LEAST = 2000;
 // A slice of work gives way to waiting messages after SLICE milliseconds. With nothing due the
 // worker sleeps, NAP at the longest, or BEAT while sound has to be fetched for the speaker.
 const SLICE = 12, NAP = 250, BEAT = 12;
 let machine, screen, port, clock = 0, speed = 1, paused = true, hidden = false, heard = false, last = 0, slept = 0, plan = 0, seen = -1, shown = 0, polled = 0, saved = 0, state = '', lively, loud = false, tell = true;
-let busy = 0, wakes = 0, worst = 0;
+let busy = 0, wakes = 0, worst = 0, work = WORK;
 // `away`: the page is out of sight. `background`: the game runs on all the same. `era` counts the
 // games opened, so that an answer for an earlier one is known. `files` is this game's drive.
 let away = false, background = false, era = 0, files = null;
@@ -25,7 +27,7 @@ const handlers = {
     say('ready', { graphics: screen.kind });
   },
   async open(o) {
-    machine?.close(); machine = null;
+    machine?.close(); machine = null; work = WORK;
     seen = -1; saved = 0; state = ''; lively = false; loud = false;
     if (o.state) {
       machine = Machine.restore(o.state);
@@ -137,11 +139,12 @@ function slice() {
   const until = clock + gone * speed;
   let ahead = 0;
   for (;;) {
-    const at = clock + Math.max(machine.advance(clock, WORK), 1);
+    const at = clock + Math.max(machine.advance(clock, work), 1);
     if (at >= until) { ahead = at - until; clock = until; break; }
     clock = at;
     if (performance.now() - now > SLICE) { ahead = -1; break; } // too slow for real time: the game runs late rather than jumping
   }
+  if (ahead < 0) work = Math.max(work * 0.8, LEAST); else if (work < WORK && performance.now() - now < gone * 0.5) work = Math.min(work * 1.05, WORK);
   for (let q; (q = machine.ask());) serve(q);
   if (machine.frame !== seen) {
     seen = machine.frame; shown++;
@@ -174,7 +177,7 @@ function poll(now) {
   const next = JSON.stringify([fault, ended, left, right, machine.typing]);
   if (next !== state) { state = next; say('state', { fault, ended, left, right, typing: machine.typing }); }
   if (url) say('url', { url });
-  say('stats', { fps: shown * 1000 / span, load: busy / span, wakes: wakes * 1000 / span, worst, using: screen.using, cost: screen.costs?.[screen.using] });
+  say('stats', { fps: shown * 1000 / span, load: busy / span, wakes: wakes * 1000 / span, worst, work: work / WORK, clock, using: screen.using, cost: screen.costs?.[screen.using] });
   shown = 0; busy = 0; wakes = 0; worst = 0;
   if (now - saved > 1500) { saved = now; keep(); }
   if (fault || ended) { paused = true; keep(); }
