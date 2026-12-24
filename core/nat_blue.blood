@@ -563,7 +563,8 @@ priv fn is_kind(mut vm: jasm.Vm, o: u32, name: str) -> bool {
 pub fn remote_of(mut vm: jasm.Vm, a: u32) {
     let c = vm.u(a)
     if c == 0 { return vm.npe() }
-    if !is_kind(mut vm, c, "jasm/Link") { return vm.throw_new(IAE, "Not a Bluetooth connection") }
+    // In a build without Bluetooth no connection is one.
+    if jasm.BUILT & jasm.CAN_BLUETOOTH == 0 || !is_kind(mut vm, c, "jasm/Link") { return vm.throw_new(IAE, "Not a Bluetooth connection") }
     if vm.u(c + jasm.at.LINK_SHUT) != 0 { return vm.throw_new(IOE, "closed") }
     let lines = std.text.split(vm.text(vm.u(c + jasm.at.LINK_INFO)), "\n")
     let far: [u8] = if lines.len() > 0 { lines[0].clone() } else { "" }

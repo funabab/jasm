@@ -194,8 +194,10 @@ peer jasm/Cam jasm/Player javax/microedition/media/control/VideoControl
   getDisplayHeight()I cam_h
   getSnapshot(Ljava/lang/String;)[B cam_shot
 
-needs bluetooth
+names bluetooth
 # Bluetooth (JSR-82). The host has the radio; connections ride on the socket classes above.
+# These classes are in every build, so that a game which only looks for Bluetooth finds them and
+# is told it is off; a build without Bluetooth has none of the code behind them but UUID.
 throwable javax/bluetooth/BluetoothStateException java/io/IOException
 throwable javax/bluetooth/ServiceRegistrationException java/io/IOException
 class javax/bluetooth/BluetoothConnectionException java/io/IOException
@@ -212,11 +214,11 @@ class javax/bluetooth/BluetoothConnectionException java/io/IOException
 # All 32 hex digits, in capitals.
 class javax/bluetooth/UUID
   f hex Ljava/lang/String;
-  <init>(J)V uuid_new_long
-  <init>(Ljava/lang/String;Z)V uuid_new
-  toString()Ljava/lang/String; uuid_string
-  equals(Ljava/lang/Object;)Z uuid_equals
-  hashCode()I uuid_hash
+  <init>(J)V uuid_new_long!
+  <init>(Ljava/lang/String;Z)V uuid_new!
+  toString()Ljava/lang/String; uuid_string!
+  equals(Ljava/lang/Object;)Z uuid_equals!
+  hashCode()I uuid_hash!
 # `value` is a String, a UUID, a byte array, or for the two lists a Vector of elements.
 class javax/bluetooth/DataElement
   f type I
@@ -266,7 +268,7 @@ class javax/bluetooth/RemoteDevice
   getFriendlyName(Z)Ljava/lang/String; remote_name
   equals(Ljava/lang/Object;)Z remote_equals
   hashCode()I remote_hash
-  static getRemoteDevice(Ljavax/microedition/io/Connection;)Ljavax/bluetooth/RemoteDevice; remote_of
+  static getRemoteDevice(Ljavax/microedition/io/Connection;)Ljavax/bluetooth/RemoteDevice; remote_of!
   isTrustedDevice()Z no
   authenticate()Z no
   authorize(Ljavax/microedition/io/Connection;)Z no
@@ -285,6 +287,7 @@ interface javax/bluetooth/ServiceRecord
   abstract getConnectionURL(IZ)Ljava/lang/String;
   abstract setDeviceServiceClasses(I)V
   abstract setAttributeValue(ILjavax/bluetooth/DataElement;)Z
+needs bluetooth
 # `attrs` holds the attributes as SDP lists them: an id, its value, the next id. `head` is the
 # address to open without its options; `owner` is the listener of a service this phone offers.
 class jasm/Record java/lang/Object javax/bluetooth/ServiceRecord
@@ -299,6 +302,7 @@ class jasm/Record java/lang/Object javax/bluetooth/ServiceRecord
   getConnectionURL(IZ)Ljava/lang/String; record_url
   setDeviceServiceClasses(I)V .
   setAttributeValue(ILjavax/bluetooth/DataElement;)Z record_set
+names bluetooth
 interface javax/bluetooth/DiscoveryListener
   f static INQUIRY_COMPLETED I = 0
   f static INQUIRY_TERMINATED I = 5
@@ -330,9 +334,9 @@ class javax/bluetooth/LocalDevice
   f name Ljava/lang/String;
   f agent Ljavax/bluetooth/DiscoveryAgent;
   f mode I
-  static getLocalDevice()Ljavax/bluetooth/LocalDevice; local_get
-  static getProperty(Ljava/lang/String;)Ljava/lang/String; local_property
-  static isPowerOn()Z local_on
+  static getLocalDevice()Ljavax/bluetooth/LocalDevice; local_get!
+  static getProperty(Ljava/lang/String;)Ljava/lang/String; local_property!
+  static isPowerOn()Z local_on!
   getDiscoveryAgent()Ljavax/bluetooth/DiscoveryAgent; get:agent
   getFriendlyName()Ljava/lang/String; get:name
   getBluetoothAddress()Ljava/lang/String; get:address
@@ -351,6 +355,7 @@ interface javax/bluetooth/L2CAPConnection javax/microedition/io/Connection
   abstract ready()Z
 interface javax/bluetooth/L2CAPConnectionNotifier javax/microedition/io/Connection
   abstract acceptAndOpen()Ljavax/bluetooth/L2CAPConnection;
+needs bluetooth
 # What `btspp://localhost:...` opens, with the record of the service it offers.
 class jasm/BlueListener jasm/Listener
   f record Ljavax/bluetooth/ServiceRecord;

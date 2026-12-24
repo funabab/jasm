@@ -40,7 +40,7 @@ for f in sorted(os.listdir(os.path.join(root, 'core', 'api'))):
     for line in open(os.path.join(root, 'core', 'api', f)):
         if not line.strip() or line.lstrip().startswith('#'): continue
         w = line.split()
-        if w[0] == 'needs': continue
+        if w[0] in ('needs', 'names'): continue
         if not line.startswith(' '):
             kind, name = w[0], w[1]
             sup = w[2] if len(w) > 2 and kind != 'interface' else None
@@ -123,7 +123,18 @@ for host in ('31', '0'):
     if run.returncode or 'done' not in log:
         done = False
         print('\n'.join(l for l in log if not l.startswith('ok '))[-3000:])
+# And in the browser build, which leaves out what a page can never do: there the checks of the run
+# without a host have to pass just the same. Skipped when that build or Node is not there.
+module, node = os.path.join(root, 'web', 'bin', 'jasm.wasm'), shutil.which('node')
+if module_wanted := os.path.exists(module) and node:
+    run = subprocess.run([node, os.path.join(root, 'tools', 'selftest.mjs'), module, jar, os.path.join(tmp, 'attrs.jad')], capture_output=True, text=True)
+    log = run.stdout.split('\n')
+    ok += [l for l in log if l.startswith('ok ')]
+    bad += [f'browser build: {l}' for l in log if l.startswith('FAIL') or 'uncaught' in l or l.startswith('fault') or 'not found' in l]
+    if run.returncode or 'done' not in log:
+        done = False
+        print('browser build:\n' + (run.stderr or '\n'.join(l for l in log if not l.startswith('ok ')))[-3000:])
 for l in bad: print(l)
 if not keep: shutil.rmtree(tmp, ignore_errors=True)
 if bad or not done: sys.exit(f'selftest: {len(ok)} passed, {len(bad)} failed' + ('' if done else ', and it did not finish'))
-print(f'selftest: {len(ok)} passed')
+print(f'selftest: {len(ok)} passed' + ('' if module_wanted else ' (the browser build was not there to try)'))

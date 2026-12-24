@@ -76,6 +76,10 @@ priv fn filed(name: str) -> bool { jasm.BUILT & jasm.CAN_FILE != 0 && name.start
 /// Whether `name` is an address of the web and this build can go there.
 @inline(always)
 priv fn web(name: str) -> bool { jasm.BUILT & jasm.CAN_HTTP != 0 && (name.starts_with("http://") || name.starts_with("https://")) }
+/// Whether `name` is an address on a network. A build without that kind of connection refuses
+/// it as a phone out of reach of its network does, with a plain IOException: what a build that
+/// has it throws when its host offers no network.
+priv fn far(name: str) -> bool { name.starts_with("http://") || name.starts_with("https://") || name.starts_with("socket://") || name.starts_with("ssl://") }
 /// `Connector.openInputStream` and `openDataInputStream`: a resource, or a page of the web.
 @overflow(wrap)
 pub fn net_in(mut vm: jasm.Vm, a: u32) {
@@ -99,6 +103,7 @@ pub fn net_in(mut vm: jasm.Vm, a: u32) {
         if s != 0 { vm.set_u(a, s) }
         return
     }
+    if jasm.BUILT & jasm.CAN_HTTP == 0 && (name.starts_with("http://") || name.starts_with("https://")) { return vm.throw_new("java/io/IOException", "No network") }
     if !name.starts_with("resource:") { return vm.throw_new("javax/microedition/io/ConnectionNotFoundException", name) }
     let o = res_new(mut vm, name)
     if o == 0 { return }
@@ -164,6 +169,7 @@ pub fn net_connect(mut vm: jasm.Vm, a: u32) {
         if o != 0 { vm.set_u(a, o) }
         return
     }
+    if far(name) { return vm.throw_new("java/io/IOException", "No network") }
     if !name.starts_with("sms://") { return vm.throw_new("javax/microedition/io/ConnectionNotFoundException", name) }
     let address: str = name[6..].clone()
     // A number, with a plus in front if it likes, and a port up to 65535.

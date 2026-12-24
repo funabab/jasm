@@ -4,7 +4,12 @@ switch that sends a native id to its handler. Run it after editing an .api file.
 
 A line `needs http` (or socket, file, camera, bluetooth) puts the classes after it, up to
 `needs -` or the end of the file, behind that capability of `core/port.blood`: a build without
-it has neither their rows nor the code of their handlers."""
+it has neither their rows nor the code of their handlers.
+
+`names bluetooth` keeps the rows in every build and leaves out only the handlers, which then do
+nothing: for classes a game must find even where the thing itself is absent, as on a phone with
+Bluetooth switched off. A handler written with `!` after its name is called in every build; it
+has to refuse by itself (`vm.can`)."""
 import glob, os, re, sys
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'core')
 FLAGS = {'public': 1, 'private': 2, 'protected': 4, 'static': 8, 'final': 16, 'sync': 32, 'abstract': 1024}
@@ -21,6 +26,7 @@ def native(name, cls=None):
     if name[:4] in ('get:', 'set:'):
         slots = [layout[cls][f] for f in name[4:].split(',')]
         name = name[:3] + '_words ' + ', '.join(map(str, slots))
+    if name.endswith('!'): name = name[:-1]; used.setdefault(name, set()).add('')
     used.setdefault(name, set()).add(need)
     return handlers.setdefault(name, len(handlers) + 1)
 
@@ -33,10 +39,10 @@ for path in sorted(glob.glob(os.path.join(root, 'api', '*.api'))):
         w = line.split()
         if not line.startswith('  '):
             kind, name = w[0], w[1]
-            if kind == 'needs':
+            if kind in ('needs', 'names'):
                 if name != '-' and name not in NEEDS: sys.exit(f'{where}: unknown capability {name}')
                 need = '' if name == '-' else name
-                out = parts.setdefault(need, [])
+                out = parts.setdefault(need if kind == 'needs' else '', [])
                 continue
             if name in seen: sys.exit(f'{where}: {name} declared twice')
             seen.add(name)

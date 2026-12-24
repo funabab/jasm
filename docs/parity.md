@@ -29,7 +29,7 @@ Status is one of:
 - **read api**: the declaration in `core/api/*.api` was read and its handler name resolves to a
   defined function (`core/gen_api.blood` contains no `vm.unfinished` call); the body was not read
   line by line.
-- **self-test "NAME"**: a check of that name in `tests/Checks.java`, a MIDlet of 39 checks that
+- **self-test "NAME"**: a check of that name in `tests/Checks.java`, a MIDlet of 39 checks (146 since the host interface) that
   `tools/selftest.py` compiles against classes generated from `core/api` and plays in the
   command-line build. The project reports that all 39 passed at the head of the branch (`f004256`;
   `e7b2630` after it changes only `tools/wasm.sh`). It was not run again for this document.
@@ -43,7 +43,11 @@ Status is one of:
   148, 53, 6, 2, 2; no game got worse between the two. History, at the old work budget: baseline `80e40ec` 1,320 play, 135 one screen, 103 blank, 85
   time-outs, 8 faults, 3 crashes; `eb89a18` 1,352, 130, 80, 81, 8, 3. At the browser's budget before
   `6ebea79`: 1,429 play, 132 one screen, 80 blank, 2 time-outs, 8 faults, 3 crashes. Not repeated
-  here.
+  here. Run again on 2026-12-24 after the host interface, with a host that offers nothing: 1,449
+  play, 150 one screen, 45 blank, 6 faults, 2 crashes, 2 time-outs. 1,652 of the 1,654 games give
+  the same number of frames, distinct pictures and colours and end at the same time as in the
+  survey before; one that names `javax.bluetooth` now plays, and one now leaves when its Exit key
+  is pressed, where a save used to fail with a `StackOverflowError`.
 - **game run (reported)**: the author of the code started the named game in this emulator and
   looked at the pictures. Not repeated here, and not compared with J2ME-Loader's pictures.
 - **refs.py**: `tools/refs.py` was run over the corpus folders `all` and `col` (1,732 distinct JARs
@@ -64,6 +68,14 @@ Nothing was built and no game was started for this document. Every status below 
 source; the self-test, the unit tests, the surveys and the two Micro3D game runs are the project's
 runs, and the counts come from the scripts.
 
+Revised on 2026-12-24 for the host interface (`docs/ports.md`): the rows about HTTP, sockets, files,
+the camera, Bluetooth, the properties that follow them, pausing on a hidden page and the JAD on the
+Mac. For those rows the code was built and run: `tools/selftest.py` plays the checks with a test host
+that offers everything, with a host that offers nothing, and with nothing in the browser build
+(237 checks passed in all); `tests/Probe.java` was played in headless Chrome
+(`tools/webhost.mjs`, 21 checks) and in the macOS player against servers on 127.0.0.1. The rest of the
+document stands as it was read on 2026-12-23.
+
 Handler names that are not real code, as used in `core/api/*.api`:
 
 | Handler | What it does | Where |
@@ -73,8 +85,6 @@ Handler names that are not real code, as used in `core/api/*.api`:
 | `yes` | Answers 1 | `core/nat_lang.blood:8` |
 | `no`, `none`, `null`, `no_long` | Answer 0, false or null (`no_long` a 64-bit zero) | `core/nat_vendor.blood:7-13`; self-test "stream.available", "stream.markSupported", "zone.daylight" |
 | `no_strings` | Empty `String[]` | `core/nat_rms.blood:65` |
-| `roots_none` | Empty `Enumeration` | `core/nat_media.blood:406` |
-| `net_open` | Always throws `ConnectionNotFoundException` | `core/nat_media.blood:400` |
 
 ## 1. Summary
 
@@ -85,9 +95,9 @@ status; section 5 is not counted):
 
 | Status | Section 2 (class library) | Section 3 (media formats) | Section 4 (behaviour) | Total |
 |---|---|---|---|---|
-| done | 81 | 8 | 28 | 117 |
-| partial | 52 | 1 | 26 | 79 |
-| missing | 48 | 7 | 21 | 76 |
+| done | 83 | 8 | 29 | 120 |
+| partial | 59 | 2 | 28 | 88 |
+| missing | 39 | 6 | 18 | 64 |
 | not applicable | 5 | 1 | 4 | 10 |
 | unknown | 3 | 0 | 0 | 3 |
 
@@ -99,17 +109,17 @@ these games stop without it.
 
 | Gap | Games | Measured as | Status here |
 |---|---|---|---|
-| HTTP: `Connector.open("http://…")`, `HttpConnection`, `ContentConnection` | 165 | corpus count: class `javax/microedition/io/HttpConnection` (169 hold an `http://` string constant, 5 an `https://` one) | missing: throws `ConnectionNotFoundException` |
+| HTTP: `Connector.open("http://…")`, `HttpConnection`, `ContentConnection` | 165 | corpus count: class `javax/microedition/io/HttpConnection` (169 hold an `http://` string constant, 5 an `https://` one) | partial: real in the native build, through the host; left out of the browser build, where no server a game names lets a page read it (2.6) |
 | AMR sound | 18 | corpus count: resources starting `#!AMR` | missing: silent |
 | `com.siemens.mp.io.Connection` static listener | at most 10 | corpus count: class named (9 call `setListener`; a constant pool does not show whether the call is the static form) | partial: `send` reaches the connection's own listener only |
 | SMAF/MMF sound | 10 | corpus count: resources starting `MMMD` | missing: silent |
 | iMelody sound | 7 | corpus count: resources containing `IMELODY` | missing: silent (upstream is also silent without a sound bank) |
-| `socket://` connections | 6 | corpus count: `socket://` string constant (15 name `StreamConnection`) | missing |
+| `socket://` connections | 6 | corpus count: `socket://` string constant (15 name `StreamConnection`) | partial: real in the native build, through the host; a browser page cannot open a socket (2.6) |
 | `DateField` editing | 5 | corpus count: class named | partial: shows the date, cannot change it |
 | MP3 sound outside the browser | 3 | corpus count: `ID3` header or `.mp3` name | partial: browser decodes, Mac and CLI hosts are silent |
-| Bluetooth (`javax.bluetooth`, `btl2cap://`) | 2 | refs.py: each of 11 classes named by 2 games | missing |
-| `FileConnection` (JSR-75) | 2 | corpus count: class named (9 hold a `file://` string) | missing |
-| `VideoControl`, `capture://` | 2 | corpus count: class named; `capture://` string in 2 | missing |
+| Bluetooth (`javax.bluetooth`, `btl2cap://`) | 2 | refs.py: each of 11 classes named by 2 games | partial: the classes and both link kinds are real in the native build, and a mock that says Bluetooth is off in the browser build; no host has a radio behind them yet (2.10) |
+| `FileConnection` (JSR-75) | 2 | corpus count: class named (9 hold a `file://` string) | partial: real in every build; the web and macOS players keep the files (2.6) |
+| `VideoControl`, `capture://` | 2 | corpus count: class named; `capture://` string in 2 | done for the camera, in every build (2.8) |
 | `com.siemens.mp.misc.Debug.breakpoint()` | 2 | refs.py | missing (class is not in upstream either) |
 | `com.siemens.mp.color_game.Layer` constructors for a game's own subclass, `Sprite.getLayerImage()` | 1 | refs.py: three members named by 1 JAR | missing (upstream: the constructor is package-private, the other two are absent) |
 | `com.sun.cldc.i18n.StreamReader` | 1 | refs.py | missing (not in upstream either) |
@@ -136,7 +146,7 @@ These touch every game in principle. Details are in section 4.
 | Gap | Context from the corpus count |
 |---|---|
 | `destroyApp()` is never called; the Mac host and the web pause button stop the clock without `pauseApp()`; `notifyPaused()` and `resumeRequest()` do nothing | all MIDlets define `destroyApp`; 129 games call `notifyPaused()` |
-| Per-game system properties have no field on the games page and no way in through the Mac host (the core, the CLI and the `Player` option `props` take them); `microedition.locale` follows the browser on the web and stays `en-US` on the Mac | 375 games call `System.getProperty`; 271 read `microedition.locale`, 102 `microedition.platform` |
+| Per-game system properties have no field on the games page (the core, the CLI and the `Player` option `props` take them; the Mac host takes `@name: value` lines in the JAD file given as its third argument); `microedition.locale` follows the browser on the web and stays `en-US` on the Mac | 375 games call `System.getProperty`; 271 read `microedition.locale`, 102 `microedition.platform` |
 | A game's own copy of a `java.*` or `javax.*` class loses to the built-in one (upstream: it wins); a copy under `com/` wins since `f004256` | corpus count: no JAR bundles a `java/` or `javax/microedition/` class; 176 bundle `com/nokia/mid/ui` or `sound` classes |
 | The games page does not pass a JAD to the core (`Player` takes one as `attrs`; the page never sets it), and there is no chooser for suites with several MIDlets | not counted |
 | Motorola key layout covers the soft keys only; no E62 or custom key-code layout | not counted |
@@ -224,7 +234,7 @@ Upstream draws screens with Android widgets; this port draws them itself on the 
 | `DateField` | partial | shown as text ("not set" or the date); `getDate`/`setDate`/`getInputMode` real; no key changes the value | Android date and time pickers | read handler; corpus count 5 |
 | `CustomItem` | partial | `draw_custom` paints it into its own image; `getInteractionModes` 0xFF; key, pointer, `traverse`, show and hide callbacks are never called (the default `traverse` answers false) | `lcdui/CustomItem.java` | read handler; corpus count 1 |
 | `Screen` | done | `core/api/lcdui.api` | `lcdui/Screen.java` | read api |
-| `lcdui.VideoItem` (non-standard) | not applicable | not declared; used only by upstream's camera player | `lcdui/VideoItem.java` | cmp script |
+| `lcdui.VideoItem` (non-standard) | not applicable | not declared; `VideoControl.initDisplayMode(USE_GUI_PRIMITIVE)` answers an `ImageItem` that the camera paints into (`cam_mode` in `core/nat_cam.blood`) | `lcdui/VideoItem.java` | cmp script; self-test "camera.item" |
 
 ### 2.4 javax.microedition.lcdui.game
 
@@ -248,17 +258,17 @@ Upstream draws screens with Android widgets; this port draws them itself on the 
 
 | Item | Status | Here | Upstream | How checked |
 |---|---|---|---|---|
-| `Connector.open` dispatch, `mode` and `timeouts` ignored | partial | `core/nat_net.blood`: null name throws `IllegalArgumentException`; `resource:` and `sms:` handled; every other scheme throws `ConnectionNotFoundException` | class per scheme (`org/microemu/microedition/io/ConnectorImpl.java:51-76`) | read handler; self-test "connect.socket" (the refusal) |
+| `Connector.open` dispatch, `mode` and `timeouts` ignored | partial | `net_connect` in `core/nat_net.blood`: null name throws `IllegalArgumentException`; `resource:` and `sms:` are the core's own; `http:`, `https:`, `socket:`, `ssl:`, `file:`, `btspp:` and `btl2cap:` go to the host when the build has them and the host offers them (`docs/ports.md`). Without that, `http:`, `https:`, `socket:` and `ssl:` throw `IOException` as on a phone with no network, in every build; `file:`, the Bluetooth schemes and every other scheme throw `ConnectionNotFoundException` | class per scheme (`org/microemu/microedition/io/ConnectorImpl.java:51-76`) | read handler; self-test "connect.unknown", "alone.socket", "alone.http", "alone.file" (the refusals, in the command-line build and in the browser build) |
 | `resource://path` and Siemens `resource:path` | done | `jasm/Res`, `jasm/Lenient` in `core/nat_net.blood`; single-colon form reads 0 at end of data; second `openInputStream` and missing file throw `IOException` | `cldc/resource/Connection.java:40-101` | read handler; self-test "connect.resource", "connect.stream" |
-| `Connector.openInputStream`, `openDataInputStream` | partial | `resource:` only | any scheme | read handler |
-| `Connector.openOutputStream`, `openDataOutputStream` | missing | `net_open`: always `ConnectionNotFoundException` | `org/microemu/microedition/io/ConnectorAdapter.java:61-78` | read handler |
-| `http://`, `https://`; `HttpConnection`, `HttpsConnection`, `ContentConnection`, `SecurityInfo` | missing | interfaces declared in `core/api/more.api`, nothing implements them | `cldc/http/Connection.java:51-421`, `cldc/https/Connection.java:57-102` | read handler; corpus count 165 |
-| `socket://`, `ssl://`; `StreamConnection`, `SocketConnection`, `ServerSocketConnection`, `SecureConnection`, `StreamConnectionNotifier` | missing | interfaces only | `cldc/socket/*.java`, `cldc/ssl/Connection.java:57-125` | read handler; corpus count 6 (`socket://`) |
+| `Connector.openInputStream`, `openDataInputStream` | partial | `net_in`: `resource:`, `file:`, and `http:`/`https:` in a build that has them; not `socket:` | any scheme | read handler |
+| `Connector.openOutputStream`, `openDataOutputStream` | partial | `net_out`: `file:` only; any other scheme throws `ConnectionNotFoundException` | `org/microemu/microedition/io/ConnectorAdapter.java:61-78` | read handler |
+| `http://`, `https://`; `HttpConnection`, `HttpsConnection`, `ContentConnection`, `SecurityInfo` | partial | `jasm/Http` in `core/nat_http.blood`: the three states, request properties, `GET`/`POST`/`HEAD`, a body, response code, message and headers by name and by number, `getDate`/`getExpiration`/`getLastModified`, the address parts; redirects are left to the game. The host does the request (ask 1 in `docs/ports.md`). In the native build only: the browser build leaves it out, because none of the 170 servers the corpus names lets a page read it. `SecurityInfo` answers names, no certificate | `cldc/http/Connection.java:51-421`, `cldc/https/Connection.java:57-102` | read handler; self-test "http.*", "https.*" (test host); `tests/Probe.java` "web.get", "web.post", "web.missing" in the macOS player against a local server; corpus count 165 |
+| `socket://`, `ssl://`; `StreamConnection`, `SocketConnection`, `ServerSocketConnection`, `SecureConnection`, `StreamConnectionNotifier` | partial | `jasm/Link`, `jasm/Listener` in `core/nat_link.blood`: streams that sleep the reading thread until bytes come, `available`, addresses and ports, `setSocketOption` stored, `acceptAndOpen`. The host holds the socket (asks 10 to 14). Native build only. A host stream that a game wraps in a stream class of its own and then in a `DataInputStream` cannot wait for bytes | `cldc/socket/*.java`, `cldc/ssl/Connection.java:57-125` | read handler; self-test "socket.*", "server.*" (test host); `tests/Probe.java` "socket.echo", "socket.refused", "socket.server" in the macOS player; corpus count 6 (`socket://`) |
 | `datagram://`; `DatagramConnection`, `UDPDatagramConnection`, `Datagram` | missing | interfaces only | `cldc/datagram/Connection.java:59-172` | read handler; corpus count 1 |
 | `comm:`; `CommConnection` | done | interface only; opening throws `ConnectionNotFoundException` | the same: upstream has no `comm` scheme (`cldc/` has no such directory) | read handler; corpus count 1 (`comm:` string) |
-| `file://`; `FileConnection`, `ConnectionClosedException` | missing | interface with a subset of methods, nothing implements it | `cldc/file/FileSystemFileConnection.java:64-554` | read handler; corpus count 2 |
-| `FileSystemRegistry.listRoots` | missing | `roots_none`: empty enumeration | `c:/`, `e:/` (`FileSystemFileConnection.java:142-147`) | read api |
-| `FileSystemListener`, `IllegalModeException` | missing | not declared | `javax/microedition/io/file/` | cmp script |
+| `file://`; `FileConnection`, `ConnectionClosedException` | partial | `jasm/File` in `core/nat_file.blood`: every method of JSR-75, with `list` filters, `openOutputStream(offset)`, `truncate`, `rename`, sizes and the three flags; the host keeps the files (asks 20 to 29). In every build. A write the host cannot do is not reported to the game, and `setReadable`, `setWritable` and `setHidden` reach the host but neither real host has such flags to change | `cldc/file/FileSystemFileConnection.java:64-554` | read handler; self-test "file.*" (test host); `tests/Probe.java` "files.*" in headless Chrome and in the macOS player; corpus count 2 |
+| `FileSystemRegistry.listRoots` | done | `fc_roots`: `c:/` and `e:/` when the host has files, else empty | `c:/`, `e:/` (`FileSystemFileConnection.java:142-147`) | read handler; self-test "file.roots" |
+| `FileSystemListener`, `IllegalModeException` | partial | declared in `core/api/more.api`; `addFileSystemListener` and `removeFileSystemListener` answer false and no listener is ever called, since no drive comes or goes | `javax/microedition/io/file/` | read api |
 | `PushRegistry` | partial | `listConnections` empty array (as upstream); `registerAlarm` answers 0 (`no_long`; upstream throws `ConnectionNotFoundException`); `getFilter`, `getMIDlet`, `registerConnection`, `unregisterConnection` not declared | `org/microemu/microedition/io/PushRegistryImpl.java:44-73` | read api; corpus count 2 (`listConnections` only) |
 | `ConnectionNotFoundException`, `Connection`, `InputConnection`, `OutputConnection` | done | `core/api/more.api` | `javax/microedition/io/` | read api |
 
@@ -277,10 +287,10 @@ Formats are in section 3.
 | Item | Status | Here | Upstream | How checked |
 |---|---|---|---|---|
 | `Manager.createPlayer(InputStream, type)` | done | `core/nat_media.blood`: drains the stream and decides by content; `type` is kept only for `getContentType` | cache file, plugins, then by type (`media/Manager.java:114-132`) | read handler; corpus count 392 |
-| `Manager.createPlayer(String)` | partial | `device://…` gives a synth player; `resource:` or a leading `/` loads from the JAR; anything else (`http`, `file`, `capture`, `rtsp`) throws `MediaException` | silent `BasePlayer` for unknown schemes; recorder and camera players for `capture://` (`Manager.java:66-90`) | read handler; corpus count 18 |
+| `Manager.createPlayer(String)` | partial | `device://…` gives a synth player; `resource:` or a leading `/` loads from the JAR; `capture://video` and `capture://image` give the camera player when the host has a camera; anything else (`http`, `file`, `capture://audio`, `rtsp`) throws `MediaException` | silent `BasePlayer` for unknown schemes; recorder and camera players for `capture://` (`Manager.java:66-90`) | read handler; self-test "camera.new", "alone.camera"; corpus count 18 |
 | `Manager.createPlayer(DataSource)`, package `javax.microedition.media.protocol` | missing | not declared | `Manager.java:93-112` | cmp script |
 | `Manager.playTone` | done | `core/nat_media.blood`, `core/synth.blood`; bad note or duration throws `IllegalArgumentException` | `media/tone/ToneManager.java:50-117` | read handler; corpus count 19 |
-| `Manager.getSupportedContentTypes`, `getSupportedProtocols` | partial | argument ignored: always the same ten types (MIDI, WAV, tone, `audio/mpeg`, `audio/mp3`, `audio/amr`) and `device`, `resource`. `audio/amr` is listed but not decoded | answers depend on the argument (`Manager.java:134-168`) | read handler |
+| `Manager.getSupportedContentTypes`, `getSupportedProtocols` | partial | argument ignored: always the same ten types (MIDI, WAV, tone, `audio/mpeg`, `audio/mp3`, `audio/amr`) and `device`, `resource`, with `capture` when the host has a camera. `audio/amr` is listed but not decoded | answers depend on the argument (`Manager.java:134-168`) | read handler |
 | `Player` state machine: `realize`, `prefetch`, `start`, `stop`, `deallocate`, `close`, `setLoopCount`, `setMediaTime`, `getMediaTime`, `getDuration`, `getState`, `getContentType` | done | `jasm/Player` in `core/nat_media.blood`, `core/audio.blood`; duration is `TIME_UNKNOWN` for host-decoded sound | `media/BasePlayer.java:47-277` | read handler |
 | `PlayerListener` events | partial | `started`, `stopped`, `endOfMedia`, `closed` posted with event data null; `volumeChanged` never posted | data is `Long` media time; `volumeChanged` posted (`BasePlayer.java:73-296`) | read handler |
 | `Player.setTimeBase`, `getTimeBase`, `TimeBase` | partial | `setTimeBase` is `.`; `jasm/Clock` gives the time | stores any time base (`BasePlayer.java:369-380`) | read api |
@@ -291,9 +301,9 @@ Formats are in section 3.
 | `RateControl` | done | real, 10,000 to 400,000 | interface only, `getControl` gives null | read handler |
 | `TempoControl`, `PitchControl`, `StopTimeControl` | partial | answered, but tempo is constant 120,000, pitch 0, stop time always `RESET`; setters change nothing | interfaces only, `getControl` gives null | read handler |
 | `MetaDataControl` | missing | interface only, `getControl` gives null | `media/InternalMetaData.java:64-102` | read handler |
-| `VideoControl`, `GUIControl`, `FramePositioningControl`, video playback | missing | interfaces only | `VideoControl` on the camera player only; no video playback upstream either | read handler; corpus count 2 |
+| `VideoControl`, `GUIControl`, `FramePositioningControl`, video playback | partial | `VideoControl` (and so `GUIControl`) on the camera player, as upstream: both display modes, location, size, full screen, visibility, source and display sizes, `getSnapshot`. Moving a visible viewfinder does not repaint where it was. `FramePositioningControl` is an interface only | `VideoControl` on the camera player only; no video playback upstream either | read handler; self-test "camera.*", "camera.viewfinder"; corpus count 2 |
 | `RecordControl`, `capture://audio` | missing | interface only; `supports.audio.capture` and `supports.recording` answer false on purpose | `media/RecordPlayer.java:33-155` | read handler |
-| Camera: `capture://video`, `capture://image`, snapshots | missing | not present; `supports.video.capture` answers false on purpose | `media/CameraPlayer.java:36-145` | read handler; self-test "property.capture" |
+| Camera: `capture://video`, `capture://image`, snapshots | done | `jasm/Cam` in `core/nat_cam.blood`: the player states, a viewfinder drawn by the core over a `Canvas` or into a form item at the pace the host gives pictures, snapshots as PNG or JPEG in the size asked for (asks 30 to 33 in `docs/ports.md`). A player who refuses the camera gives the game a `SecurityException`. `supports.video.capture` is true only when the host has a camera | `media/CameraPlayer.java:36-145` | read handler; self-test "camera.*" (test host); `tests/Probe.java` "camera.*" and the viewfinder on the screen in headless Chrome with its test pattern (`tools/webhost.mjs`); the macOS camera code was compiled and not run |
 | `MediaException` | done | `core/api/more.api` | class exists | read api |
 
 ### 2.9 javax.microedition.m3g (JSR 184)
@@ -319,7 +329,7 @@ games name the package and 17 carry `.m3g` files (corpus count).
 
 | Item | Status | Here | Upstream | How checked |
 |---|---|---|---|---|
-| Bluetooth: `javax.bluetooth` (11 classes named by games), `btspp://`, `btl2cap://` | missing | not declared | `javax/bluetooth/*.java`, `cldc/btspp/Connection.java:47-157`, `cldc/btl2cap/Connection.java:47-158` | refs.py (2 games) |
+| Bluetooth: `javax.bluetooth` (11 classes named by games), `btspp://`, `btl2cap://` | partial | `core/nat_blue.blood`: `LocalDevice`, `DiscoveryAgent` (inquiry, service search, `selectService`, cancelling both), `DiscoveryListener` events on the UI thread, `RemoteDevice`, `DeviceClass`, `UUID`, `DataElement`, `ServiceRecord` with the SDP attribute coding, serial links and L2CAP packets (asks 40 to 46 and the connection asks). The code is in the native build only; the browser build keeps the classes as a mock, where `LocalDevice.getLocalDevice` throws `BluetoothStateException` as on a phone with Bluetooth switched off, so that a game which only looks for Bluetooth goes on. Only the test host answers: the macOS player does not plug it in, so no game has spoken to a real radio. Authentication, encryption and `authorize` are not there | `javax/bluetooth/*.java`, `cldc/btspp/Connection.java:47-157`, `cldc/btl2cap/Connection.java:47-158` | read handler; self-test "bt.*" (29 checks, test host), "alone.bluetooth"; refs.py (2 games) |
 | OBEX: `javax.obex` | missing | not declared | API types only, no connection (`javax/obex/*.java`) | cmp script |
 | AMMS: `javax.microedition.amms` and controls | missing | not declared | `PanControl` real, the rest stubs (`javax/microedition/amms/GlobalManager.java:31-66`) | cmp script |
 | Location: `javax.microedition.location` | missing | not declared | Android `LocationManager` (`javax/microedition/location/LocationProviderImpl.java:82-264`) | cmp script |
@@ -459,7 +469,7 @@ second of silence.
 | SMAF/MMF to MIDI conversion (`MMFConverter`) for `com.kddi.media.MediaResource` | missing | not ported | `media/MMFConverter.java:409-456`, `com/kddi/media/MediaResource.java:48-74` | cmp script |
 | iMelody, RTTTL, XMF | missing | foreign and not decodable: silent | only with a sound bank, through EAS; silent by default (`cpp/sonivox/Android.mk:66-91`) | read handler; corpus count 7 (iMelody) |
 | Video playback | not applicable | none | none upstream either: `video/*` gives a silent `BasePlayer` (`Manager.java:126-131`) | read handler |
-| Audio capture and camera | missing | none; the three `supports.*capture`/`recording` properties answer false | `media/RecordPlayer.java:54-155`, `media/CameraPlayer.java:62-145` | read handler |
+| Audio capture and camera | partial | the camera through the host (2.8); no audio capture: `supports.audio.capture` and `supports.recording` answer false | `media/RecordPlayer.java:54-155`, `media/CameraPlayer.java:62-145` | read handler |
 | Mixing several players, per-player volume and loop count, rate | done | `core/audio.blood`; `supports.mixing` true | one `MediaPlayer` per player | read handler |
 | Pan (`amms` `PanControl`) | missing | not declared | `media/BasePlayer.java:348-367` | cmp script |
 
@@ -540,11 +550,11 @@ flag of `cli/main.blood`, or JavaScript under `web/`. Web settings are kept per 
 
 | Item | Status | Here | Upstream | How checked |
 |---|---|---|---|---|
-| Pause and resume | partial | `jm_set(h, 2, 1)` puts the game aside (`hideNotify`, `pauseApp`), `jm_set(h, 2, 0)` brings it back (`startApp`, `showNotify`): `Vm.set_aside`. Web: `Machine.aside` in `web/js/core.js`; the worker's `hide` message does it when the page goes out of sight, gives the game 100 ms of its own time to take the news, then stops the clock. The pause button only stops the clock, and a page hidden while paused tells the game nothing. CLI: `T:aside` and `T:back` in `--keys`. `native/mac.m` does not call it | `pauseApp` when the activity pauses, `startApp` again on resume (`shell/MicroActivity.java:226-242`) | read handler; self-test "aside.pause", "aside.start", "aside.hide", "aside.show" (CLI path) |
+| Pause and resume | partial | `jm_set(h, 2, 1)` puts the game aside (`hideNotify`, `pauseApp`), `jm_set(h, 2, 0)` brings it back (`startApp`, `showNotify`): `Vm.set_aside`. Web: `Machine.aside` in `web/js/core.js`; the worker's `hide` message does it when the page goes out of sight, gives the game 100 ms of its own time to take the news, then stops the clock; with the `Player` option `background` (or `tune({ background: true })` later) a hidden page tells the game nothing and it runs on, by a timer since a hidden page gets no frames. The games page has no switch for it yet. The pause button only stops the clock, and a page hidden while paused tells the game nothing. CLI: `T:aside` and `T:back` in `--keys`. `native/mac.m` does not call it | `pauseApp` when the activity pauses, `startApp` again on resume (`shell/MicroActivity.java:226-242`) | read handler; self-test "aside.pause", "aside.start", "aside.hide", "aside.show" (CLI path) |
 | Exit | partial | `jm_close`; no `destroyApp(true)`, no END key first | `shell/MidletThread.java:100-122` | read handler |
 | A game that sleeps lets the host sleep | done | `jm_advance` answers the milliseconds until something is due | not a concern on Android | read handler |
 | Manifest parsing | partial | `Vm.read_attributes` in `core/host.blood:60-78`: `Name: value`, keys case-sensitive, both sides trimmed; a continuation must start with a space (upstream: any line without a colon continues the value); no BOM handling seen | `ru/woesss/j2me/jar/Descriptor.java:156-187` | read handler |
-| JAD | partial | `jm_open` argument `attrs` overlays the manifest (JAD wins), but the main class is taken from the manifest before `attrs` is read. CLI: `--attrs FILE`. Web: `Player` option `attrs`, which the games page never sets. `native/mac.m` passes none | merged at install (`Descriptor.java:287-303`) | read handler; self-test "property.jad" (CLI path) |
+| JAD | partial | `jm_open` argument `attrs` overlays the manifest (JAD wins), but the main class is taken from the manifest before `attrs` is read. CLI: `--attrs FILE`. Web: `Player` option `attrs`, which the games page never sets. `native/mac.m` reads one from the file given as its third argument | merged at install (`Descriptor.java:287-303`) | read handler; self-test "property.jad" (CLI path) |
 | Required attributes (`MIDlet-Name`, `-Vendor`, `-Version`, JAR size and URL) | missing | not checked; a JAR without them still starts | `Descriptor.java:116-145` | read handler |
 | Suites with several MIDlets (`MIDlet-2`, …) | missing | only `MIDlet-1` | chooser dialog (`shell/MicroActivity.java:278-313`) | read handler |
 | MIDlet name and icon for the host | done | `jm_text 5`, `jm_probe 0` (manifest), `jm_probe 1` (icon) | `ru/playsoftware/j2meloader/util/AppUtils.java:87-104` | read handler |
@@ -570,8 +580,8 @@ flag of `cli/main.blood`, or JavaScript under `web/`. Web settings are kept per 
 |---|---|---|---|---|
 | `microedition.configuration`, `.profiles`, `.encoding`, `.platform`, `.m3g.version`, `.media.version`, `supports.mixing`, Siemens folder and OS keys, the three IMEI keys, the two Nokia `visual_radio` keys, `DirectGraphics.PIXEL_FORMAT`, `wireless.messaging.sms.smsc` | done | same values as upstream's defaults | `assets/defaults/system.props:1-26` | read handler; self-test "property.platform" (not null) |
 | `microedition.locale` | partial | `en-US` unless the host sets it. Web: the browser's language as language and country, `en-US` when that cannot be worked out (`locale` in `web/js/player.js:32-34`). CLI: only through `--attrs`. Mac host: always `en-US` | device language, with the country when it has two letters (`shell/MicroLoader.java:222-225`) | read handler; self-test "property.host" (CLI path; the browser path was not run); corpus count 271 |
-| `supports.audio.capture`, `supports.video.capture`, `supports.recording` | done | false, on purpose: there is no capture | true (`system.props:12-14`) | read handler; self-test "property.capture" |
-| `microedition.io.file.FileConnection.version`, `microedition.sensor.version`, `microedition.pim.version`, `microedition.location.version`, `video.snapshot.encodings`, `com.nokia.mid.ui.softnotification`, `fileconn.dir.*`, `user.home` | missing | null, in step with those APIs being missing | `system.props:5-25`, `shell/MicroLoader.java:227-234` | read handler |
+| `supports.audio.capture`, `supports.video.capture`, `supports.recording` | done | `supports.video.capture` is true when the host has a camera and false otherwise; the other two are false, since there is no audio capture | true (`system.props:12-14`) | read handler; self-test "property.capture", "alone.camera" |
+| `microedition.io.file.FileConnection.version`, `microedition.sensor.version`, `microedition.pim.version`, `microedition.location.version`, `video.snapshot.encodings`, `com.nokia.mid.ui.softnotification`, `fileconn.dir.*`, `user.home` | partial | `FileConnection.version` is `1.0` when the host has files and `video.snapshot.encodings` is `encoding=png encoding=jpeg` when it has a camera; the rest are null, in step with those APIs being missing | `system.props:5-25`, `shell/MicroLoader.java:227-234` | read handler; self-test "file.version", "property.snapshots" |
 | Unknown keys | done | null | falls through to Android's `System.getProperty`, so JVM keys answer (`shell/MidletSystem.java:23-32`) | read handler |
 | `device.model` | done | `6233`; extra | none | read handler |
 
@@ -583,8 +593,8 @@ flag of `cli/main.blood`, or JavaScript under `web/`. Web settings are kept per 
 | Reading upstream's `.rsh`/`.rsr` save files | missing | no importer | `rms/impl/RecordStoreImpl.java:110-139` | read handler |
 | Vibration | partial | `jm_state 2` gives the pending milliseconds. Web: controller rumble only, with a `rumble` switch (`web/js/worker.js`, `web/js/pads.js`); no `navigator.vibrate`. `native/mac.m` never asks | phone or gamepad vibrator, global switch (`javax/microedition/util/VibrationController.java:30-54`) | read handler |
 | Backlight and lights | done | every lights call does nothing | same | read api |
-| Network access | missing | none, in any host | Android sockets and `HttpURLConnection` | read handler |
-| Game file system (`fs/c`, `e:/`) | missing | none; Siemens `File` uses record stores | `config/Config.java:124-134` | read handler |
+| Network access | partial | through the host, in the native build: `native/ports.m` does HTTP with `NSURLSession` and sockets with Network.framework. None in the browser (see 2.6 and `docs/ports.md`) | Android sockets and `HttpURLConnection` | read handler; `tests/Probe.java` in the macOS player against servers on 127.0.0.1 |
+| Game file system (`fs/c`, `e:/`) | done | the host keeps a folder per drive: the browser's private file system under `files/NAME/c/` (`web/js/files.js`), `~/Library/Application Support/Bloody Jasm/files/GAME/c/` on the Mac. Siemens `File` still uses record stores | `config/Config.java:124-134` | read handler; `tests/Probe.java` "files.*" in both |
 | Uncaught exception in `startApp` | partial | logged as "uncaught …"; the UI thread goes on and no fault is raised (`jm_text 0` is set only for a missing main class and machine faults), so the host sees a running game with whatever was drawn so far | process crashes into a report dialog (`shell/MidletThread.java:142-151`) | read handler |
 | Log | done | `jm_text 1` hands the text printed by the game and the core's own messages to the host | logcat, "save log" menu | read handler |
 | Determinism check between builds | done | `tools/same.py`, `tools/same.mjs` | none | read handler (not run) |

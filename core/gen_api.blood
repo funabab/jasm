@@ -2874,6 +2874,149 @@ M 257 getGain ()I 1003
 M 257 setSoundListener (Lcom/nokia/mid/sound/SoundListener;)V 1004
 M 265 getConcurrentSoundCount (I)I 221
 M 265 getSupportedFormats ()[I 1005
+C 1 javax/bluetooth/BluetoothStateException java/io/IOException -
+M 1 <init> ()V 202
+M 1 <init> (Ljava/lang/String;)V 203
+C 1 javax/bluetooth/ServiceRegistrationException java/io/IOException -
+M 1 <init> ()V 202
+M 1 <init> (Ljava/lang/String;)V 203
+C 1 javax/bluetooth/BluetoothConnectionException java/io/IOException -
+F 1 status I -
+F 9 UNKNOWN_PSM I 1
+F 9 SECURITY_BLOCK I 2
+F 9 NO_RESOURCES I 3
+F 9 FAILED_NOINFO I 4
+F 9 TIMEOUT I 5
+F 9 UNACCEPTABLE_PARAMS I 6
+M 257 <init> (I)V 1108
+M 257 <init> (ILjava/lang/String;)V 1109
+M 257 getStatus ()I 786
+C 1 javax/bluetooth/UUID java/lang/Object -
+F 1 hex Ljava/lang/String; -
+M 257 <init> (J)V 1110
+M 257 <init> (Ljava/lang/String;Z)V 1111
+M 257 toString ()Ljava/lang/String; 1112
+M 257 equals (Ljava/lang/Object;)Z 1113
+M 257 hashCode ()I 1114
+C 1 javax/bluetooth/DataElement java/lang/Object -
+F 1 type I -
+F 1 value Ljava/lang/Object; -
+F 1 number J -
+F 9 NULL I 0
+F 9 U_INT_1 I 8
+F 9 U_INT_2 I 9
+F 9 U_INT_4 I 10
+F 9 U_INT_8 I 11
+F 9 U_INT_16 I 12
+F 9 INT_1 I 16
+F 9 INT_2 I 17
+F 9 INT_4 I 18
+F 9 INT_8 I 19
+F 9 INT_16 I 20
+F 9 UUID I 24
+F 9 STRING I 32
+F 9 BOOL I 40
+F 9 DATSEQ I 48
+F 9 DATALT I 56
+F 9 URL I 64
+M 257 <init> (I)V 1115
+M 257 <init> (Z)V 1116
+M 257 <init> (IJ)V 1117
+M 257 <init> (ILjava/lang/Object;)V 1118
+M 257 addElement (Ljavax/bluetooth/DataElement;)V 1119
+M 257 insertElementAt (Ljavax/bluetooth/DataElement;I)V 1120
+M 257 getSize ()I 1121
+M 257 removeElement (Ljavax/bluetooth/DataElement;)Z 1122
+M 257 getDataType ()I 619
+M 257 getLong ()J 1123
+M 257 getBoolean ()Z 1124
+M 257 getValue ()Ljava/lang/Object; 1125
+C 1 javax/bluetooth/DeviceClass java/lang/Object -
+F 1 bits I -
+M 257 <init> (I)V 620
+M 257 getServiceClasses ()I 1126
+M 257 getMajorDeviceClass ()I 1127
+M 257 getMinorDeviceClass ()I 1128
+C 1 javax/bluetooth/RemoteDevice java/lang/Object -
+F 1 address Ljava/lang/String; -
+F 1 name Ljava/lang/String; -
+F 1 kind Ljavax/bluetooth/DeviceClass; -
+M 261 <init> (Ljava/lang/String;)V 1129
+M 257 getBluetoothAddress ()Ljava/lang/String; 619
+M 257 getFriendlyName (Z)Ljava/lang/String; 1130
+M 257 equals (Ljava/lang/Object;)Z 1131
+M 257 hashCode ()I 1132
+M 265 getRemoteDevice (Ljavax/microedition/io/Connection;)Ljavax/bluetooth/RemoteDevice; 1133
+M 257 isTrustedDevice ()Z 16
+M 257 authenticate ()Z 16
+M 257 authorize (Ljavax/microedition/io/Connection;)Z 16
+M 257 encrypt (Ljavax/microedition/io/Connection;Z)Z 16
+M 257 isAuthenticated ()Z 16
+M 257 isAuthorized (Ljavax/microedition/io/Connection;)Z 16
+M 257 isEncrypted ()Z 16
+C 1537 javax/bluetooth/ServiceRecord java/lang/Object -
+F 9 NOAUTHENTICATE_NOENCRYPT I 0
+F 9 AUTHENTICATE_NOENCRYPT I 1
+F 9 AUTHENTICATE_ENCRYPT I 2
+M 1025 getAttributeValue (I)Ljavax/bluetooth/DataElement; -
+M 1025 getHostDevice ()Ljavax/bluetooth/RemoteDevice; -
+M 1025 getAttributeIDs ()[I -
+M 1025 populateRecord ([I)Z -
+M 1025 getConnectionURL (IZ)Ljava/lang/String; -
+M 1025 setDeviceServiceClasses (I)V -
+M 1025 setAttributeValue (ILjavax/bluetooth/DataElement;)Z -
+C 1537 javax/bluetooth/DiscoveryListener java/lang/Object -
+F 9 INQUIRY_COMPLETED I 0
+F 9 INQUIRY_TERMINATED I 5
+F 9 INQUIRY_ERROR I 7
+F 9 SERVICE_SEARCH_COMPLETED I 1
+F 9 SERVICE_SEARCH_TERMINATED I 2
+F 9 SERVICE_SEARCH_ERROR I 3
+F 9 SERVICE_SEARCH_NO_RECORDS I 4
+F 9 SERVICE_SEARCH_DEVICE_NOT_REACHABLE I 6
+M 1025 deviceDiscovered (Ljavax/bluetooth/RemoteDevice;Ljavax/bluetooth/DeviceClass;)V -
+M 1025 servicesDiscovered (I[Ljavax/bluetooth/ServiceRecord;)V -
+M 1025 serviceSearchCompleted (II)V -
+M 1025 inquiryCompleted (I)V -
+C 1 javax/bluetooth/DiscoveryAgent java/lang/Object -
+F 1 found Ljava/util/Vector; -
+F 9 NOT_DISCOVERABLE I 0
+F 9 GIAC I 10390323
+F 9 LIAC I 10390272
+F 9 CACHED I 0
+F 9 PREKNOWN I 1
+M 257 startInquiry (ILjavax/bluetooth/DiscoveryListener;)Z 1139
+M 257 cancelInquiry (Ljavax/bluetooth/DiscoveryListener;)Z 1140
+M 257 searchServices ([I[Ljavax/bluetooth/UUID;Ljavax/bluetooth/RemoteDevice;Ljavax/bluetooth/DiscoveryListener;)I 1141
+M 257 cancelServiceSearch (I)Z 1142
+M 257 retrieveDevices (I)[Ljavax/bluetooth/RemoteDevice; 1143
+M 257 selectService (Ljavax/bluetooth/UUID;IZ)Ljava/lang/String; 1144
+C 1 javax/bluetooth/LocalDevice java/lang/Object -
+F 1 address Ljava/lang/String; -
+F 1 name Ljava/lang/String; -
+F 1 agent Ljavax/bluetooth/DiscoveryAgent; -
+F 1 mode I -
+M 265 getLocalDevice ()Ljavax/bluetooth/LocalDevice; 1145
+M 265 getProperty (Ljava/lang/String;)Ljava/lang/String; 1146
+M 265 isPowerOn ()Z 1147
+M 257 getDiscoveryAgent ()Ljavax/bluetooth/DiscoveryAgent; 786
+M 257 getFriendlyName ()Ljava/lang/String; 621
+M 257 getBluetoothAddress ()Ljava/lang/String; 619
+M 257 getDeviceClass ()Ljavax/bluetooth/DeviceClass; 1148
+M 257 setDiscoverable (I)Z 1149
+M 257 getDiscoverable ()I 743
+M 257 getRecord (Ljavax/microedition/io/Connection;)Ljavax/bluetooth/ServiceRecord; 1150
+M 257 updateRecord (Ljavax/bluetooth/ServiceRecord;)V 1151
+C 1537 javax/bluetooth/L2CAPConnection java/lang/Object javax/microedition/io/Connection
+F 9 DEFAULT_MTU I 672
+F 9 MINIMUM_MTU I 48
+M 1025 getTransmitMTU ()I -
+M 1025 getReceiveMTU ()I -
+M 1025 send ([B)V -
+M 1025 receive ([B)I -
+M 1025 ready ()Z -
+C 1537 javax/bluetooth/L2CAPConnectionNotifier java/lang/Object javax/microedition/io/Connection
+M 1025 acceptAndOpen ()Ljavax/bluetooth/L2CAPConnection; -
 C 1 com/siemens/mp/misc/NativeMem java/lang/Object -
 C 1 com/siemens/mp/misc/Debug java/lang/Object -
 M 265 print (Ljava/lang/String;)V 295
@@ -3316,98 +3459,7 @@ M 257 getDisplayHeight ()I 1106
 M 257 getSnapshot (Ljava/lang/String;)[B 1107
 "#
 
-priv const API_BLUETOOTH: str = r#"C 1 javax/bluetooth/BluetoothStateException java/io/IOException -
-M 1 <init> ()V 202
-M 1 <init> (Ljava/lang/String;)V 203
-C 1 javax/bluetooth/ServiceRegistrationException java/io/IOException -
-M 1 <init> ()V 202
-M 1 <init> (Ljava/lang/String;)V 203
-C 1 javax/bluetooth/BluetoothConnectionException java/io/IOException -
-F 1 status I -
-F 9 UNKNOWN_PSM I 1
-F 9 SECURITY_BLOCK I 2
-F 9 NO_RESOURCES I 3
-F 9 FAILED_NOINFO I 4
-F 9 TIMEOUT I 5
-F 9 UNACCEPTABLE_PARAMS I 6
-M 257 <init> (I)V 1108
-M 257 <init> (ILjava/lang/String;)V 1109
-M 257 getStatus ()I 786
-C 1 javax/bluetooth/UUID java/lang/Object -
-F 1 hex Ljava/lang/String; -
-M 257 <init> (J)V 1110
-M 257 <init> (Ljava/lang/String;Z)V 1111
-M 257 toString ()Ljava/lang/String; 1112
-M 257 equals (Ljava/lang/Object;)Z 1113
-M 257 hashCode ()I 1114
-C 1 javax/bluetooth/DataElement java/lang/Object -
-F 1 type I -
-F 1 value Ljava/lang/Object; -
-F 1 number J -
-F 9 NULL I 0
-F 9 U_INT_1 I 8
-F 9 U_INT_2 I 9
-F 9 U_INT_4 I 10
-F 9 U_INT_8 I 11
-F 9 U_INT_16 I 12
-F 9 INT_1 I 16
-F 9 INT_2 I 17
-F 9 INT_4 I 18
-F 9 INT_8 I 19
-F 9 INT_16 I 20
-F 9 UUID I 24
-F 9 STRING I 32
-F 9 BOOL I 40
-F 9 DATSEQ I 48
-F 9 DATALT I 56
-F 9 URL I 64
-M 257 <init> (I)V 1115
-M 257 <init> (Z)V 1116
-M 257 <init> (IJ)V 1117
-M 257 <init> (ILjava/lang/Object;)V 1118
-M 257 addElement (Ljavax/bluetooth/DataElement;)V 1119
-M 257 insertElementAt (Ljavax/bluetooth/DataElement;I)V 1120
-M 257 getSize ()I 1121
-M 257 removeElement (Ljavax/bluetooth/DataElement;)Z 1122
-M 257 getDataType ()I 619
-M 257 getLong ()J 1123
-M 257 getBoolean ()Z 1124
-M 257 getValue ()Ljava/lang/Object; 1125
-C 1 javax/bluetooth/DeviceClass java/lang/Object -
-F 1 bits I -
-M 257 <init> (I)V 620
-M 257 getServiceClasses ()I 1126
-M 257 getMajorDeviceClass ()I 1127
-M 257 getMinorDeviceClass ()I 1128
-C 1 javax/bluetooth/RemoteDevice java/lang/Object -
-F 1 address Ljava/lang/String; -
-F 1 name Ljava/lang/String; -
-F 1 kind Ljavax/bluetooth/DeviceClass; -
-M 261 <init> (Ljava/lang/String;)V 1129
-M 257 getBluetoothAddress ()Ljava/lang/String; 619
-M 257 getFriendlyName (Z)Ljava/lang/String; 1130
-M 257 equals (Ljava/lang/Object;)Z 1131
-M 257 hashCode ()I 1132
-M 265 getRemoteDevice (Ljavax/microedition/io/Connection;)Ljavax/bluetooth/RemoteDevice; 1133
-M 257 isTrustedDevice ()Z 16
-M 257 authenticate ()Z 16
-M 257 authorize (Ljavax/microedition/io/Connection;)Z 16
-M 257 encrypt (Ljavax/microedition/io/Connection;Z)Z 16
-M 257 isAuthenticated ()Z 16
-M 257 isAuthorized (Ljavax/microedition/io/Connection;)Z 16
-M 257 isEncrypted ()Z 16
-C 1537 javax/bluetooth/ServiceRecord java/lang/Object -
-F 9 NOAUTHENTICATE_NOENCRYPT I 0
-F 9 AUTHENTICATE_NOENCRYPT I 1
-F 9 AUTHENTICATE_ENCRYPT I 2
-M 1025 getAttributeValue (I)Ljavax/bluetooth/DataElement; -
-M 1025 getHostDevice ()Ljavax/bluetooth/RemoteDevice; -
-M 1025 getAttributeIDs ()[I -
-M 1025 populateRecord ([I)Z -
-M 1025 getConnectionURL (IZ)Ljava/lang/String; -
-M 1025 setDeviceServiceClasses (I)V -
-M 1025 setAttributeValue (ILjavax/bluetooth/DataElement;)Z -
-C 1 jasm/Record java/lang/Object javax/bluetooth/ServiceRecord
+priv const API_BLUETOOTH: str = r#"C 1 jasm/Record java/lang/Object javax/bluetooth/ServiceRecord
 F 1 attrs Ljava/util/Vector; -
 F 1 host Ljavax/bluetooth/RemoteDevice; -
 F 1 head Ljava/lang/String; -
@@ -3419,58 +3471,6 @@ M 257 populateRecord ([I)Z 1136
 M 257 getConnectionURL (IZ)Ljava/lang/String; 1137
 M 257 setDeviceServiceClasses (I)V 0
 M 257 setAttributeValue (ILjavax/bluetooth/DataElement;)Z 1138
-C 1537 javax/bluetooth/DiscoveryListener java/lang/Object -
-F 9 INQUIRY_COMPLETED I 0
-F 9 INQUIRY_TERMINATED I 5
-F 9 INQUIRY_ERROR I 7
-F 9 SERVICE_SEARCH_COMPLETED I 1
-F 9 SERVICE_SEARCH_TERMINATED I 2
-F 9 SERVICE_SEARCH_ERROR I 3
-F 9 SERVICE_SEARCH_NO_RECORDS I 4
-F 9 SERVICE_SEARCH_DEVICE_NOT_REACHABLE I 6
-M 1025 deviceDiscovered (Ljavax/bluetooth/RemoteDevice;Ljavax/bluetooth/DeviceClass;)V -
-M 1025 servicesDiscovered (I[Ljavax/bluetooth/ServiceRecord;)V -
-M 1025 serviceSearchCompleted (II)V -
-M 1025 inquiryCompleted (I)V -
-C 1 javax/bluetooth/DiscoveryAgent java/lang/Object -
-F 1 found Ljava/util/Vector; -
-F 9 NOT_DISCOVERABLE I 0
-F 9 GIAC I 10390323
-F 9 LIAC I 10390272
-F 9 CACHED I 0
-F 9 PREKNOWN I 1
-M 257 startInquiry (ILjavax/bluetooth/DiscoveryListener;)Z 1139
-M 257 cancelInquiry (Ljavax/bluetooth/DiscoveryListener;)Z 1140
-M 257 searchServices ([I[Ljavax/bluetooth/UUID;Ljavax/bluetooth/RemoteDevice;Ljavax/bluetooth/DiscoveryListener;)I 1141
-M 257 cancelServiceSearch (I)Z 1142
-M 257 retrieveDevices (I)[Ljavax/bluetooth/RemoteDevice; 1143
-M 257 selectService (Ljavax/bluetooth/UUID;IZ)Ljava/lang/String; 1144
-C 1 javax/bluetooth/LocalDevice java/lang/Object -
-F 1 address Ljava/lang/String; -
-F 1 name Ljava/lang/String; -
-F 1 agent Ljavax/bluetooth/DiscoveryAgent; -
-F 1 mode I -
-M 265 getLocalDevice ()Ljavax/bluetooth/LocalDevice; 1145
-M 265 getProperty (Ljava/lang/String;)Ljava/lang/String; 1146
-M 265 isPowerOn ()Z 1147
-M 257 getDiscoveryAgent ()Ljavax/bluetooth/DiscoveryAgent; 786
-M 257 getFriendlyName ()Ljava/lang/String; 621
-M 257 getBluetoothAddress ()Ljava/lang/String; 619
-M 257 getDeviceClass ()Ljavax/bluetooth/DeviceClass; 1148
-M 257 setDiscoverable (I)Z 1149
-M 257 getDiscoverable ()I 743
-M 257 getRecord (Ljavax/microedition/io/Connection;)Ljavax/bluetooth/ServiceRecord; 1150
-M 257 updateRecord (Ljavax/bluetooth/ServiceRecord;)V 1151
-C 1537 javax/bluetooth/L2CAPConnection java/lang/Object javax/microedition/io/Connection
-F 9 DEFAULT_MTU I 672
-F 9 MINIMUM_MTU I 48
-M 1025 getTransmitMTU ()I -
-M 1025 getReceiveMTU ()I -
-M 1025 send ([B)V -
-M 1025 receive ([B)I -
-M 1025 ready ()Z -
-C 1537 javax/bluetooth/L2CAPConnectionNotifier java/lang/Object javax/microedition/io/Connection
-M 1025 acceptAndOpen ()Ljavax/bluetooth/L2CAPConnection; -
 C 1 jasm/BlueListener jasm/Listener -
 F 1 record Ljavax/bluetooth/ServiceRecord; -
 C 1 jasm/PacketListener jasm/BlueListener javax/bluetooth/L2CAPConnectionNotifier
@@ -4664,11 +4664,11 @@ priv fn natives_8(mut vm: Vm, id: u32, a: u32) {
         1107 => if BUILT & CAN_CAMERA != 0 { jasm.nat.cam_shot(mut vm, a) }
         1108 => if BUILT & CAN_BLUETOOTH != 0 { jasm.nat.bt_fault_new(mut vm, a) }
         1109 => if BUILT & CAN_BLUETOOTH != 0 { jasm.nat.bt_fault_new_msg(mut vm, a) }
-        1110 => if BUILT & CAN_BLUETOOTH != 0 { jasm.nat.uuid_new_long(mut vm, a) }
-        1111 => if BUILT & CAN_BLUETOOTH != 0 { jasm.nat.uuid_new(mut vm, a) }
-        1112 => if BUILT & CAN_BLUETOOTH != 0 { jasm.nat.uuid_string(mut vm, a) }
-        1113 => if BUILT & CAN_BLUETOOTH != 0 { jasm.nat.uuid_equals(mut vm, a) }
-        1114 => if BUILT & CAN_BLUETOOTH != 0 { jasm.nat.uuid_hash(mut vm, a) }
+        1110 => jasm.nat.uuid_new_long(mut vm, a)
+        1111 => jasm.nat.uuid_new(mut vm, a)
+        1112 => jasm.nat.uuid_string(mut vm, a)
+        1113 => jasm.nat.uuid_equals(mut vm, a)
+        1114 => jasm.nat.uuid_hash(mut vm, a)
         1115 => if BUILT & CAN_BLUETOOTH != 0 { jasm.nat.de_new(mut vm, a) }
         1116 => if BUILT & CAN_BLUETOOTH != 0 { jasm.nat.de_new_bool(mut vm, a) }
         1117 => if BUILT & CAN_BLUETOOTH != 0 { jasm.nat.de_new_long(mut vm, a) }
@@ -4687,7 +4687,7 @@ priv fn natives_8(mut vm: Vm, id: u32, a: u32) {
         1130 => if BUILT & CAN_BLUETOOTH != 0 { jasm.nat.remote_name(mut vm, a) }
         1131 => if BUILT & CAN_BLUETOOTH != 0 { jasm.nat.remote_equals(mut vm, a) }
         1132 => if BUILT & CAN_BLUETOOTH != 0 { jasm.nat.remote_hash(mut vm, a) }
-        1133 => if BUILT & CAN_BLUETOOTH != 0 { jasm.nat.remote_of(mut vm, a) }
+        1133 => jasm.nat.remote_of(mut vm, a)
         1134 => if BUILT & CAN_BLUETOOTH != 0 { jasm.nat.record_value(mut vm, a) }
         1135 => if BUILT & CAN_BLUETOOTH != 0 { jasm.nat.record_ids(mut vm, a) }
         1136 => if BUILT & CAN_BLUETOOTH != 0 { jasm.nat.record_populate(mut vm, a) }
@@ -4699,9 +4699,9 @@ priv fn natives_8(mut vm: Vm, id: u32, a: u32) {
         1142 => if BUILT & CAN_BLUETOOTH != 0 { jasm.nat.agent_stop_search(mut vm, a) }
         1143 => if BUILT & CAN_BLUETOOTH != 0 { jasm.nat.agent_devices(mut vm, a) }
         1144 => if BUILT & CAN_BLUETOOTH != 0 { jasm.nat.agent_select(mut vm, a) }
-        1145 => if BUILT & CAN_BLUETOOTH != 0 { jasm.nat.local_get(mut vm, a) }
-        1146 => if BUILT & CAN_BLUETOOTH != 0 { jasm.nat.local_property(mut vm, a) }
-        1147 => if BUILT & CAN_BLUETOOTH != 0 { jasm.nat.local_on(mut vm, a) }
+        1145 => jasm.nat.local_get(mut vm, a)
+        1146 => jasm.nat.local_property(mut vm, a)
+        1147 => jasm.nat.local_on(mut vm, a)
         1148 => if BUILT & CAN_BLUETOOTH != 0 { jasm.nat.local_class(mut vm, a) }
         1149 => if BUILT & CAN_BLUETOOTH != 0 { jasm.nat.local_show(mut vm, a) }
         1150 => if BUILT & CAN_BLUETOOTH != 0 { jasm.nat.local_record(mut vm, a) }
