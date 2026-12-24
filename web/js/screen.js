@@ -1,5 +1,6 @@
 // Puts game frames on a canvas. With WebGPU a small neural network redraws each 240x320 frame at
-// four times the size, adding the texture the phone had no room for. Without it, plain scaling.
+// four times the size, adding the texture the phone had no room for. The other looks need no more
+// than WebGL, which on a phone costs a third less processor time than WebGPU to show the same.
 
 const LOOKS = { detail: 0, crisp: 1, pixels: 2, lcd: 3 };
 
@@ -9,13 +10,59 @@ async function graphics() {
   const half = adapter.features.has('shader-f16');
   return { half, device: await adapter.requestDevice({ requiredFeatures: half ? ['shader-f16'] : [] }) };
 }
-/** Picks a drawing method for the canvas and answers a Screen or a PlainScreen. */
-export async function openScreen(canvas, models) {
-  try {
+/** Picks a drawing method for the canvas and the look, and answers a Screen, a GlScreen or a PlainScreen. */
+export async function openScreen(canvas, models, look = 'detail') {
+  if (look === 'detail') try {
     const g = await graphics();
     if (g) return new Screen(canvas, g, models);
   } catch (e) { console.warn('WebGPU is not usable here:', e); }
-  return new PlainScreen(canvas);
+  // Safari 16.4 draws in a worker in two dimensions only.
+  const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: 'low-power' });
+  return gl ? new GlScreen(canvas, gl) : new PlainScreen(canvas);
+}
+
+/** WebGL 2: all looks but the network's. */
+class GlScreen {
+  kind = 'webgl';
+  look = 'crisp';
+  split = 0;
+  constructor(canvas, gl) {
+    this.canvas = canvas; this.gl = gl;
+    this.begin();
+    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; });
+    canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.begin(); if (this.kept) this.frame(...this.kept); });
+  }
+  begin() {
+    const { gl } = this, p = gl.createProgram();
+    for (const [t, code] of [[gl.VERTEX_SHADER, CORNER], [gl.FRAGMENT_SHADER, SHADE]]) { const s = gl.createShader(t); gl.shaderSource(s, code); gl.compileShader(s); gl.attachShader(p, s); }
+    gl.linkProgram(p); gl.useProgram(p);
+    this.at = Object.fromEntries(['src', 'dst', 'look', 'split'].map((n) => [n, gl.getUniformLocation(p, n)]));
+    this.w = 0;
+  }
+  close() { this.lost = true; this.gl.getExtension('WEBGL_lose_context')?.loseContext(); }
+  set(o) { Object.assign(this, o); this.draw(); }
+  resize(w, h) { this.canvas.width = w; this.canvas.height = h; this.draw(); }
+  frame(px, w, h) {
+    this.kept = [px, w, h];
+    if (this.lost) return;
+    const { gl } = this;
+    if (this.w !== w || this.h !== h) {
+      this.w = w; this.h = h;
+      gl.deleteTexture(this.small); gl.bindTexture(gl.TEXTURE_2D, this.small = gl.createTexture());
+      for (const [k, v] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
+    }
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    this.draw();
+  }
+  draw() {
+    const { gl, at, canvas: { width: W, height: H } } = this;
+    if (!this.w || !W || this.lost) return;
+    gl.viewport(0, 0, W, H);
+    gl.uniform2f(at.src, this.w, this.h); gl.uniform2f(at.dst, W, H);
+    gl.uniform1i(at.look, LOOKS[this.look] || 1); gl.uniform1f(at.split, this.split);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
 }
 
 /** 2D canvas fallback. */
@@ -85,6 +132,7 @@ class Screen {
     } catch (e) { if (tries < 8) setTimeout(() => this.again(tries + 1), 300 * 2 ** tries); else console.error('The graphics card did not come back:', e); }
   }
   set(o) { Object.assign(this, o); this.redraw(); }
+  close() { const d = this.device; this.device = null; d?.destroy(); }
   resize(w, h) { this.canvas.width = w; this.canvas.height = h; this.redraw(); }
   frame(px, w, h) {
     this.kept = [px, w, h];
@@ -245,6 +293,27 @@ ${[...Array(16).keys()].map((k) => `  textureStore(O, q + vec2<u32>(${k % 4}u, $
     : all.map((o) => `  B[c * ${outs}u + ${o}u] = max(o${o}, ${V}(0)) + v(${bias + outs + o}u) * min(o${o}, ${V}(0));`).join('\n')}
 }`;
 }
+
+// The looks once more, for WebGL. The game's blue and red come swapped.
+const CORNER = `#version 300 es
+void main() { gl_Position = vec4(float(gl_VertexID & 1) * 4.0 - 1.0, float(gl_VertexID >> 1) * 4.0 - 1.0, 0.0, 1.0); }`;
+const SHADE = `#version 300 es
+precision highp float;
+uniform sampler2D small; uniform vec2 src, dst; uniform int look; uniform float split; out vec4 c;
+void main() {
+  vec2 uv = vec2(gl_FragCoord.x, dst.y - gl_FragCoord.y) / dst, p = uv * src;
+  c = texelFetch(small, ivec2(p), 0).bgra;
+  if (uv.x >= split && look == 1) {
+    vec2 f = floor(p - 0.5) + 0.5;
+    c = textureLod(small, (f + clamp((p - f - 0.5) * max(dst / src, vec2(1.0)) + 0.5, 0.0, 1.0)) / src, 0.0).bgra;
+  } else if (uv.x >= split && look == 3) {
+    vec2 cell = fract(p); int s = int(cell.x * 3.0);
+    vec3 tint = vec3(s == 0 ? 1.3 : 0.72, s == 1 ? 1.3 : 0.72, s == 2 ? 1.3 : 0.72);
+    float edge = smoothstep(0.0, 0.12, cell.y) * smoothstep(1.0, 0.88, cell.y);
+    c.rgb = mix(c.rgb, c.rgb * tint * mix(0.62, 1.08, edge), clamp(dst.x / src.x / 3.0 - 0.6, 0.0, 1.0));
+  }
+  c.a = 1.0;
+}`;
 
 const PRESENT = /* wgsl */`
 struct Knobs { src: vec2<f32>, dst: vec2<f32>, look: f32, strength: f32, split: f32, pad: f32 }

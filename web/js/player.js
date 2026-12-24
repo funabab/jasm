@@ -52,19 +52,24 @@ export class Player extends EventTarget {
   constructor(holder, game) {
     super();
     this.game = game; this.width = game.width; this.height = game.height;
-    this.canvas = document.createElement('canvas');
-    this.canvas.tabIndex = -1;
-    holder.replaceChildren(this.canvas);
+    this.fit = new ResizeObserver(([e]) => {
+      const box = e.devicePixelContentBoxSize?.[0], r = devicePixelRatio;
+      const w = box ? box.inlineSize : Math.round(e.contentRect.width * r), h = box ? box.blockSize : Math.round(e.contentRect.height * r);
+      if (w && h && this.worker) this.post('size', { w, h });
+    });
+    const canvas = this.surface();
+    holder.replaceChildren(canvas);
     this.asks = new Map(); this.n = 0; this.paused = false; this.info = {};
     this.presser = new Presser((name, down) => { this.post('key', { code: CODE[name], down }); this.emit('press', { name, down }); });
     this.worker = new Worker(here + 'js/worker.js', { type: 'module' });
     this.worker.onmessage = ({ data }) => this.hear(data);
     this.worker.onerror = (e) => this.emit('state', { fault: `The emulator stopped: ${e.message}` });
     // Drawing happens in the worker. Browsers without that (before Safari 16.4) cannot run the emulator either.
-    if (!this.canvas.transferControlToOffscreen) { setTimeout(() => this.emit('state', { fault: 'This browser is too old to run the emulator (it needs Safari 16.4, Chrome 91 or Firefox 105).' })); return; }
-    const off = this.canvas.transferControlToOffscreen();
-    this.worker.postMessage({ t: 'init', canvas: off, core: loaded() ?? here + 'bin/jasm.wasm', models: here + 'models/' }, [off]);
-    this.look(game.look ?? {});
+    if (!canvas.transferControlToOffscreen) { setTimeout(() => this.emit('state', { fault: 'This browser is too old to run the emulator (it needs Safari 16.4, Chrome 91 or Firefox 105).' })); return; }
+    const off = canvas.transferControlToOffscreen();
+    this.looks = { look: 'detail', ...game.look };
+    this.worker.postMessage({ t: 'init', canvas: off, core: loaded() ?? here + 'bin/jasm.wasm', models: here + 'models/', look: this.looks.look }, [off]);
+    this.look(this.looks);
     if (!game.silent) this.listen();
     // System properties the game may ask for. Its language is the browser's unless told otherwise,
     // as J2ME-Loader gives it the phone's.
@@ -80,18 +85,20 @@ export class Player extends EventTarget {
       this.post('open', { jar: game.jar, save: game.save, attrs, width: game.width, height: game.height, maker: game.maker, frameMs: game.frameMs, swift: game.swift, aside: game.aside, state: game.state, zone: -new Date().getTimezoneOffset() * 60000, can: can & (camera ? 12 : 4), files: game.files, background: game.background });
       for (const [m, move] of held) this.worker.postMessage(m, move);
     });
-    this.fit = new ResizeObserver(([e]) => {
-      const box = e.devicePixelContentBoxSize?.[0], r = devicePixelRatio;
-      const w = box ? box.inlineSize : Math.round(e.contentRect.width * r), h = box ? box.blockSize : Math.round(e.contentRect.height * r);
-      if (w && h) this.post('size', { w, h });
-    });
-    try { this.fit.observe(this.canvas, { box: 'device-pixel-content-box' }); } catch { this.fit.observe(this.canvas); }
-    this.touch();
     // Out of sight a game stands still: no work, and what it saved is written out first.
     this.sight = () => this.post('hide', { on: document.hidden });
     document.addEventListener('visibilitychange', this.sight);
     if (document.hidden) this.sight();
     players.add(this);
+  }
+  /** A canvas for the game, watched for its size and for touches. */
+  surface() {
+    const c = this.canvas = document.createElement('canvas');
+    c.tabIndex = -1;
+    this.fit.disconnect();
+    try { this.fit.observe(c, { box: 'device-pixel-content-box' }); } catch { this.fit.observe(c); }
+    this.touch();
+    return c;
   }
   emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
   post(t, o = {}, move = []) { if (this.held) this.held.push([{ t, ...o }, move]); else this.worker.postMessage({ t, ...o }, move); }
@@ -136,7 +143,15 @@ export class Player extends EventTarget {
     const up = (e) => { if (down) { down = false; this.post('pointer', { ...at(e), what: 1 }); } };
     c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
   }
-  look(o) { this.post('look', { look: o }); }
+  look(o) {
+    const was = this.looks.look;
+    Object.assign(this.looks, o);
+    // The network draws with WebGPU, everything else with WebGL, and a canvas knows only one of them.
+    if ((was === 'detail') === (this.looks.look === 'detail') || !navigator.gpu) { this.post('look', { look: o }); return; }
+    const old = this.canvas, off = this.surface().transferControlToOffscreen();
+    this.post('canvas', { canvas: off, look: { ...this.looks } }, [off]);
+    old.replaceWith(this.canvas);
+  }
   tune(o) { this.post('tune', o); }
   pause(on) {
     if (this.paused === on) return;

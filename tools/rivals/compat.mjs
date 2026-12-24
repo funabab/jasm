@@ -19,6 +19,7 @@ const KEYS = ['fire', 'left', 'five', 'fire', 'down', 'left', 'fire', 'east', 'f
 /** In the page: how many different pictures the game's canvas has shown, and the most colors in one. */
 const watch = (view) => {
   if (window.seen) return;
+  window.keepPictures();
   const c = new OffscreenCanvas(60, 80), g = c.getContext('2d', { willReadFrequently: true }), w = window.seen = { kinds: 0, colors: 0, first: 0 }, all = new Set();
   g.imageSmoothingEnabled = false;
   const look = () => {
@@ -42,6 +43,7 @@ for (const line of games) {
   if (done.has(game)) continue;
   const { page: p, close } = await launch(), said = [], r = { game, size };
   p.on('console', (m) => { if (said.length < 200 && /error|exception|fault|not found|unsupported|unimplemented|panic/i.test(m.text())) said.push(m.text().slice(0, 200)); });
+  let up = false; p.on('console', (m) => { if (e.up?.test(m.text())) up = true; });
   p.on('pageerror', (x) => said.push(x.message.slice(0, 200)));
   p.on('dialog', (d) => { said.push(d.message().slice(0, 200)); d.dismiss().catch(() => {}); });
   try {
@@ -49,7 +51,8 @@ for (const line of games) {
     await p.goto(e.page, { timeout: 90000 });
     await e.ready?.(p);
     const t0 = await e.open(p, jar, { size });
-    for (let i = 0; i < 900 && !r.first; i++) { await p.waitForTimeout(100); const f = await p.evaluate(() => window.seen?.first ?? 0).catch(() => 0); if (f) r.first = f - t0; }
+    for (const late = Date.now() + 75000; Date.now() < late && !r.first && !up;) { await p.waitForTimeout(100); const f = await p.evaluate(() => window.seen?.first ?? 0).catch(() => 0); if (f) r.first = f - t0; }
+    if (up) await p.waitForTimeout(4000);
     const end = Date.now() + opt.secs * 1000;
     let shot = 0;
     const picture = async () => { shot++; const v = await p.evaluateHandle((s) => window.gameCanvas(s), e.view); await (v.asElement() ?? p).screenshot({ path: `${out}/${id}/${game}-${shot}.png`, timeout: 5000 }); };

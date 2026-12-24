@@ -62,6 +62,7 @@ export const emulators = {
   },
   plus: {
     name: 'FreeJ2ME-Plus (web player)', page: 'https://tasemulators.github.io/freej2me-plus/_html/webplayer.html', view: 'canvas',
+    up: /Create Canvas|Loading MIDlet/, // its log says so; what is on its canvas a page cannot read
     keys: { fire: 'Enter', left: 'q', right: 'w', up: 'ArrowUp', down: 'ArrowDown', west: 'ArrowLeft', east: 'ArrowRight', five: '5' },
     async open(p, jar, o) {
       await wait(p, 800);

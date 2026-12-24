@@ -47,6 +47,10 @@ const WORDS = 4;      // of the arguments that are handed over directly
 // Locals of a function after its six parameters: where the interpreter goes on, four for passing
 // use, and the address of the frame in the module's memory.
 const PC = 6, X = 7, Y = 8, Z = 9, L = 10, FRAME = 11;
+// Kinds of values that are remembered, see `know`: static variables and fields of one word and of
+// two, lengths of arrays, and an index that is good for an array.
+const STATIC = 1, STATIC2 = 2, FIELD = 3, FIELD2 = 4, LENGTH = 5, INDEX = 6;
+const LIFTS = 12;     // values read ahead of one loop
 // Types of functions: methods by how many words they answer, then the three brought in, then what JavaScript calls.
 const T_NATIVE = 3, T_ABOUT = 4, T_REM = 5, T_RUN = 6;
 const SIX = [6, I32, I32, I32, I32, I32, I32], TYPES = [7, 0x60, ...SIX, 1, I32, 0x60, ...SIX, 2, I32, I32, 0x60, ...SIX, 2, I32, I64,
@@ -265,7 +269,7 @@ class Func {
     this.calls = false; this.labels = [];
   }
   make() {
-    this.read(); this.order(); this.lives(); this.meet();
+    this.read(); this.order(); this.lives(); this.know(); this.meet();
     return this.write();
   }
 
@@ -394,25 +398,158 @@ class Func {
     if (this.catches && leaves(q.op)) for (let r = 0; r < this.locals; r++) live[r >> 5] |= 1 << (r & 31);
   }
 
+  // What is known already: which objects are not null, how long arrays are, which indices were found
+  // good, and what fields and static variables hold that were read or written before. A browser
+  // finds none of that by itself, as to it all of this is one big memory. Between two calls
+  // nobody else changes it: threads take turns, and only where a function leaves.
+  //
+  // A value goes by where it comes from, its key: 0 to `width` - 1 are the frame's words, others
+  // are made by `key`. A state is what each word is a copy of (`same`), which keys have their value
+  // in a local (`have`) and which are not null (`sure`).
+
+  /** `t` is one of STATIC to INDEX; `base` the key of the object; `off` the offset, the address or the index's key. */
+  key(t, base, off) {
+    const name = (base * 0x4000000 + off) * 8 + t;
+    let i = this.names.get(name);
+    if (i === undefined) {
+      const inner = t < FIELD ? null : this.keys[base], other = t === INDEX ? this.keys[off] : null;
+      this.names.set(name, i = this.keys.length);
+      if (inner) for (const r of inner.words) this.based[r] = 1;
+      if (other) for (const r of other.words) this.based[r] = 1;
+      this.keys.push({
+        t, base, off, local: 0,
+        words: other ? [...inner.words, ...other.words] : inner ? inner.words : none,
+        places: [...inner?.places ?? none, ...other?.places ?? none, ...t < FIELD ? [off] : t < LENGTH ? [-1 - off] : none],
+      });
+    }
+    return i;
+  }
+  /** Forgets all keys for which `gone` holds. */
+  forget(s, gone) {
+    if (s.have.size) for (const i of s.have) if (gone(this.keys[i])) s.have.delete(i);
+    for (const i of s.sure) if (gone(this.keys[i])) s.sure.delete(i);
+    for (let r = 0; r < this.width; r++) if (s.same[r] !== r && gone(this.keys[s.same[r]])) s.same[r] = r;
+  }
+  /** Word `r` gets a new value, that of key `now` if there is one. */
+  wrote(s, r, now = -1) {
+    if (now === s.same[r]) return;
+    if (this.based[r]) this.forget(s, (k) => k.words.includes(r));
+    if (now >= 0 && now < this.width) this.based[now] = 1;
+    s.same[r] = now >= 0 && (now < this.width ? !this.keys[now].words.includes(r) : s.have.has(now)) ? now : r;
+  }
+  /** Follows `q`, noting in it what need not be done: `sure` a check, `have` a read. `v` is the key it reads or writes. */
+  learn(q, s, b) {
+    const { op, a, im } = q, { same, have, sure } = s;
+    const read = (v) => { q.v = v; q.have = have.has(v); if (!q.have) { this.lift(v, b); have.add(v); } };
+    const firm = (k) => { sure.add(k); if (k < this.width) this.based[k] = 1; };
+    const solid = (r) => { q.sure = sure.has(same[r]); if (!q.sure) firm(same[r]); };
+    if (op === MOV) this.wrote(s, a, same[q.b]);
+    else if (op === GETS || op === GETS2) { read(this.key(op === GETS ? STATIC : STATIC2, 0, im)); this.wrote(s, a, op === GETS ? q.v : -1); if (op === GETS2) this.wrote(s, a + 1); }
+    else if (op === GET || op === GET2) { solid(q.b); read(this.key(op === GET ? FIELD : FIELD2, same[q.b], q.c)); this.wrote(s, a, op === GET ? q.v : -1); if (op === GET2) this.wrote(s, a + 1); }
+    else if (op === LEN) { solid(q.b); read(this.key(LENGTH, same[q.b], 0)); this.wrote(s, a, q.v); }
+    else if (op === PUTS || op === PUTS2) { q.v = this.key(op === PUTS ? STATIC : STATIC2, 0, im); this.forget(s, (k) => k.places.includes(im)); have.add(q.v); }
+    else if (op === PUT || op === PUT2) {
+      solid(q.b);
+      const at = -1 - q.c, base = same[q.b];
+      q.v = this.keys[base].places.includes(at) ? -1 : this.key(op === PUT ? FIELD : FIELD2, base, q.c);
+      this.forget(s, (k) => k.places.includes(at));
+      if (q.v >= 0) have.add(q.v);
+    } else if (op >= LD8 && op <= STA) {
+      const array = same[q.b], index = this.key(INDEX, array, same[q.c]);
+      q.sure = have.has(index); have.add(index); firm(array);
+      if (!q.sure) read(this.key(LENGTH, array, 0));
+      if (op <= LD64) { this.wrote(s, a); if (op === LD64) this.wrote(s, a + 1); }
+    } else if (op >= CALL && op <= CALLI) {
+      if (op !== CALL) solid(a);
+      // The called method's frame begins there.
+      this.forget(s, (k) => k.places.length > 0 || k.words.some((r) => r >= a));
+      for (let r = a; r < this.width; r++) same[r] = r;
+    } else if (op === NATIVE) { have.clear(); sure.clear(); for (let r = 0; r < this.width; r++) same[r] = r; }
+    else { words(q, () => {}, (r) => this.wrote(s, r)); if (op === NEW || op === NEWA) firm(a); }
+  }
+  /** `v` is read in block `b`: if a loop around it leaves it as it is, it is read ahead of that loop. */
+  lift(v, b) {
+    if (this.enough) return;
+    const k = this.keys[v];
+    for (const l of b.loops) {
+      if (l.lifted.size >= LIFTS || k.words.some((r) => l.words.has(r)) || k.places.length && (l.calls || k.places.some((p) => l.places.has(p)))) continue;
+      const add = (i) => { const x = this.keys[i]; if (x.t && !l.lifted.has(i)) { if (x.t >= FIELD) add(x.base); l.lifted.add(i); this.more = true; } };
+      add(v);
+      return;
+    }
+  }
+  know() {
+    // `based` tells of which words there are copies or keys at all.
+    this.names = new Map(); this.keys = []; this.based = new Uint8Array(this.width);
+    for (let r = 0; r < this.width; r++) this.keys.push({ t: 0, base: r, off: 0, local: 0, words: [r], places: none });
+    for (const b of this.all) b.loops = [];
+    // What each loop changes, the outer loops first.
+    for (const h of this.all) if (h.loop) {
+      const l = h.lifts = { words: new Set(), places: new Set(), calls: false, lifted: new Set() }, body = new Set([h]), work = h.from.filter((b) => this.way(b, h) < 0);
+      while (work.length) { const b = work.pop(); if (!body.has(b)) { body.add(b); work.push(...b.from); } }
+      for (const b of body) {
+        b.loops.push(l);
+        for (const q of b.code) {
+          words(q, () => {}, (r) => l.words.add(r));
+          if (q.op === PUTS || q.op === PUTS2) l.places.add(q.im); else if (q.op === PUT || q.op === PUT2) l.places.add(-1 - q.c);
+          else if (q.op >= CALL && q.op <= CALLI) { l.calls = true; for (let r = q.a; r < this.width; r++) l.words.add(r); } else if (q.op === NATIVE) l.calls = true;
+        }
+      }
+    }
+    // Reading something ahead of a loop makes it known inside, which may show more of the kind.
+    for (let turn = 0; ; turn++) {
+      this.more = false;
+      for (const b of this.all) { b.known = null; b.stale = false; }
+      const same = new Int32Array(this.width); for (let r = 0; r < this.width; r++) same[r] = r;
+      this.learned(this.all[0], { same, have: new Set(), sure: new Set() }, 1);
+      for (let again = true; again;) {
+        again = false;
+        for (const b of this.all) {
+          if (!b.stale) continue;
+          b.stale = false;
+          const s = { same: b.known.same.slice(), have: new Set(b.known.have), sure: new Set(b.known.sure) };
+          for (const q of b.code) this.learn(q, s, b);
+          b.left = s.have;
+          for (const pc of b.to) { const t = this.blocks.get(pc), way = t ? this.way(b, t) : 0; if (way && this.learned(t, s, way)) again = true; }
+        }
+      }
+      if (!this.more) break;
+      this.enough = turn > 3;
+    }
+  }
+  /** Block `t` can be reached with `s` known: it can rely on no more than that. Answers whether that is news. */
+  learned(t, s, way) {
+    const extra = t.loop && way > 0 ? t.lifts.lifted : null, k = t.known;
+    if (!k) { t.stale = true; t.known = { same: s.same.slice(), have: new Set(s.have), sure: new Set(s.sure) }; if (extra) for (const i of extra) t.known.have.add(i); return true; }
+    let news = false;
+    for (let r = 0; r < this.width; r++) if (k.same[r] !== s.same[r] && k.same[r] !== r) { k.same[r] = r; news = true; }
+    for (const i of k.have) if (!s.have.has(i) && !extra?.has(i)) { k.have.delete(i); news = true; }
+    for (const i of k.sure) if (!s.sure.has(i)) { k.sure.delete(i); news = true; }
+    if (news) t.stale = true;
+    return news;
+  }
+
   // How each word is held where a block starts, found by going through the code until nothing changes.
 
   meet() {
-    for (const b of this.all) b.kind = b.dirty = null;
+    for (const b of this.all) { b.kind = b.dirty = null; b.stale = false; }
+    this.all[0].stale = true;
     [this.all[0].kind, this.all[0].dirty] = this.first();
     this.dry = true;
     for (let again = true, turn = 0; again; turn++) {
       again = false;
       for (const b of this.all) {
-        if (!b.kind) continue;
+        if (!b.stale) continue;
+        b.stale = false;
         this.out = []; this.start(b);
         for (const q of b.code) {
           this.out.length = 0; this.one(q);
           if (q.op >= JEQ && q.op <= JLEI || q.op === TSWITCH || q.op === LSWITCH) { this.int(q.a); if (q.op <= JLE) this.int(q.b); }
         }
-        for (const t of new Set(b.to)) {
+        for (const t of b.to) {
           const s = this.blocks.get(t);
           if (!s) continue;
-          if (this.join1(s, turn > 20)) again = true;
+          if (this.join1(s, turn > 20)) again = s.stale = true;
         }
       }
     }
@@ -461,7 +598,7 @@ class Func {
       this.k(this.at); o.push(SETL, PC, GETL, 0); this.k(this.frame); o.push(0x6a); this.loadAt(R_DEEP); o.push(GTU, BR_IF);
       leb(o, this.exit(this.changed(this.full)));
     }
-    this.ready(this.all[0]);
+    this.ready(this.all[0]); this.ahead(this.all[0]);
     this.tree(this.all[0]);
     o.push(0x00);
     const body = [], n = this.exits.size, f = [];
@@ -531,6 +668,7 @@ class Func {
     const kind = this.kind, dirty = this.dirty;
     this.kind = kind.slice(); this.dirty = dirty.slice();
     this.ready(t);
+    if (way > 0) this.ahead(t, b.left);
     if (way < 0 || t.joins > 1) { this.out.push(BR); leb(this.out, this.depth(t)); } else this.tree(t);
     this.kind = kind; this.dirty = dirty;
   }
@@ -686,16 +824,47 @@ class Func {
   setLng(r) { this.setPair(r, LNG); }
   setDbl(r) { this.setPair(r, DBL); }
 
+  /** The local for value `v`, for an instruction with its number. */
+  slot(op, v) {
+    const k = this.keys[v];
+    if (!this.dry && !k.local) { this.types.push(k.t === STATIC2 || k.t === FIELD2 ? I64 : I32); k.local = this.types.length + 5; }
+    this.out.push(op); leb(this.out, k.local);
+  }
+  /** Reads ahead of loop `t` what stays the same in it, except what is there already. */
+  ahead(t, have) {
+    if (!t.loop) return;
+    const o = this.out;
+    for (const v of t.lifts.lifted) if (!have?.has(v)) {
+      const k = this.keys[v], wide = k.t === STATIC2 || k.t === FIELD2, base = () => { if (this.keys[k.base].t) this.slot(GETL, k.base); else this.int(k.base); };
+      if (k.t < FIELD) { o.push(KI, 0, wide ? LOADL : LOADI); this.at0(k.off); }
+      else {
+        // Nobody has looked yet whether the object is null. Then this is 0, and is not used.
+        base(); o.push(wide ? LOADL : LOADI); this.at0(k.t === LENGTH ? 8 : k.off);
+        if (k.t !== LENGTH) { o.push(wide ? KL : KI, 0); base(); o.push(SELECT); }
+      }
+      this.slot(SETL, v);
+    }
+  }
+
   // Instructions.
 
   /** Pushes object `r`, having left when it is null. */
-  object(q, r) { this.mark(q); this.int(r); this.out.push(EQZ); this.leaveIf(); this.int(r); }
+  object(q, r) { if (!q.sure) { this.mark(q); this.int(r); this.out.push(EQZ); this.leaveIf(); } this.int(r); }
+  /** Pushes what `load` pushes, or what it did before, and keeps it. */
+  once(q, load) { if (q.have) this.slot(GETL, q.v); else { load(); this.slot(TEE, q.v); } }
   /** Leaves when `c` is no index into array `b`, and pushes the address of the element less 12. Null has length 0. */
   element(q, shift) {
     const o = this.out;
-    this.mark(q); this.int(q.c); this.int(q.b); o.push(LOADI); this.at0(8); o.push(GEU); this.leaveIf();
+    if (!q.sure) { this.mark(q); this.int(q.c); this.once(q, () => { this.int(q.b); o.push(LOADI); this.at0(8); }); o.push(GEU); this.leaveIf(); }
     this.int(q.b); this.int(q.c); if (shift) o.push(KI, shift, 0x74); o.push(0x6a);
   }
+  /** Has the null check of field or length `offset` of `r` done, and answers what pushes the value. */
+  field(q, r, load, offset) {
+    if (!q.sure) { this.mark(q); this.int(r); this.out.push(EQZ); this.leaveIf(); }
+    return () => { this.int(r); this.out.push(load); this.at0(offset); };
+  }
+  /** What was just written is what a later instruction would read. */
+  keep(q, push) { if (q.v >= 0) { push(); this.slot(SETL, q.v); } }
   /** Pushes whether the class record of object local 4 has `im` in its line of classes. */
   below(im) {
     const o = this.out, d = this.u[(im + C_DEPTH) >> 2];
@@ -776,15 +945,15 @@ class Func {
         o.push(GETL, X, GETL, Y, STOREI); this.at0(12);
         return;
       }
-      case LEN: this.object(q, b); o.push(LOADI); this.at0(8); this.setInt(a); return;
-      case GET: this.object(q, b); o.push(LOADI); this.at0(c); this.setInt(a); return;
-      case GET2: this.object(q, b); o.push(LOADL); this.at0(c); this.setLng(a); return;
-      case PUT: this.object(q, b); if (this.kind[a] === FLT) { this.flt(a); o.push(STOREF); } else { this.int(a); o.push(STOREI); } this.at0(c); return;
-      case PUT2: this.object(q, b); if (this.kind[a] === DBL) { this.dbl(a); o.push(STORED); } else { this.lng(a); o.push(STOREL); } this.at0(c); return;
-      case GETS: this.loadAt(im); this.setInt(a); return;
-      case GETS2: o.push(KI, 0, LOADL); this.at0(im); this.setLng(a); return;
-      case PUTS: o.push(KI, 0); this.int(a); o.push(STOREI); this.at0(im); return;
-      case PUTS2: o.push(KI, 0); this.lng(a); o.push(STOREL); this.at0(im); return;
+      case LEN: this.once(q, this.field(q, b, LOADI, 8)); this.setInt(a); return;
+      case GET: this.once(q, this.field(q, b, LOADI, c)); this.setInt(a); return;
+      case GET2: this.once(q, this.field(q, b, LOADL, c)); this.setLng(a); return;
+      case PUT: this.object(q, b); if (this.kind[a] === FLT) { this.flt(a); o.push(STOREF); } else { this.int(a); o.push(STOREI); } this.at0(c); this.keep(q, () => this.int(a)); return;
+      case PUT2: this.object(q, b); if (this.kind[a] === DBL) { this.dbl(a); o.push(STORED); } else { this.lng(a); o.push(STOREL); } this.at0(c); this.keep(q, () => this.lng(a)); return;
+      case GETS: this.once(q, () => this.loadAt(im)); this.setInt(a); return;
+      case GETS2: this.once(q, () => { o.push(KI, 0, LOADL); this.at0(im); }); this.setLng(a); return;
+      case PUTS: o.push(KI, 0); this.int(a); o.push(STOREI); this.at0(im); this.keep(q, () => this.int(a)); return;
+      case PUTS2: o.push(KI, 0); this.lng(a); o.push(STOREL); this.at0(im); this.keep(q, () => this.lng(a)); return;
       case RET1: if (!this.entry) { o.push(GETL, FRAME); this.int(a); o.push(STOREI); this.word(0); } return;
       case RET2: if (!this.entry) { o.push(GETL, FRAME); this.lng(a); o.push(STOREL); this.word(0); } return;
       case NEW: {
@@ -907,7 +1076,7 @@ class Func {
       this.spill(r, v); this.dirty[r] = 0;
       if (v === LNG || v === DBL) this.dirty[r + 1] = 0; else if (v === LNG2 || v === DBL2) this.dirty[r - 1] = 0;
     }
-    if (op !== CALL) this.object(q, a); else this.mark(q);
+    this.mark(q); if (op !== CALL) this.object(q, a);
     const code = fixed ? this.jit.code(im) : 0, near = code && !this.dry ? this.join(im) : -1;
     if (op === CALLN) o.push(0x1a);
     const short = code && this.jit.op(code) === NATIVE ? this.jit.x.jm_about(this.jit.h, 3, u[(code >> 2) + 1], 0) : 0;

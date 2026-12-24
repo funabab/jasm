@@ -14,6 +14,8 @@ const middle = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
 
 /** In the page: looks at the game's canvas at every picture the display shows. */
 export const watch = (view) => {
+  if (window.watched) return;
+  window.keepPictures();
   const c = new OffscreenCanvas(48, 64), g = c.getContext('2d', { willReadFrequently: true }), w = window.watched = { first: 0, times: [] };
   let was = '';
   const look = () => {
@@ -37,6 +39,7 @@ for (const [id, e] of Object.entries(emulators)) {
   for (let n = 0; n < +opt.runs; n++) {
     const line = await proxy(), { page: p, cost, close } = await launch(line.url);
     try {
+      let up = 0; p.on('console', (m) => { if (!up && e.up?.test(m.text())) up = Date.now(); });
       const began = Date.now();
       await p.goto(e.page, { timeout: 90000 });
       await e.ready?.(p);
@@ -45,14 +48,14 @@ for (const [id, e] of Object.entries(emulators)) {
       await p.addInitScript(watch, e.view); await p.evaluate(watch, e.view);
       const t0 = await e.open(p, jar, { size: opt.size });
       let first = 0;
-      for (let i = 0; i < 1200 && !first; i++) { await p.waitForTimeout(100); first = await p.evaluate(() => window.watched?.first ?? 0).catch(() => 0); }
+      for (let i = 0; i < 1200 && !(first ||= up); i++) { await p.waitForTimeout(100); first = await p.evaluate(() => window.watched?.first ?? 0).catch(() => 0); }
       if (!first) throw new Error('no picture in two minutes');
       const r = { ready, start: first - t0, bytes: line.seen.bytes };
       await p.waitForTimeout(5000);
       const a = await cost(), from = await p.evaluate(() => performance.now()), t = Date.now();
       await p.waitForTimeout(opt.secs * 1000);
       const b = await cost(), times = (await p.evaluate(() => window.watched.times)).filter((x) => x >= from), gaps = times.slice(1).map((x, i) => x - times[i]);
-      Object.assign(r, { load: (b.cpu - a.cpu) / ((Date.now() - t) / 1000), memory: b.memory(), page: b.memory(['renderer']), fps: times.length / opt.secs, longest: Math.max(0, ...gaps), total: line.seen.bytes });
+      Object.assign(r, { load: (b.cpu - a.cpu) / ((Date.now() - t) / 1000), memory: b.memory(), page: b.memory(['renderer']), fps: up ? null : times.length / opt.secs, longest: up ? null : Math.max(0, ...gaps), total: line.seen.bytes });
       runs.push(r); console.log(id.padEnd(9), JSON.stringify(r));
       await p.screenshot({ path: `${out.replace(/\.json$/, '')}-${id}.png` });
     } catch (x) { console.log(id, 'failed', x.message.slice(0, 200)); await p.screenshot({ path: `${out.replace(/\.json$/, '')}-${id}.png` }).catch(() => {}); }

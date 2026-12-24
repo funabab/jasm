@@ -148,7 +148,7 @@ async function run(state) {
   p.addEventListener('pause', (e) => { reicon($('hush'), e.detail.on ? 'play' : 'pause'); $('hush').dataset.tip = e.detail.on ? 'Resume' : 'Pause'; $('stage').classList.toggle('held', e.detail.on); wake(!e.detail.on); stir(); });
   p.addEventListener('press', ({ detail: { name, down } }) => { for (const b of document.querySelectorAll(`#stage [data-key="${name}"]`)) b.classList.toggle('on', down); });
   p.addEventListener('buzz', (e) => { if (cfg.rumble) { pads.rumble(e.detail.ms); if (touch.matches) navigator.vibrate?.(e.detail.ms); } });
-  p.addEventListener('ready', (e) => { if (e.detail.graphics === '2d') say('No WebGPU in this browser, so the detail upscaler is off.', 5000); });
+  p.addEventListener('ready', (e) => { if (e.detail.graphics !== 'webgpu' && cfg.look === 'detail') say('No WebGPU in this browser, so the detail upscaler is off.', 5000); });
   p.addEventListener('state', (e) => {
     const s = e.detail;
     softs(s.left, s.right);

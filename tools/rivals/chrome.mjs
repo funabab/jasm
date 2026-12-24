@@ -6,6 +6,8 @@ import { phone } from './phone.mjs';
 const seek = () => {
   const attach = Element.prototype.attachShadow;
   Element.prototype.attachShadow = function (o) { return attach.call(this, { ...o, mode: 'open' }); };
+  // A picture drawn with WebGL is gone by the time anyone looks, unless it is asked for before.
+  window.keepPictures = () => { const was = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (t, o) { return was.call(this, t, /webgl/.test(t) ? { ...o, preserveDrawingBuffer: true } : o); }; };
   let all = [], last = 0;
   const find = (r, view) => [...r.querySelectorAll(view)].filter((c) => c.getContext).concat(...[...r.querySelectorAll('*')].filter((x) => x.shadowRoot).map((x) => find(x.shadowRoot, 'canvas')));
   window.gameCanvas = (view) => {

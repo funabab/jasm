@@ -13,6 +13,7 @@ const at = (a, q) => +[...a].sort((x, y) => x - y)[Math.floor((a.length - 1) * q
 /** In the page: notes when a key goes down, when the upper half of the canvas flips, and when the bar moves. */
 const watch = (view) => {
   if (window.noted) return;
+  window.keepPictures();
   const c = new OffscreenCanvas(48, 64), g = c.getContext('2d', { willReadFrequently: true }), w = window.noted = { keys: [], flips: [], moves: [] };
   addEventListener('keydown', () => w.keys.push(performance.now()), true);
   let lit = null, was = -1;
@@ -33,12 +34,13 @@ for (const [id, e] of Object.entries(emulators)) {
   if (only.length && !only.includes(id)) continue;
   const { page: p, cost, close } = await launch();
   try {
+    let up = false; p.on('console', (m) => { if (e.up?.test(m.text())) up = true; });
     await p.addInitScript(watch, e.view);
     await p.goto(e.page, { timeout: 90000 });
     await e.ready?.(p);
     await e.open(p, jar, { size: '240x320', look: opt.look });
-    for (let i = 0; i < 1200 && await p.evaluate(() => window.noted?.moves.length ?? 0).catch(() => 0) < 60; i++) await p.waitForTimeout(100);
-    await p.waitForTimeout(3000);
+    for (let i = 0; i < 1200 && !up && await p.evaluate(() => window.noted?.moves.length ?? 0).catch(() => 0) < 60; i++) await p.waitForTimeout(100);
+    await p.waitForTimeout(up ? 10000 : 3000);
     const from = await p.evaluate(() => performance.now()); await p.waitForTimeout(10000);
     const moves = await p.evaluate((t) => noted.moves.filter((x) => x > t && x < t + 10000), from), gaps = moves.slice(1).map((x, i) => x - moves[i]);
     await p.evaluate(() => { noted.off = true; }); await cost(); await p.waitForTimeout(1000);
@@ -46,14 +48,14 @@ for (const [id, e] of Object.entries(emulators)) {
     const b = await cost(), load = +((b.cpu - a.cpu) / ((Date.now() - t) / 1000)).toFixed(3), memory = b.memory(), own = b.memory(['renderer']);
     await p.evaluate(() => { noted.off = false; }); await p.waitForTimeout(500);
     const waits = [];
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 30 && !up; i++) {
       const n = await p.evaluate(() => { noted.keys.length = noted.flips.length = 0; });
       await p.keyboard.down(e.keys.five); await p.waitForTimeout(60); await p.keyboard.up(e.keys.five);
       for (let k = 0; k < 20 && !(await p.evaluate(() => noted.flips.length)); k++) await p.waitForTimeout(25);
       const w = await p.evaluate(() => noted.flips[0] - noted.keys[0]); if (w > 0) waits.push(w);
       await p.waitForTimeout(150 + i * 7 % 40);
     }
-    all[id] = { pictures: moves.length / 10, gap: at(gaps, 0.5), gap99: at(gaps, 0.99), longest: at(gaps, 1), key: at(waits, 0.5), key90: at(waits, 0.9), presses: waits.length, load, memory, page: own, when: new Date().toISOString() };
+    all[id] = up ? { load, memory, page: own, when: new Date().toISOString() } : { pictures: moves.length / 10, gap: at(gaps, 0.5), gap99: at(gaps, 0.99), longest: at(gaps, 1), key: at(waits, 0.5), key90: at(waits, 0.9), presses: waits.length, load, memory, page: own, when: new Date().toISOString() };
     console.log(id.padEnd(9), JSON.stringify(all[id])); fs.writeFileSync(out, JSON.stringify(all, null, 1));
   } catch (x) { console.log(id, 'failed', x.message.slice(0, 200)); }
   await p.screenshot({ path: `${out.replace(/\.json$/, '')}-${id}.png` }).catch(() => {});
