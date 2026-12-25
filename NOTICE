@@ -1,4 +1,7 @@
-Bloody Jasm is a port of J2ME-Loader (https://github.com/nikita36078/J2ME-Loader),
+Bloody JASM
+Copyright 2026 the Bloody JASM authors, licensed under the Apache License 2.0 (see LICENSE).
+
+It is a port of J2ME-Loader (https://github.com/nikita36078/J2ME-Loader),
 Copyright the J2ME-Loader contributors, licensed under the Apache License 2.0.
 
 It also contains:

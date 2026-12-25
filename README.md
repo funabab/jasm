@@ -1,6 +1,6 @@
 <img src="web/public/icon.svg" width="64" height="64" alt="">
 
-# Bloody Jasm
+# Bloody JASM
 
 Plays J2ME games in a browser tab. A port of [J2ME-Loader](https://github.com/nikita36078/J2ME-Loader) to [Blood](https://blood-lang.org/), compiled to WebAssembly for the web and to a C library for native apps.
 
@@ -129,4 +129,4 @@ Online play in the browser (no server a game names lets a web page read it; the 
 
 ## Licence
 
-See [NOTICE](NOTICE).
+Apache License 2.0, as J2ME-Loader: see [LICENSE](LICENSE). [NOTICE](NOTICE) credits J2ME-Loader and lists the parts that come from elsewhere, with their licences.
