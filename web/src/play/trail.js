@@ -1,11 +1,10 @@
-// The bar at the top is the map of the shelf. The heart from the logo stands where the visitor is:
+// The bar at the top is the map of the shelf. The runner from the logo stands where the visitor is:
 // after "Recent" and "Popular" there is a dot for every game, after "All games" one for every
 // letter. It eats the dots on the way and hops over the names between, as on the landing page.
 // A dot can be clicked or dragged along: under the pointer the last trail shows its letters.
 import { h, reduced } from './ui.js'
-const DOT = 2, TICK = 45, WIDE = 11, TALL = 10, RISE = 10, PAD = 12
-const HEART = ['.###...###.', '#####.#####', '###########', '###########', '###########', '###########', '.#.......#.', '..#.#.#.#..', '...#####...', '....###....']
-const SHUT = [...HEART.slice(0, 6), '.#########.', '..#.#.#.#..', '...#####...', '....###....']
+import { BODY, DOT as SQUARE, TALL as HIGH, Trail, paint } from '../runner.js'
+const DOT = 2, TICK = 45, WIDE = BODY * SQUARE / DOT, TALL = HIGH * SQUARE / DOT, RISE = 10, PAD = 12
 
 /** `jump(i)` goes to the i-th game of the shelf, `home()` leaves a filter. */
 export function trail(bar, { jump, home }) {
@@ -13,6 +12,7 @@ export function trail(bar, { jump, home }) {
   const canvas = h('canvas', { 'aria-hidden': 'true' }), g = canvas.getContext('2d'), tag = h('span.tag', { 'aria-hidden': 'true' })
   row.append(canvas, tag)
   let ways = [], words = [], index = 0, cols = 0, rows = 0, mid = 0, x = null, look = 0, n = 0, timer = 0, lids = 0, hover = null, narrow = false, given = null, filter = null
+  const tail = new Trail()
 
   /** `sections` are `{ name, from, to, marks: [{ i, label }] }` in the order of the shelf. */
   function set(sections, filtered) {
@@ -45,7 +45,7 @@ export function trail(bar, { jump, home }) {
   function fit() {
     const r = row.getBoundingClientRect()
     cols = Math.ceil(r.width / DOT); rows = Math.ceil(r.height / DOT); mid = Math.round(rows / 2)
-    if (canvas.width !== cols || canvas.height !== rows) { canvas.width = cols; canvas.height = rows; canvas.style.width = `${cols * DOT}px`; canvas.style.height = `${rows * DOT}px` }
+    if (canvas.width !== cols * DOT || canvas.height !== rows * DOT) { canvas.width = cols * DOT; canvas.height = rows * DOT; canvas.style.width = `${cols * DOT}px`; canvas.style.height = `${rows * DOT}px` }
     for (const w of ways) {
       const b = w.el.getBoundingClientRect(), a = (b.left - r.left) / DOT + PAD, z = (b.right - r.left) / DOT - PAD, many = w.marks.length
       w.at = w.marks.map((_, k) => Math.round(many > 1 ? a + (z - a) * k / (many - 1) : (a + z) / 2))
@@ -56,7 +56,7 @@ export function trail(bar, { jump, home }) {
   }
   const markOf = (w, i) => { let k = 0; w.marks.forEach((m, j) => { if (m.i <= i) k = j }); return k }
   const wayOf = (i) => ways.find((w) => i >= w.from && i < w.to) ?? ways[0]
-  /** Where the heart's middle belongs for the game in focus: on its dot, or between two letters. */
+  /** Where the runner's middle belongs for the game in focus: on its dot, or between two letters. */
   function aim() {
     const w = wayOf(index); if (!w?.at.length) return 0
     const k = markOf(w, index), from = w.marks[k].i, to = w.marks[k + 1]?.i ?? w.to
@@ -71,7 +71,7 @@ export function trail(bar, { jump, home }) {
   }
   function rest() { hover = null; for (const s of nav.querySelectorAll('.way span.on')) s.classList.remove('on'); wake() }
   function draw() {
-    g.clearRect(0, 0, cols, rows)
+    g.setTransform(DOT, 0, 0, DOT, 0, 0); g.clearRect(0, 0, cols, rows)
     const c = x
     for (const w of ways) {
       const lettered = w.letters && !narrow && w.el.matches(':hover, :focus-visible')
@@ -81,15 +81,12 @@ export function trail(bar, { jump, home }) {
         const s = on ? 4 : w.at[1] - w.at[0] < 4 ? 1 : 2; g.fillRect(v - (s >> 1), mid - (s >> 1), s, s)
       })
     }
-    // Over a name it goes in a hop, by where it is, so a hop can stop, turn and go back.
-    let up = 0
-    for (const [l, r] of words) { const d = Math.min(c - (l - 7), r + 7 - c) / 8; if (d > 0) up = Math.max(up, Math.round(RISE * Math.sin(Math.min(1, d) * Math.PI / 2))) }
-    const run = timer && n % 4 > 1, top = mid - TALL / 2 - up + (up ? 0 : run ? -1 : 0), left = Math.round(c - WIDE / 2)
-    g.fillStyle = '#be5c56';
-    (run ? SHUT : HEART).forEach((line, j) => { for (let i = 0; i < WIDE; i++) {
-      const eye = j > 2 && j < 5 && (i === 3 + look || i === 7 + look) && !(lids && j === 3)
-      if (line[i] === '#' && !eye) g.fillRect(left + i, top + j, 1, 1)
-    } })
+    // Over a name it goes in a hop, by where it is, so a hop can stop, turn and go back. It stays up until its trail is past the word.
+    let up = 0; const behind = 5 * tail.long
+    for (const [l, r] of words) { const d = Math.min(c - (l - 7 - (tail.back ? behind : 0)), r + 7 + (tail.back ? 0 : behind) - c) / 8; if (d > 0) up = Math.max(up, Math.round(RISE * Math.sin(Math.min(1, d) * Math.PI / 2))) }
+    const hop = !up && timer && tail.long > 1 && n % 4 > 1 ? 1 : 0
+    g.setTransform(1, 0, 0, 1, 0, 0)
+    paint(g, Math.round((c - WIDE / 2) * DOT), Math.round((mid - TALL / 2 - up - hop) * DOT), SQUARE, { trail: tail.long, n, eye: look * 2 / 3, lids }, tail.back)
     // The letter it stands on, or what the pointer is on.
     const w = hover?.w ?? wayOf(index), k = hover ? hover.k : markOf(w, index), text = hover && w.letters && !narrow && (w !== wayOf(index) || k !== markOf(w, index)) ? '' : hover || w.letters ? w.marks[k]?.label : ''
     tag.textContent = text ?? ''; tag.classList.toggle('lit', !!hover)
@@ -98,10 +95,11 @@ export function trail(bar, { jump, home }) {
   }
   function step() {
     timer = 0; if (!ways.length) return
-    const goal = aim(), far = goal - (x ?? goal)
+    const goal = aim(), far = goal - (x ?? goal), was = x ?? goal
     if (x === null || reduced.matches) { x = goal; look = 0 }
     else if (Math.abs(far) >= 1) { x += Math.sign(far) * Math.min(Math.abs(far), Math.max(1, Math.min(Math.abs(far) * .3, Math.max(9, Math.abs(far) * .16)))); n++; look = Math.sign(far); timer = setTimeout(step, TICK) }
     else { x = goal; look = 0 }
+    if (tail.tick((x - was) * DOT, reduced.matches) && !timer) timer = setTimeout(step, TICK)
     draw()
   }
   const wake = () => { if (!timer) timer = setTimeout(step, 0) }

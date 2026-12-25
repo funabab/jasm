@@ -48,5 +48,6 @@
 @media (prefers-reduced-motion: reduce) { :root { --fast: 0ms; --normal: 0ms; } }
 ::selection { background: var(--ink); color: var(--ground); }
 
-/* The mark: a life that bites, a heart with eyes and teeth, 11 x 10 dots, each a whole number of pixels. */
-.mark { --lids: linear-gradient(#000 0 0) 50% 50% / 0 0; display: inline-block; flex: none; width: calc(11 * var(--dot, 3px)); height: calc(10 * var(--dot, 3px)); background: var(--red); -webkit-mask: url(../assets/logo.svg) 0 0 / 100% 100%, var(--lids) no-repeat; mask: url(../assets/logo.svg) 0 0 / 100% 100%, var(--lids) no-repeat; }
+/* The mark: a runner and the two shades it leaves behind, stepping down to the left like the hook of a J. 9 x 6
+   squares of --dot, a whole number of pixels. runner.js moves it. */
+.mark { display: inline-block; flex: none; width: calc(9 * var(--dot, 4px)); height: calc(6 * var(--dot, 4px)); background: url(../assets/logo.svg) 0 0 / 100% 100%; }

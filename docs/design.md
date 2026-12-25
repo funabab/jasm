@@ -46,7 +46,7 @@ The pattern is the ordered one of 4 × 4 (Bayer): `0 8 2 10 / 12 4 14 6 / 3 11 1
 | Edges of keys, sliders, bars | 3 px | |
 | A key filling with light, the light round a game | 6 px | 70 ms, 125 ms |
 | What comes and goes (`dissolve`) | 4 px | 70 ms |
-| The mark | 3 px | |
+| The mark | 4 px, 3 px in the bars | |
 
 The greys a picture is laid out in, darkest first: 23, 44, 64, 88, 116, 146, 178, 208, 236. The ride is a little deeper (18 to 236). Red has steps of its own: (74, 37, 35), (140, 68, 64), (190, 92, 86).
 
@@ -79,7 +79,7 @@ In scripts it is `h('button.key')`, with `.lit` and `.held`. Text on a key stays
 
 **Icon**, [Icon.astro](../web/src/components/Icon.astro) and [icons.js](../web/src/icons.js). Drawn on a board of about 11 × 11 dots with whole numbers and straight lines only: `h1v1h-1z` is one dot. Shown at a whole multiple of that, with `shape-rendering: crispEdges`. No icon where a word fits.
 
-**Mark**, [logo.svg](../web/src/assets/logo.svg) and `.mark`. A life that bites: a heart with eyes and teeth, 11 × 10 dots, in `--red`. It blinks now and then. It runs along the bar and eats its dots ([nav.js](../web/src/landing/nav.js), [trail.js](../web/src/play/trail.js)). The drop is the mark of Blood, the language, and is not used.
+**Mark**, [logo.svg](../web/src/assets/logo.svg) and `.mark`. A runner: a red block with two pale eyes and the two darker shades it leaves behind, stepping down to the left like the hook of a J, 9 × 6 squares. At speed the steps become streaks, the lowest always the longest, so the hook stays; the faster it goes, the longer they are. It blinks now and then. It runs along the bar and eats its dots ([nav.js](../web/src/landing/nav.js), [trail.js](../web/src/play/trail.js)); its shape and movement are in [runner.js](../web/src/runner.js) alone. The drop is the mark of Blood, the language, and is not used.
 
 **Bar.** No box and no line below. The dots between the names are a map: of the page on the landing page, of the shelf in the library, where each dot of All games is a letter.
 
@@ -113,7 +113,7 @@ The finished files are in `web/src/landing/art/`, 320 KB in all, and that is all
 1. Give the texts in [tools/art/pieces.md](../tools/art/pieces.md) to an image model, and put the results where that file says.
 2. `python3 tools/art/shore.py PIECES` makes the first screen, `python3 tools/art/ride.py PIECES` the bus. They need Pillow and NumPy. The scripts cut each piece out, bring it down to one pixel a dot, set its tones and lay the pieces under each other.
 3. The scripts say where each piece lies. `ride.py` writes that itself; what `shore.py` prints goes into `TABLE` in [scene.js](../web/src/landing/scene.js). Scales and places are numbers at the top of each script: another drawing of a palm will need other ones.
-4. `node tools/og.mjs` makes the picture for shared links again.
+4. `node tools/brand.mjs` draws the tab icons, the app icons and the pictures for shared links again. Needed when the mark or their words change.
 
 The page does the rest while it runs. A picture holds only tones, one byte a dot; the light, the red and the pattern come from [scene.js](../web/src/landing/scene.js) and [ride.js](../web/src/landing/ride.js). So a new scene needs no dots drawn by anybody, and nobody should draw them: a dithered picture that is scaled turns to noise.
 

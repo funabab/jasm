@@ -1,9 +1,13 @@
 ---
-// The head both pages share. `preload` names fonts and files that are needed at once.
+// The head all pages share. What needs a whole address (canonical, the picture of a shared link, the
+// facts for search engines) is there only when the site's address is known: SITE_URL, see astro.config.mjs.
+// `facts` are things of schema.org, given as a function of the address.
 import bricolage from '../fonts/bricolagegrotesque.woff2?url';
 import '../styles/tokens.css';
 import '../styles/key.css';
-const { title, description, hidden } = Astro.props, here = Astro.site && new URL(Astro.url.pathname, Astro.site).href;
+const { title, description, hidden, picture = '/og.png', pictureSays, facts } = Astro.props;
+const at = (path) => new URL(path, Astro.site).href, here = !hidden && Astro.site && at(Astro.url.pathname);
+const graph = here && facts && JSON.stringify({ '@context': 'https://schema.org', '@graph': facts(at) }).replaceAll('<', '\\u003c');
 ---
 <!doctype html>
 <html lang="en">
@@ -13,16 +17,27 @@ const { title, description, hidden } = Astro.props, here = Astro.site && new URL
     <meta name="theme-color" content="#171717" />
     <title>{title}</title>
     <meta name="description" content={description} />
-    {hidden && <meta name="robots" content="noindex" />}
+    <meta name="robots" content={hidden ? 'noindex' : 'max-image-preview:large'} />
+    <meta name="application-name" content="JASM" />
+    <meta property="og:site_name" content="JASM" />
+    <meta property="og:locale" content="en_US" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     {here && <link rel="canonical" href={here} />}
     {here && <meta property="og:url" content={here} />}
-    {here && <meta property="og:image" content={new URL('/og.png', Astro.site).href} />}
-    {here && <meta name="twitter:card" content="summary_large_image" />}
+    {here && <Fragment>
+      <meta property="og:image" content={at(picture)} />
+      <meta property="og:image:type" content="image/png" />
+      <meta property="og:image:width" content="1200" />
+      <meta property="og:image:height" content="630" />
+      <meta property="og:image:alt" content={pictureSays} />
+      <meta name="twitter:card" content="summary_large_image" />
+    </Fragment>}
+    {graph && <script is:inline type="application/ld+json" set:html={graph} />}
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/app.webmanifest" />
     <link rel="preload" as="font" type="font/woff2" href={bricolage} crossorigin />
     <slot name="head" />

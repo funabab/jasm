@@ -1,13 +1,12 @@
-// The bar at the top is a small game. The heart from the logo runs along a trail of dots through the
+// The bar at the top is a small game. The runner from the logo follows a trail of dots through the
 // names of the sections: it eats the dots while the reader reads, hops over the next name when that
 // section begins, and at the page's end it leaps into the button, which goes red from where it
-// went in. Scrolling back brings the heart out again, and the dots.
+// went in. Scrolling back brings the runner out again, and the dots. The faster the page goes, the longer its trail.
 // It moves only when the page does; at rest it blinks now and then. On phones there is one trail for the whole page.
 import { reduced } from '../../js/dither.js';
+import { BODY, DOT as SQUARE, TALL as HIGH, Trail, paint } from '../runner.js';
 const DOT = 2, TICK = 45, GAP = 5, STEP = 7; // sizes in dots of 2 px
-const HEART = ['.###...###.', '#####.#####', '###########', '###########', '###########', '###########', '.#.......#.', '..#.#.#.#..', '...#####...', '....###....'];
-const SHUT = [...HEART.slice(0, 6), '.#########.', '..#.#.#.#..', '...#####...', '....###....'];
-const WIDE = 11, TALL = 10, RISE = 10;
+const WIDE = (BODY * SQUARE) / DOT, TALL = (HIGH * SQUARE) / DOT, RISE = 10; // the runner's body; its trail is behind that
 // The leap, in ticks: it crouches, flies, is in, and the red has filled the button.
 const CROUCH = 2, IN = 10, FULL = 18, HIT = 3, GRAIN = 3; // HIT ticks the button stays down; a dot of the red is 3 px
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
@@ -17,13 +16,14 @@ export function start(bar) {
   const sections = links.map((a) => document.querySelector(a.hash)), grounds = [...document.querySelectorAll('main > section, .foot')];
   const canvas = document.createElement('canvas'), g = canvas.getContext('2d'); canvas.setAttribute('aria-hidden', 'true'); row.append(canvas);
   let cols = 0, rows = 0, mid = 0, words = [], trails = [], x = 0, home = 0, look = 0, face = 0, n = 0, timer = 0, lids = 0, placed = false, current, ground, leap = 0, door = [0, 0];
+  const trail = new Trail();
   const flood = document.createElement('canvas'), f = flood.getContext('2d'); flood.className = 'wipe flood'; flood.setAttribute('aria-hidden', 'true'); open.querySelector('span').before(flood);
 
   function fit() {
     const r = row.getBoundingClientRect(), box = (el) => { const b = el.getBoundingClientRect(); return [(b.left - r.left) / DOT, (b.right - r.left) / DOT]; };
     cols = Math.ceil(r.width / DOT); rows = Math.ceil(r.height / DOT); mid = Math.round(rows / 2);
-    if (canvas.width !== cols || canvas.height !== rows) { canvas.width = cols; canvas.height = rows; canvas.style.width = `${cols * DOT}px`; canvas.style.height = `${rows * DOT}px`; }
-    home = Math.round(box(mark)[0]);
+    if (canvas.width !== cols * DOT || canvas.height !== rows * DOT) { canvas.width = cols * DOT; canvas.height = rows * DOT; canvas.style.width = `${cols * DOT}px`; canvas.style.height = `${rows * DOT}px`; }
+    home = box(mark)[1] - WIDE;
     const shown = links.filter((a) => a.offsetWidth), stops = [name, ...shown, shown.length ? open : menu].map(box);
     words = stops.slice(0, -1);
     trails = words.map((w, i) => [Math.ceil(w[1] + GAP), Math.floor(stops[i + 1][0] - GAP)]);
@@ -31,24 +31,24 @@ export function start(bar) {
     flood.width = Math.ceil(b.width / GRAIN); flood.height = Math.ceil(b.height / GRAIN); flood.style.width = `${flood.width * GRAIN}px`; flood.style.height = `${flood.height * GRAIN}px`;
     placed = false; wake();
   }
-  /** The red in the button: a loose round front that runs out from where the heart went in. */
+  /** The red in the button: a loose round front that runs out from where the runner went in. */
   function fill() {
     const w = flood.width, h = flood.height, p = leap - IN, at = (p / (FULL - IN)) * (w / 2 + 9);
     f.clearRect(0, 0, w, h);
     if (p >= 0 && leap < FULL) { f.fillStyle = '#b8544e'; for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if ((at + 5 - Math.hypot(i + 0.5 - w / 2, j + 0.5 - h / 2)) / 8 > (BAYER[(j % 4) * 4 + (i % 4)] + 0.5) / 16) f.fillRect(i, j, 1, 1); }
     open.classList.toggle('hit', leap >= IN && leap < IN + HIT); open.classList.toggle('turning', leap >= IN + 4);
   }
-  /** Where the heart belongs for this place in the page. */
+  /** Where the runner belongs for this place in the page. */
   function aim() {
     const y = scrollY, end = document.documentElement.scrollHeight - innerHeight;
     if (y < 8) return home;
     const from = trails.length > 1 ? [0, ...sections.map((s) => s.getBoundingClientRect().top + y - innerHeight * 0.4)] : [0];
     let i = from.length - 1; while (i && y < from[i]) i--;
     const to = i + 1 < from.length ? from[i + 1] : end, p = Math.min(1, Math.max(0, (y - from[i]) / Math.max(1, to - from[i]))), [a, b] = trails[i];
-    return Math.round(a + p * Math.max(0, b - a - WIDE));
+    return Math.round(a + 6 + p * Math.max(0, b - a - WIDE - 6)); // 6: room for its trail
   }
   function draw() {
-    g.clearRect(0, 0, cols, rows);
+    g.setTransform(DOT, 0, 0, DOT, 0, 0); g.clearRect(0, 0, cols, rows);
     const c = leap ? cols : x + WIDE / 2;
     for (const [a, b] of trails) {
       const many = Math.max(0, Math.floor((b - a - 2) / STEP) + 1), first = a + Math.floor((b - a - 2 - (many - 1) * STEP) / 2);
@@ -59,25 +59,23 @@ export function start(bar) {
       if (t < 6) for (const [i, v] of [[-13, 2.1], [-6, 2.9], [1, 2.4], [8, 3], [14, 2]]) { const y = Math.round(door[1] - v * t + 0.42 * t * t); if (y < door[1]) g.fillRect(door[0] + i + Math.round((i * t) / 9), y, 2, 2); }
       return;
     }
-    // Over a word it goes in a hop, by where it is, so a hop can stop, turn and go back.
+    // Over a word it goes in a hop, by where it is, so a hop can stop, turn and go back. It stays up until its trail is past the word.
     let up = 0;
-    if (!leap) for (const [l, r] of words) { const d = Math.min(c - (l - 7), r + 7 - c) / 8; if (d > 0) up = Math.round(RISE * Math.sin((Math.min(1, d) * Math.PI) / 2)); }
-    let run = timer && n % 4 > 1, left = x, top = mid - TALL / 2 - up + (up ? 0 : run ? -1 : 0);
-    if (leap) { const t = Math.max(0, (leap - CROUCH) / (IN - CROUCH)); run = !t; left = Math.round(x + t * (door[0] - WIDE / 2 - x)); top = Math.round(mid - TALL / 2 + (t ? -45 * t * (1 - t) : leap)); }
-    const shape = run ? SHUT : HEART;
-    g.fillStyle = '#be5c56';
-    shape.forEach((line, j) => { for (let i = 0; i < WIDE; i++) {
-      const eye = j > 2 && j < 5 && (i === 3 + look || i === 7 + look) && !(lids && j === 3);
-      if (line[i] === '#' && !eye) g.fillRect(left + i, top + j, 1, 1);
-    } });
+    const tail = 5 * trail.long;
+    if (!leap) for (const [i, [l, r]] of words.entries()) { const d = Math.min(c - (l - 7 - (trail.back && i ? tail : 0)), r + 7 + (trail.back ? 0 : tail) - c) / 8; if (d > 0) up = Math.round(RISE * Math.sin((Math.min(1, d) * Math.PI) / 2)); }
+    let left = x, top = mid - TALL / 2 - up - (!up && timer && trail.long > 1 && n % 4 > 1 ? 1 : 0), pose = { trail: trail.long, n, eye: look * (timer ? 2 / 3 : 1), lids };
+    if (leap) { const t = Math.max(0, (leap - CROUCH) / (IN - CROUCH)); left = x + t * (door[0] - WIDE / 2 - x); top = mid - TALL / 2 - 45 * t * (1 - t); pose = { trail: t ? 2 : 0.5, n: leap, eye: 2 / 3, low: t ? 0 : 1 }; }
+    g.setTransform(1, 0, 0, 1, 0, 0); paint(g, Math.round(left * DOT), Math.round(top * DOT), SQUARE, pose, trail.back);
   }
   function step() {
     timer = 0; if (!trails.length) return;
     const goal = aim(), far = goal - x, there = trails.length > 1 && goal >= trails.at(-1)[1] - WIDE - 2;
-    if (!placed || reduced.matches) { x = goal; placed = true; look = face; leap = there ? FULL : 0; draw(); done(); return; }
+    if (!placed || reduced.matches) { x = goal; placed = true; look = face; leap = there ? FULL : 0; trail.tick(0, true); draw(); done(); return; }
+    const was = x;
     if (there && !far ? leap < FULL : leap) { leap = there ? leap + 1 : Math.max(0, leap - 2); look = 1; timer = setTimeout(step, TICK); }
     else if (far && !leap) { x += Math.sign(far) * Math.min(Math.abs(far), Math.max(1, Math.min(Math.round(Math.abs(far) * 0.3), Math.max(9, Math.round(Math.abs(far) * 0.16))))); n++; look = Math.sign(far); timer = setTimeout(step, TICK); }
     else look = face;
+    if (trail.tick((x - was) * DOT) && !timer) timer = setTimeout(step, TICK);
     draw(); done();
   }
   function done() {

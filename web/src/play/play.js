@@ -6,7 +6,7 @@ import { $, $$, h, icon, icons, kb, coarse, after } from './ui.js'
 import { dissolve } from '../../js/dither.js'
 
 const { conf, store } = E, { KEYS, LABEL, codeName } = E.keys, cfg = conf.cfg
-const root = $('#play'), holder = $('#holder'), panelEl = $('#panel')
+const TITLE = document.title, root = $('#play'), holder = $('#holder'), panelEl = $('#panel')
 let hooks, player = null, game = null, jar = null, attrs = '', size = [240, 320], started = 0, played = 0
 let isOpen = false, tab = 'Picture', waiting = null, padded = false, buzzing = 0, noteTimer, fitNote = '', suite = [], split = 0
 const more = new Set() // the groups whose rarer settings are open
@@ -304,7 +304,7 @@ export async function hide() {
   if (isOpen) return
   root.classList.remove('leaving')
   root.hidden = true; game = null; jar = null; holder.replaceChildren(); note('')
-  document.title = 'Games · JASM'
+  document.title = TITLE
   await conf.choose(null); hooks.pads?.()
 }
 

@@ -53,14 +53,14 @@ h3 { font: 700 21px/1.25 var(--display); letter-spacing: -0.02em; }
 .bar canvas { position: absolute; left: 0; top: 0; image-rendering: pixelated; pointer-events: none; }
 .brand { display: flex; align-items: center; gap: 10px; min-height: 44px; font: 800 20px/1 var(--display); letter-spacing: -0.005em; }
 .brand b { font-weight: inherit; }
-/* The heart has left its place to run (nav.js draws it there and everywhere): what stays is its hollow. */
-.brand .mark { --dot: 2px; }
-.js .brand .mark { background: #303030; }
+/* The runner has left its place (nav.js draws it there and everywhere): what stays is its hollow. */
+.brand .mark { --dot: 3px; }
+.js .brand .mark { background: #303030; -webkit-mask: url(../assets/logo.svg) 0 0 / 100% 100%; mask: url(../assets/logo.svg) 0 0 / 100% 100%; }
 .bar nav { display: contents; }
 .bar nav a { padding: 12px 0; font-size: 15px; font-weight: 500; color: #a2a2a2; transition: color 180ms var(--step); }
 .bar nav :is(a:hover, [aria-current]) { color: #f0f0f0; }
 .bar-open { padding: 8px 16px 12px; font-size: 15px; line-height: 1.5; }
-/* The heart has leapt into it (nav.js). */
+/* The runner has leapt into it (nav.js). */
 .key.bar-open.hit { translate: 0 3px; }
 .key.bar-open.turning { --lip: #74322e; --text: #ffffff; }
 .key.bar-open.reached, .key.bar-open.reached:hover { --face: var(--red-key); --lip: #74322e; --text: #ffffff; }

@@ -13,11 +13,13 @@ import '../play/panels.css';
 import '../play/play.css';
 import '../play/controls.css';
 import { createHash } from 'node:crypto';
+import list from '../../catalog/archive.json';
+const games = list.games.length.toLocaleString('en-US');
 // The one script written into a page as text: the security policy lets it run by its fingerprint.
 const early = first.replace(/^\/\/.*\n/gm, '').replace(/\n\s*/g, '\n').trim();
 Astro.csp?.insertScriptHash(`sha256-${createHash('sha256').update(early).digest('base64')}`);
 ---
-<Page title="Games · JASM" description="Pick a J2ME game and play it in your browser.">
+<Page title="Play J2ME games in your browser · JASM" description={`Pick one of ${games} Java phone games from the Internet Archive or open your own .jar file. Play with touch, keys or a controller, right in the browser.`} picture="/og-play.png" pictureSays="JASM: Ready to play? Right in your browser">
   <Fragment slot="head">
     <link rel="preload" as="font" type="font/woff2" href={sans} crossorigin />
     <link rel="preload" as="fetch" href={showcase} crossorigin />
