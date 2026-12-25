@@ -2,6 +2,7 @@
 import { start as scene } from './scene.js';
 import { start as speed } from './speed.js';
 import { start as nav } from './nav.js';
+import { start as drop } from './drop.js';
 import { wipe, reveal, front, edge, fade } from '../../js/dither.js';
 
 document.documentElement.classList.add('js');
@@ -14,7 +15,7 @@ menu.addEventListener('click', (e) => { if (e.target === menu || e.target.closes
 // ---------------------------------------------------------------- pictures and dots
 fade();
 nav(document.querySelector('.bar'));
-scene(document.querySelector('.hero .scene'));
+drop(document.querySelector('.hero'), scene(document.querySelector('.hero .scene')));
 speed(document.querySelector('.hero .fast'));
 for (const el of document.querySelectorAll('[data-wipe]')) wipe(el);
 edge();

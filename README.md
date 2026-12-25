@@ -71,7 +71,7 @@ The core does none of these itself. It asks the program around it, which answers
 The site holds no games. There are three places a game can come from:
 
 - **The list that comes with the site**, `web/catalog/archive.json`: 1,364 games in the Internet Archive.
-- **Files the visitor adds** from their own disk. They stay in that browser, and what is in them is the visitor's own business.
+- **Files the visitor adds** from their own disk, in the library or by dropping them on the landing page. They stay in that browser, and what is in them is the visitor's own business.
 - **A folder on the visitor's disk**, read in place where the browser can do that.
 
 Nobody can make the site load a JAR from an address, neither by typing one nor with a link, so it cannot be used to pass on harmful files. This holds in four places, each without the others:

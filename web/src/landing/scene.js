@@ -9,7 +9,7 @@ const W = 880, H = 330, STOP = 590;
 const TABLE = { rows: 743, sky: [0, 0, 330], hills: [330, 243, 17], sea: [347, 260, 70], stop: [417, 187, 143], front: [560, 147, 183] };
 const VERT = 'attribute vec2 a; void main(){ gl_Position = vec4(a, 0., 1.); }';
 const FRAG = `precision highp float;
-uniform sampler2D art; uniform float rows, t, born, lift, phone; uniform vec2 size, origin, lean;
+uniform sampler2D art; uniform float rows, t, born, lift, held; uniform vec2 size, origin, lean;
 uniform vec3 ground, sky, hills, sea, stop, front, wake[8], ring;
 const vec2 SUN = vec2(597., 216.);
 float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -34,10 +34,13 @@ void main(){
   if (done < .5) { s = q + shift(.35); vec2 w = s; w.x += floor(sin(t * .7 + s.y * 1.7) * 2.2); c = look(sea, w);
     if (c.z > .5) { v = c.x * (.55 + .9 * noise(vec2(s.x * .16 - t * .5, s.y * .9 + t * .8))); done = 1.; water = 1.; } }
   if (done < .5) { s = q + shift(.22); s.y = min(s.y, hills.y + hills.z - 1.); c = look(hills, s); if (c.z > .5) { v = c.x; done = 1.; } }
-  float rise = (1. - born) * 44.;
+  // While a file is held over the page the sun is the place for it: higher, twice as large, and light runs in to it.
+  // On a narrow window the words are close above, so it grows less.
+  float room = step(300., size.x), rise = (1. - born) * 44. - held * (6. + room * 28.), wide = 56. + held * (10. + room * 42.);
   if (done < .5) {
     s = q + shift(.1); vec2 m = s; m.x += floor(sin(t * .045) * 7. + .5); c = look(sky, vec2(clamp(m.x, 0., ${W - 1}.), max(s.y, 0.))); v = c.x;
-    { v *= 1. + .06 * sin(t * .5); vec2 u = q + shift(.14); if (length(u - SUN - vec2(0., rise)) < 56.) { red = 1.; v = .72 + .3 * smoothstep(46., -30., u.y - SUN.y - rise); } } }
+    { v *= 1. + .06 * sin(t * .5); vec2 u = q + shift(.14); if (length(u - SUN - vec2(0., rise)) < wide) { red = 1.; v = .72 + .3 * smoothstep(46., -30., u.y - SUN.y - rise); } } }
+  { float d = length(floor((q - SUN - vec2(0., rise)) / 4.) * 4.) - wide; v *= 1. - .62 * held * (1. - red) * lit; if (d > 0. && dark < .5) v += held * .55 * smoothstep(.72, 1., fract(d / 44. + t * .9)) * clamp(1. - d / (44. + room * 76.), 0., 1.) * step(red, .5); }
   // The phone lights a face, a little unsteadily.
   vec2 o = q + shift(1.);
   { float d = length((o - vec2(590., 249.)) * vec2(1., 1.1)); v += .2 * exp(-d * d / 90.) * (.75 + .25 * noise(vec2(t * 7., 3.))) * step(red, .5); }
@@ -60,9 +63,9 @@ class Scene {
   constructor(el) {
     this.el = el; this.host = el.parentElement; 
     this.canvas = document.createElement('canvas'); this.seen = false; this.frame = 0; this.last = 0; this.start = 0;
-    this.px = this.tx = 0; this.wake = new Float32Array(24); this.w = 0; this.turn = 0; this.ring = [0, 0, 1]; this.ringAt = -1e9;
+    this.px = this.tx = this.held = this.goal = 0; this.wake = new Float32Array(24); this.w = 0; this.turn = 0; this.ring = [0, 0, 1]; this.ringAt = -1e9;
     this.host.addEventListener('pointermove', (e) => this.point(e), { passive: true });
-    this.host.addEventListener('pointerdown', (e) => { if (reduced.matches || e.target.closest('a,button')) return; const r = this.canvas.getBoundingClientRect(); this.ring = [(e.clientX - r.left) / this.k, (e.clientY - r.top) / this.k, 0]; this.ringAt = performance.now(); });
+    this.host.addEventListener('pointerdown', (e) => { if (!e.target.closest('a,button')) this.press(e); });
     new IntersectionObserver(([e]) => { this.seen = e.isIntersecting; if (this.seen) this.wakeUp(); }).observe(this.host);
     this.width = 0; const coarse = matchMedia('(pointer: coarse)').matches;
     new ResizeObserver(() => { if (!coarse || innerWidth !== this.width) this.fit(); }).observe(this.host);
@@ -91,6 +94,10 @@ class Scene {
     } catch { this.still(); }
     this.fit();
   }
+  /** A file is held over the page, or no more. */
+  hold(on) { this.goal = on ? 1 : 0; this.wakeUp(); }
+  /** A ring of light from where something was let go. */
+  press(e) { if (reduced.matches || !this.ready) return; const r = this.canvas.getBoundingClientRect(); this.ring = [(e.clientX - r.left) / this.k, (e.clientY - r.top) / this.k, 0]; this.ringAt = performance.now(); }
   still() { this.ready = false; this.flat = true; this.canvas.remove(); this.fit(); }
   /** One dot is a whole number of screen pixels, the stop keeps its place, the picture covers the window. */
   fit() {
@@ -129,10 +136,12 @@ class Scene {
     if (!this.start) this.start = now;
     const { gl, u } = this;
     const born = still ? 1 : this.start ? Math.min(1, (now - this.start) / 2600) : 0;
+    if (still) this.held = this.goal; else if (ticks) this.held = Math.abs(this.goal - this.held) < .02 ? this.goal : this.held + (this.goal - this.held) * .34;
     if (ticks) { this.px += (this.tx - this.px) * 0.3; for (let i = 0; i < 8; i++) this.wake[i * 3 + 2] *= i === this.turn ? 0.96 : 0.7; }
     this.ring[2] = Math.min(1, (now - this.ringAt) / 1300);
     gl.uniform1f(u.t, still ? 0 : (tick * 83) / 1000); gl.uniform1f(u.born, 1 - (1 - born) ** 2.4);
     gl.uniform1f(u.lift, still ? 0 : (Math.max(0, -top) / this.k) * 0.3); gl.uniform2f(u.lean, still ? 0 : -this.px, 0);
+    gl.uniform1f(u.held, this.held);
     gl.uniform3fv(u['wake'], this.wake); gl.uniform3f(u.ring, ...this.ring);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (!still) this.wakeUp();

@@ -9,6 +9,7 @@ import { panels } from './panels.js'
 import * as E from './engine.js'
 import { $, $$, h, icons, ago, reduced, after, sleep } from './ui.js'
 import * as play from './play.js'
+import { take } from './handover.js'
 
 icons($('#play'))
 for (const b of $$('[data-wipe]')) wipe(b)
@@ -450,20 +451,22 @@ addEventListener('resize', () => { if (!list.length) return; measure(); for (con
 
 // ---------------------------------------------------------------- start
 await Promise.all([E.conf.start(), document.fonts.load('800 44px "Bricolage Grotesque"').catch(() => {})])
+const brought = await take(), jars = brought.length ? await E.addFiles(brought).catch(() => []) : [] // from the landing page
 await gather(false)
 ;[popular, recents] = await Promise.all([E.showcase(), params.has('fresh') ? [] : E.recent()])
 measure()
 await play.setup({ lively, rumble: (ms) => pads.rumble(ms), leave: () => leave(), said, moved: () => reframe(), pads: () => { pads.dead = E.conf.cfg.dead; pads.diagonals = E.conf.cfg.diagonals !== 'off' } })
 for (const g of popular) g.slug = byId(g.id)?.slug
 // A link can name a game of the list and nothing else. One of the first version that brought its own source (`from`) opens the library.
-const address = params.get('game'), linked = address && !params.has('from') && (E.named(popular, address) ?? E.named(everything, address))
+const address = params.get('game'), linked = jars.length === 1 ? byId(jars[0]) : address && !params.has('from') && (E.named(popular, address) ?? E.named(everything, address))
 const title = params.get('title'), titled = title && everything.find((g) => g.title === title), last = JSON.parse(sessionStorage.getItem('jasm.at') || 'null')
-shelf(null, linked ? { id: linked.id } : titled ? { id: titled.id, section: 'All games' } : !params.has('fresh') && last || {})
+if (jars.length > 1) shelf({ source: 'mine', name: 'Added files' }, { id: jars[0] })
+else shelf(null, linked ? { id: linked.id } : titled ? { id: titled.id, section: 'All games' } : !params.has('fresh') && last || {})
 if (linked) {
   // A game opened by its address: the library waits behind it.
   const L = boards.get(target), to = play.prepare(linked, cover(linked))
   inside = true; L.el.classList.add('chosen'); L.el.style.transform = over(L, to); main.classList.add('inside'); main.inert = true
-  history.replaceState({ play: linked.id }, '')
+  history.replaceState({ play: linked.id }, '', E.link(linked))
   play.start(linked, forced); play.reveal()
 } else if (address) history.replaceState(null, '', './')
 document.documentElement.classList.add('ready')

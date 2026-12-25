@@ -154,6 +154,35 @@ await Promise.all([
     await press(1); await p.waitForTimeout(500); ok('and B goes back to the game', !await p.isVisible('#panel') && await p.evaluate(() => test.lit) === 1);
     await p.leave(); await p.waitForTimeout(1200); ok('left, nothing keeps the display on', await p.evaluate(() => test.lit) === 0);
   }),
+  part('dropped', WIDE, async (p, ok, c) => {
+    // Chrome's own drag events, as a file from the desktop gives them.
+    const s = await c.newCDPSession(p), txt = top + '/README.md', jar = top + '/web/demo/red-route.jar';
+    const drag = (type, file, x = 900, y = 500) => s.send('Input.dispatchDragEvent', { type, x, y, data: { items: [], files: [file], dragOperationsMask: 1 } });
+    const hold = async (ms) => { for (let i = 0; i < ms / 100; i++) { await drag('dragOver', jar, 900 + i, 500); await p.waitForTimeout(100); } }; // it comes again and again while a file is held
+    const held = () => p.evaluate(() => document.querySelector('.hero').classList.contains('holding'));
+    await p.goto(site); await p.waitForTimeout(600);
+    await drag('dragEnter', jar); await drag('dragOver', jar); for (const x of [700, 300, 160, 900]) await drag('dragOver', jar, x, 300);
+    ok('a file held over the page changes the first screen', await held()); await hold(800);
+    ok('to say what to do', await p.isVisible('.held-big') && !await p.isVisible('#title')); await p.shot('held');
+    await drag('dragCancel', jar); ok('taken away, all is as before', await p.until(() => !document.querySelector('.hero').classList.contains('holding'))); await p.waitForTimeout(700); ok('with its words', await p.isVisible('#title') && !await p.isVisible('.held-big'));
+    await p.evaluate(() => scrollTo({ top: 1800, behavior: 'instant' }));
+    await drag('dragEnter', jar); await hold(300); const y = await p.evaluate(() => scrollY); ok(`from further down the first screen comes (${y})`, await held() && y === 0);
+    await drag('dragCancel', jar); ok('and goes', await p.until(() => scrollY === 1800));
+    await p.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+    await drag('dragEnter', txt); await drag('dragOver', txt); await drag('drop', txt); await p.waitForTimeout(700);
+    ok('what is no .jar is refused', /not a \.jar/.test(await p.textContent('.sign')) && query(p) === '/' && !await held());
+    await drag('dragEnter', jar); await drag('dragOver', jar); await drag('drop', jar);
+    ok('a .jar is played', await p.playing() && /Red Route/.test(await p.textContent('#game-title')) && /game=mine/.test(p.url()));
+    ok('and nothing of it was sent', p.archive === 0);
+    await p.reload(); ok('and again after a reload', await p.playing());
+    await p.leave(); await p.waitForTimeout(1000); ok('behind it is the library', await p.isVisible('#go') && await p.textContent('#name') === 'Red Route');
+    await p.goto(site); await p.waitForTimeout(600); let asked = 0; p.on('filechooser', () => asked++);
+    for (const [x, y] of [[900, 500], [300, 300], [1000, 120], [700, 460], [100, 700]]) await p.mouse.click(x, y);
+    await p.waitForTimeout(300); ok('a click beside the sign asks for no file', !asked && query(p) === '/');
+    await p.click('.sign'); await p.waitForTimeout(300); ok('a click on it does', asked === 1);
+    await p.setInputFiles('#jar', [jar, forms]); await p.waitForURL(/play/); await p.waitForSelector('html.ready #go');
+    ok('two files are put on the shelf', /Added files/.test(await p.textContent('.top nav')) && !await p.isVisible('#play.shown'));
+  }),
   part('only the list', WIDE, async (p, ok) => {
     p.false = Buffer.concat([route.subarray(0, -1), Buffer.from([1])]);
     await p.goto(site + '/play/?game=zuma&live=0');
