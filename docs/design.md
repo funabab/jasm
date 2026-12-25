@@ -28,6 +28,8 @@ They stand in [tokens.css](../web/src/styles/tokens.css) and nowhere else. A col
 
 Black (under #121212) and white (over #e6e6e6) are kept for silhouettes and the brightest light in a picture. Text is `--ink`, second text `--ink-2`, notes `--ink-3`; the second line of a large heading is `--tone`. Every text keeps a contrast of 4.5:1 or more on its ground.
 
+**Loading.** Where a game plays inside a page, the mark in dots fills with its colours from its trail to its face as the file arrives, and blinks while the game starts.
+
 **Red.** `--red` for shapes: the mark, the sun, JASM's bar in a chart, a key held down. `--red-text` for the few red words. `--red-key` under white words. Never more saturated, never as a ground.
 
 **Type.** Bricolage Grotesque 800 for headings, with tight letter spacing (-.035 to -.045em) and a line height near 1. DM Sans for everything else, 17 px, 16 on phones. IBM Plex Mono only for figures in the game view. Headings are one or two short lines. Font files are in `web/src/fonts/` with their licences.
@@ -86,6 +88,8 @@ In scripts it is `h('button.key')`, with `.lit` and `.held`. Text on a key stays
 **Chart**, [Bars.astro](../web/src/components/Bars.astro). One measure at a time, best first, names left and figures right. JASM is red, all others are grey. The figures are text in a table; the bar's loose end in dots is only drawn.
 
 **Cover**, [covers.js](../web/src/play/covers.js). A poster in greys made from a game's name, in three pixel faces ([fonts.js](../web/src/play/fonts.js)). The same name always gives the same one. The library has to look finished with these alone.
+
+**Dialog**, [ask.js](../web/src/play/ask.js). One for the whole page, over the shelf and over a game: 460 px, a question as its heading, one or two sentences, two keys. It is asked before anything that cannot be taken back (deleting, starting again, resetting), before a visitor's own file is kept or run, and when a new key is wanted; it also says what went wrong. The key that changes nothing stands first and has the focus; Escape, B on a controller and a press beside it mean the same. The other key names what it does, and is red (`.key.grave`) only when something is lost for good. No question for what can be undone or is asked for by a key made for it (L goes back to the latest moment).
 
 **Sheet**, [panels.css](../web/src/play/panels.css). Search, Add games and Settings: plain ground, one column of 680 px, a heading and Close.
 

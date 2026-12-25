@@ -74,7 +74,7 @@ export function wipe(el) {
   el.addEventListener('pointerleave', (e) => !el.matches(':focus-visible') && go(false, e));
   el.addEventListener('focus', () => el.matches(':focus-visible') && go(true)); el.addEventListener('blur', () => go(false));
 }
-/** The loose front of a growing bar: 24 dots, full at its left and empty at its right. */
+/** The loose front of a growing bar: 24 dots, six tiles of the pattern, full at its left and empty at its right. */
 export function front() {
   const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 96; c.height = 24;
   for (let y = 0; y < 6; y++) for (let x = 0; x < 24; x++) if (1 - x / 23 > (BAYER[(y % 4) * 4 + (x % 4)] + 0.5) / 16) g.fillRect(x * 4, y * 4, 4, 4);

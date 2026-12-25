@@ -135,7 +135,7 @@ class Scene {
     this.last = now;
     if (!this.start) this.start = now;
     const { gl, u } = this;
-    const born = still ? 1 : this.start ? Math.min(1, (now - this.start) / 2600) : 0;
+    const born = still ? 1 : this.start ? Math.min(1, (now - this.start) / 1000) : 0;
     if (still) this.held = this.goal; else if (ticks) this.held = Math.abs(this.goal - this.held) < .02 ? this.goal : this.held + (this.goal - this.held) * .34;
     if (ticks) { this.px += (this.tx - this.px) * 0.3; for (let i = 0; i < 8; i++) this.wake[i * 3 + 2] *= i === this.turn ? 0.96 : 0.7; }
     this.ring[2] = Math.min(1, (now - this.ringAt) / 1300);

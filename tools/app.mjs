@@ -42,6 +42,8 @@ async function run(name, how, f) {
   p.until = (g, a) => p.waitForFunction(g, a).then(() => true, () => false);
   // The bar goes after two seconds and comes back for a pointer near the top.
   p.leave = async () => { await p.mouse.move(700, 20); await p.locator('#leave').click(); };
+  // The dialog that asks: waits for it, answers yes, and says what it asked.
+  p.yes = async () => { await p.waitForSelector('#ask[open]'); const t = await p.textContent('#ask h2'); await p.click('#ask button:last-of-type'); await p.waitForSelector('#ask', { state: 'hidden' }); return t; };
   p.playing =() => p.until(() => document.querySelector('#play.shown #wait.gone'));
   try { await f(p, ok, c); } catch (e) { ok(e.message.split('\n')[0], false); await p.shot('fault'); }
   ok('nothing was asked of anybody else' + (p.elsewhere.length ? ': ' + p.elsewhere.join(' ') : ''), !p.elsewhere.length);
@@ -56,13 +58,26 @@ await Promise.all([
     await p.locator('#play').scrollIntoViewIfNeeded();
     ok('a game plays by itself', await p.until(() => document.querySelector('#play').dataset.state === 'playing'));
     await p.shot('game');
+    const cells = () => p.evaluate(() => [...document.querySelectorAll('.board .dots')].map((c) => {
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let word = false; for (let i = 0; i < d.length && !word; i += 4) word = d[i] > 190;
+      return word && [...c.parentElement.querySelectorAll('h3, p')].every((e) => getComputedStyle(e).opacity === '1' && getComputedStyle(e).visibility === 'visible' && !e.style.mask);
+    }));
+    await p.evaluate(() => document.querySelector('#play').scrollIntoView({ behavior: 'instant', block: 'end' })); await p.until(() => document.querySelector('.board .dots').width > 300); const early = await cells();
+    for (let i = 0; i < 4; i++) { await p.evaluate((n) => document.querySelectorAll('.board .dots')[n].parentElement.scrollIntoView({ behavior: 'instant', block: 'center' }), i); await p.waitForTimeout(150); }
+    let come = []; for (let i = 0; i < 20 && !(come.length && come.every(Boolean)); i++) { await p.waitForTimeout(200); come = await cells(); }
+    ok('the four features wait to be seen, then all come', !early.some(Boolean) && come.length === 4 && come.every(Boolean));
     for (const q of ['#features', '#speed', '#start', '.foot']) { await p.evaluate((x) => document.querySelector(x).scrollIntoView(), q); await p.waitForTimeout(500); }
     ok('its links lead to games that are there', await p.evaluate(async () => {
       const { GAMES } = await import('/raw/src/landing/games.js'), sources = await import('/raw/js/sources/index.js');
       const all = new Set((await sources.list({ id: 'archive', kind: 'catalog', url: '/raw/catalog/archive.json' })).map((g) => g.slug));
       return GAMES.length > 5 && GAMES.every((g) => all.has(new URL(g.href, location.href).searchParams.get('game')));
     }));
-    await p.evaluate(() => scrollTo(0, 0)); await p.click('.hero .cta'); await p.waitForSelector('#go');
+    const eaten = () => p.evaluate(() => parseInt(document.querySelector('.snake-score').textContent)), field = () => p.evaluate(() => document.querySelector('.snake').toDataURL()), foot = () => p.evaluate(() => scrollTo({ top: 1e6, behavior: 'instant' })), away = async () => { await p.evaluate(() => scrollTo({ top: 0, behavior: 'instant' })); await p.waitForTimeout(300); };
+    const eats = () => p.until(() => parseInt(document.querySelector('.snake-score').textContent) > 2);
+    await foot(); const ran = await eats(); await p.focus('.snake'); await p.keyboard.press('ArrowUp'); await p.waitForTimeout(300); await away(); const one = await field(), none = await eaten(); await p.waitForTimeout(500);
+    ok('the snake stops out of sight and is back at its beginning', ran && none === 0 && await field() === one && await p.evaluate(() => document.activeElement === document.body));
+    await foot(); ok('seen again it starts anew', await eats() && await field() !== one); await away(); ok('and every dot is back', await field() === one);
+    await p.click('.hero .cta'); await p.waitForSelector('#go');
     ok('Open player opens the library', query(p) === '/play/');
   }),
   part('library', WIDE, async (p, ok) => {
@@ -85,7 +100,7 @@ await Promise.all([
     await p.click('.menu'); ok('Settings tell what is kept', await p.until(() => /games? takes? /.test(document.querySelector('#drawer').textContent)));
     await p.click('text=500 MB'); await p.waitForTimeout(300); await p.shot('settings');
     ok('and change the limit', await p.evaluate(async () => (await import('/raw/js/keep.js')).limit()) === 500);
-    await p.click('text=Remove downloaded games'); ok('and remove them', await p.until(() => /None yet/.test(document.querySelector('#drawer').textContent)));
+    await p.click('text=Remove downloaded games'); await p.yes(); ok('and remove them', await p.until(() => /None yet/.test(document.querySelector('#drawer').textContent)));
   }),
   part('links', WIDE, async (p, ok, c) => {
     const n = await c.newPage(); n.until = p.until;
@@ -107,7 +122,12 @@ await Promise.all([
   part('files', WIDE, async (p, ok) => {
     await p.addInitScript(() => { Object.defineProperty(window, 'launchQueue', { value: { setConsumer(f) { window.launched = f; } } }); });
     await p.goto(site + '/play/'); await p.waitForSelector('#go');
-    await p.setInputFiles('#files', forms);
+    await p.setInputFiles('#files', { name: 'Notes.txt', mimeType: 'text/plain', buffer: Buffer.from('no') }); ok('what is no .jar is refused', /Only \.jar/.test(await p.yes()));
+    await p.setInputFiles('#files', { name: 'Fake.jar', mimeType: 'application/java-archive', buffer: Buffer.from('no') }); ok('so is what only has the name of one', /can’t be opened/.test(await p.yes()));
+    await p.setInputFiles('#files', forms); await p.waitForSelector('#ask[open]'); await p.waitForTimeout(300); await p.shot('warning');
+    await p.keyboard.press('Escape'); await p.waitForTimeout(300); const kept = () => p.evaluate(async () => (await (await import('/raw/js/store.js')).keys('jars')).filter((k) => k.startsWith('mine/')).length);
+    ok('a file is asked about, and Escape keeps it out', !await p.isVisible('#ask') && await kept() === 0);
+    await p.setInputFiles('#files', forms); await p.yes();
     ok('an added file is on the shelf', await p.until(() => document.querySelector('.board') && /^mine/.test(JSON.parse(sessionStorage['jasm.at'] ?? '{}').id)));
     await p.click('#go'); ok('it plays', await p.playing());
     ok('the phone’s own screens are part of the page', await p.until(() => { const r = document.querySelector('#holder > .ps:not([hidden])')?.getBoundingClientRect(), g = document.querySelector('.glass').getBoundingClientRect(); return r && Math.abs(r.width - g.width) < 2 && Math.abs(r.height - g.height) < 2; }));
@@ -115,7 +135,7 @@ await Promise.all([
     await p.click('.ps-row >> nth=1'); await p.waitForTimeout(500); await p.click('.sill [data-key=softl]');
     ok('a soft key opens their menu', await p.until(() => document.querySelector('.ps-menu')?.textContent)); await p.waitForTimeout(300); await p.shot('menu');
     await p.leave(); await p.waitForTimeout(1000);
-    await p.evaluate(async () => { const f = new File([await (await fetch('/raw/demo/red-route.jar')).arrayBuffer()], 'Red Route.jar'); launched({ files: [{ getFile: async () => f }] }); });
+    await p.evaluate(async () => { const f = new File([await (await fetch('/raw/demo/red-route.jar')).arrayBuffer()], 'Red Route.jar'); launched({ files: [{ getFile: async () => f }] }); }); await p.yes();
     ok('a file opened with the installed app plays', await p.playing() && /Red Route/.test(await p.textContent('#game-title')));
     await p.reload(); ok('and again after a reload', await p.playing());
   }),
@@ -169,8 +189,9 @@ await Promise.all([
     const held = () => p.evaluate(() => document.querySelector('.hero').classList.contains('holding'));
     await p.goto(site); await p.waitForTimeout(600);
     await drag('dragEnter', jar); await drag('dragOver', jar); for (const x of [700, 300, 160, 900]) await drag('dragOver', jar, x, 300);
-    ok('a file held over the page changes the first screen', await held()); await hold(800);
-    ok('to say what to do', await p.isVisible('.held-big') && !await p.isVisible('#title')); await p.shot('held');
+    ok('a file held over the page changes the first screen', await held()); // the words change in dots, which takes longer on a busy computer
+    const told = async () => await p.isVisible('.held-big') && !await p.isVisible('#title'); for (let i = 0; i < 12 && !await told(); i++) { if (i > 3) await drag('dragEnter', jar); await hold(400); } // Chrome sometimes loses a made-up drag; then it comes in again
+    ok('to say what to do', await told()); await p.shot('held');
     await drag('dragCancel', jar); ok('taken away, all is as before', await p.until(() => !document.querySelector('.hero').classList.contains('holding'))); await p.waitForTimeout(700); ok('with its words', await p.isVisible('#title') && !await p.isVisible('.held-big'));
     await p.evaluate(() => scrollTo({ top: 1800, behavior: 'instant' }));
     await drag('dragEnter', jar); await hold(300); const y = await p.evaluate(() => scrollY); ok(`from further down the first screen comes (${y})`, await held() && y === 0);
@@ -179,6 +200,7 @@ await Promise.all([
     await drag('dragEnter', txt); await drag('dragOver', txt); await drag('drop', txt); await p.waitForTimeout(700);
     ok('what is no .jar is refused', /not a \.jar/.test(await p.textContent('.sign')) && query(p) === '/' && !await held());
     await drag('dragEnter', jar); await drag('dragOver', jar); await drag('drop', jar);
+    ok('a dropped .jar is asked about first', /^Open “.+\.jar”\?$/.test(await p.yes()));
     ok('a .jar is played', await p.playing() && /Red Route/.test(await p.textContent('#game-title')) && /game=mine/.test(p.url()));
     ok('and nothing of it was sent', p.archive === 0);
     await p.reload(); ok('and again after a reload', await p.playing());
@@ -188,7 +210,32 @@ await Promise.all([
     await p.waitForTimeout(300); ok('a click beside the sign asks for no file', !asked && query(p) === '/');
     await p.click('.sign'); await p.waitForTimeout(300); ok('a click on it does', asked === 1);
     await p.setInputFiles('#jar', [jar, forms]); await p.waitForURL(/play/); await p.waitForSelector('html.ready #go');
+    await p.waitForSelector('#ask[open]'); ok('of two files only the new one is asked about', /screens\.jar/.test(await p.yes())); await p.waitForFunction(() => /Added files/.test(document.querySelector('.top nav').textContent)).catch(() => {});
     ok('two files are put on the shelf', /Added files/.test(await p.textContent('.top nav')) && !await p.isVisible('#play.shown'));
+  }),
+  part('dialog', WIDE, async (p, ok, c) => {
+    await c.addInitScript(() => { const pad = { index: 0, id: 'Xbox', connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }; globalThis.hold = (i, on) => { pad.buttons[i] = { pressed: on, value: +on }; }; navigator.getGamepads = () => [pad]; });
+    const button = async (i) => { for (const on of [true, false]) { await p.evaluate(([i, on]) => hold(i, on), [i, on]); await p.evaluate(async () => { for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame); }); } };
+    const cell = (f) => p.textContent(`#panel [data-f="${f}"]`), is = (f, t) => p.until(([f, t]) => document.querySelector(`#panel [data-f="${f}"]`)?.textContent === t, [f, t]), open = (f) => p.click(`#panel [data-f="${f}"]`), shut = () => p.until(() => !document.querySelector('#ask').open);
+    await p.goto(site + '/play/?game=zuma&live=0'); await p.playing(); await p.click('#glass, .glass', { force: true }); await p.keyboard.press('Escape'); await p.click('text=Controls');
+    const had = await cell('keyboardsoftl'); await open('keyboardsoftl'); await p.waitForSelector('#ask[open]'); await p.waitForTimeout(300); await p.shot('key');
+    ok('changing a key opens a dialog of its own', /Press a key for Left soft key/.test(await p.textContent('#ask')) && await p.evaluate(() => { const r = document.querySelector('#ask').getBoundingClientRect(), b = document.querySelector('#panel .bind').getBoundingClientRect(); return r.height < 400 && b.height < 60; }));
+    await p.keyboard.press('Escape'); ok('Escape closes it and leaves the settings open, and the key as it was', await shut() && await p.isVisible('#panel') && await cell('keyboardsoftl') === had);
+    ok('back where one was', await p.evaluate(() => document.activeElement.dataset.f) === 'keyboardsoftl');
+    await open('keyboardsoftl'); await p.click('#ask >> text=Cancel'); ok('Cancel does the same', await shut() && await cell('keyboardsoftl') === had);
+    await open('keyboardsoftl'); await p.keyboard.press('KeyZ'); ok('a key takes the place', await is('keyboardsoftl', 'Z'));
+    await open('keyboardsoftl'); await p.keyboard.press('Tab'); ok('so does Tab', await is('keyboardsoftl', 'Tab'));
+    await open('keyboardsoftl'); await p.keyboard.press('Digit5'); await p.waitForFunction(() => /Use 5/.test(document.querySelector('#ask h2')?.textContent)); await p.waitForTimeout(250); await p.shot('taken');
+    await p.keyboard.press('Enter'); ok('one that has a job asks, and Enter alone changes nothing', await shut() && await cell('keyboardsoftl') === 'Tab');
+    await open('keyboardsoftl'); await p.keyboard.press('Digit5'); await p.waitForFunction(() => /Use 5/.test(document.querySelector('#ask h2')?.textContent)); await p.yes(); ok('and moves when told to', await is('keyboardsoftl', '5') && !/(^|, )5/.test(await cell('keyboard5')));
+    await open('keyboardsoftl'); await p.click('#ask >> text=Clear'); ok('Clear leaves none', await is('keyboardsoftl', 'None'));
+    await open('padstar'); await p.waitForSelector('#ask .left'); await p.waitForTimeout(250); await p.shot('button'); await button(1); await p.waitForFunction(() => /^Use B/.test(document.querySelector('#ask h2')?.textContent)); await button(15); await button(0);
+    ok('a controller’s button is taken, and answers with the controller', await is('padstar', 'B'));
+    await open('padstar'); await p.waitForTimeout(1300); ok('without one it goes by itself', /Closes in [89] /.test(await p.textContent('#ask .left'))); await p.click('#ask >> text=Cancel');
+    await open('reset'); await p.yes(); ok('the controls can be reset', await is('keyboardsoftl', had));
+    await p.click('#panel >> text=Saves'); await p.click('[data-f=keep]'); await p.waitForSelector('.moments .moment'); await p.click('.moments >> text=Delete'); await p.waitForSelector('#ask[open]'); await p.waitForTimeout(250); await p.shot('delete'); await button(1); ok('a moment is not deleted by B', await shut() && await p.locator('.moments .moment').count() === 1);
+    await p.click('.moments >> text=Delete'); await p.yes(); ok('but by Delete', await p.until(() => !document.querySelector('.moments .moment')));
+    await p.click('#panel >> text=Game'); await p.click('[data-f=over]'); ok('starting over is asked', /Start over/.test(await p.yes()) && await p.playing());
   }),
   part('only the list', WIDE, async (p, ok) => {
     p.false = Buffer.concat([route.subarray(0, -1), Buffer.from([1])]);
@@ -221,7 +268,7 @@ await Promise.all([
     await p.waitForTimeout(500); await p.shot('game');
     const share = await p.evaluate(() => document.querySelector('.glass').getBoundingClientRect().width / innerWidth);
     ok(`it is as wide as the phone (${Math.round(share * 100)}%)`, share > 0.94);
-    await p.tap('#tune'); await p.waitForTimeout(500); await p.shot('settings'); await p.tap('#tune');
+    await p.tap('#tune'); await p.waitForTimeout(500); await p.shot('settings'); await p.tap('text=Controls'); await p.tap('[data-f=keyboardfire]'); await p.waitForTimeout(400); await p.shot('dialog'); ok('the dialog fits', await p.evaluate(() => { const r = document.querySelector('#ask').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })); await p.tap('#ask >> text=Cancel'); await p.tap('#tune');
     await p.tap('#leave'); await p.waitForTimeout(1200); await p.shot('shelf');
     ok('nothing is wider than the page', await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await p.goto(site); await p.waitForTimeout(800); await p.shot('landing');

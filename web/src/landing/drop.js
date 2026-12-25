@@ -45,9 +45,11 @@ export function start(hero, scene) {
   const here = () => { if (!document.querySelector('.zen')) show(true); }; // not over a game that is being played
   // `dragleave` comes for every element that is left, so the ones entered are counted. Should the
   // count go wrong, `dragover` puts it right: it comes several times a second while the file is here.
+  // After a page has stood still this may run before the events that waited, so it gives them a moment.
+  const left = () => { gone = setTimeout(() => { if (!busy) { over = 0; show(false); } }, 250); };
   addEventListener('dragenter', (e) => { if (files(e) && !busy) { over++; here(); } });
   addEventListener('dragleave', (e) => { if (files(e) && !busy && --over <= 0) { over = 0; show(false); } });
-  addEventListener('dragover', (e) => { if (!files(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; clearTimeout(gone); gone = setTimeout(() => { if (!busy) { over = 0; show(false); } }, 1000); if (busy) return; over ||= 1; here(); if (on) scene.point({ pointerType: 'mouse', clientX: e.clientX, clientY: e.clientY }); });
+  addEventListener('dragover', (e) => { if (!files(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; clearTimeout(gone); gone = setTimeout(left, 1000); if (busy) return; over ||= 1; here(); if (on) scene.point({ pointerType: 'mouse', clientX: e.clientX, clientY: e.clientY }); });
   addEventListener('drop', (e) => { if (!files(e)) return; e.preventDefault(); over = 0; clearTimeout(gone); take([...e.dataTransfer.files], e); });
   sign.addEventListener('click', () => pick.click());
   pick.addEventListener('change', () => { const all = [...pick.files]; pick.value = ''; if (all.length) take(all); });

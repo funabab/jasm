@@ -1,8 +1,8 @@
 // The footer is a game too: a snake on the page's name. By itself it goes for the nearest dots and
 // eats the letters; it follows the pointer or a tap, and with the field in focus the arrow keys
 // steer it as on an old phone. What it ate comes back after a while. Steered into itself, it falls
-// to pieces and starts again. It stands still out of sight, and under reduced motion moves only
-// when it is steered.
+// to pieces and starts again. Out of sight it stops and goes back to its beginning; in a hidden tab
+// it only stops. Under reduced motion it moves only when it is steered.
 import { reduced } from '../../js/dither.js';
 import { FONT } from './font.js';
 const TICK = 95, START = 5, MOST = 46, BACK = 190; // a dot is back after so many ticks
@@ -87,6 +87,12 @@ export function start(foot) {
     for (const b of bits) if (b.y < rows) square(b.x, b.y, b.red ? '#be5c56' : '#9c9c9c', 0.8);
     score.textContent = `${ate} eaten${mode === 'keys' ? ` · Best ${best}` : ''}`;
   }
+  /** Stops it and puts everything back to the beginning; only the best score stays. */
+  function reset() {
+    clearTimeout(timer); timer = 0; canvas.blur(); // the arrow keys are the page's again
+    mode = 'auto'; aim = null; bits = []; down = flash = 0;
+    if (food) { food.forEach((f, i) => { if (f > 0) food[i] = 0; }); born(); draw(); }
+  }
   const lively = () => mode !== 'auto' || !reduced.matches || down;
   function wake() { if (!timer && seen && !document.hidden && lively()) timer = setTimeout(step, TICK); }
   const cellAt = (e) => { const r = canvas.getBoundingClientRect(); return [Math.min(cols - 1, Math.max(0, Math.floor((e.clientX - r.left - left) / cell))), Math.min(rows - 1, Math.max(0, Math.floor((e.clientY - r.top) / cell)))]; };
@@ -95,7 +101,7 @@ export function start(foot) {
   canvas.addEventListener('click', (e) => { mode = 'point'; aim = cellAt(e); wake(); });
   canvas.addEventListener('keydown', (e) => { const d = DIRS[e.key]; if (!d) return; e.preventDefault(); if (mode !== 'keys') { mode = 'keys'; aim = null; ate = 0; } if (turns.length < 3) turns.push(d); wake(); });
   canvas.addEventListener('blur', () => { if (mode === 'keys') mode = 'auto'; });
-  new IntersectionObserver(([e]) => { seen = e.isIntersecting; wake(); }, { threshold: 0.1 }).observe(canvas);
+  new IntersectionObserver((all) => { const was = seen; seen = all.at(-1).isIntersecting; if (seen) wake(); else if (was) reset(); }).observe(canvas);
   document.addEventListener('visibilitychange', wake); reduced.addEventListener('change', wake);
   let w = 0; new ResizeObserver(() => { if (canvas.clientWidth !== w) { w = canvas.clientWidth; fit(); } }).observe(canvas); fit();
 }

@@ -107,9 +107,11 @@ h3 { font: 700 21px/1.25 var(--display); letter-spacing: -0.02em; }
 .veil { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: 6px; padding: 24px; text-align: center; background: var(--panel); }
 :is([data-state='playing'], [data-state='taken']) .veil { pointer-events: none; }
 .last { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; } .last[hidden] { display: none; } .resume .veil { display: none; }
-.fill { width: 132px; margin-bottom: 22px; }
-.fill rect { fill: #454545; }
-.fill .on { fill: var(--red); }
+.fill { width: 126px; margin-bottom: 26px; }
+.fill rect:not(.on) { fill: #454545; } .fill .eye:not(.on) { fill: var(--panel); }
+@media (prefers-reduced-motion: no-preference) { [data-state='starting'] .fill .lid.on { animation: blink 900ms step-end infinite; } }
+/* The first comes at once: a start is often over in a quarter of a second. */
+@keyframes blink { 10% { fill: var(--red); } 26% { fill: #f0e9e5; } }
 .veil-what { font: 700 21px/1.2 var(--display); letter-spacing: -0.02em; text-wrap: balance; }
 .veil-more { font-size: 15px; color: var(--ink-2); font-variant-numeric: tabular-nums; min-height: 1.5em; }
 :is([data-state='failed'], [data-state='broken']) .veil-what { color: var(--red-text); }
@@ -177,20 +179,19 @@ h3 { font: 700 21px/1.25 var(--display); letter-spacing: -0.02em; }
 .speed td:last-child { width: 136px; padding-left: 20px; text-align: right; white-space: nowrap; }
 .speed td[colspan] { text-align: left; padding-left: 0; color: var(--ink-3); }
 .speed .jasm :is(th, td:last-child) { font-weight: 700; }
+@property --run { syntax: '<length>'; inherits: false; initial-value: 0px; }
 .track { display: block; height: 24px; background: conic-gradient(from 270deg at 3px 3px, #383838 25%, #0000 0) 0 1.5px / 9px 9px; overflow: hidden; }
-.track i { display: block; height: 100%; min-width: 3px; background: var(--bar, #777); transform-origin: left; }
+.track i { display: block; height: 100%; min-width: 3px; background: var(--bar, #777); }
 /* The further behind, the darker the bar. */
 tr:nth-child(1) { --bar: #9a9a9a; } tr:nth-child(2) { --bar: #8a8a8a; } tr:nth-child(3) { --bar: #7a7a7a; } tr:nth-child(4) { --bar: #6b6b6b; } tr:nth-child(5) { --bar: #5e5e5e; } tr:nth-child(6) { --bar: #525252; }
 .jasm .track i { background: var(--red); }
 @media (prefers-reduced-motion: no-preference) {
   .js :is(.chart, .starts):not(.played) .track i { visibility: hidden; }
-  /* A bar runs out with a front of loose dots and closes when it arrives. */
-  .played .track i { animation: grow 1100ms calc(var(--n, 0) * 70ms) steps(13) both; }
-  @keyframes grow {
-    from { max-width: 0; }
-    from, 92% { mask: linear-gradient(#000 0 0) 0 0 / calc(100% - 95px) 100% no-repeat, var(--front) 100% 0 / 96px 24px no-repeat; }
-    to { max-width: 100%; mask: none; }
-  }
+  /* A front of loose dots runs over the track and out at the bar's end, at one speed for every bar. It
+     goes by whole tiles of its pattern (16 px), so a dot that is lit stays lit where it is. */
+  .track { container-type: inline-size; }
+  .played .track i { --at: round(down, var(--run), 16px); animation: run 1000ms calc(var(--n, 0) * 50ms) cubic-bezier(.3, .4, .6, 1) both; mask: linear-gradient(#000 0 0) 0 0 / max(0px, var(--at) + 1px) 100% no-repeat, var(--front) var(--at) 0 / 96px 24px no-repeat; }
+  @keyframes run { from { --run: -96px; } to { --run: calc(100cqi + 16px); } }
 }
 .method { margin-top: 28px; }
 .method summary { width: fit-content; cursor: pointer; border-radius: 6px; }

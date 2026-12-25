@@ -5,19 +5,23 @@ import { showcase, games, presses, volume, KEYBOARD, PAD, Pads } from './engine.
 import { dissolve } from '../../js/dither.js';
 import { hand } from './hand.js';
 import { glow } from './glow.js';
+import { squares, PALE } from '../runner.js';
 
 const coarse = matchMedia('(pointer: coarse)').matches;
-// The logo on an 11 × 10 board of dots, from its foot upwards: it fills as the game arrives.
-const LOGO = [' ###   ### ', '##### #####', '###########', '### ### ###', '### ### ###', '###########', ' #       # ', '  # # # #  ', '   #####   ', '    ###    '];
+// The mark (runner.js) in dots, four to a square: it fills as the game arrives, from the end of its
+// trail to its face, with a loose front, and blinks while the game starts.
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 function cells(svg) {
-  const out = [];
-  for (let y = 9; y >= 0; y--) for (let x = 0; x < 11; x++) {
-    if (LOGO[y][x] !== '#') continue;
+  const out = [], all = squares(), left = 4;
+  for (let y = 0; y < 12; y++) for (let x = 0; x < 18; x++) {
+    const colour = all.findLast(([a, b, w, h]) => x / 2 - left >= a && x / 2 - left < a + w && y / 2 >= b && y / 2 < b + h)?.[4];
+    if (!colour) continue;
     const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-    for (const [k, v] of Object.entries({ x: x + 0.08, y: y + 0.08, width: 0.84, height: 0.84 })) r.setAttribute(k, v);
-    svg.append(r); out.push(r);
+    for (const [k, v] of Object.entries({ x, y, width: 1, height: 1, fill: colour })) r.setAttribute(k, v);
+    if (colour === PALE) { r.classList.add('eye'); if (y < 5) r.classList.add('lid'); }
+    svg.append(r); out.push([x + BAYER[(y % 4) * 4 + (x % 4)] / 3, r]);
   }
-  return out;
+  return out.sort((a, b) => a[0] - b[0]).map(([, r]) => r);
 }
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const kb = (n) => `${Math.max(1, Math.round(n / 1024))} KB`;
@@ -160,7 +164,7 @@ export function start(section) {
   function draw({ name, game: g, part = 0, error }) {
     if (g && g !== game) { game = g; shape(g); named(g); }
     if (name === 'fetching') { set('fetching'); tell(g.title, part, `${kb(part * g.size)} of ${kb(g.size)}`); }
-    else if (name === 'starting') { set('starting'); tell(g.title, part, 'Starting'); }
+    else if (name === 'starting') { set('starting'); tell(g.title, 1, 'Starting'); } // all is here: full, and it blinks
     else if (name === 'playing') {
       set('playing'); demo.start(g.opening);
       s.player?.pause(reduced.matches || !visible);

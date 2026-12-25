@@ -109,7 +109,6 @@ class Dots {
     canvas.addEventListener('pointermove', (e) => { const r = canvas.getBoundingClientRect(); this.pointer = [(e.clientX - r.left) / this.pitch, (e.clientY - r.top) / this.pitch]; this.wake(); });
     canvas.addEventListener('pointerleave', () => { this.pointer = null; this.wake(); });
     new ResizeObserver(() => this.size()).observe(canvas);
-    new IntersectionObserver(([e], io) => { if (e.isIntersecting) { io.disconnect(); this.arrive(); } }, { threshold: 0.6 }).observe(canvas);
   }
   size() {
     const w = this.c.clientWidth, h = this.c.clientHeight, dpr = Math.min(3, devicePixelRatio || 1);
@@ -126,9 +125,8 @@ class Dots {
     this.draw(performance.now());
   }
   arrive() {
-    if (reduced.matches) return;
     // The word sets itself, column by column, falling a little.
-    this.start({ time: 0.5 + this.w * 0.016, at: (p, t) => { const u = clamp((t - p.x * 0.014) / 0.42); return u <= 0 ? null : [p.x, p.y - (1 - ease(u)) * 9]; } }, true);
+    this.start({ time: 0.3 + this.w * 0.007, tick: 45, at: (p, t) => { const u = clamp((t - p.x * 0.007) / 0.26); return u <= 0 ? null : [p.x, p.y - (1 - ease(u)) * 9]; } }, true);
     this.shown = true;
   }
   start(act, force) {
@@ -136,7 +134,7 @@ class Dots {
     this.act = act; this.since = performance.now(); this.wake();
   }
   // The display moves in steps, like everything made of dots here.
-  wake() { if (!this.frame) this.frame = setTimeout(() => { this.frame = 0; this.draw(performance.now()); }, TICK); }
+  wake() { if (!this.frame) this.frame = setTimeout(() => { this.frame = 0; this.draw(performance.now()); }, this.act?.tick ?? TICK); }
   draw(now) {
     const { g, cols, rows, pitch, x0, y0, level, red, near } = this;
     if (!level) return;
@@ -162,7 +160,28 @@ class Dots {
     if (more) this.wake();
   }
 }
+// The cells come one after the other in the order they are read, and in each the word, its title and
+// its text. What is seen later, on a phone or by a slow scroll, comes when it is seen.
+const CELL = 110, PART = 90;
+function arrivals(all) {
+  if (reduced.matches) return;
+  const parts = new Map(); let last = -Infinity;
+  const io = new IntersectionObserver((entries) => {
+    const now = performance.now();
+    for (const e of entries) if (e.isIntersecting) {
+      const { cell, after, come } = parts.get(e.target); io.unobserve(e.target);
+      cell.from ??= last = Math.max(now, last + CELL);
+      setTimeout(come, Math.max(0, cell.from + after * PART - now));
+    }
+  }, { threshold: 0.5 });
+  for (const d of all) {
+    const cell = {}, add = (el, after, come) => { parts.set(el, { cell, after, come }); io.observe(el); };
+    add(d.c, 0, () => d.arrive());
+    // Words already on the screen stay there.
+    if (d.c.getBoundingClientRect().top > innerHeight) d.c.parentElement.querySelectorAll('h3, p').forEach((el, i) => { el.style.opacity = 0; add(el, i + 1, () => dissolve(el, true, 280)); });
+  }
+}
 export function start(board) {
   magnifier(board.querySelector('.picture'));
-  for (const c of board.querySelectorAll('.dots')) new Dots(c);
+  arrivals([...board.querySelectorAll('.dots')].map((c) => new Dots(c)));
 }
