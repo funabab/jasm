@@ -78,6 +78,9 @@ export async function recent() {
   return (await store.under('games', 'seen/').catch(() => [])).map(([, g]) => g).filter((g) => g.source?.kind in sources.KINDS).sort((a, b) => b.last - a.last)
 }
 
+/** The ids of the games of the list that are kept here. */
+export const downloaded = () => keep.jars.list().then((all) => new Set(all.map(([id]) => id)), () => new Set())
+
 // ---------------------------------------------------------------- one game
 /**
  * A game as any source would give it. The hand-written notes of the landing page's games (which

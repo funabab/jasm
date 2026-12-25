@@ -31,7 +31,8 @@ dialog { color: var(--ink); padding: 0; border: 0; }
 .pair { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
 .small { padding: 0 18px 4px; min-height: 48px; font-size: 16px; }
 .aside { color: var(--ink-3); font-size: 16px; text-wrap: pretty; }
-.aside + .small { margin-top: 14px; }
+.aside + .small, .small + .aside { margin-top: 14px; }
+.install:not(:empty) { margin-bottom: 28px; }
 .out:empty { display: none; } .out { margin-top: 10px; color: var(--ink-2); } .bad, .out.bad { color: var(--red-text) !important; }
 .rows li { display: flex; align-items: center; gap: 8px; }
 .rows .row { flex: 1; justify-content: space-between; gap: 16px; min-height: 48px; padding: 0 14px; margin: 0 -14px; text-align: left; }

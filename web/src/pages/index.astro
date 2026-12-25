@@ -11,11 +11,11 @@ import '../landing/landing.css';
 const title = 'JASM · A bloody fast J2ME emulator for your browser';
 const description = 'Play Java (J2ME) phone games in your browser with an emulator under 1 MB. Free, with no account and nothing to install. Your own .jar files work too.';
 const facts = (at) => [
-  { '@type': 'WebSite', '@id': at('/#site'), name: 'JASM', alternateName: 'JASM J2ME emulator', url: at('/'), description, inLanguage: 'en' },
+  { '@type': 'WebSite', '@id': at('#site'), name: 'JASM', alternateName: 'JASM J2ME emulator', url: at(''), description, inLanguage: 'en' },
   {
-    '@type': 'WebApplication', '@id': at('/#app'), name: 'JASM', url: at('/play/'), description, image: at('/icon-512.png'),
+    '@type': 'WebApplication', '@id': at('#app'), name: 'JASM', url: at('play/'), description, image: at('icon-512.png'),
     applicationCategory: 'GameApplication', operatingSystem: 'Any', browserRequirements: 'Needs JavaScript and WebAssembly',
-    isAccessibleForFree: true, offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD' }, isPartOf: { '@id': at('/#site') },
+    isAccessibleForFree: true, offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD' }, isPartOf: { '@id': at('#site') },
     featureList: ['Plays J2ME .jar files', 'Touch keypad, keyboard and controllers', 'Saves at any moment', 'Works without a connection once installed'],
   },
 ];

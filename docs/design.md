@@ -100,7 +100,7 @@ In scripts it is `h('button.key')`, with `.lit` and `.held`. Text on a key stays
 - Figures come from [benchmarks.md](benchmarks.md) and stand in [benchmarks.json](../web/src/data/benchmarks.json). Change both.
 - The billboards link to games of the list: [games.js](../web/src/landing/games.js).
 
-**Library.** One game in the middle plays; its neighbours stand beside it in grey dots. Name, Previous, Play and Next keep their places for every game, however long its name. The name of the first game is in the page itself, and [first.js](../web/src/play/first.js) puts it where `measure()` in `library.js` will: change both.
+**Library.** One game in the middle plays; its neighbours stand beside it in grey dots. Name, Previous, Play and Next keep their places for every game, however long its name. The name of the first game is in the page itself, and [first.js](../web/src/play/first.js) puts it where `measure()` in `library.js` will: change both. Without a connection the shelf begins with Downloaded, the games that are in this browser; otherwise that section is not there. Settings begin with Install JASM, only while the browser is ready to install it.
 
 **Game view.** Nothing floats over the game, and nothing that opens moves or resizes it. On a phone held upright it is as wide as the screen. On a wide screen the bar goes after two seconds and comes back for the pointer or Tab; on a phone it has its own room and stays. The keypad on the screen, its ticks and the game's own vibration can each be switched off.
 

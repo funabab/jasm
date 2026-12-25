@@ -36,7 +36,7 @@ export function start(hero, scene) {
     try {
       const { give } = await import('../play/handover.js');
       await Promise.all([give(files.filter((f) => /\.ja[rd]$/i.test(f.name))), new Promise((ok) => setTimeout(ok, reduced.matches ? 0 : 700))]);
-      location.href = '/play/';
+      location.href = 'play/';
     } catch { reset(); note('This browser has no room for it'); }
   }
   function reset() { busy = false; over = 0; from = null; show(false); write(...first); }

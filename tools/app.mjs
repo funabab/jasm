@@ -15,8 +15,13 @@ const b = await chromium.launch({ channel: 'chrome', headless: true });
 let good = 0, bad = 0;
 const WIDE = { viewport: { width: 1440, height: 900 } }, PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
 
-/** One part of the check, in a browser of its own; the parts run side by side. */
+/** One part of the check, in a browser of its own; six run side by side. With more, games and timers fall behind and checks fail for that alone. */
+let free = 6; const line = [];
 async function part(name, how, f) {
+  if (free) free--; else await new Promise((go) => line.push(go));
+  try { await run(name, how, f); } finally { if (line.length) line.shift()(); else free++; }
+}
+async function run(name, how, f) {
   const c = await b.newContext(how), p = await c.newPage(), said = [];
   c.setDefaultTimeout(15000);
   const ok = (what, v) => { v ? good++ : bad++; console.log(v ? 'ok  ' : 'FAIL', `${name}: ${what}`); };
@@ -26,7 +31,7 @@ async function part(name, how, f) {
   p.elsewhere = []; await c.route((u) => /^http/.test(u.protocol) && u.origin !== new URL(site).origin && u.hostname !== 'archive.org', (r) => { p.elsewhere.push(r.request().url()); r.abort(); });
   p.archive = 0;
   const lists = async (r) => { const a = await r.fetch(), d = await a.json(); for (const g of d.games ?? d) Object.assign(g, { size: route.length, sum }); return r.fulfill({ response: a, json: d }); };
-  await c.route(/\/(archive|showcase)\.[\w-]+\.json$/, (r) => (p.gone ? r.abort('internetdisconnected') : lists(r)));
+  await c.route(/\/(archive|showcase)\.[\w-]+\.json$/, (r) => (p.gone ? r.abort('internetdisconnected') : lists(r).catch(() => {}))); // a page may close while it asks
   await c.route('https://archive.org/**', async (r) => {
     const u = decodeURIComponent(r.request().url()), headers = { 'access-control-allow-origin': '*' }; p.archive++;
     if (p.gone) return r.abort('internetdisconnected');
@@ -43,7 +48,7 @@ async function part(name, how, f) {
   ok('no errors on the page' + (said.length ? ': ' + [...new Set(said)].join('; ').slice(0, 300) : ''), !said.length);
   await c.close();
 }
-const query = (p) => { const u = new URL(p.url()); return u.pathname + u.search; };
+const base = new URL(site).pathname.replace(/\/$/, ''), query = (p) => { const u = new URL(p.url()); return u.pathname.slice(base.length) + u.search; };
 
 await Promise.all([
   part('landing', WIDE, async (p, ok) => {
@@ -138,7 +143,9 @@ await Promise.all([
       const W = Worker; globalThis.Worker = class extends W { constructor(...a) { super(...a); if (/\/worker/.test(a[0])) test.workers.push(this); } };
       test.say = (data) => test.workers.at(-1).onmessage({ data });
     });
-    const press = async (i, ms = 80) => { await p.evaluate((n) => test.hold(n, true), i); await p.waitForTimeout(ms); await p.evaluate((n) => test.hold(n, false), i); await p.waitForTimeout(80); };
+    // Controllers are read once a frame, and on a busy computer 80 ms may pass without one.
+    const seen = (ms) => p.evaluate(async (ms) => { await new Promise((go) => setTimeout(go, ms)); for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame); }, ms);
+    const press = async (i, ms = 80) => { await p.evaluate((n) => test.hold(n, true), i); await seen(ms); await p.evaluate((n) => test.hold(n, false), i); await seen(80); };
     await p.goto(site + '/play/?game=zuma&live=0'); ok('a game plays', await p.playing());
     ok('the display stays on', await p.evaluate(() => test.lit) === 1);
     await press(0); await p.evaluate(() => { test.say({ t: 'buzz', ms: 90 }); test.say({ t: 'url', url: 'https://example.com/more' }); });
@@ -220,14 +227,36 @@ await Promise.all([
     await p.goto(site); await p.waitForTimeout(800); await p.shot('landing');
     ok('nor on the landing page', await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }),
+  part('app', WIDE, async (p, ok, c) => {
+    await p.goto(site + '/play/?live=0'); await p.waitForSelector('html.ready #go');
+    const cdp = await c.newCDPSession(p), { errors, url } = await cdp.send('Page.getAppManifest'), m = await p.evaluate(async (u) => {
+      const d = await (await fetch(u)).json(), at = (x) => new URL(x, u).href, icons = await Promise.all(d.icons.map((i) => fetch(at(i.src)).then((r) => r.ok)));
+      return { start: at(d.start_url), scope: at(d.scope), file: at(d.file_handlers[0].action), icons: icons.every(Boolean) };
+    }, url);
+    ok('the manifest is right', !errors.length && m.icons && m.scope === site + '/' && m.start === site + '/play/' && m.file === m.start);
+    const { installabilityErrors: no } = await cdp.send('Page.getInstallabilityErrors'), other = no.filter((e) => e.errorId !== 'in-incognito'); // every page of this check is a private one
+    ok('Chrome would install it' + (other.length ? ': ' + other.map((e) => e.errorId).join(' ') : ''), !other.length);
+    await p.click('.top .menu'); ok('the settings are silent about it until the browser is ready', !await p.locator('#drawer .install button').count());
+    await p.evaluate(() => dispatchEvent(Object.assign(new Event('beforeinstallprompt'), { prompt() { globalThis.asked = true; }, userChoice: new Promise(() => {}) })));
+    await p.shot('install'); await p.click('#drawer .install button'); ok('then Install asks its question', await p.evaluate(() => globalThis.asked === true));
+    await p.evaluate(() => dispatchEvent(new Event('appinstalled'))); ok('and they say when it is done', /is installed/.test(await p.textContent('#drawer .install'))); await p.shot('installed');
+  }),
   part('offline', WIDE, async (p, ok, c) => {
     await p.goto(site + '/play/?game=zuma'); await p.playing();
-    const kept = async () => { for (let i = 0; i < 60; i++) { if (await p.evaluate(async () => !!navigator.serviceWorker.controller && (await caches.keys()).length === 1)) return true; await p.waitForTimeout(250); } return false; };
+    await p.evaluate(() => caches.open('another-site')); // others may live at the same origin
+    const kept = async () => { for (let i = 0; i < 60; i++) { if (await p.evaluate(async () => !!navigator.serviceWorker.controller && (await caches.keys()).filter((k) => k.startsWith('jasm-')).length === 1)) return true; await p.waitForTimeout(250); } return false; };
     ok('the first visit keeps the player', await kept());
+    const names = await p.evaluate(async () => { const all = await caches.keys(); return [all, (await (await caches.open(all.find((k) => k.startsWith('jasm-')))).keys()).map((q) => q.url)]; });
+    ok('the emulator with it', names[1].some((u) => /jasm\.[\w-]+\.wasm$/.test(u)));
+    ok('and leaves what other sites keep', names[0].includes('another-site'));
     await p.goto('about:blank');
     await c.setOffline(true); p.gone = true; const asked = p.archive;
     await p.goto(site + '/play/?game=zuma'); ok('without a connection the game plays', await p.playing());
     await p.leave(); await p.waitForTimeout(800); ok('and the library is there', await p.isVisible('#go') && p.archive === asked);
+    await p.goto('about:blank'); await p.goto(site + '/'); await p.waitForSelector('html.ready #go');
+    ok('the landing page’s address opens the library then', query(p) === '/play/');
+    const first = await c.newPage(); await first.goto(site + '/play/?live=0'); await first.waitForSelector('html.ready #go'); // as an app that was just opened
+    ok('which begins with the games that are here', (await first.textContent('#name')).trim() === 'Zuma' && /Downloaded/.test(await first.textContent('.top nav'))); if (shots) await first.screenshot({ path: shots + '/offline-library.png' }); await first.close();
     await p.goto('about:blank'); await p.goto(site + '/play/?game=metal-slug');
     ok('a game that is not here says so', await p.until(() => /No connection/.test(document.querySelector('#wait-say').textContent)));
   }),

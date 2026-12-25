@@ -5,8 +5,9 @@
 import bricolage from '../fonts/bricolagegrotesque.woff2?url';
 import '../styles/tokens.css';
 import '../styles/key.css';
-const { title, description, hidden, picture = '/og.png', pictureSays, facts } = Astro.props;
-const at = (path) => new URL(path, Astro.site).href, here = !hidden && Astro.site && at(Astro.url.pathname);
+const { title, description, hidden, picture = 'og.png', pictureSays, facts } = Astro.props;
+// Paths begin at the site's own top, which may be a folder of its address.
+const top = import.meta.env.BASE_URL, at = (path) => new URL(top + path, Astro.site).href, here = !hidden && Astro.site && new URL(Astro.url.pathname, Astro.site).href;
 const graph = here && facts && JSON.stringify({ '@context': 'https://schema.org', '@graph': facts(at) }).replaceAll('<', '\\u003c');
 ---
 <!doctype html>
@@ -35,10 +36,10 @@ const graph = here && facts && JSON.stringify({ '@context': 'https://schema.org'
       <meta name="twitter:card" content="summary_large_image" />
     </Fragment>}
     {graph && <script is:inline type="application/ld+json" set:html={graph} />}
-    <link rel="icon" href="/favicon.ico" sizes="32x32" />
-    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <link rel="manifest" href="/app.webmanifest" />
+    <link rel="icon" href={`${top}favicon.ico`} sizes="32x32" />
+    <link rel="icon" href={`${top}icon.svg`} type="image/svg+xml" />
+    <link rel="apple-touch-icon" href={`${top}apple-touch-icon.png`} />
+    <link rel="manifest" href={`${top}app.webmanifest`} />
     <link rel="preload" as="font" type="font/woff2" href={bricolage} crossorigin />
     <slot name="head" />
   </head>

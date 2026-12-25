@@ -10,6 +10,7 @@ import * as E from './engine.js'
 import { $, $$, h, icons, ago, reduced, after, sleep } from './ui.js'
 import * as play from './play.js'
 import { take } from './handover.js'
+import { keep } from './install.js'
 
 icons($('#play'))
 for (const b of $$('[data-wipe]')) wipe(b)
@@ -25,6 +26,7 @@ const said = (t) => { $('#said').textContent = ''; setTimeout(() => { $('#said')
 
 // ---------------------------------------------------------------- the games
 export let everything = [], placed = [], popular = [], recents = []
+let here = [] // without a connection: the games that can be played all the same
 export const byId = (id) => everything.find((g) => g.id === id)
 export async function gather(all = true) {
   const list = (await E.places()).filter((p) => all || p.fixed)
@@ -37,7 +39,8 @@ export async function gather(all = true) {
 }
 
 // ---------------------------------------------------------------- the shelf
-// Recent games, the popular ten and every game by name stand on one shelf, one after the other; a
+// Recent games, the popular ten and every game by name stand on one shelf, one after the other,
+// and before them, without a connection, those that are in this browser; a
 // filter (a maker, a source) puts its own games there instead. The shelf is a ring: left of the
 // first game is the last. `target` and `cam` count on for ever, `at` brings them back.
 let list = [], sections = [], filter = null, cam = 0, target = 0
@@ -52,6 +55,7 @@ export function shelf(want = null, focus = {}) {
     sections.push({ name, from, to: list.length, letters: byLetter, marks: byLetter ? letters(from, games) : games.map((g, k) => ({ i: from + k, label: g.title })) })
   }
   if (!filter) {
+    add('Downloaded', here)
     add('Recent', recents.slice(0, 12).map((r) => ({ ...(byId(r.id) ?? r), thumb: r.thumb, last: r.last })))
     add('Popular', popular)
     add('All games', everything, true)
@@ -454,6 +458,7 @@ await Promise.all([E.conf.start(), document.fonts.load('800 44px "Bricolage Grot
 const brought = await take(), jars = brought.length ? await E.addFiles(brought).catch(() => []) : [] // from the landing page
 await gather(false)
 ;[popular, recents] = await Promise.all([E.showcase(), params.has('fresh') ? [] : E.recent()])
+if (!navigator.onLine) { const ids = await E.downloaded(); here = everything.filter((g) => ids.has(g.id) || g.source.kind === 'mine') }
 measure()
 await play.setup({ lively, rumble: (ms) => pads.rumble(ms), leave: () => leave(), said, moved: () => reframe(), pads: () => { pads.dead = E.conf.cfg.dead; pads.diagonals = E.conf.cfg.diagonals !== 'off' } })
 for (const g of popular) g.slug = byId(g.id)?.slug
@@ -476,6 +481,6 @@ gather(true).then(async () => {
   if (everything.some((g) => !g.source.fixed) && !play.open() && !filter) shelf(null, current())
 })
 // The copy for days without a connection can wait until the first game has come.
-setTimeout(() => navigator.serviceWorker?.register('/sw.js').catch(() => {}), 6000)
+setTimeout(keep, 6000)
 // Installed, the app opens JAR files from the desktop.
 window.launchQueue?.setConsumer(async ({ files }) => { if (files.length) open(await Promise.all(files.map((f) => f.getFile()))) })

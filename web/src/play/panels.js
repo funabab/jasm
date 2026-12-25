@@ -5,6 +5,7 @@ import { dissolve } from '../../js/dither.js'
 import * as E from './engine.js'
 import { $, $$, h, kb, reduced } from './ui.js'
 import * as L from './library.js'
+import { install } from './install.js'
 
 const norm = (s) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[’']/g, '')
 const makerOf = (g) => g.maker || 'Unknown maker', count = (n) => `${n.toLocaleString('en')} ${n === 1 ? 'game' : 'games'}`
@@ -131,6 +132,7 @@ export function panels({ said, jump, enter, leave, playing }) {
     const kept = h('div'); keeping(kept, pick)
     return [
       innerWidth < 800 && h('button.key.small.lit', { type: 'button', onclick: () => drawer('add') }, h('span', null, 'Add games')),
+      install(),
       pick('Preview the game in the middle', L.prefs.live, [[true, 'On'], [false, 'Off']], (v) => { L.prefs.live = v; L.keepPrefs() }),
       pick('Vibrate when a key is pressed', E.conf.cfg.tick, [[0, 'Off'], [12, 'Light'], [25, 'Strong']], (v) => E.conf.set('tick', v)),
       kept,

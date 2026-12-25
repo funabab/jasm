@@ -17,7 +17,11 @@ node tools/serve.mjs 8080     # then open http://localhost:8080/
 
 ## Put it online
 
-The site is made with [Astro](https://astro.build/) and is static: upload `web/dist/` to any host with HTTPS, which WebGPU, the File System API and offline use need. Build it with its address, `SITE_URL=https://example.org npm --prefix web run build`, so that it gets canonical links, a sitemap and the picture for shared links.
+The site is made with [Astro](https://astro.build/) and is static: upload `web/dist/` to any host with HTTPS, which WebGPU, the File System API and offline use need. Build it with its address, `SITE_URL=https://example.org npm --prefix web run build`, so that it gets canonical links, a sitemap and the picture for shared links. The address may have a folder (`https://example.org/jasm`); the build then works there and only there.
+
+`sh tools/publish.sh` does this for GitHub Pages: it builds for `https://funabab.github.io/jasm` and sends the result to the branch `gh-pages`. GitHub Pages sends no headers of ours, so there the two below are missing.
+
+The player can be installed as an app. [sw.js](web/src/sw.js) keeps its page and all it uses, the emulator too, 2 MB in all, so games that were downloaded play without a connection.
 
 `web/public/_headers` holds the security headers. Cloudflare and Netlify read it as it is; elsewhere give the host the same headers, because two of them (nobody may frame the site, and what its workers may do) work only that way. JavaScript, WebAssembly, JSON and SVG have to be sent compressed, with gzip or Brotli.
 

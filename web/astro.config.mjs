@@ -5,10 +5,12 @@ import extras from './src/extras.js';
 
 // The site's address, for the links that need a whole one (canonical, sitemap, the picture shown
 // with a shared link): SITE_URL=https://example.org npm run build. Without it those are left out.
-const site = process.env.SITE_URL || undefined;
+// It may have a folder, https://example.org/jasm; the site then works there and only there.
+const site = process.env.SITE_URL ? new URL(process.env.SITE_URL.replace(/\/*$/, '/')) : undefined;
 
 export default defineConfig({
-  site,
+  site: site?.origin,
+  base: site?.pathname ?? '/',
   output: 'static',
   trailingSlash: 'always',
   // The styles travel with the page, so that nothing has to be asked for before the first picture.

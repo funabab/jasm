@@ -1,12 +1,13 @@
 ---
 import Page from '../layouts/Page.astro';
 import Key from '../components/Key.astro';
+const top = import.meta.env.BASE_URL; // this page is shown at any address
 ---
 <Page title="Not found · JASM" description="There is no page here." hidden>
   <main>
     <span class="mark" aria-hidden="true"></span>
     <h1>There is no page here.</h1>
-    <p><Key href="/" lit>JASM</Key> <Key href="/play/">Games</Key></p>
+    <p><Key href={top} lit>JASM</Key> <Key href={`${top}play/`}>Games</Key></p>
   </main>
 </Page>
 <style>

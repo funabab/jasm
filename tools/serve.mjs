@@ -1,12 +1,12 @@
-// Serves the built site: npm --prefix web run build, then node tools/serve.mjs [port]. Any static
-// host will do as well. Like one, it packs what gets smaller by it, answers 304 when the browser
+// Serves the built site: npm --prefix web run build, then node tools/serve.mjs [port] [folder],
+// the folder when it was built for one (SITE_URL=http://localhost:8080/jasm). Any static host will do as well. Like one, it packs what gets smaller by it, answers 304 when the browser
 // has the file already, and sends the headers of web/public/_headers. Under /raw/ it serves web/
 // as it is, for the checks that try one module of web/js/ by itself; /raw/ alone is an empty page.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-const web = path.resolve(import.meta.dirname, '../web'), dist = web + '/dist', port = +process.argv[2] || 8080;
+const web = path.resolve(import.meta.dirname, '../web'), dist = web + '/dist', port = +process.argv[2] || 8080, base = (process.argv[3] ?? '').replace(/^\/*(?=.)/, '/').replace(/\/+$/, '');
 const types = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css', json: 'application/json', wasm: 'application/wasm', svg: 'image/svg+xml', webmanifest: 'application/manifest+json', txt: 'text/plain; charset=utf-8', webp: 'image/webp', png: 'image/png', woff2: 'font/woff2', jar: 'application/java-archive' };
 const packed = new Map();
 /** The rules of `_headers`: a path, `*` at its end for all below it, and under it `Name: value`. */
@@ -24,6 +24,10 @@ http.createServer((q, r) => {
   try { at = path.posix.normalize(decodeURIComponent(new URL(q.url, 'http://x').pathname)); } catch { r.writeHead(400).end(); return; }
   const raw = at.startsWith('/raw/'), root = raw ? web : dist;
   if (at === '/raw/') { r.writeHead(200, { 'content-type': types.html }).end('<!doctype html><title>raw</title>'); return; }
+  if (!raw && base) {
+    if (at === base) { r.writeHead(301, { location: base + '/' }).end(); return; }
+    at = at.startsWith(base + '/') ? at.slice(base.length) : '/nothing';
+  }
   let f = path.join(root, raw ? at.slice(4) : at);
   if (f !== root && !f.startsWith(root + path.sep)) { r.writeHead(403).end(); return; }
   if (fs.existsSync(f) && fs.statSync(f).isDirectory()) {
@@ -37,4 +41,4 @@ http.createServer((q, r) => {
   let d = zip && packed.get(f + etag);
   if (!d) { d = fs.readFileSync(f); if (zip) packed.set(f + etag, d = zlib.gzipSync(d, { level: 9 })); }
   r.writeHead(200, { ...head, 'content-length': d.length }).end(d);
-}).listen(port, '127.0.0.1', () => console.log(`http://localhost:${port}/`));
+}).listen(port, '127.0.0.1', () => console.log(`http://localhost:${port}${base}/`));
