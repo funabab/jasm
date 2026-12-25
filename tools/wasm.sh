@@ -29,3 +29,5 @@ if [ -n "$OPT" ] && [ "$OPT" != none ] && [ "${1:-z}" = z ] && [ "$(wc -c < web/
   echo "error: the module is a megabyte or more" >&2
   exit 1
 fi
+# What it was built from, so that the site is never built with an emulator that does not fit it.
+if command -v node > /dev/null; then node tools/assets.mjs built; fi
