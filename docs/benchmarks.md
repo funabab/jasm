@@ -45,7 +45,7 @@ On the Mac:
 
 Jasm and j2me-web are level in processor time and memory: the rounds differ by more than the two do. Jasm took 11 to 21% and 172 to 216 MB, j2me-web 17 to 21% and 166 to 178 MB. Jasm's memory comes out near 175 or near 217 MB, by what Chrome's graphics process holds; in single runs on the same day the higher figure was the usual one.
 
-On the phone (J2ME-Loader's figure is that of the process the game runs in; Chrome's hold the whole browser, so memory is left out):
+On the phone (a single run each, so read small differences as none; J2ME-Loader's figure is that of the process the game runs in; Chrome's hold the whole browser, so memory is left out):
 
 |  | Jasm | j2me-web | freej2me-web | FreeJ2ME-Plus | wie | J2ME-Loader |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
