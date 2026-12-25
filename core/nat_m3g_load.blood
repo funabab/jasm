@@ -233,7 +233,7 @@ priv fn read_external(mut vm: jasm.Vm, mut l: Load, mut f: Feed) -> u32 {
     }
     if l.depth > 8 { return 0 }
     let path: str = std.text.from_utf8_lossy(name)
-    if !path.starts_with("/") { if (try l.name.rfind("/")).ok() is .Some(i) { path = "${l.name[0..i]}/${path}" } }
+    if !path.starts_with("/") { if jasm.plain.last(l.name, '/') is .Some(i) { path = "${l.name[0..i]}/${path}" } }
     let .Some(d) = vm.resource(path) else { return 0 }
     let v = load(mut vm, d, path, l.depth + 1)
     if v.len() == 0 { 0 } else { v[0] }

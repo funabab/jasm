@@ -130,7 +130,7 @@ pub fn class_resource(mut vm: jasm.Vm, a: u32) {
     if !name.starts_with("/") && !name.starts_with("\\") {
         // A relative name is looked up beside the class.
         let cls: str = vm.class_name(mirrored(vm, a)).to_owned()
-        if (try cls.rfind("/")).ok() is .Some(i) { name = "${cls[0..i]}/${name}" }
+        if jasm.plain.last(cls, '/') is .Some(i) { name = "${cls[0..i]}/${name}" }
     }
     vm.set_u(a, open_resource(mut vm, name))
 }
@@ -220,8 +220,8 @@ pub fn str_new_chars_part(mut vm: jasm.Vm, a: u32) {
 pub fn decode(mut vm: jasm.Vm, arr: u32, from: u32, n: u32, enc: str) -> u32 {
     let at = (arr + ARR + from).to_u64()
     let d = vm.mem.view_of()[at..at + n.to_u64()].to_vec()
-    let e = std.text.ascii_lower_str(enc)
-    if e.contains("utf-16") || e.contains("utf16") || e.contains("ucs") || e.contains("iso-10646") {
+    let e = jasm.plain.lower(enc)
+    if jasm.plain.has(e, "utf-16") || jasm.plain.has(e, "utf16") || jasm.plain.has(e, "ucs") || jasm.plain.has(e, "iso-10646") {
         let u: Vec<u16> = []
         let little = e.ends_with("le")
         let i: u64 = 0
@@ -237,9 +237,9 @@ pub fn decode(mut vm: jasm.Vm, arr: u32, from: u32, n: u32, enc: str) -> u32 {
         }
         return vm.new_string(u)
     }
-    if e.contains("utf") { return vm.string(std.text.from_utf8_lossy(d)) }
+    if jasm.plain.has(e, "utf") { return vm.string(std.text.from_utf8_lossy(d)) }
     let u: Vec<u16> = Vec.with_capacity(d.len())
-    let cyr = e.contains("1251")
+    let cyr = jasm.plain.has(e, "1251")
     for b in d {
         let c = b.to_u32()
         u.push((if cyr && c >= 0xC0 { c - 0xC0 + 0x410 } else if cyr && c == 0xA8 { 0x401 } else if cyr && c == 0xB8 { 0x451 } else { c }).to_u16())
@@ -513,16 +513,16 @@ pub fn str_get_chars(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 priv fn encode(mut vm: jasm.Vm, a: u32, enc: str) {
     let u = vm.units(vm.u(a))
-    let e = std.text.ascii_lower_str(enc)
+    let e = jasm.plain.lower(enc)
     let out = std.bytes.Bytes.with_capacity(u.len())
-    if e.contains("utf-16") || e.contains("ucs") {
+    if jasm.plain.has(e, "utf-16") || jasm.plain.has(e, "ucs") {
         let little = e.ends_with("le")
         if !little && !e.ends_with("be") {
             out.push_byte(0xFE)
             out.push_byte(0xFF)
         }
         for c in u { if little { out.push_u16_le(c) } else { out.push_u16_be(c) } }
-    } else if e.contains("utf") {
+    } else if jasm.plain.has(e, "utf") {
         out.push_str(jasm.text_of(u))
     } else if e.len() == 0 && u.view_of().any({ c => c > 255 }) {
         out.push_str(jasm.text_of(u))
@@ -573,7 +573,7 @@ priv fn java_float(s: str) -> str {
     let d: [u8] = s
     if s == "NaN" || s == "nan" { return "NaN" }
     let neg = d.len() > 0 && d[0] == '-'
-    if s.contains("inf") || s.contains("Inf") { return if neg { "-Infinity" } else { "Infinity" } }
+    if jasm.plain.has(s, "inf") || jasm.plain.has(s, "Inf") { return if neg { "-Infinity" } else { "Infinity" } }
     let digits: Vec<u8> = []
     let exp: i64 = 0
     let seen = false

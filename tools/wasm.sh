@@ -23,3 +23,9 @@ else
   echo "wasm-opt not found: the module is about a tenth larger than it could be"
 fi
 ls -l web/bin/jasm.wasm
+# The module stays below a megabyte. If this trips, python3 tools/wasm_size.py on a build with
+# --symbols shows what grew; core/plain.blood is there because parts of std are large.
+if [ -n "$OPT" ] && [ "$OPT" != none ] && [ "${1:-z}" = z ] && [ "$(wc -c < web/bin/jasm.wasm)" -ge 1000000 ]; then
+  echo "error: the module is a megabyte or more" >&2
+  exit 1
+fi

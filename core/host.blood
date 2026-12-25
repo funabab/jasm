@@ -65,7 +65,7 @@ pub fn Vm.read_attributes(mut vm: Vm, d: [u8]) {
     let text = std.text.from_utf8_lossy(d)
     let name: str = ""
     let value: str = ""
-    for raw in text.split("\n") {
+    for raw in jasm.plain.split(text, '\n') {
         let l = std.text.trim_end(raw)
         if l.starts_with(" ") && name.len() > 0 {
             value.push(l[1..])
@@ -73,7 +73,7 @@ pub fn Vm.read_attributes(mut vm: Vm, d: [u8]) {
         }
         if name.len() > 0 { vm.attribute(name, std.text.trim(value)) }
         name = ""
-        if (try l.find(":")).ok() is .Some(i) {
+        if jasm.plain.find(l, ":", 0) is .Some(i) {
             name = std.text.trim(l[0..i])
             value = l[i + 1..].clone()
         }
@@ -82,7 +82,7 @@ pub fn Vm.read_attributes(mut vm: Vm, d: [u8]) {
     // MIDlet-1: title, icon, class. A descriptor's comes later than the manifest's and wins.
     if vm.manifest.lookup_str("MIDlet-1") is .Some(v) {
         let n: u64 = 0
-        for p in v.split(",") {
+        for p in jasm.plain.split(v, ',') {
             if n == 2 { vm.ui.main = std.text.trim(p) }
             n += 1
         }
@@ -164,9 +164,8 @@ pub fn Vm.resource(vm: Vm, name: str) -> Option<Vec<u8>> {
     let key: str = jasm.tidy_path(name)
     let hit = vm.jar.find(key)
     if hit is .None {
-        let want = std.text.ascii_lower_str(key)
         for i in 0..vm.jar.entries.len() {
-            if std.text.ascii_lower_str(vm.jar.entries[i].name) == want {
+            if std.text.eq_ignore_ascii_case(vm.jar.entries[i].name, key) {
                 hit = .Some(i.to_u32())
                 break
             }
@@ -208,24 +207,22 @@ pub fn Vm.system_property(vm: Vm, name: str) -> Option<str> {
 @overflow(wrap)
 pub fn Vm.unfinished(mut vm: Vm, name: str) { vm.say("unfinished native ${name}") }
 
-/// Finds where each built-in class starts in the table: the part in the high half of the number,
-/// the place in it in the low half.
+/// Unpacks the table of built-in classes and finds the rows of each: where they start in the low
+/// half of the number, where they end in the high half.
 @overflow(wrap)
 pub fn Vm.index_api(mut vm: Vm) {
-    for part in 0..API_PARTS {
-        let own: str = if part == 0 { "" } else { api_part(part) }
-        let d: [u8] = if part == 0 { API } else { own }
-        let i: u64 = 0
-        while i < d.len() {
-            let end = i
-            while end < d.len() && d[end] != 10 { end += 1 }
-            if d[i] == 'C' {
-                let w = Words { at: i + 2, end }
-                let _ = w.next(d)
-                vm.api.insert(w.next(d), part << 32 | i)
-            }
-            i = end + 1
-        }
+    for part in 0..API_PARTS { vm.table.append_copy(api_part(part)) }
+    let d = vm.table.view_of()
+    let i: u64 = 0
+    while i < d.len() {
+        let w = Words { at: i + 2, end: d.len() }
+        let _ = w.next(d)
+        let name = w.next(d)
+        // The rows of a class last until the next line that begins with C.
+        let end = w.at
+        while end < d.len() && !(d[end] == 'C' && d[end - 1] == 10) { end += 1 }
+        vm.api.insert(move name, end << 32 | i)
+        i = end
     }
 }
 
@@ -243,12 +240,10 @@ priv fn number(s: str) -> i64 { std.text.parse_i64(s) ?? 0 }
 
 @overflow(wrap)
 pub fn Vm.load_api(mut vm: Vm, s: u32, place: u64) -> Option<u32> {
-    let own: str = if place >> 32 == 0 { "" } else { api_part(place >> 32) }
-    let d: [u8] = if place >> 32 == 0 { API } else { own }
-    let at = place & 0xFFFFFFFF
-    let end = at
+    let d = vm.table.view_of()[place & 0xFFFFFFFF..place >> 32].to_vec()
+    let end: u64 = 0
     while d[end] != 10 { end += 1 }
-    let w = Words { at: at + 2, end }
+    let w = Words { at: 2, end }
     let flags = number(w.next(d)).to_u32()
     let name = w.next(d)
     let sup_name = w.next(d)
@@ -257,14 +252,14 @@ pub fn Vm.load_api(mut vm: Vm, s: u32, place: u64) -> Option<u32> {
     if sup_name != "-" { sup = vm.class_named(sup_name) ?? NONE }
     let c = Class.blank(s, sup, flags)
     if ifaces != "-" {
-        for f in ifaces.split(",") {
+        for f in jasm.plain.split(ifaces, ',') {
             if vm.class_named(f) is .Some(x) { c.ifaces.push(x) }
         }
     }
     if name == "java/lang/String" { c.kind = 5 }
     let index = vm.classes.len().to_u32()
     let i = end + 1
-    while i < d.len() && d[i] != 'C' {
+    while i < d.len() {
         end = i
         while d[end] != 10 { end += 1 }
         let m = Words { at: i + 2, end }

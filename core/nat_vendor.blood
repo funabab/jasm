@@ -485,7 +485,7 @@ pub struct Handle { store: u32, at: u64, open: bool }
 
 @overflow(wrap)
 priv fn file_name(mut vm: jasm.Vm, s: u32) -> str {
-    let n = std.text.ascii_lower_str(vm.text(s))
+    let n = jasm.plain.lower(vm.text(s))
     "\u{1}file/${n}"
 }
 @overflow(wrap)

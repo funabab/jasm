@@ -34,7 +34,7 @@ priv fn be(d: [u8], at: u64, n: u64) -> u32 {
 }
 
 @derive(Copy)
-priv struct Raw { tick: u32, order: u32, status: u8, a: u8, b: u8, tempo: u32 }
+priv struct Raw { tick: u32, status: u8, a: u8, b: u8, tempo: u32 }
 
 @overflow(wrap)
 pub fn is_midi(d: [u8]) -> bool { d.len() > 14 && be(d, 0, 4) == 0x4D546864 }
@@ -67,7 +67,7 @@ pub fn parse(d: [u8]) -> Option<Song> {
             if s == 0xFF {
                 let kind = c.byte(d)
                 let n = c.vlq(d).to_u64()
-                if kind == 0x51 && n >= 3 { raw.push(Raw { tick, order: raw.len().to_u32(), status: 0xFF, a: 0, b: 0, tempo: be(d, c.at, 3) }) }
+                if kind == 0x51 && n >= 3 { raw.push(Raw { tick, status: 0xFF, a: 0, b: 0, tempo: be(d, c.at, 3) }) }
                 c.at += n
                 if kind == 0x2F { break }
                 continue
@@ -81,12 +81,14 @@ pub fn parse(d: [u8]) -> Option<Song> {
             let a = if have { first } else { c.byte(d) }
             let kind = s >> 4
             let b: u32 = if kind == 12 || kind == 13 { 0 } else { c.byte(d) }
-            raw.push(Raw { tick, order: raw.len().to_u32(), status: s.to_u8(), a: (a & 127).to_u8(), b: (b & 127).to_u8(), tempo: 0 })
+            raw.push(Raw { tick, status: s.to_u8(), a: (a & 127).to_u8(), b: (b & 127).to_u8(), tempo: 0 })
         }
         last = std.num.max(last, tick)
     }
     if raw.len() == 0 { return .None }
-    raw.sort_by({ x, y => if x.tick != y.tick { x.tick.cmp(y.tick) } else { x.order.cmp(y.order) } })
+    // By time, and by place where that is the same.
+    let keys: Vec<u64> = Vec.with_capacity(raw.len())
+    for i in 0..raw.len() { keys.push(raw[i].tick.to_u64() << 32 | i) }
     // Microseconds per quarter note; or a fixed rate when the division counts video frames.
     let tempo: i64 = 500000
     let ticks = std.num.max(division & 0x7FFF, 1).to_i64()
@@ -98,7 +100,8 @@ pub fn parse(d: [u8]) -> Option<Song> {
     let from: u32 = 0
     let us: i64 = 0
     // Kept as microseconds times `ticks`, which loses nothing.
-    for r in raw {
+    for k in jasm.plain.sort(move keys) {
+        let r = raw[k & 0xFFFFFFFF]
         us += (r.tick - from).to_i64() * tempo
         from = r.tick
         if r.status == 0xFF {

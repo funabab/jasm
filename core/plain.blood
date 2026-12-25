@@ -1,0 +1,135 @@
+/// Small versions of what `std` does at length. Its own are built for long texts and lists and
+/// weigh about 50 KB together; here the texts are names and the lists are short or nearly in order.
+namespace jasm.plain
+
+/// Where `what` starts in `s` at or after `from`.
+@overflow(wrap)
+pub fn find(s: [u8], what: [u8], from: u64) -> Option<u64> {
+    if what.len() == 0 { return .Some(from) }
+    let first = what[0]
+    let i = from
+    while i + what.len() <= s.len() {
+        if s[i] == first {
+            let k: u64 = 1
+            while k < what.len() && s[i + k] == what[k] { k += 1 }
+            if k == what.len() { return .Some(i) }
+        }
+        i += 1
+    }
+    .None
+}
+@overflow(wrap)
+pub fn has(s: str, what: str) -> bool { find(s, what, 0) is .Some(_) }
+/// The last `b` in `s`.
+@overflow(wrap)
+pub fn last(s: [u8], b: u8) -> Option<u64> {
+    let i = s.len()
+    while i > 0 {
+        i -= 1
+        if s[i] == b { return .Some(i) }
+    }
+    .None
+}
+/// `s` with every `from` made `to`.
+@overflow(wrap)
+pub fn swap(s: str, from: str, to: str) -> str {
+    let out: str = ""
+    let at: u64 = 0
+    while find(s, from, at) is .Some(i) {
+        out.push(s[at..i])
+        out.push(to)
+        at = i + from.len()
+    }
+    out.push(s[at..])
+    out
+}
+/// The parts of `s` between the ASCII characters `b`.
+@overflow(wrap)
+pub fn split(s: str, b: u8) -> Vec<str> {
+    let out: Vec<str> = []
+    let d: [u8] = s
+    let from: u64 = 0
+    for i in 0..d.len() {
+        if d[i] == b {
+            out.push(s[from..i].clone())
+            from = i + 1
+        }
+    }
+    out.push(s[from..].clone())
+    out
+}
+/// `s` with A to Z made small.
+@overflow(wrap)
+pub fn lower(s: str) -> str {
+    let d: [u8] = s
+    let out: Vec<u8> = Vec.with_capacity(d.len())
+    for c in d { out.push(if c >= 'A' && c <= 'Z' { c + 32 } else { c }) }
+    std.text.from_utf8_lossy(out)
+}
+
+/// Sorts by merging the stretches that are in order already, so that lists which nearly are, or
+/// are a few sorted ones in a row like the tracks of a MIDI file, take a pass or two.
+@overflow(wrap)
+pub fn sort(move v: Vec<u64>) -> Vec<u64> {
+    let n = v.len()
+    let other: Vec<u64> = v.clone()
+    while true {
+        let runs = 0u32
+        let a: u64 = 0
+        while a < n {
+            let b = a + 1
+            while b < n && v[b] >= v[b - 1] { b += 1 }
+            let c = b
+            if c < n {
+                c += 1
+                while c < n && v[c] >= v[c - 1] { c += 1 }
+            }
+            let i = a
+            let j = b
+            for k in a..c {
+                if i < b && (j >= c || v[i] <= v[j]) {
+                    other[k] = v[i]
+                    i += 1
+                } else {
+                    other[k] = v[j]
+                    j += 1
+                }
+            }
+            runs += 1
+            a = c
+        }
+        let t = move v
+        v = move other
+        other = move t
+        if runs <= 1 { break }
+    }
+    v
+}
+
+test "small text helpers" {
+    assert find("abcabd", "abd", 0) is .Some(3) && find("abc", "abcd", 0) is .None && !has("", "a") && has("x", "")
+    assert last("a/b/c", '/') is .Some(3) && last("abc", '/') is .None
+    assert swap("aXXbXX", "XX", "-") == "a-b-" && swap("abc", "z", "y") == "abc"
+    let p = split(",a,,b", ',')
+    assert p.len() == 4 && p[0] == "" && p[1] == "a" && p[2] == "" && p[3] == "b" && split("", ',').len() == 1
+    assert lower("AZaz[@É") == "azaz[@É"
+}
+test "sorting keeps every number" {
+    let x: u64 = 12345
+    for n in [0u64, 1, 2, 3, 10, 257] {
+        let v: Vec<u64> = []
+        let sum: u64 = 0
+        for _ in 0..n {
+            x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+            v.push(x >> 40 & 63)
+            sum += x >> 40 & 63
+        }
+        let s = sort(move v)
+        assert s.len() == n
+        for i in 0..n {
+            sum -= s[i]
+            assert i == 0 || s[i] >= s[i - 1]
+        }
+        assert sum == 0
+    }
+}

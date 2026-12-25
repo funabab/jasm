@@ -50,6 +50,8 @@ pub struct Vm {
     missing: Set<u32>
     methods: Vec<Method>
     api: Map<str, u64>
+    /// The table the places are in.
+    table: Vec<u8>
     perm: u32
     statics: Vec<u32>
     interned: Map<str, u32>
@@ -151,6 +153,7 @@ pub fn Vm.new(move jar: jasm.zip.Jar) -> Vm {
         missing: Set.new()
         methods: []
         api: Map.new()
+        table: []
         perm: jasm.mem.CODE_BASE
         statics: []
         interned: Map.new()
@@ -401,7 +404,7 @@ pub fn Vm.array_of(mut vm: Vm, elem: u32) -> u32 {
 /// Siemens shipped two MIDP 2.0 packages early, under names of its own.
 @overflow(wrap)
 priv fn alias(s: str) -> str {
-    std.text.replace(std.text.replace(s, "com/siemens/mp/color_game/", "javax/microedition/lcdui/game/"), "com/siemens/mp/media/", "javax/microedition/media/")
+    jasm.plain.swap(jasm.plain.swap(s, "com/siemens/mp/color_game/", "javax/microedition/lcdui/game/"), "com/siemens/mp/media/", "javax/microedition/media/")
 }
 
 /// Micro3D went by three more names, each with an older Graphics3D that is an interface of
@@ -410,7 +413,7 @@ priv fn alias(s: str) -> str {
 priv fn older(s: str) -> str {
     let t: str = s.clone()
     for from in ["com/vodafone/v10/graphics/j3d/", "com/motorola/graphics/j3d/", "com/jblend/graphics/j3d/"] {
-        t = std.text.replace(std.text.replace(t, "${from}Graphics3D", "jasm/J3D"), from, "com/mascotcapsule/micro3d/v3/")
+        t = jasm.plain.swap(jasm.plain.swap(t, "${from}Graphics3D", "jasm/J3D"), from, "com/mascotcapsule/micro3d/v3/")
     }
     t
 }
@@ -432,16 +435,16 @@ pub fn Vm.pool_utf(mut vm: Vm, d: [u8], pool: [Const], i: u32) -> u32 {
     let end = at + c.b.to_u64()
     if c.tag != 1 || end > d.len() { return vm.sym("") }
     let s = std.text.from_utf8_lossy(d[at..end])
-    if s.contains("com/siemens/mp/") {
+    if jasm.plain.has(s, "com/siemens/mp/") {
         if vm.ui.learned == 0 { vm.ui.phone = SIEMENS }
         return vm.sym(alias(s))
     }
-    if s.contains("/graphics/j3d/") {
+    if jasm.plain.has(s, "/graphics/j3d/") {
         vm.micro.old = true
         return vm.sym(older(s))
     }
     // Phones had no StringBuilder, but games compiled by newer tools ask for it.
-    if s.contains("java/lang/StringBuilder") { return vm.sym(std.text.replace(s, "java/lang/StringBuilder", "java/lang/StringBuffer")) }
+    if jasm.plain.has(s, "java/lang/StringBuilder") { return vm.sym(jasm.plain.swap(s, "java/lang/StringBuilder", "java/lang/StringBuffer")) }
     vm.sym(s)
 }
 

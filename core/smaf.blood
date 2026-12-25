@@ -97,7 +97,12 @@ pub fn read(d: [u8]) -> Option<Sound> {
     }
     if s.events.len() > 0 {
         s.samples = []
-        s.events.sort_by({ x, y => x.at.cmp(y.at) })
+        // By time, and by place where that is the same.
+        let keys: Vec<u64> = Vec.with_capacity(s.events.len())
+        for i in 0..s.events.len() { keys.push(s.events[i].at.to_u64() << 28 | i) }
+        let events: Vec<jasm.midi.Ev> = Vec.with_capacity(keys.len())
+        for k in jasm.plain.sort(move keys) { events.push(s.events[k & 0xFFFFFFF]) }
+        s.events = move events
     }
     if s.events.len() == 0 && s.samples.len() == 0 { .None } else { .Some(move s) }
 }

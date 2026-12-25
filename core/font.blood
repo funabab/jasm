@@ -12,7 +12,9 @@ pub struct Glyph {
 }
 
 pub struct Fonts {
-    /// Offset of each character in DATA.
+    /// The outlines, unpacked when the first letter is drawn.
+    data: Vec<u8>
+    /// Offset of each character in `data`.
     index: Map<u32, u32>
     cache: Map<u32, u32>
     glyphs: Vec<Glyph>
@@ -22,16 +24,17 @@ pub const BOLD: u32 = 1
 pub const ITALIC: u32 = 2
 
 @overflow(wrap)
-pub fn Fonts.new() -> Fonts {
-    let f = Fonts { index: Map.new(), cache: Map.new(), glyphs: [] }
+pub fn Fonts.new() -> Fonts { Fonts { data: [], index: Map.new(), cache: Map.new(), glyphs: [] } }
+@overflow(wrap)
+priv fn Fonts.unpack(mut f: Fonts) {
+    f.data = jasm.zip.unpack(PACKED)
     let i: u64 = 0
-    while i + 6 <= DATA.len() {
-        let code = std.bytes.load_u16_le(DATA, i).to_u32()
+    while i + 6 <= f.data.len() {
+        let code = std.bytes.load_u16_le(f.data, i).to_u32()
         if code == 0 { break }
         f.index.insert(code, i.to_u32())
-        i += 6 + std.bytes.load_u16_le(DATA, i + 4).to_u64()
+        i += 6 + std.bytes.load_u16_le(f.data, i + 4).to_u64()
     }
-    f
 }
 
 @overflow(wrap)
@@ -46,8 +49,9 @@ pub fn height(size: i32) -> i32 { ascent(size) + descent(size) }
 pub fn Fonts.glyph(mut f: Fonts, c: u32, size: i32, style: u32) -> u64 {
     let key = (size.to_u32() << 20) | ((style & 3) << 17) | (c & 0xFFFF)
     if f.cache.lookup(key) is .Some(i) { return i.to_u64() }
+    if f.data.len() == 0 { f.unpack() }
     let at = f.index.lookup(c) ?? (f.index.lookup(if c < 32 { 32 } else { 63 }) ?? 0)
-    let g = outline(at.to_u64(), size, style)
+    let g = outline(f.data, at.to_u64(), size, style)
     let i = f.glyphs.len()
     f.glyphs.push(move g)
     f.cache.insert(key, i.to_u32())
@@ -76,11 +80,11 @@ pub fn Fonts.draw(mut f: Fonts, mut px: [u32], w: i32, clip: jasm.gfx.Clip, text
 
 priv struct Cursor { at: u64 }
 @overflow(wrap)
-priv fn Cursor.next(mut c: Cursor) -> i32 {
+priv fn Cursor.next(mut c: Cursor, data: [u8]) -> i32 {
     let v: u32 = 0
     let sh: u32 = 0
     while true {
-        let b = DATA[c.at].to_u32()
+        let b = data[c.at].to_u32()
         c.at += 1
         v |= (b & 127) << sh
         if b < 128 { break }
@@ -155,13 +159,13 @@ priv fn Sheet.curve(mut s: Sheet, x0: f32, y0: f32, cx: f32, cy: f32, x1: f32, y
 }
 
 @overflow(wrap)
-priv fn outline(at: u64, size: i32, style: u32) -> Glyph {
+priv fn outline(data: [u8], at: u64, size: i32, style: u32) -> Glyph {
     let k = size.to_f32() / 512.0
     let bold = style & BOLD != 0
     let extra: i32 = if bold { std.num.max(1, size / 18) } else { 0 }
-    let advance = (std.bytes.load_u16_le(DATA, at + 2).to_f32() * k + 0.5).floor().to_i32() + (if bold { 1 } else { 0 })
+    let advance = (std.bytes.load_u16_le(data, at + 2).to_f32() * k + 0.5).floor().to_i32() + (if bold { 1 } else { 0 })
     let c = Cursor { at: at + 6 }
-    let count = DATA[c.at]
+    let count = data[c.at]
     c.at += 1
     let none = Glyph { advance, x: 0, y: 0, w: 0, h: 0, cov: [] }
     if count == 0 { return none }
@@ -176,12 +180,12 @@ priv fn outline(at: u64, size: i32, style: u32) -> Glyph {
     let top: f32 = -1.0e9
     let low: f32 = 1.0e9
     for _ in 0..count {
-        let n = DATA[c.at]
+        let n = data[c.at]
         c.at += 1
         for _ in 0..n {
-            let v = c.next()
+            let v = c.next(data)
             x += v >> 1
-            y += c.next()
+            y += c.next(data)
             let qy = y.to_f32() * k
             let qx = x.to_f32() * k + qy * lean
             pts.push((qx, qy, v & 1 == 1))

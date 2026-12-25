@@ -544,8 +544,8 @@ pub fn isr_new(mut vm: jasm.Vm, a: u32) {
 pub fn isr_new_enc(mut vm: jasm.Vm, a: u32) {
     isr_new(mut vm, a)
     if vm.pending != 0 { return }
-    let e = std.text.ascii_lower_str(vm.text(vm.u(a + 8)))
-    vm.set_u(vm.u(a) + HDR + 8, if e.contains("16") { 2 } else if e.contains("utf") { 1 } else { 0 })
+    let e = jasm.plain.lower(vm.text(vm.u(a + 8)))
+    vm.set_u(vm.u(a) + HDR + 8, if jasm.plain.has(e, "16") { 2 } else if jasm.plain.has(e, "utf") { 1 } else { 0 })
 }
 @overflow(wrap)
 priv fn read_char(mut vm: jasm.Vm, o: u32) -> i32 {

@@ -740,14 +740,15 @@ priv fn draw_sprite(vm: jasm.Vm, mut t: jasm.raster.Target, it: Item, proj: [f32
 @overflow(wrap)
 priv fn show(mut vm: jasm.Vm, mut t: jasm.raster.Target, move s: Scene) {
     // Sorting by number and position keeps ties in place.
-    let keys: Vec<(i32, u64)> = []
-    for i in 0..s.items.len() { keys.push((s.items[i].order, i)) }
-    keys.sort_by({ a, b => if a.0 == b.0 { a.1.cmp(b.1) } else { a.0.cmp(b.0) } })
+    let keys: Vec<u64> = Vec.with_capacity(s.items.len())
+    for i in 0..s.items.len() { keys.push((s.items[i].order.to_u32() ^ 0x80000000).to_u64() << 32 | i) }
+    keys = jasm.plain.sort(move keys)
     let made = 0u32
     let m0 = 0u64
     let shape = Shape { n: 0, pos: [], normal: [], clip: [] }
     let skip = false
-    for (rank, i) in keys {
+    for key in keys {
+        let i = key & 0xFFFFFFFF
         let it = s.items[i]
         if it.shape < 0 {
             draw_sprite(vm, mut t, it, s.proj)

@@ -965,7 +965,7 @@ pub fn references(mut vm: jasm.Vm, o: u32) -> Vec<u32> {
             let off = vm.classes[c.to_u64()].fields[f].off
             if vm.classes[c.to_u64()].fields[f].flags & jasm.ACC_STATIC != 0 { continue }
             let what: str = vm.name(desc).to_owned()
-            if !what.contains("m3g/") || what.ends_with("m3g/Node;") { continue }
+            if !jasm.plain.has(what, "m3g/") || what.ends_with("m3g/Node;") { continue }
             let x = vm.u(o + off)
             if x == 0 { continue }
             if what.starts_with("[") { for i in 0..vm.len(x) { if vm.u(x + ARR + i * 4) != 0 { out.push(vm.u(x + ARR + i * 4)) } } } else { out.push(x) }

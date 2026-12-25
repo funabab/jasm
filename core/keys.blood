@@ -86,7 +86,7 @@ pub fn Vm.learn_keys(mut vm: Vm) {
                 for i in calls {
                     let .Some((of, name_at, sig_at)) = vm.callee(own, i) else { continue }
                     let next = (vm.class_utf(own, of), vm.class_utf(own, name_at), vm.class_utf(own, sig_at))
-                    if !vm.name(next.2).contains("I") { continue }
+                    if !jasm.plain.has(vm.name(next.2), "I") { continue }
                     let known = false
                     for l in list { if l.0 == next.0 && l.1 == next.1 && l.2 == next.2 { known = true } }
                     if !known { list.push(next) }

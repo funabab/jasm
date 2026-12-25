@@ -119,6 +119,13 @@ pub fn Jar.read(j: Jar, i: u32) -> Option<Vec<u8>> {
     out.ok()
 }
 
+/// What the generators packed (raw deflate).
+@overflow(wrap)
+pub fn unpack(d: [u8]) -> Vec<u8> {
+    let out = try std.compress.deflate.inflate_raw(d, 0x100000)
+    out.ok() ?? []
+}
+
 /// A JAR with nothing in it.
 @overflow(wrap)
 pub fn Jar.empty() -> Jar { Jar { data: [], entries: [], index: Map.new() } }
@@ -134,13 +141,13 @@ pub fn Jar.icon(j: Jar) -> Vec<u8> {
     let text = std.text.from_utf8_lossy(j.file("META-INF/MANIFEST.MF"))
     let own: str = ""
     let first: str = ""
-    for raw in text.split("\n") {
+    for raw in jasm.plain.split(text, '\n') {
         let l = std.text.trim(raw)
         if l.starts_with("MIDlet-Icon:") { own = std.text.trim(l[12..]) }
         if l.starts_with("MIDlet-1:") {
             let n: u64 = 0
             let rest: str = l[9..].clone()
-            for p in rest.split(",") {
+            for p in jasm.plain.split(rest, ',') {
                 if n == 1 { first = std.text.trim(p) }
                 n += 1
             }
@@ -180,8 +187,8 @@ priv fn two(v: str) -> (i32, i32) {
 pub fn Jar.screen(j: Jar) -> (i32, i32) {
     let text = std.text.from_utf8_lossy(j.file("META-INF/MANIFEST.MF"))
     let old = false
-    for raw in text.split("\n") {
-        let l = std.text.ascii_lower_str(std.text.trim(raw))
+    for raw in jasm.plain.split(text, '\n') {
+        let l = jasm.plain.lower(std.text.trim(raw))
         if l.starts_with("microedition-profile:") && l.ends_with("midp-1.0") { old = true }
         for key in ["nokia-midlet-original-display-size:", "nokia-midlet-target-display-size:", "midxlet-screensize:", "midlet-screen-size:", "midlet-screensize:", "lge-midlet-targetlcd-size:"] {
             if !l.starts_with(key) { continue }

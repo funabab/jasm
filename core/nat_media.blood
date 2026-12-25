@@ -42,7 +42,7 @@ pub fn media_from_locator(mut vm: jasm.Vm, a: u32) {
     }
     // Siemens games name a file of the JAR with nothing before it, or as file://NAME.
     let from: u64 = if name.starts_with("resource:") { 9 } else if name.starts_with("file://") { 7 } else { 0 }
-    if from > 0 || !name.contains(":") {
+    if from > 0 || !jasm.plain.has(name, ":") {
         let path: str = name[from..].clone()
         if vm.resource(path) is .Some(d) {
             let t = vm.audio.add(d)
@@ -203,7 +203,7 @@ pub fn player_control(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     if vm.i(o + P_STATE) < 200 { return vm.throw_new(ISE, "") }
     let name = vm.text(vm.u(a + 4))
-    let cut = (try std.text.rfind(name, ".")).ok()
+    let cut = jasm.plain.last(name, '.')
     let short: str = if cut is .Some(i) { name[i + 1..].clone() } else { name }
     let k = match short {
         "VolumeControl" | "ToneControl" | "MIDIControl" | "TempoControl" | "RateControl" | "PitchControl" | "StopTimeControl" => knobs(mut vm, o)

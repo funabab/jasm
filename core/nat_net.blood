@@ -175,7 +175,7 @@ pub fn net_connect(mut vm: jasm.Vm, a: u32) {
     // A number, with a plus in front if it likes, and a port up to 65535.
     let host: str = address.clone()
     let port: str = ""
-    if (try std.text.rfind(address, ":")).ok() is .Some(k) {
+    if jasm.plain.last(address, ':') is .Some(k) {
         host = address[..k].clone()
         port = address[k + 1..].clone()
     }
