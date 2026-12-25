@@ -15,7 +15,7 @@ The core calls nothing. A host reaches it through four of the functions in `wasm
 
 | Call | What it does |
 |---|---|
-| `jm_set(game, 3, bits)` | Says what the host can do: 1 HTTP, 2 sockets, 4 files, 8 a camera, 16 Bluetooth. Call it after `jm_open`, and again after bringing a machine back from a snapshot. Until then the game is told that the phone has none of them. |
+| `jm_set(game, 3, bits)` | Says what the host can do: 1 HTTP, 2 sockets, 4 files, 8 a camera, 16 Bluetooth, 32 the phone's own screens. Call it after `jm_open`, and again after bringing a machine back from a snapshot. Until then the game is told that the phone has none of them. |
 | `jm_state(game, 9)` | How many asks wait to be fetched. |
 | `jm_ask(game, out, room)` | Copies the next ask into `out` and answers its length, 0 when there is none. An ask longer than `room` is not handed over; call again with that much room. |
 | `jm_answer(game, id, status, data, length)` | Answers the ask with that id, at once or minutes later. |
@@ -134,16 +134,72 @@ PSM the service was given. On `btl2cap:` each READ answers one packet and each W
 
 RECORD comes once when a service starts and again whenever the game changes its record.
 
+## The phone's own screens (bit 32)
+
+Forms, lists, alerts, text entry and command menus are not drawn by the game: the phone did that.
+The core does it as well, into the game's picture, and handles their keys and touches. A host with
+a user interface of its own can take them over by saying bit 32. The state stays in the game either
+way, so a host may set or clear the bit at any time, and keys sent with `jm_key` go on working
+while the host shows the screen.
+
+| Call | What it does |
+|---|---|
+| `jm_state(game, 11)` | 0 while there is nothing for the host to show, else a number that changes when the screen may have. Ask after each `jm_advance`; it costs a fraction of a microsecond. |
+| `jm_screen(game, out, room)` | The screen as JSON. |
+| `jm_image(game, id, out, room)` | The pixels of an image the JSON names, blue first, with alpha. A game may draw on an image that is on the screen, so compare when the number has changed. |
+| `jm_act(game, id, what, item, value, data, length)` | What the player did. `id` is the one in the JSON; with that of a screen that has gone the call does nothing. |
+
+The answer is 0, and the core draws, while the game draws for itself, while a form holds a
+`CustomItem` (which only the game can draw) and while the camera's viewfinder is on. A host needs no
+code for these cases.
+
+    {"id": 3, "kind": "form", "title": "High score", "ticker": "...", "focus": 1,
+     "commands": ["Save", "Help", "Back"], "back": 1,
+     "items": [{"kind": "field", "label": "Name", "text": "", "max": 12, "rule": 0}, ...]}
+
+`kind` is `form`, `list` (one `choice` item), `text` (one `field` item), `alert` (with `text`,
+`image` and perhaps a gauge) or `canvas` (only a menu, over the game's picture). With `back` the
+last command belongs to the right soft key; the others are the left one's, behind a menu when there
+is more than one. `menu` is there while that menu is open and is the row in focus. Fields with
+nothing in them are left out.
+
+| Item | Fields besides `label`, `commands` and `place` (1 left, 2 right, 3 centre) |
+|---|---|
+| `text` | `text` |
+| `image` | `image`: id, width, height |
+| `field` | `text`, `max` characters, `rule` as `TextField`'s constraints (2 numbers only, 65536 a password, 131072 not to be changed) |
+| `choice` | `type` (1 one of them, 2 any of them, 3 a menu, 4 a pop-up), `row` in focus, `rows` with `on`, `text`, `image` |
+| `gauge` | `value`, `max` (below 1: nobody knows how long), `live` 1 when the player sets it |
+| `date` | `mode` (1 date, 2 time, 3 both), `time` in milliseconds since 1970 if set |
+| `space` | `height` in pixels of the game's screen |
+
+| `what` | The player | `item`, `value`, `data` |
+|---|---|---|
+| 0 | moved to an item | item |
+| 1 | chose a command | `value` in the item's `commands`, or in the screen's with item -1 |
+| 2 | wrote | item; the whole text as UTF-8. The core cuts it to what the field takes |
+| 3, 4 | switched a row on, off | item, row |
+| 5 | set a gauge | item, value |
+| 6 | set a date | item, milliseconds since 1970 |
+| 7 | closed the menu, or an alert without commands | |
+
+A host that does not say bit 32 needs only `jm_key` and `jm_pointer`. Where text goes in, digits
+sent as keys give letters as on a phone (2 pressed twice is `b`, `#` changes between small letters,
+capitals and digits, holding a key gives its digit, left rubs out); a character from a real keyboard
+is sent with `down` 2 instead.
+
 ## What each build carries
 
 Code for a capability that a platform can never use is left out of the build for that platform.
 `BUILT` in `core/port.blood` is a constant that depends on the target, and everything behind a
 missing bit is dropped by the compiler: the natives and the classes that only the core uses.
 
-| | HTTP | Sockets | Files | Camera | Bluetooth |
-|---|---|---|---|---|---|
-| WebAssembly (`sh tools/wasm.sh`) | no | no | yes | yes | no |
-| Native library and command line | yes | yes | yes | yes | yes |
+| | HTTP | Sockets | Files | Camera | Bluetooth | Screens |
+|---|---|---|---|---|---|---|
+| WebAssembly (`sh tools/wasm.sh`) | no | no | yes | yes | no | yes |
+| Native library and command line | yes | yes | yes | yes | yes | yes |
+
+Handing out the screens takes 15 KB of the browser build, 6 KB once compressed.
 
 A browser page cannot open a socket or speak classic Bluetooth, so the first build leaves those
 out. HTTP was decided by a test on 2026-12-23. 214 JAR files of the test corpus name
@@ -198,7 +254,11 @@ size in its ask is at most 640 by 480.
 `node tools/webhost.mjs PROBE.jar` runs `tests/Probe.java` in headless Chrome against these two,
 with Chrome's test pattern for a camera.
 
-**macOS player** (`native/ports.m`). HTTP through `NSURLSession`, sockets and listening sockets
+The phone's own screens are shown by `screens.js` and `screens.css` when `Player` is opened with
+`screens: true`; `python3 tools/selftest.py --screens OUT.jar && node tools/screens.mjs OUT.jar`
+plays every kind of them through the interface and, drawn by the core, with keys and a finger.
+
+**macOS player** (`native/ports.m`). It leaves the phone's own screens to the core. HTTP through `NSURLSession`, sockets and listening sockets
 through Network.framework, files under `~/Library/Application Support/Bloody Jasm/files/GAME/`,
 the camera through AVFoundation. The program carries an `Info.plist` so that games reach plain
 `http:` servers and the camera prompt has a reason to show. The camera code has been compiled and

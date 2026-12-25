@@ -139,11 +139,13 @@ priv fn pixels_of(mut vm: jasm.Vm, mut out: [u8]) -> u32 {
     (vm.ui.front.len() * 4).to_u32()
 }
 /// A key by its MIDP code: digits, * and # as characters, -1 to -4 for the arrows, -5 for fire,
-/// -6 and -7 for the soft keys, -8 to erase. Text fields also take any other character.
+/// -6 and -7 for the soft keys, -8 to erase. `down` is 1 when it goes down and 0 when it comes up.
+/// Where text goes in, the digits are the phone's own keys, which give letters when pressed again
+/// and again; 2 instead says that `code` is a character typed on a real keyboard.
 @export("jm_key")
 pub fn key(h: u64, code: i32, down: i32) {
     let (lease, vm) = take(h)
-    vm[0].key(code, down != 0)
+    if down == 2 { vm[0].post(jasm.Kind.Type, code, 0, 0, 0) } else { vm[0].key(code, down != 0) }
     back(move lease, move vm)
 }
 /// A finger or mouse: 0 down, 1 up, 2 moved.
@@ -176,7 +178,8 @@ priv fn audio_of(mut vm: jasm.Vm, mut out: [u8]) -> u32 {
 /// vibrate (reading clears it), 3 whether typing goes into a text field, 4 whether saves changed
 /// since `jm_save`, 5 KB of live objects, 6 collections, 7 the next track the host must decode,
 /// 8 whether the game is making sound, 9 how many asks wait for `jm_ask`, 10 what this build can do
-/// with a host's help (the bits of `jm_set` 3).
+/// with a host's help (the bits of `jm_set` 3), 11 for a host that shows the phone's own screens:
+/// 0 while there is none, else a number that changes when `jm_screen` may have something new.
 @export("jm_state")
 pub fn state(h: u64, what: u32) -> i32 {
     let (lease, vm) = take(h)
@@ -202,13 +205,15 @@ priv fn state_of(mut vm: jasm.Vm, what: u32) -> i32 {
         8 => if vm.audio.busy { 1 } else { 0 }
         9 => vm.port.asks.len().to_i32()
         10 => jasm.BUILT.to_i32()
+        11 => vm.face_now().to_i32()
         _ => 0
     }
 }
 /// Settings: 0 the shortest time between frames in milliseconds, 1 whose key codes to send
 /// (0 those the game was written for, 1 Siemens, 2 and 3 Motorola, 4 Nokia), 2 whether the player has put the game aside (1) or come
 /// back to it (0), which pauses and resumes it as a phone call would, 3 what the host can do for
-/// the game, as bits: 1 HTTP, 2 sockets, 4 files, 8 a camera, 16 Bluetooth. A host sets 3 once
+/// the game, as bits: 1 HTTP, 2 sockets, 4 files, 8 a camera, 16 Bluetooth, 32 show the phone's
+/// own screens. A host sets 3 once
 /// after `jm_open` and again after bringing a machine back from a snapshot. 4 says whether the
 /// host translates code, as web/js/jit.js does; `jm_advance` may then answer -1.
 @export("jm_set")
@@ -289,6 +294,30 @@ priv fn ask_of(mut vm: jasm.Vm, room: u64) -> Vec<u8> {
 pub fn answer(h: u64, id: u32, status: i32, data: [u8]) {
     let (lease, vm) = take(h)
     vm[0].answer(id, status, data)
+    back(move lease, move vm)
+}
+/// The phone's own screen (a form, a list, an alert, text entry or a command menu) as JSON, for a
+/// host that said it shows those itself; empty when there is none. docs/ports.md has the format.
+@export("jm_screen")
+pub fn screen(h: u64, mut out: [u8]) -> u32 {
+    let (lease, vm) = take(h)
+    let s = vm[0].face()
+    back(move lease, move vm)
+    give(s, mut out)
+}
+/// The pixels of an image `jm_screen` named, as BGRA bytes.
+@export("jm_image")
+pub fn image(h: u64, i: u32, mut out: [u8]) -> u32 {
+    let (lease, vm) = take(h)
+    let n = vm[0].image_out(i, mut out)
+    back(move lease, move vm)
+    n
+}
+/// What the player did on the screen with that id: `Vm.act` in core/face.blood lists it.
+@export("jm_act")
+pub fn act(h: u64, id: u32, what: u32, item: i32, value: f64, data: [u8]) {
+    let (lease, vm) = take(h)
+    vm[0].act(id, what, item, value, data)
     back(move lease, move vm)
 }
 /// The record stores as one block, to hand to `jm_open` next time.

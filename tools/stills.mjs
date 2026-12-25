@@ -1,8 +1,9 @@
 // Finds the moment worth a picture for each game of a list, for `still` in the site's game list.
 // usage: node tools/stills.mjs GAMES.json OUT.jsonl [--part I/N]     GAMES: [{file, local, screen, attrs}]
 // Every way into a game (opening.js) is played for a while and its pictures are rated; the
-// earliest one that is nearly as good as the best wins. Results are added to OUT as they come, and
-// games it already holds are left out.
+// earliest one that is nearly as good as the best wins. Moments with one of the phone's own screens
+// up (a list, a form, a menu over the game) do not count: they tell nothing about the game.
+// Results are added to OUT as they come, and games it already holds are left out.
 import fs from 'node:fs';
 import path from 'node:path';
 import { load, Machine } from '../web/js/core.js';
@@ -18,11 +19,17 @@ for (const g of games) {
   for (const w of 'abc') {
     let m;
     try {
+      // The core only says so to a host that shows them, and then draws less, so that is a run of its own.
+      const own = new Set(), t1 = performance.now();
+      m = new Machine({ jar: fs.readFileSync(g.local), width, height, now: DAWN, attrs });
+      m.can = 32;
+      for (const at of play(m, { keys: WAYS[w], until: 30000 }, { every: 500 })) { if (m.faced) own.add(at); if (performance.now() - t1 > 6000) break; }
+      m.close();
       m = new Machine({ jar: fs.readFileSync(g.local), width, height, now: DAWN, attrs });
       const px = new Uint8Array(m.size), t = performance.now();
       let was = -1;
       for (const at of play(m, { keys: WAYS[w], until: 30000 }, { every: 500 })) {
-        if (m.frame !== was) { was = m.frame; seen.push([rate(m.pixels(px), width), w, at]); }
+        if (m.frame !== was && !own.has(at)) { was = m.frame; seen.push([rate(m.pixels(px), width), w, at]); }
         if (performance.now() - t > 6000) break;
       }
     } catch (e) { seen.push([0, 'a', 0, String(e.message)]); }

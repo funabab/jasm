@@ -174,7 +174,8 @@ export class Machine {
     (this.shown ??= new Uint8Array(this.size)).set(this.m.bytes(this.px, this.size));
     return this.shown;
   }
-  key(code, down) { this.x.jm_key(this.h, code, down ? 1 : 0); }
+  /** `down` 2 says that `code` is a character from a real keyboard, not a key of the phone. */
+  key(code, down) { this.x.jm_key(this.h, code, +down); }
   pointer(x, y, what) { this.x.jm_pointer(this.h, x | 0, y | 0, what); }
   /** Interleaved stereo floats at 44100 Hz made since the last call; null while the game is silent. */
   audio() {
@@ -203,8 +204,16 @@ export class Machine {
   get log() { return this.say(1); }
   get url() { return this.say(2); }
   get softKeys() { return [this.say(3), this.say(4)]; }
+  /** Changes when the phone's own screen may have; 0 while the host has none to show. */
+  get faced() { return this.x.jm_screen ? this.x.jm_state(this.h, 11) : 0; }
+  /** What is on the phone's own screen, as JSON (docs/ports.md). */
+  get face() { return text(this.m.collect((p, n) => this.x.jm_screen(this.h, p, n), 2048)); }
+  /** The pixels of an image the screen names, as BGRA bytes. */
+  image(i, size) { return this.m.collect((p, n) => this.x.jm_image(this.h, i, p, n), Math.max(size, 16)); }
+  /** What the player did on it. */
+  act({ id, what, item, value, text: t }) { this.m.lend(t === undefined ? null : new TextEncoder().encode(t), (p, n) => this.x.jm_act(this.h, id, what, item, value, p, n)); }
   save() { return this.m.collect((p, n) => this.x.jm_save(this.h, p, n), 65536); }
-  /** What this build can do with a host's help, as bits: 1 HTTP, 2 sockets, 4 files, 8 a camera, 16 Bluetooth. */
+  /** What this build can do with a host's help, as bits: 1 HTTP, 2 sockets, 4 files, 8 a camera, 16 Bluetooth, 32 the phone's own screens. */
   get built() { return this.x.jm_ask ? this.x.jm_state(this.h, 10) : 0; }
   /** What the host does for the game, as the same bits. Set once a machine is opened or brought back. */
   set can(bits) { if (this.x.jm_ask) this.x.jm_set(this.h, 3, bits); }

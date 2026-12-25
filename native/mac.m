@@ -119,7 +119,8 @@ static void decode_sounds(void) {
   unichar c = e.charactersIgnoringModifiers.length ? [e.charactersIgnoringModifiers.lowercaseString characterAtIndex:0] : 0;
   int k = c == NSUpArrowFunctionKey ? -1 : c == NSDownArrowFunctionKey ? -2 : c == NSLeftArrowFunctionKey ? -3 : c == NSRightArrowFunctionKey ? -4
         : c == '\r' || c == ' ' ? -5 : c == 'q' ? -6 : c == 'e' ? -7 : c == 127 ? -8 : c == '-' ? '*' : c == '=' ? '#' : c >= '0' && c <= '9' ? c : 0;
-  if (jm_state(game, 3) && c >= ' ' && c < 127) k = c;
+  // Where text goes in, the keyboard writes: 2 says a character, not a key of the phone.
+  if (jm_state(game, 3) && c >= ' ' && c < 127) { if (down) jm_key(game, [e.characters characterAtIndex:0], 2); return; }
   if (k) jm_key(game, k, down);
 }
 - (void)keyDown:(NSEvent *)e { [self press:e down:1]; }

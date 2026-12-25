@@ -27,6 +27,9 @@ let round = null, dawn = null;
 function show(o) { round = o.again ? new Round(machine, o, clock) : null; if (round) dawn ??= { o, clock, was: machine.snapshot() }; }
 function taken() { if (round) { round.stop(); round = dawn = null; say('taken'); } }
 function anew() { machine.close(); machine = Machine.restore(dawn.was); clock = dawn.clock; seen = -1; show(dawn.o); }
+// The phone's own screen when the page shows it (screens.js): what it was told last, the images it
+// has, and how many texts of the player's have gone into the game.
+let faced = 0, face = '', pictures = new Map(), written = 0, echoed = 0;
 const say = (t, o = {}, move = []) => postMessage({ t, ...o }, move);
 
 const handlers = {
@@ -51,7 +54,7 @@ const handlers = {
   },
   async open(o) {
     machine?.close(); machine = null; portion = LEAST;
-    seen = -1; saved = 0; state = ''; lively = false; loud = false; round = dawn = null;
+    seen = -1; saved = 0; state = ''; faced = 0; face = ''; pictures.clear(); written = echoed = 0; lively = false; loud = false; round = dawn = null;
     if (o.state) {
       machine = Machine.restore(o.state);
       clock = o.state.clock;
@@ -68,7 +71,7 @@ const handlers = {
     }
     machine.frameMs = o.frameMs ?? 0;
     // What the game may ask of this host: its files are kept here, its camera is the page's.
-    const can = (o.can ?? 0) & ((hasFiles ? 4 : 0) | 8);
+    const can = (o.can ?? 0) & ((hasFiles ? 4 : 0) | 8 | 32);
     era++; files = can & 4 ? new Files(o.files ?? 'shared') : null;
     machine.can = can;
     tell = o.aside !== false;
@@ -86,6 +89,8 @@ const handlers = {
   // A game asleep until its next frame still answers a key at once.
   key({ code, down }) { if (!paused) { taken(); machine?.key(code, down); next(-1); } },
   pointer({ x, y, what }) { if (!paused) { if (what === 0) taken(); machine?.pointer(x, y, what); next(-1); } },
+  /** What the player did on the phone's own screen. */
+  act(o) { if (paused || !machine) return; taken(); machine.act(o); if (o.text !== undefined) written = o.n; next(-1); },
   pause({ on }) { paused = on; rest(); },
   /** The page went out of sight, or came back. */
   hide({ on }) { sight(on, background); },
@@ -199,6 +204,7 @@ function slice() {
       if (!lively) { const a = new Uint32Array(px.buffer, px.byteOffset, px.length >> 2), hues = new Set(); for (let i = 0; i < a.length && hues.size < 6; i += 7) hues.add(a[i]); if (hues.size > 5) { lively = true; say('lively'); } }
     }
   }
+  if (machine.faced !== faced) tellFace();
   const sound = machine.audio(), sounding = machine.sounding && heard && speed <= 1.01;
   if (sound && port && heard && speed <= 1.01) { if (idle) { idle = false; say('loud'); } port.postMessage(sound, [sound.buffer]); loud = true; } else if (loud && !sounding) { loud = false; port?.postMessage('rest'); }
   const buzz = machine.vibrate;
@@ -210,6 +216,30 @@ function slice() {
   // Behind: carry on once waiting messages are through. Otherwise sleep until the game wants to
   // run, but not so long that sound runs dry or its state goes unwatched.
   next(ahead < 0 ? -1 : Math.min(ahead / speed, sounding ? BEAT : NAP, Math.max(4, press / speed)));
+}
+
+/** Tells the page what is on the phone's own screen, with the images it has not seen. */
+function tellFace() {
+  faced = machine.faced;
+  const now = faced ? machine.face : '';
+  // Text the game would not have, such as a letter in a number, leaves the screen as it was: the page still has to hear.
+  if (now === face && written === echoed) return;
+  face = now; echoed = written;
+  const f = now ? JSON.parse(now) : null, images = [], used = new Set();
+  JSON.stringify(f, (k, v) => {
+    if (k !== 'image' || used.has(v[0])) return v;
+    const [id, w, h] = v, px = machine.image(id, w * h * 4), old = pictures.get(id);
+    used.add(id);
+    // A game may draw on an image it has already put on the screen, or free one and get its number back.
+    if (old?.length === px.length && old.every((b, i) => b === px[i])) return v;
+    pictures.set(id, px);
+    const out = new Uint8ClampedArray(px.length);
+    for (let i = 0; i < px.length; i += 4) { out[i] = px[i + 2]; out[i + 1] = px[i + 1]; out[i + 2] = px[i]; out[i + 3] = px[i + 3]; }
+    images.push([id, { w, h, px: out }]);
+    return v;
+  });
+  if (!f) pictures.clear(); else for (const id of pictures.keys()) if (!used.has(id)) pictures.delete(id);
+  say('screen', { face: f, images, n: written });
 }
 
 function poll(now) {

@@ -4,7 +4,7 @@ namespace jasm
 pub struct Image { w: i32, h: i32, px: Vec<u32>, ink: jasm.gfx.Ink, free: bool }
 
 @derive(Copy, Eq)
-pub enum Kind { Press, Release, Repeat, PointDown, PointUp, PointMove, Command, ItemCommand, ItemState, Call, Show, Hide, Size, Media, Sound, Pause, Resume, Blue }
+pub enum Kind { Press, Release, Repeat, PointDown, PointUp, PointMove, Command, ItemCommand, ItemState, Call, Show, Hide, Size, Media, Sound, Pause, Resume, Blue, Type }
 
 /// Something to deliver on the UI thread. `o` and `p` are guest objects, kept alive while queued.
 @derive(Copy)
@@ -64,6 +64,8 @@ pub struct Phone {
     main: str
     /// Rows of the phone's own screen as (top, bottom, index), for taps.
     hits: Vec<(i32, i32, i32)>
+    /// The same for the choices inside a form.
+    rows: Vec<(i32, i32, i32)>
     /// Whose key codes to send as the host has it, 0 to go by the game, and what the game seems
     /// to be for (`core/keys.blood`), read when there were `learned` classes.
     maker: u32
@@ -79,6 +81,19 @@ pub struct Phone {
     follow: bool
     extent: i32
     anim_at: i64
+    /// Counts the screens shown, and what may have changed on the phone's own (`core/face.blood`).
+    turn: u32
+    rev: u32
+    /// Text entry with the phone's keys: the key pressed last (0 for none), when, how often, and
+    /// the letters it gives: 0 Abc, 1 abc, 2 ABC, 3 digits. `pad` once it was used.
+    tap: i32
+    tap_at: i64
+    taps: u32
+    case: u32
+    pad: bool
+    /// Where a finger on the phone's own screen is, -1 for none, and whether it has moved.
+    grab: i32
+    slid: bool
 }
 
 @overflow(wrap)
@@ -91,7 +106,7 @@ pub fn Phone.new() -> Phone {
         w: 0, h: 0, front: [], frame: 0, back: 0, pen: 0, midlet: 0, aside: false, display: 0, current: 0
         queue: [], dirty: false, painting: false, area: jasm.gfx.Clip { x0: 0, y0: 0, x1: 0, y1: 0 }
         keys: 0, latched: 0, held: 0, repeat_at: 0, menu: false, menu_at: 0, vibrate: 0, url: ""
-        frame_ms: 0, last_frame: 0, boot: 0, paint: 0, main: "", hits: [], maker: 0, phone: 0, late: false, flushed: false, learned: 0, body: (0, 0), scroll: 0, follow: true, extent: 0, anim_at: 0
+        frame_ms: 0, last_frame: 0, boot: 0, paint: 0, main: "", hits: [], rows: [], maker: 0, phone: 0, late: false, flushed: false, learned: 0, body: (0, 0), scroll: 0, follow: true, extent: 0, anim_at: 0, turn: 1, rev: 1, tap: 0, tap_at: 0, taps: 0, case: 0, pad: false, grab: -1, slid: false
     }
 }
 
@@ -338,6 +353,7 @@ pub fn Vm.repaint(mut vm: Vm, x: i32, y: i32, w: i32, h: i32) {
     let all = jasm.gfx.Clip { x0: 0, y0: 0, x1: vm.ui.w, y1: vm.ui.h }
     let r = all.cut(x, y, x.wrapping_add(w), y.wrapping_add(h))
     if r.empty() { return }
+    vm.ui.rev = std.num.max(vm.ui.rev + 1, 1)
     if vm.ui.dirty {
         let a = vm.ui.area
         vm.ui.area = jasm.gfx.Clip {
@@ -355,6 +371,10 @@ pub fn Vm.set_current(mut vm: Vm, d: u32) {
     let old = vm.ui.current
     if d == 0 || d == old { return }
     vm.ui.current = d
+    vm.ui.turn += 1
+    vm.ui.tap = 0
+    vm.ui.case = 0
+    vm.ui.grab = -1
     vm.ui.menu = false
     vm.ui.scroll = 0
     vm.ui.follow = true
@@ -386,8 +406,13 @@ pub fn Vm.present(mut vm: Vm, from: u32, c: jasm.gfx.Clip) {
     let src = std.mem.replace(mut vm.ui.images[i].px, [])
     jasm.gfx.blit(mut vm.ui.front, w, c, src, sw, 0, 0, sw, sh, 0, 0, 0, jasm.gfx.Ink.Solid)
     vm.ui.images[i].px = move src
+    vm.finish_picture()
+}
+/// What the phone draws over a picture, and then the picture is out.
+@overflow(wrap)
+pub fn Vm.finish_picture(mut vm: Vm) {
     if BUILT & CAN_CAMERA != 0 && vm.port.cam.o != 0 { jasm.nat.cam_show(mut vm) }
-    if vm.ui.menu { vm.draw_menu() }
+    if vm.ui.menu && vm.port.can & CAN_SCREENS == 0 { vm.draw_menu() }
     vm.shown()
 }
 /// A picture went to the screen: counts it and holds back a thread that draws too soon.
@@ -573,7 +598,7 @@ priv fn Vm.deliver(mut vm: Vm, e: Event) -> bool {
             if d == 0 { return false }
             if vm.ui.menu || e.a == -6 || e.a == -7 { if vm.menu_key(e.a) { return false } }
             if vm.kind_of_screen() == Screen.Form {
-                vm.screen_key(e.a)
+                vm.screen_key(e.a, e.kind == Kind.Repeat)
                 return false
             }
             if vm.quiet(d, e.a) { return false }
@@ -589,7 +614,7 @@ priv fn Vm.deliver(mut vm: Vm, e: Event) -> bool {
         .PointDown | .PointUp | .PointMove => {
             if d == 0 { return false }
             if vm.kind_of_screen() == Screen.Form || vm.ui.menu {
-                if e.kind == Kind.PointDown { vm.screen_touch(e.a, e.b) }
+                vm.screen_finger(e.kind, e.a, e.b)
                 return false
             }
             let name = match e.kind { .PointDown => "pointerPressed", .PointUp => "pointerReleased", _ => "pointerDragged" }
@@ -597,7 +622,11 @@ priv fn Vm.deliver(mut vm: Vm, e: Event) -> bool {
         }
         .Command => {
             let to = vm.u(e.p + D_LISTENER)
-            if to == 0 { return false }
+            if to == 0 {
+                // An alert nobody listens to goes away by any of its commands.
+                if e.p == d && vm.is_named(d, "javax/microedition/lcdui/Alert") { vm.dismiss(d) }
+                return false
+            }
             vm.send(to, "commandAction", "(Ljavax/microedition/lcdui/Command;Ljavax/microedition/lcdui/Displayable;)V", [to, e.o, e.p])
         }
         .ItemCommand => {
@@ -610,6 +639,10 @@ priv fn Vm.deliver(mut vm: Vm, e: Event) -> bool {
             let to = vm.u(d + 28)
             if to == 0 { return false }
             vm.send(to, "itemStateChanged", "(Ljavax/microedition/lcdui/Item;)V", [to, e.o])
+        }
+        .Type => {
+            if !vm.ui.menu && vm.kind_of_screen() == Screen.Form { vm.screen_type(e.a.to_u32()) }
+            false
         }
         .Call => vm.send(e.o, "run", "()V", [e.o])
         .Pause => vm.send(e.o, "pauseApp", "()V", [e.o])

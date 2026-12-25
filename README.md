@@ -33,6 +33,7 @@ Browsers need WebAssembly SIMD and OffscreenCanvas: Safari 16.4, Chrome 91, Fire
 | Unit tests | `blood test` |
 | The class library, from a MIDlet run in the emulator (needs a JDK to compile it). It is played four times: with a test host that has a network, files, a camera and Bluetooth, with a host that has none, and with none in the browser build, interpreted and then with all its code translated, when `web/bin/jasm.wasm` and Node are there | `python3 tools/selftest.py` |
 | A real host: files and the camera in headless Chrome | `python3 tools/selftest.py --probe .blood/probe.jar`, then `node tools/webhost.mjs .blood/probe.jar` |
+| The phone's own screens (forms, lists, alerts, menus), shown by a host and drawn by the core | `python3 tools/selftest.py --screens .blood/screens.jar`, then `node tools/screens.mjs .blood/screens.jar [OUT.png]` |
 | AMR and SMAF decoding, against OpenCORE and ffmpeg (`brew install opencore-amr ffmpeg`) | `python3 tools/sounds_test.py [FILE.amr FILE.mmf ...]` |
 | Same pictures and sound from two builds | `python3 tools/same.py OLD NEW GAME.jar...`, and `node tools/same.mjs OLD.wasm NEW.wasm GAME.jar...` for the browser build. `node tools/same.mjs X.wasm:plain X.wasm GAME.jar...` compares interpreted with translated play |
 | How many games of a folder play | `python3 tools/survey.py .blood/jasm DIR OUT.json --work 20000`, then `--report` |
@@ -46,7 +47,7 @@ What matches J2ME-Loader and what does not is in [docs/parity.md](docs/parity.md
 
 ## The network, files, the camera, Bluetooth
 
-The core does none of these itself. It asks the program around it, which answers with what its platform has: the web player keeps a game's files in the browser and shows it the camera through `getUserMedia`; the macOS player also gives it HTTP and sockets. A build carries only what its platform can do, so the browser build has no code for HTTP, sockets or Bluetooth; a game that asks for them there is told that the network is down or that Bluetooth is off, as on a phone. [docs/ports.md](docs/ports.md) lists every ask and says how to write a host.
+The core does none of these itself. It asks the program around it, which answers with what its platform has: the web player keeps a game's files in the browser and shows it the camera through `getUserMedia`; the macOS player also gives it HTTP and sockets. A build carries only what its platform can do, so the browser build has no code for HTTP, sockets or Bluetooth; a game that asks for them there is told that the network is down or that Bluetooth is off, as on a phone. Forms, lists, alerts and text entry, which the phone drew for its games, are drawn by the core; a program with an interface of its own can show them itself, as the web player does in HTML. [docs/ports.md](docs/ports.md) lists every ask and says how to write a host.
 
 ## Where things are
 

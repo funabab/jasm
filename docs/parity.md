@@ -95,11 +95,11 @@ status; section 5 is not counted):
 
 | Status | Section 2 (class library) | Section 3 (media formats) | Section 4 (behaviour) | Total |
 |---|---|---|---|---|
-| done | 83 | 8 | 35 | 126 |
-| partial | 60 | 4 | 25 | 89 |
+| done | 85 | 8 | 35 | 128 |
+| partial | 59 | 4 | 25 | 88 |
 | missing | 38 | 4 | 18 | 60 |
 | not applicable | 5 | 1 | 4 | 10 |
-| unknown | 3 | 0 | 0 | 3 |
+| unknown | 2 | 0 | 0 | 2 |
 
 ### Gaps in the class library and codecs, by corpus games
 
@@ -115,7 +115,6 @@ these games stop without it.
 | SMAF/MMF sound | 10 | corpus count: resources starting `MMMD` | partial: notes and recordings play, with General MIDI instruments |
 | iMelody sound | 7 | corpus count: resources containing `IMELODY` | missing: silent (upstream is also silent without a sound bank) |
 | `socket://` connections | 6 | corpus count: `socket://` string constant (15 name `StreamConnection`) | partial: real in the native build, through the host; a browser page cannot open a socket (2.6) |
-| `DateField` editing | 5 | corpus count: class named | partial: shows the date, cannot change it |
 | MP3 sound outside the browser | 3 | corpus count: `ID3` header or `.mp3` name | partial: the browser and the Mac decode it, the command line is silent |
 | Bluetooth (`javax.bluetooth`, `btl2cap://`) | 2 | refs.py: each of 11 classes named by 2 games | partial: the classes and both link kinds are real in the native build, and a mock that says Bluetooth is off in the browser build; no host has a radio behind them yet (2.10) |
 | `FileConnection` (JSR-75) | 2 | corpus count: class named (9 hold a `file://` string) | partial: real in every build; the web and macOS players keep the files (2.6) |
@@ -226,12 +225,12 @@ Upstream draws screens with Android widgets; this port draws them itself on the 
 | Image decoders: PNG (stale checksums and cut files accepted), JPEG baseline and progressive, GIF first frame, BMP 1/4/8/24/32-bit | done | `decode_image` in `core/display.blood:117`, `core/png.blood`, `core/jpeg.blood`, `core/gif.blood`; `tools/image_test.py` compares with Pillow | pngj with CRC off, else Android `BitmapFactory` (`ru/playsoftware/j2meloader/util/PNGUtils.java:37-133`) | read handler (entry points); `tools/image_test.py` not run |
 | `Image.createImageFromBitmap(byte[],int,int)` (non-standard, Samsung) | done | `smn_bits` in `core/nat_vendor.blood:125` | not in upstream `lcdui/Image.java` | read handler |
 | `Font` | partial | `core/nat_lcdui.blood:288-350`, `core/font.blood`, glyphs in `core/gen_font.blood`: one typeface for all three faces; bold, italic, underline; three sizes from the screen size (section 4) | Android typefaces per face (`lcdui/Font.java:78-215`) | read handler; unit test "letters have ink and spaces do not" in `core/font.blood` |
-| `Alert`, `AlertType` | partial | `core/screen.blood`, `core/nat_screen.blood`: default timeout 3000 ms (upstream FOREVER); `AlertType.playSound` answers true without sound (upstream false without sound) | `lcdui/Alert.java:94-336`, `lcdui/AlertType.java:26-28` | read handler |
+| `Alert`, `AlertType` | partial | `core/screen.blood`, `core/nat_screen.blood`: a long text scrolls; default timeout 3000 ms (upstream FOREVER); `AlertType.playSound` answers true without sound (upstream false without sound) | `lcdui/Alert.java:94-336`, `lcdui/AlertType.java:26-28` | read handler |
 | `List`, `ChoiceGroup`, `Choice` | partial | selection, images, POPUP real; `setFitPolicy` and `setFont` do nothing (`.`); `getFitPolicy` always 0 (`no`); `getFont` always the default font | Android widgets (`lcdui/List.java`, `lcdui/ChoiceGroup.java`) | read handler |
-| `TextBox`, `TextField` | partial | `core/nat_screen.blood:289-400`: typing through key codes 32 and above and -8 for delete; `jm_state 3` tells the host text is wanted; maximum size enforced by the setters; PASSWORD shown as dots; `setInitialInputMode` is `.` | Android `EditText` | read handler |
-| Text constraints while typing (NUMERIC, DECIMAL, PHONENUMBER, EMAILADDR, URL) | unknown | the flags are stored (`text_set_constraints`); whether typed characters are filtered was not read. Reading `form_key` and the TextBox key path in `core/screen.blood` in full would settle it | enforced by Android input types | not run |
-| `Form`, `Item`, `StringItem`, `ImageItem`, `Spacer`, `Gauge`, `ItemStateListener`, `ItemCommandListener` | partial | laid out and drawn by `core/screen.blood`; `StringItem.getAppearanceMode` always 0 (`no`); `ImageItem.setAltText` does nothing and `getAltText` answers null; `StringItem.getFont` always the default | Android widgets | read handler |
-| `DateField` | partial | shown as text ("not set" or the date); `getDate`/`setDate`/`getInputMode` real; no key changes the value | Android date and time pickers | read handler; corpus count 5 |
+| `TextBox`, `TextField` | partial | `core/nat_screen.blood`, `Vm.write_key` in `core/screen.blood`: letters from the number keys, a real keyboard (`jm_key` with 2), or an entry of the host's own (`Vm.act` in `core/face.blood`; the web player uses the browser's); maximum size enforced; PASSWORD shown as dots; `setInitialInputMode` is `.` | Android `EditText` | self-test tools/screens.mjs |
+| Text constraints while typing (NUMERIC, DECIMAL, PHONENUMBER, EMAILADDR, URL) | done | `text_takes` in `core/nat_screen.blood` keeps letters out of numbers and telephone numbers; addresses take any character, and the web player brings up the keyboard made for them | enforced by Android input types | self-test tools/screens.mjs |
+| `Form`, `Item`, `StringItem`, `ImageItem`, `Spacer`, `Gauge`, `ItemStateListener`, `ItemCommandListener` | partial | laid out and drawn by `core/screen.blood`, or shown by a host through `core/face.blood` (the web player does, as HTML); `StringItem.getAppearanceMode` always 0 (`no`); `ImageItem.setAltText` does nothing and `getAltText` answers null; `StringItem.getFont` always the default | Android widgets | read handler |
+| `DateField` | done | the web player shows the browser's date and time entry; drawn by the core, left and right move it by a day, a minute or an hour | Android date and time pickers | self-test tools/screens.mjs; corpus count 5 |
 | `CustomItem` | partial | `draw_custom` paints it into its own image; `getInteractionModes` 0xFF; key, pointer, `traverse`, show and hide callbacks are never called (the default `traverse` answers false) | `lcdui/CustomItem.java` | read handler; corpus count 1 |
 | `Screen` | done | `core/api/lcdui.api` | `lcdui/Screen.java` | read api |
 | `lcdui.VideoItem` (non-standard) | not applicable | not declared; `VideoControl.initDisplayMode(USE_GUI_PRIMITIVE)` answers an `ImageItem` that the camera paints into (`cam_mode` in `core/nat_cam.blood`) | `lcdui/VideoItem.java` | cmp script; self-test "camera.item" |

@@ -51,8 +51,9 @@ export class Player extends EventTarget {
    * `opening` is the way into play (opening.js), run through out of sight before the first
    * picture: `opening` events tell how far it is. With `again` and `span` it goes on to show the
    * game off until somebody presses a key, which is a `taken` event. `digits` turns the arrows
-   * and fire into 2 4 6 8 and 5, for games that know nothing else.
-   * @param {{jar?: ArrayBuffer, width: number, height: number, save?: Uint8Array, attrs?: string, maker?: number, frameMs?: number, aside?: boolean, props?: Record<string, string>, look?: object, state?: object, silent?: boolean, can?: number, files?: string, background?: boolean, swift?: boolean, opening?: {keys: string, until: number, again?: string, span?: number, rounds?: number}, digits?: boolean}} game
+   * and fire into 2 4 6 8 and 5, for games that know nothing else. With `screens` the phone's own
+   * screens come as `screen` events for a Screens (screens.js) to show; without it the core draws them.
+   * @param {{jar?: ArrayBuffer, width: number, height: number, save?: Uint8Array, attrs?: string, maker?: number, frameMs?: number, aside?: boolean, props?: Record<string, string>, look?: object, state?: object, silent?: boolean, can?: number, files?: string, background?: boolean, swift?: boolean, opening?: {keys: string, until: number, again?: string, span?: number, rounds?: number}, digits?: boolean, screens?: boolean}} game
    */
   constructor(holder, game) {
     super();
@@ -87,7 +88,7 @@ export class Player extends EventTarget {
     (can & 8 ? hasCamera() : Promise.resolve(false)).then((camera) => {
       const held = this.held;
       this.held = null;
-      this.post('open', { jar: game.jar, save: game.save, attrs, width: game.width, height: game.height, maker: game.maker, frameMs: game.frameMs, swift: game.swift, aside: game.aside, state: game.state, opening: game.opening, zone: -new Date().getTimezoneOffset() * 60000, can: can & (camera ? 12 : 4), files: game.files, background: game.background });
+      this.post('open', { jar: game.jar, save: game.save, attrs, width: game.width, height: game.height, maker: game.maker, frameMs: game.frameMs, swift: game.swift, aside: game.aside, state: game.state, opening: game.opening, zone: -new Date().getTimezoneOffset() * 60000, can: can & (camera ? 12 : 4) | (game.screens ? 32 : 0), files: game.files, background: game.background });
       for (const [m, move] of held) this.worker.postMessage(m, move);
     });
     // Out of sight a game stands still: no work, and what it saved is written out first.
@@ -138,7 +139,9 @@ export class Player extends EventTarget {
   }
   press(name, by, down) { if (!this.paused || !down) this.presser.set(name, by, down); }
   /** Typed characters, for text fields. */
-  type(ch) { const code = ch === '\b' ? -8 : ch.codePointAt(0); this.post('key', { code, down: true }); this.post('key', { code, down: false }); }
+  type(ch) { if (ch !== '\b') { this.post('key', { code: ch.codePointAt(0), down: 2 }); return; } this.post('key', { code: -8, down: true }); this.post('key', { code: -8, down: false }); }
+  /** What the player did on one of the phone's own screens, from Screens. */
+  act(o) { if (!this.paused) this.post('act', o); }
   touch() {
     const c = this.canvas;
     const at = (e) => { const r = c.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * this.width, y: (e.clientY - r.top) / r.height * this.height }; };
@@ -167,6 +170,7 @@ export class Player extends EventTarget {
   }
   async close() {
     players.delete(this);
+    this.emit('close');
     document.removeEventListener('visibilitychange', this.sight);
     this.fit?.disconnect();
     this.presser.clear();

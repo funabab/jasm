@@ -3,6 +3,7 @@ import * as store from '../js/store.js';
 import * as sources from '../js/sources/index.js';
 import { load, probe } from '../js/core.js';
 import { Player, picture, volume } from '../js/player.js';
+import { Screens } from '../js/screens.js';
 import { KEYS, LABEL, codeName } from '../js/keys.js';
 import { inputName } from '../js/pads.js';
 import * as conf from './config.js';
@@ -141,7 +142,8 @@ async function run(state) {
   const auto = game.screen || probe(jar).screen || '240x320';
   size = cfg.screen === 'auto' ? auto : cfg.screen;
   const [width, height] = size.split('x').map(Number);
-  player = new Player($('holder'), { jar, attrs: one ? `${attrs}\nMIDlet-1: ${one[1]}\n` : attrs, width, height, state, background: cfg.background, swift: cfg.swift, save: await store.get('saves', game.id), maker: +cfg.maker, frameMs: cfg.frameMs, look: { look: cfg.look, strength: cfg.strength, tier: cfg.tier, light: touch.matches } });
+  player = new Player($('holder'), { jar, attrs: one ? `${attrs}\nMIDlet-1: ${one[1]}\n` : attrs, width, height, state, screens: true, background: cfg.background, swift: cfg.swift, save: await store.get('saves', game.id), maker: +cfg.maker, frameMs: cfg.frameMs, look: { look: cfg.look, strength: cfg.strength, tier: cfg.tier, light: touch.matches } });
+  new Screens($('holder'), player);
   volume(cfg.volume); loud(); softs();
   $('stage').classList.remove('held'); reicon($('hush'), 'pause'); $('hush').dataset.tip = 'Pause';
   player.tune({ speed: cfg.speed });

@@ -93,7 +93,7 @@ dialog .bad { color: var(--rose); font-weight: 600; }
 #stage { position: fixed; inset: 0; z-index: 10; overflow: hidden; --side: 0px; background: linear-gradient(100deg, #232021, #191718 45%, #121111); }
 #stage.tuning { --side: 27rem; }
 #holder { position: absolute; inset: 0 var(--side) 0 0; display: grid; place-items: center; transition: inset .25s cubic-bezier(.2, .8, .2, 1); }
-#holder canvas { width: var(--w); height: var(--h); touch-action: none; outline: 0; background: #000; box-shadow: 0 0 0 1px #000, 0 0 60px 10px rgb(0 0 0 / .45); }
+#holder > canvas { width: var(--w); height: var(--h); touch-action: none; outline: 0; background: #000; box-shadow: 0 0 0 1px #000, 0 0 60px 10px rgb(0 0 0 / .45); }
 #title { position: absolute; left: 1.75rem; top: 1.6rem; max-width: calc(50% - var(--side) / 2 - var(--half) - 3.5rem); font-weight: 600; line-height: 1.25; color: var(--dim); transition: opacity .3s; }
 #stats { position: absolute; left: 1.75rem; bottom: 1.5rem; color: var(--dim); font-size: .8125rem; font-variant-numeric: tabular-nums; }
 /* One dock holds the player's own controls, in the space beside the picture. */
@@ -175,6 +175,8 @@ progress::-webkit-progress-bar { background: linear-gradient(90deg, transparent,
 #stage.flat #phone .head .key { position: absolute; bottom: 0; width: 6.5rem; pointer-events: auto; } #stage.flat #phone .head .key:first-child { left: calc(env(safe-area-inset-left) + 2.35rem); } #stage.flat #phone .head .key:last-child { right: calc(env(safe-area-inset-right) + 2.6rem); }
 #stage.flat #dock { top: calc(env(safe-area-inset-top) + .5rem); right: auto; left: calc(env(safe-area-inset-left) + .5rem); translate: none; flex-flow: row wrap; width: 9.9rem; justify-content: center; } #stage.flat #dock button { width: 3.1rem; }
 #stage.flat.bare #dock { flex-direction: column; width: auto; }
+/* The phone's own soft keys are right below the picture, with the same words on them. */
+#stage.touch:not(.bare) .ps:not(.raised) .ps-bar { display: none; }
 /* Settings leave the bar free: the button that opened them closes them. */
 #stage.touch #panel { z-index: 3; } #stage.tall #panel { inset: calc(env(safe-area-inset-top) + 3.25rem) .5rem calc(env(safe-area-inset-bottom) + .5rem); width: auto; border-radius: 24px; } #stage.flat #panel { inset: .5rem calc(env(safe-area-inset-right) + .5rem) .5rem auto; width: min(26rem, 100% - env(safe-area-inset-left) - env(safe-area-inset-right) - 12.5rem); border-radius: 24px; }
 #stage.touch .said { top: calc(env(safe-area-inset-top) + 3.5rem); } #stage.touch.tuning .said { top: auto; bottom: calc(env(safe-area-inset-bottom) + 1.5rem); z-index: 4; }

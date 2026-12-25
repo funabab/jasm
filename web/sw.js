@@ -1,6 +1,6 @@
 // Lets the site be installed and work offline. The network comes first, so a new version is never
 // hidden behind an old copy. Games are kept by the app itself, in IndexedDB.
-const KEPT = 'site-1', FIRST = ['play/', 'base.css', 'play/app.css', 'play/app.js', 'bin/jasm.wasm', 'models/high.bin', 'models/fast.bin', 'sources.json', 'catalog/archive.json', 'fonts/archivo.woff2'];
+const KEPT = 'site-1', FIRST = ['play/', 'base.css', 'screens.css', 'play/app.css', 'play/app.js', 'bin/jasm.wasm', 'models/high.bin', 'models/fast.bin', 'sources.json', 'catalog/archive.json', 'fonts/archivo.woff2'];
 addEventListener('install', (e) => { skipWaiting(); e.waitUntil(caches.open(KEPT).then((c) => c.addAll(FIRST))); });
 addEventListener('activate', (e) => e.waitUntil(Promise.all([clients.claim(), caches.keys().then((all) => Promise.all(all.filter((k) => k !== KEPT).map((k) => caches.delete(k))))])));
 addEventListener('fetch', (e) => {

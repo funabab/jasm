@@ -63,7 +63,7 @@ export const WAYS = { a: beat([-5], 2000, 700, 40000), b: beat([-5, -6, 53], 200
 export const way = (still) => ({ keys: WAYS[still[0]] ?? '', until: +still.slice(1) });
 
 // What the phone's own menus, lists and forms are drawn on. A menu over a game is no picture of it.
-const PAPER = 0xf4f1ea;
+const PAPER = 0x0c0c0c;
 /** What a picture must rate to be shown at all. */
 export const WORTH = 0.02;
 /** How much there is to see in a picture of BGRA bytes: 0 for an empty screen or plain text, up to about 1. */

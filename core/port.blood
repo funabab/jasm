@@ -17,11 +17,13 @@ pub const CAN_FILE: u32 = 4
 pub const CAN_CAMERA: u32 = 8
 /// Bluetooth: `btspp:`, `btl2cap:` and the search for devices.
 pub const CAN_BLUETOOTH: u32 = 16
+/// Shows the phone's own screens itself (`core/face.blood`).
+pub const CAN_SCREENS: u32 = 32
 
 /// What this build can do when its host helps. A browser page cannot open a socket or speak
 /// classic Bluetooth, and none of the servers the games were written for lets a page read it
 /// (see docs/parity.md), so the WebAssembly build carries neither those nor HTTP.
-pub const BUILT: u32 = if std.os.target() is .Wasm { CAN_FILE | CAN_CAMERA } else { CAN_HTTP | CAN_SOCKET | CAN_FILE | CAN_CAMERA | CAN_BLUETOOTH }
+pub const BUILT: u32 = if std.os.target() is .Wasm { CAN_FILE | CAN_CAMERA | CAN_SCREENS } else { CAN_HTTP | CAN_SOCKET | CAN_FILE | CAN_CAMERA | CAN_BLUETOOTH | CAN_SCREENS }
 
 /// What is asked. `a`, `b`, `name` and `data` mean what each line says; an answer is a status,
 /// negative when it failed, and bytes.
@@ -144,6 +146,8 @@ pub fn Vm.can(vm: Vm, what: u32) -> bool { BUILT & what != 0 && vm.port.can & wh
 /// as failed, since a machine brought back from a snapshot has nobody working on it any more.
 @overflow(wrap)
 pub fn Vm.set_host(mut vm: Vm, can: u32) {
+    // Who shows the phone's own screen changes, so it has to be drawn again, with its menu or without.
+    if (vm.port.can ^ can) & CAN_SCREENS != 0 && vm.ui.current != 0 { vm.ui.dirty = true }
     vm.port.can = can & BUILT
     for id in std.mem.replace(mut vm.port.out, []) { vm.answer(id, FAILED, []) }
 }

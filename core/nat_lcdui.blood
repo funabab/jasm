@@ -115,7 +115,7 @@ pub fn display_vibrate(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 pub fn display_color(mut vm: jasm.Vm, a: u32) {
-    vm.set_i(a, match vm.i(a + 4) { 0 => 0xF4F1EA, 1 => 0x1C1B19, 2 => 0x1F5C4D, 3 => 0xFFFFFF, 4 => 0xCFC8BA, _ => 0x1F5C4D })
+    vm.set_i(a, match vm.i(a + 4) { 0 => 0x0C0C0C, 1 => 0xF2F2F2, 2 => 0xF2F2F2, 3 => 0x0C0C0C, 4 => 0x333333, _ => 0xC45E57 })
 }
 @overflow(wrap)
 pub fn display_best(mut vm: jasm.Vm, a: u32) { vm.set_i(a, if vm.i(a + 4) == 2 { vm.ui.w / 4 } else { 16 }) }
