@@ -11,6 +11,7 @@ import { $, $$, h, icons, ago, reduced, after, sleep } from './ui.js'
 import * as play from './play.js'
 import { take } from './handover.js'
 import { keep } from './install.js'
+import { pad as answer, asking } from './ask.js'
 
 icons($('#play'))
 for (const b of $$('[data-wipe]')) wipe(b)
@@ -256,7 +257,7 @@ const shine = glow($('.glow'), () => {
   return { from: live || L.pic || cover(L.g), rect: L.el.getBoundingClientRect(), reach: view.tall ? 150 : view.gap[0], moving: !!live }
 })
 const light_ = () => shine(!inside && cam === target)
-let resting, running, slow, asked = new Map(), leftAt = null
+let opening = false, resting, running, slow, asked = new Map(), leftAt = null
 function unsettle() {
   clearTimeout(resting); clearTimeout(slow)
   running?.close(); running = null
@@ -267,6 +268,7 @@ function settle() {
   clearTimeout(resting)
   light_()
   resting = setTimeout(() => {
+    if (asking() || opening) { settle(); return } // nothing is fetched behind a question, or while a file is on its way in
     // First the picture of the game in focus, whose JAR the preview needs as well; only then its
     // neighbours', which would take their share of the line.
     const here = target, near = (view.tall ? [1, -1, 2] : [1, -1, 2, -2, 3]).map((d) => here + d)
@@ -374,7 +376,10 @@ addEventListener('popstate', () => {
 
 // ---------------------------------------------------------------- the bar, search and drawers
 const map = trail($('.top'), { jump, home: () => shelf(null, { id: at(target)?.id, section: 'All games' }) })
-const { find, drawer, dlg, open } = panels({ said, jump, enter, playing: () => play.open(), leave })
+const { find, drawer, dlg, open: openFiles } = panels({ said, jump, enter, playing: () => play.open(), rest: play.rest, leave })
+
+/** Files from outside the page: the preview waits until they are in, or turned away. */
+async function open(files) { opening = true; try { await openFiles(files) } finally { opening = false } }
 
 // ---------------------------------------------------------------- keys, pointer, wheel and controller
 addEventListener('keydown', (e) => {
@@ -433,6 +438,7 @@ main.addEventListener('wheel', (e) => {
 const held = new Set()
 const pads = new E.Pads((input, down, pad) => {
   if (down) held.add(input); else held.delete(input)
+  if (answer(input, down)) return
   if (play.open()) { if (play.pad(input, down, pad, held) === 'leave') leave(); return }
   if (!down) return
   const dir = { b12: 'up', b13: 'down', b14: 'left', b15: 'right', 'l-up': 'up', 'l-down': 'down', 'l-left': 'left', 'l-right': 'right' }[input], open = dlg.open ? dlg : find.el.open ? find.el : null
@@ -455,7 +461,7 @@ addEventListener('resize', () => { if (!list.length) return; measure(); for (con
 
 // ---------------------------------------------------------------- start
 await Promise.all([E.conf.start(), document.fonts.load('800 44px "Bricolage Grotesque"').catch(() => {})])
-const brought = await take(), jars = brought.length ? await E.addFiles(brought).catch(() => []) : [] // from the landing page
+const brought = await take() // from the landing page
 await gather(false)
 ;[popular, recents] = await Promise.all([E.showcase(), params.has('fresh') ? [] : E.recent()])
 if (!navigator.onLine) { const ids = await E.downloaded(); here = everything.filter((g) => ids.has(g.id) || g.source.kind === 'mine') }
@@ -463,10 +469,9 @@ measure()
 await play.setup({ lively, rumble: (ms) => pads.rumble(ms), leave: () => leave(), said, moved: () => reframe(), pads: () => { pads.dead = E.conf.cfg.dead; pads.diagonals = E.conf.cfg.diagonals !== 'off' } })
 for (const g of popular) g.slug = byId(g.id)?.slug
 // A link can name a game of the list and nothing else. One of the first version that brought its own source (`from`) opens the library.
-const address = params.get('game'), linked = jars.length === 1 ? byId(jars[0]) : address && !params.has('from') && (E.named(popular, address) ?? E.named(everything, address))
+const address = params.get('game'), linked = address && !params.has('from') && (E.named(popular, address) ?? E.named(everything, address))
 const title = params.get('title'), titled = title && everything.find((g) => g.title === title), last = JSON.parse(sessionStorage.getItem('jasm.at') || 'null')
-if (jars.length > 1) shelf({ source: 'mine', name: 'Added files' }, { id: jars[0] })
-else shelf(null, linked ? { id: linked.id } : titled ? { id: titled.id, section: 'All games' } : !params.has('fresh') && last || {})
+shelf(null, linked ? { id: linked.id } : titled ? { id: titled.id, section: 'All games' } : !params.has('fresh') && last || {})
 if (linked) {
   // A game opened by its address: the library waits behind it.
   const L = boards.get(target), to = play.prepare(linked, cover(linked))
@@ -476,6 +481,7 @@ if (linked) {
 } else if (address) history.replaceState(null, '', './')
 document.documentElement.classList.add('ready')
 E.ready().catch(() => {})
+if (brought.length) open(brought)
 // Sources the visitor added may take a while: the shelf stands without them, then takes them in.
 gather(true).then(async () => {
   if (everything.some((g) => !g.source.fixed) && !play.open() && !filter) shelf(null, current())

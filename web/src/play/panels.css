@@ -45,5 +45,15 @@ dialog { color: var(--ink); padding: 0; border: 0; }
 .sheet-in > div > .key.lit { margin-bottom: 28px; }
 .keys { display: grid; grid-template-columns: max-content 1fr; gap: 8px 28px; }
 .keys dt { color: var(--ink); font-weight: 600; } .keys dd { color: var(--ink-2); }
+/* The dialog: a question, a warning, or "press a key" (ask.js). It stands over a sheet and over a game. */
+.ask { margin: auto; width: min(460px, 100vw - 32px); max-height: calc(100dvh - 32px); overflow-y: auto; background: var(--panel); clip-path: var(--cut); }
+.ask::backdrop { background: #101010d9; }
+.ask-in { padding: 28px 28px 24px; }
+.ask h2 { font: 800 26px/1.15 var(--display); letter-spacing: -.03em; overflow-wrap: anywhere; text-wrap: balance; outline: 0; }
+.ask-text { display: grid; gap: 10px; margin-top: 12px; color: var(--ink-2); font-size: 16px; line-height: 1.5; text-wrap: pretty; }
+.ask-text .left { color: var(--ink-3); }
+.ask-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: 26px; }
+.ask-acts .key { min-height: 48px; min-width: 96px; padding: 0 20px 4px; font-size: 16px; }
+@media (max-width: 480px) { .ask-in { padding: 24px 20px 20px; } .ask-acts .key { flex: 1; } }
 .drop { position: fixed; inset: 0; z-index: 90; background: #171717e6; display: grid; place-items: center; pointer-events: none; font: 800 40px/1.1 var(--display); letter-spacing: -.035em; text-align: center; padding: 24px; }
 @media (max-width: 799px) { .sheet h2, #q, .drop { font-size: 30px; } }

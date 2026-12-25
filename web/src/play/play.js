@@ -4,11 +4,12 @@
 import * as E from './engine.js'
 import { $, $$, h, icon, icons, kb, coarse, after } from './ui.js'
 import { dissolve } from '../../js/dither.js'
+import { ask, tell, press as catchKey, asking } from './ask.js'
 
 const { conf, store } = E, { KEYS, LABEL, codeName } = E.keys, cfg = conf.cfg
 const TITLE = document.title, root = $('#play'), holder = $('#holder'), panelEl = $('#panel')
 let hooks, player = null, game = null, jar = null, attrs = '', size = [240, 320], started = 0, played = 0
-let isOpen = false, tab = 'Picture', waiting = null, padded = false, buzzing = 0, noteTimer, fitNote = '', suite = [], split = 0
+let isOpen = false, tab = 'Picture', padded = false, buzzing = 0, noteTimer, fitNote = '', suite = [], split = 0
 const more = new Set() // the groups whose rarer settings are open
 const offline = import.meta.env.DEV && new URLSearchParams(location.search).has('offline')
 
@@ -17,6 +18,8 @@ const unzip = async (b) => new Uint8Array(await new Response(b.stream().pipeThro
 const say = (t) => { const s = $('#play-said'); s.textContent = ''; setTimeout(() => { s.textContent = t }, 30) }
 
 export const open = () => isOpen
+/** Holds a running game while something is asked, and lets it go on. */
+export const rest = (on) => { if (isOpen && player && !player.over && panelEl.hidden) player.pause(on) }
 export const game0 = () => game
 export { game0 as game }
 export const glassRect = () => $('.glass', root).getBoundingClientRect()
@@ -397,7 +400,10 @@ export function layout() {
 // ---------------------------------------------------------------- moments
 async function keep() {
   if (!player || player.over) return
-  await moment(false)
+  try { await moment(false) } catch (e) {
+    rest(true); await tell({ title: 'The moment was not saved', text: e?.name === 'QuotaExceededError' ? 'This browser has no room left. Delete older moments or downloaded games, then try again.' : 'Something went wrong. Try again.' }); rest(false)
+    return
+  }
   say('Moment saved'); note('Moment saved.', 'See them', () => { tab = 'Saves'; panel(true) })
   if (!panelEl.hidden && tab === 'Saves') fill()
 }
@@ -416,7 +422,7 @@ async function lastMoment(auto) {
   return all.pop()?.[1]
 }
 async function goTo(s) {
-  if (s.build !== await E.buildId()) { say('This moment was saved by another version of the emulator and cannot be opened.'); return }
+  if (s.build !== await E.buildId()) { await tell({ title: 'This moment can’t be opened', text: 'It was saved by another version of the emulator. The game’s own saves still work.' }); return }
   panel(false); wait('starting')
   await run({ ...s, memory: await unzip(s.data) })
   note('Back at the saved moment.')
@@ -442,14 +448,19 @@ function panel(on) {
   // It comes and goes dot by dot; while it goes it still stands there, but is out of reach.
   panelEl.classList.toggle('leaving', !on); panelEl.inert = !on
   dissolve(panelEl, on, on ? 360 : 300).then(() => { if (panelEl.hidden) panelEl.classList.remove('leaving') })
-  waiting = null
   if (on) fill()
   if (player && !player.over) player.pause(on)
   if (on) note('')
   layout(); showBar()
   if (on) panelEl.querySelector('[aria-selected=true]')?.focus(); else $('.glass', root).focus({ preventScroll: true, focusVisible: false })
 }
-const change = (k, v) => { conf.set(k, v); apply(k); fill() }
+/** These change the phone the game believes it runs on, or the program: it starts again. */
+const AGAIN = ['maker', 'screen', 'midlet']
+const LOST = 'The game goes back to its first screen. What you did since its last save is lost; saved moments stay.'
+async function change(k, v) {
+  if (AGAIN.includes(k) && player && !player.over && String(cfg[k]) !== String(v) && !await ask({ title: 'Start the game again?', text: `This change needs it. ${LOST}`, yes: 'Start again' })) return
+  conf.set(k, v); apply(k); fill()
+}
 function apply(k) {
   if (k === 'volume') { E.volume(cfg.volume); loud() }
   if (k === 'keypad') keypad()
@@ -460,9 +471,8 @@ function apply(k) {
   if (!player) return
   if (['look', 'strength', 'tier'].includes(k)) player.look({ [k]: cfg[k] })
   if (['speed', 'frameMs', 'background', 'swift'].includes(k)) player.tune({ [k]: cfg[k] })
-  // These change the phone the game believes it runs on, or the program: it starts again, and
-  // shows its first frame before the open settings hold it.
-  if (k === 'maker' || k === 'screen' || k === 'midlet') {
+  // It shows its first frame before the open settings hold it.
+  if (AGAIN.includes(k)) {
     clearAuto().then(() => { wait('starting'); return run() }).then(() => drawn(player)).then(() => { if (player && !player.over) player.pause(!panelEl.hidden) })
   }
 }
@@ -481,7 +491,10 @@ const rarer = (group, ...kids) => {
   return d
 }
 const SIZES = ['128x128', '128x160', '176x208', '176x220', '240x320', '320x240', '240x400', '360x640']
-const alone = () => h('button.toggle', { type: 'button', role: 'switch', 'aria-checked': String(conf.alone()), 'data-f': 'alone', onclick: () => { conf.keepAlone(!conf.alone()); fill() } }, 'Only for this game', h('i'))
+const alone = () => h('button.toggle', { type: 'button', role: 'switch', 'aria-checked': String(conf.alone()), 'data-f': 'alone', onclick: async () => {
+  if (conf.alone() && conf.differs() && !await ask({ title: 'Use the shared settings?', text: 'What you chose for this game alone is forgotten. It then looks, sounds and plays as you set it for all games.', yes: 'Use shared' })) return
+  conf.keepAlone(!conf.alone()); for (const k of ['look', 'strength', 'tier', 'volume', 'keypad', 'fit', 'dead', 'stats']) apply(k); fill()
+} }, 'Only for this game', h('i'))
 const TABS = {
   Picture: () => [
     pick('look', [['detail', 'Detail'], ['crisp', 'Smooth'], ['pixels', 'Pixels'], ['lcd', 'LCD']], 'Look'),
@@ -505,7 +518,7 @@ const TABS = {
     h('p.aside', null, 'Whose keys the game expects. Try another if the arrows or soft keys do nothing. The game starts again.'),
     pick('screen', [['auto', 'Automatic'], ...SIZES.map((z) => [z, z.replace('x', ' × ')])], 'Screen'),
     h('p.aside', null, 'The game starts again at this size.'),
-    h('button.key', { type: 'button', onclick: () => { panel(false); restart() } }, 'Start over'),
+    h('button.key', { type: 'button', 'data-f': 'over', onclick: async () => { if (await ask({ title: 'Start over?', text: LOST, yes: 'Start over', grave: true })) { panel(false); restart() } } }, 'Start over'),
     rarer('Game',
       pick('frameMs', [[0, 'Automatic'], [16, '60'], [33, '30'], [50, '20'], [66, '15']], 'Frames a second'),
       h('p.aside', null, 'Fewer for games that run too fast.'),
@@ -521,8 +534,8 @@ const TABS = {
   Controls: () => {
     const pad = navigator.getGamepads?.().find(Boolean)
     const cell = (map, name, one) => {
-      const has = Object.keys(cfg[map]).filter((c) => cfg[map][c] === name), wait = waiting?.map === map && waiting.name === name
-      return h('td', null, h('button', { type: 'button', className: wait ? 'key bind wait' : 'key bind', 'data-f': map + name, onclick: () => { waiting = { map, name }; fill() } }, wait ? `Press a ${one}` : has.map((c) => (map === 'pad' ? E.inputName(c, pad?.id) : codeName(c))).join(', ') || 'None'))
+      const has = inputs(map, name)
+      return h('td', null, h('button', { type: 'button', className: 'key bind', 'data-f': map + name, 'aria-label': `${one} for ${LABEL[name]}: ${has.join(', ') || 'none'}`, onclick: () => rebind(map, name) }, has.join(', ') || 'None'))
     }
     return [
       coarse.matches && navigator.vibrate && pick('tick', [[0, 'Off'], [12, 'Light'], [25, 'Strong']], 'Vibrate when a key is pressed'),
@@ -531,9 +544,12 @@ const TABS = {
       pick('diagonals', [['arrows', 'Two arrows'], ['numbers', '1 3 7 9'], ['off', 'None']], 'Diagonals'),
       toggle('rumble', coarse.matches ? 'Vibrate when the game does' : 'Rumble the controller when the game vibrates'),
       h('table.map', null, h('thead', null, h('tr', null, h('th', null, 'Phone key'), h('th', null, 'Keyboard'), h('th', null, 'Controller'))),
-        h('tbody', null, KEYS.map(([n, , l]) => h('tr', null, h('th', null, l), cell('keyboard', n, 'key'), cell('pad', n, 'button'))))),
-      h('p.aside', null, 'Choose a cell, then press what should work that key. Delete clears it.'),
-      h('button.key', { type: 'button', onclick: () => { conf.set('keyboard', conf.DEFAULTS.keyboard); change('pad', conf.DEFAULTS.pad) } }, 'Reset controls'),
+        h('tbody', null, KEYS.map(([n, , l]) => h('tr', null, h('th', null, l), cell('keyboard', n, 'Key'), cell('pad', n, 'Button'))))),
+      h('p.aside', null, 'Choose a key or button to change it.'),
+      h('button.key', { type: 'button', 'data-f': 'reset', onclick: async () => {
+        if (!await ask({ title: 'Reset the controls?', text: `The keyboard and the controller go back to the keys they came with, for ${conf.alone() ? 'this game' : 'every game'}.`, yes: 'Reset', grave: true })) return
+        conf.set('keyboard', conf.DEFAULTS.keyboard); change('pad', conf.DEFAULTS.pad)
+      } }, 'Reset controls'),
       alone(),
       rarer('Controls', slide('dead', 'Stick travel before it counts', .1, .8, .05, (v) => Math.round(v * 100) + '%')),
     ]
@@ -555,30 +571,41 @@ function fill() {
 function step(t) {
   const names = Object.keys(TABS)
   tab = typeof t === 'number' ? names[(names.indexOf(tab) + t + names.length) % names.length] : t
-  waiting = null; fill(); panelEl.scrollTop = 0
+  fill(); panelEl.scrollTop = 0
   panelEl.querySelector('[aria-selected=true]').focus()
 }
-function bind(map, input) {
-  if (!waiting) return false
-  if (waiting.map !== map) return map === 'pad'
-  const next = { ...cfg[map] }, clear = input === 'Delete' || input === 'Backspace'
-  if (input !== 'Escape') { for (const k in next) if (next[k] === waiting.name) delete next[k]; if (!clear) next[input] = waiting.name; conf.set(map, next) }
-  waiting = null; fill()
-  return true
+const padId = () => navigator.getGamepads?.().find(Boolean)?.id
+const called = (map, input) => (map === 'pad' ? E.inputName(input, padId()) : codeName(input))
+/** What works a phone key now, by the names on it. */
+const inputs = (map, name) => Object.keys(cfg[map]).filter((c) => cfg[map][c] === name).map((c) => called(map, c))
+/** A phone key in a sentence. */
+const spoken = (name) => (LABEL[name].length === 1 ? `the ${LABEL[name]} key` : LABEL[name])
+/** Asks for another key or button for a phone key. One that has a job already changes it only after a question. */
+async function rebind(map, name) {
+  const has = inputs(map, name), what = map === 'pad' ? 'button' : 'key'
+  const input = await catchKey({
+    map, title: `Press a ${what} for ${spoken(name)}`, clear: !!has.length,
+    text: [map === 'pad' && !padId() && 'Connect a controller first, then press a button on it.', has.length ? `Now: ${has.join(', ')}. The new ${what} takes ${has.length === 1 ? 'its' : 'their'} place.` : `No ${what} works it now.`],
+  })
+  if (!input) return
+  const was = cfg[map][input]
+  if (was && was !== name && !await ask({ title: `Use ${called(map, input)} for ${spoken(name)}?`, text: `It works ${spoken(was)} now${inputs(map, was).length === 1 ? `, which is then left without a ${what}` : ''}.`, yes: 'Use it' })) return
+  const next = Object.fromEntries(Object.entries(cfg[map]).filter(([, n]) => n !== name))
+  if (input !== 'clear') next[input] = name
+  conf.set(map, next); fill()
 }
 async function moments(box) {
   const all = (await store.under('states', game.id + '/').catch(() => [])).reverse()
   if (!all.length) { box.replaceChildren(h('li.none', null, 'No moments yet.')); return }
   box.replaceChildren(...all.map(([k, s]) => h('li', null,
-    h('button.moment', { type: 'button', onclick: () => goTo(s) }, h('img', { src: URL.createObjectURL(s.thumb), alt: '' }), h('span', null, h('b', null, s.auto ? 'Where you left off' : 'Saved moment'), h('small', null, new Date(s.when).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })))),
-    h('button.key.small', { type: 'button', 'aria-label': 'Delete this moment', onclick: async () => { await store.del('states', k); fill() } }, 'Delete'))))
+    h('button.moment', { type: 'button', onclick: async () => { if (s.build !== await E.buildId() || !player || player.over || await ask({ title: 'Go back to this moment?', text: 'Where you are now is lost, unless you save it first.', yes: 'Go back' })) goTo(s) } }, h('img', { src: URL.createObjectURL(s.thumb), alt: '' }), h('span', null, h('b', null, s.auto ? 'Where you left off' : 'Saved moment'), h('small', null, new Date(s.when).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })))),
+    h('button.key.small', { type: 'button', 'aria-label': 'Delete this moment', onclick: async () => { if (await ask({ title: 'Delete this moment?', text: 'It cannot be brought back. The game’s own saves stay.', yes: 'Delete', grave: true })) { await store.del('states', k); fill() } } }, 'Delete'))))
 }
 
 // ---------------------------------------------------------------- keyboard and controllers
 /** A key while the game is open; true when it was used here. */
 export function key(e) {
   if (!isOpen) return true
-  if (bind('keyboard', e.code)) { e.preventDefault(); return true }
   if (e.code === 'Escape') { e.preventDefault(); panel(panelEl.hidden); showBar(); return true }
   if (e.code === 'Tab') {
     showBar()
@@ -615,7 +642,6 @@ const DIAG = { 'up-left': '1', 'up-right': '3', 'down-left': '7', 'down-right': 
 let again
 export function pad(input, down, padObj, held, repeated) {
   if (!isOpen) return
-  if (down && bind('pad', input)) return
   if (down && (input === 'b16' || (held.has('b8') && held.has('b9')))) { player?.presser.clear(); panel(panelEl.hidden); return }
   if (!panelEl.hidden || root.querySelector('.wait:not(.gone) button')) {
     clearTimeout(again)
@@ -627,7 +653,7 @@ export function pad(input, down, padObj, held, repeated) {
     const at = document.activeElement
     if (dir && at.type === 'range' && /b14|b15|left|right/.test(input)) { at[dir > 0 ? 'stepUp' : 'stepDown'](); at.dispatchEvent(new Event('input')) }
     else if (dir) { const all = $$('button, input, summary', scope).filter((x) => x.checkVisibility()), i = all.indexOf(at); all[(i + dir + all.length) % all.length]?.focus() }
-    if (dir) again = setTimeout(() => { if (held.has(input)) pad(input, true, padObj, held, true) }, repeated ? 110 : 420)
+    if (dir) again = setTimeout(() => { if (held.has(input) && !asking()) pad(input, true, padObj, held, true) }, repeated ? 110 : 420)
     if (input === 'b0') document.activeElement?.click()
     if (input === 'b4' || input === 'b5') step(input === 'b4' ? -1 : 1)
     return

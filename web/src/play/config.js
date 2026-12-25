@@ -15,6 +15,8 @@ export const cfg = { ...DEFAULTS };
 /** What older versions stored: on or off, where there is a choice now. */
 const OLD = { tick: { true: 12, false: 0 }, keypad: { true: 'all', false: 'none' } };
 export const alone = () => !!own.alone;
+/** Whether this game has a taste of its own that keepAlone(false) would forget. */
+export const differs = () => Object.keys(own).some((k) => k !== 'alone' && !OWN.has(k));
 
 const blend = () => { for (const k in DEFAULTS) { const v = own[k] ?? shared[k] ?? DEFAULTS[k]; cfg[k] = OLD[k]?.[v] ?? v; } };
 export async function start() { shared = await store.get('kv', 'settings') ?? {}; blend(); }

@@ -2,8 +2,11 @@
 import * as store from '../store.js';
 
 const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+const print = async (bytes) => hex(await crypto.subtle.digest('SHA-1', bytes)).slice(0, 16);
+/** Whether this very file was added before. */
+export const had = async (bytes) => !!await store.get('games', 'file/' + await print(bytes));
 export async function add(name, bytes, facts) {
-  const file = hex(await crypto.subtle.digest('SHA-1', bytes)).slice(0, 16);
+  const file = await print(bytes);
   await store.put('jars', 'mine/' + file, bytes);
   await store.put('games', 'file/' + file, { file, size: bytes.byteLength, added: Date.now(), ...facts });
   return file;

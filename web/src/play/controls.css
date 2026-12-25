@@ -8,7 +8,6 @@
 #go { padding: 0 28px 4px; }
 .pick button, .small, .row2 button, .done, .panel > .tab > button:not(.toggle), .wait-act button { padding-bottom: 4px; }
 .bind { --low: 6px; }
-.bind.wait { --face: var(--red); --lip: #6f3531; --text: #ffffff; }
 .moment { background: var(--raised); }
 
 /* The keypad: the same keys, quieter; the ring is a disc in square steps. */

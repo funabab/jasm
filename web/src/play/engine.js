@@ -54,6 +54,15 @@ export const link = (g) => './?' + new URLSearchParams({ game: g.source.kind ===
 /** The game that an address names, among `games`. An address can only choose from what is here; it cannot bring anything. */
 export const named = (games, name) => games.find((g) => g.id === name) ?? games.find((g) => g.slug === name && g.source.kind === 'catalog')
 
+/** Looks at files before anything is kept of them: which are no JAR at all, and which were never here. */
+export async function look(files) {
+  const bad = [], fresh = []
+  for (const f of files.filter((f) => /\.jar$/i.test(f.name))) {
+    const b = await f.arrayBuffer(), [p, k] = new Uint8Array(b, 0, Math.min(2, b.byteLength))
+    if (p !== 0x50 || k !== 0x4b) bad.push(f); else if (!await mine.had(b)) fresh.push(f)
+  }
+  return { bad, fresh }
+}
 /** Copies JAR files into this browser and answers the ids of their entries. */
 export async function addFiles(files) {
   await ready()

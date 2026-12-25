@@ -1,5 +1,6 @@
 ---
-// What lies over the shelf while it is needed (play/panels.js).
+// What lies over the shelf while it is needed (play/panels.js), and the one dialog of the page, over the
+// shelf and over a game (play/ask.js).
 import Key from './Key.astro';
 ---
 <dialog id="find" class="sheet find" aria-label="Search games">
@@ -20,5 +21,6 @@ import Key from './Key.astro';
     <div></div>
   </div>
 </dialog>
+<dialog id="ask" class="ask" aria-labelledby="ask-title" aria-describedby="ask-text"></dialog>
 <input type="file" id="files" accept=".jar,.jad" multiple hidden>
 <div class="drop" id="drop" hidden><p>Drop .jar files or a folder here</p></div>

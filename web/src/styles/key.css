@@ -9,6 +9,8 @@
 @media (hover: hover) { .key:hover:not(:disabled) { --face: var(--lit); --text: #ffffff; } }
 .key:is(.lit, [aria-pressed='true']:not(.sound)) { --face: #b4b4b4; --lip: #6c6c6c; --text: #141414; --lit: #c4c4c4; }
 @media (hover: hover) { .key:is(.lit, [aria-pressed='true']:not(.sound)):hover:not(:disabled) { --text: #141414; } }
+/* What it does cannot be taken back. */
+.key.grave { --face: var(--red-key); --lip: #7a3531; --text: #ffffff; --lit: #c4605a; }
 .key:active:not(:disabled), .key.held { translate: 0 3px; }
 .key:active:not(:disabled)::after, .key.held::after { content: none; }
 .key.held { --face: var(--red); --text: #ffffff; }

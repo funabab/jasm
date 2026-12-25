@@ -6,11 +6,12 @@ import * as E from './engine.js'
 import { $, $$, h, kb, reduced } from './ui.js'
 import * as L from './library.js'
 import { install } from './install.js'
+import { ask, tell } from './ask.js'
 
 const norm = (s) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[’']/g, '')
 const makerOf = (g) => g.maker || 'Unknown maker', count = (n) => `${n.toLocaleString('en')} ${n === 1 ? 'game' : 'games'}`
 
-export function panels({ said, jump, enter, leave, playing }) {
+export function panels({ said, jump, enter, leave, playing, rest }) {
   const open = (el) => { if (!el.open) { el.showModal(); dissolve(el, true, reduced.matches ? 0 : 300) } }
   for (const el of [$('#find'), $('#drawer')]) el.addEventListener('click', (e) => { if (e.target === el) el.close() })
 
@@ -117,14 +118,14 @@ export function panels({ said, jump, enter, leave, playing }) {
     return [
       h('div.pair', null,
         h('button.key.small.lit', { type: 'button', onclick: () => $('#files').click() }, h('span', null, 'Choose .jar files')),
-        E.folder.usable && h('button.key.small', { type: 'button', onclick: async () => { try { const p = await E.addFolder(await E.folder.pick()); await L.gather(); toSource(p) } catch (e) { if (e.name !== 'AbortError') bad(e.message) } } }, h('span', null, 'Choose a folder'))),
-      h('p.aside', null, 'Files are copied into this browser and go nowhere else. You can also drop them anywhere on the shelf. Open only files you trust.'),
+        E.folder.usable && h('button.key.small', { type: 'button', onclick: async () => { try { const f = await E.folder.pick(); if (!await trust([], [f])) return; const p = await E.addFolder(f); await L.gather(); toSource(p) } catch (e) { if (e.name !== 'AbortError') bad(e.message) } } }, h('span', null, 'Choose a folder'))),
+      h('p.aside', null, 'Files are copied into this browser and go nowhere else. You can also drop them anywhere on the shelf.'),
       out,
       h('h3', null, 'Where the games come from'),
       h('ul.rows', null, L.placed.map(({ place, games, error, ask }) => h('li', null,
         h('button.row', { type: 'button', onclick: () => toSource(place), disabled: !games.length }, h('b', null, place.name), h('small', { className: error ? 'bad' : '' }, error || (games.length ? count(games.length) : 'None yet'))),
         ask && h('button.key.small', { type: 'button', onclick: async () => { if (await E.folder.allowed(place, true)) { await L.gather(); drawer('add') } } }, h('span', null, 'Allow')),
-        !place.fixed && h('button.key.small', { type: 'button', 'aria-label': `Remove ${place.name}`, onclick: async () => { await E.dropFolder(place.id); await L.gather(); L.shelf(null, L.current()); drawer('add') } }, h('span', null, 'Remove'))))),
+        !place.fixed && h('button.key.small', { type: 'button', 'aria-label': `Remove ${place.name}`, onclick: async () => { if (!await ask({ title: `Remove “${place.name}”?`, text: 'Its games leave the library. The files on your disk stay, and so do your saves.', yes: 'Remove' })) return; await E.dropFolder(place.id); await L.gather(); L.shelf(null, L.current()); drawer('add') } }, h('span', null, 'Remove'))))),
     ]
   }
   function menu() {
@@ -143,17 +144,37 @@ export function panels({ said, jump, enter, leave, playing }) {
   async function keeping(box, pick) {
     const [now, mb] = await Promise.all([E.keep.held(), E.keep.limit()])
     box.replaceChildren(
-      pick('Room for downloaded games', mb, E.keep.LIMITS.map((n) => [n, `${n} MB`]), async (v) => { await E.keep.setLimit(v); keeping(box, pick) }),
+      pick('Room for downloaded games', mb, E.keep.LIMITS.map((n) => [n, `${n} MB`]), async (v) => {
+        if (now.bytes <= v * 1048576 || await ask({ title: `Keep only ${v} MB of games?`, text: 'The ones unused the longest are removed until the rest fit. You can download them again, and your saves stay.', yes: 'Remove games', grave: true })) await E.keep.setLimit(v)
+        keeping(box, pick)
+      }),
       h('p.aside', null, now.games ? `${now.games === 1 ? 'One game takes' : `${now.games} games take`} ${kb(now.bytes)}. They open at once, even without a connection. Past the limit, the ones unused the longest go. Saves always stay.` : 'None yet. A game you open is kept here, so it is downloaded once.'),
-      ...(now.games ? [h('button.key.small', { type: 'button', onclick: async () => { await E.keep.clear(); keeping(box, pick) } }, h('span', null, 'Remove downloaded games'))] : []))
+      ...(now.games ? [h('button.key.small', { type: 'button', onclick: async () => { if (!await ask({ title: `Remove ${now.games === 1 ? 'the downloaded game' : `all ${now.games} downloaded games`}?`, text: 'You can download them again, but not without a connection. Your saves and the files you added stay.', yes: 'Remove', grave: true })) return; await E.keep.clear(); keeping(box, pick) } }, h('span', null, 'Remove downloaded games'))] : []))
   }
 
   // ---------------------------------------------------------------- files, chosen or dropped anywhere
   $('#files').onchange = async (e) => { const f = [...e.target.files]; e.target.value = ''; await addAll(f) }
-  async function addAll(files, dirs = []) {
+  /** Nobody has checked a visitor's own files, so they say yes to each before anything of it is kept or run. A file that was here before is not asked about again. */
+  async function trust(files, dirs = []) {
+    const jars = files.filter((f) => /\.jar$/i.test(f.name)), { bad, fresh } = await E.look(jars)
+    if (!dirs.length && bad.length === jars.length) {
+      await tell(bad.length ? { title: bad.length === 1 ? `“${bad[0].name}” can’t be opened` : 'These files can’t be opened', text: 'This is not a working .jar file. It may be damaged, or something else under that name.' } : { title: 'Only .jar files can be opened', text: files.some((f) => /\.jad$/i.test(f.name)) ? 'A .jad file only describes a game. Choose the .jar file that belongs to it as well.' : 'Java phone games come as files that end in .jar.' })
+      return null
+    }
+    const n = fresh.length + dirs.length, one = n === 1
+    if (n && !await ask({
+      title: !one ? `Open ${n} files and folders?`.replace(dirs.length ? '' : ' and folders', '') : dirs.length ? `Add the folder “${dirs[0].name}”?` : `Open “${fresh[0].name}”?`,
+      text: [`JASM has not checked ${one && !dirs.length ? 'this file' : 'these files'}. Open only what you trust and have the right to use; what you open is your own responsibility.`, dirs.length ? 'The games are read from your disk and sent nowhere.' : `${one ? 'It is' : 'They are'} copied into this browser and sent nowhere.`],
+      yes: one && dirs.length ? 'Add folder' : one ? 'Open file' : 'Open',
+    })) return null
+    if (bad.length) await tell({ title: `${bad.length === 1 ? 'One file' : `${bad.length} files`} can’t be opened`, text: `${bad.map((f) => f.name).join(', ')}: not a working .jar file. The others are added.` })
+    return files.filter((f) => !bad.includes(f))
+  }
+  const addAll = async (files, dirs = []) => { const ok = await trust(files, dirs); return ok ? put(ok, dirs) : [] }
+  async function put(files, dirs = []) {
     if (dlg.open) dlg.close()
     for (const d of dirs) await E.addFolder({ kind: 'folder', name: d.name, handle: d })
-    const ids = files.length ? await E.addFiles(files) : []
+    const ids = files.length ? await E.addFiles(files).catch(async () => { await tell({ title: 'The files could not be added', text: 'This browser may have no room left. Remove downloaded games in Settings, then try again.' }); return [] }) : []
     await L.gather()
     if (ids.length) { L.shelf({ source: 'mine', name: 'Added files' }, { id: ids[0] }); said(`Added ${count(ids.length)}`) }
     else if (dirs.length) toSource(L.placed.findLast((p) => p.place.kind === 'folder').place)
@@ -167,13 +188,15 @@ export function panels({ said, jump, enter, leave, playing }) {
     e.preventDefault(); over = 0; $('#drop').hidden = true
     if (playing()) return
     const got = await Promise.all([...e.dataTransfer.items].map(async (it) => [it.getAsFile(), await it.getAsFileSystemHandle?.().catch(() => null)])), files = [], dirs = []
-    for (const [f, handle] of got) if (handle?.kind === 'directory') dirs.push(handle); else if (f && /\.ja[rd]$/i.test(f.name)) files.push(f)
+    for (const [f, handle] of got) if (handle?.kind === 'directory') dirs.push(handle); else if (f) files.push(f)
     if (files.length || dirs.length) addAll(files, dirs)
   })
-  /** Files opened with the installed app: one is played, more are shown. */
+  /** Files opened with the installed app or brought from the landing page: one is played, more are shown. */
   async function openFiles(files) {
+    rest(true); const ok = await trust(files); rest(false)
+    if (!ok) return
     if (playing()) await leave()
-    if ((await addAll(files)).length === 1) enter()
+    if ((await put(ok)).length === 1) enter()
   }
   return { find, drawer, dlg, open: openFiles }
 }
