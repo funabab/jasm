@@ -472,7 +472,8 @@ class Func {
     if (this.enough) return;
     const k = this.keys[v];
     for (const l of b.loops) {
-      if (l.lifted.size >= LIFTS || k.words.some((r) => l.words.has(r)) || k.places.length && (l.calls || k.places.some((p) => l.places.has(p)))) continue;
+      // A word that the loop only has a copy of may be dead by then, and is not kept up to date any more.
+      if (l.lifted.size >= LIFTS || k.words.some((r) => l.words.has(r) || !(l.live[r >> 5] >> (r & 31) & 1)) || k.places.length && (l.calls || k.places.some((p) => l.places.has(p)))) continue;
       const add = (i) => { const x = this.keys[i]; if (x.t && !l.lifted.has(i)) { if (x.t >= FIELD) add(x.base); l.lifted.add(i); this.more = true; } };
       add(v);
       return;
@@ -485,7 +486,7 @@ class Func {
     for (const b of this.all) b.loops = [];
     // What each loop changes, the outer loops first.
     for (const h of this.all) if (h.loop) {
-      const l = h.lifts = { words: new Set(), places: new Set(), calls: false, lifted: new Set() }, body = new Set([h]), work = h.from.filter((b) => this.way(b, h) < 0);
+      const l = h.lifts = { words: new Set(), places: new Set(), calls: false, lifted: new Set(), live: h.live }, body = new Set([h]), work = h.from.filter((b) => this.way(b, h) < 0);
       while (work.length) { const b = work.pop(); if (!body.has(b)) { body.add(b); work.push(...b.from); } }
       for (const b of body) {
         b.loops.push(l);

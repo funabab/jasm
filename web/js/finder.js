@@ -4,9 +4,10 @@
 // title) or title; `{ kind: null }` means nothing better than the painted sign.
 import * as keep from './keep.js'
 import * as sources from './sources/index.js'
-import { load, loaded, probe } from './core.js'
+import { load, loaded } from './core.js'
+import { sizeFor } from './sizing.js'
 
-const V = 15 // a new version of the finder looks again
+const V = 16 // a new version of the finder looks again
 // Most of the wait is for the Internet Archive, so more games are on their way than run at once.
 const HANDS = navigator.hardwareConcurrency > 4 && !matchMedia('(pointer: coarse)').matches ? 2 : 1, FETCHES = 5
 const waiting = [], line = [], asked = new Map()
@@ -42,7 +43,7 @@ async function turn() {
     let out
     try {
       signal?.throwIfAborted()
-      const [width, height] = (g.screen || probe(jar).screen || '240x320').split('x').map(Number)
+      const [width, height] = (await sizeFor(g, jar, attrs)).split('x').map(Number)
       out = await work({ core: loaded(), jar, attrs, width, height, still: g.still || undefined, debug })
     } finally { if (line.length) line.pop()(); else running-- }
     const note = { v: V, ...(out.note ?? { kind: null }), png: out.png ?? null, ms: out.ms, log: out.log, fault: out.fault || undefined }

@@ -4,11 +4,12 @@
 import * as E from './engine.js'
 import { $, $$, h, icon, icons, kb, coarse, after } from './ui.js'
 import { dissolve } from '../../js/dither.js'
-import { ask, tell, press as catchKey, asking } from './ask.js'
+import { ask, tell, press as catchKey, asking, turnList } from './ask.js'
+import { sizeList, shown } from './sizes.js'
 
 const { conf, store } = E, { KEYS, LABEL, codeName } = E.keys, cfg = conf.cfg
 const TITLE = document.title, root = $('#play'), holder = $('#holder'), panelEl = $('#panel')
-let hooks, player = null, game = null, jar = null, attrs = '', size = [240, 320], started = 0, played = 0
+let hooks, player = null, game = null, jar = null, attrs = '', size = [240, 320], fitted = '240x320', started = 0, played = 0
 let isOpen = false, tab = 'Picture', padded = false, buzzing = 0, noteTimer, fitNote = '', suite = [], split = 0
 const more = new Set() // the groups whose rarer settings are open
 const offline = import.meta.env.DEV && new URLSearchParams(location.search).has('offline')
@@ -170,7 +171,7 @@ export async function start(g, forced, handed) {
   await conf.choose(g.id); loud(); keypad(); hooks.pads?.()
   if (forced && forced !== 'playing') { wait(forced, .55, offline ? 'offline' : 'stopped'); return }
   // The game from the sign goes on where it was.
-  if (handed) { jar = handed.data; attrs = handed.attrs; await run(undefined, handed.player); return }
+  if (handed) { jar = handed.data; attrs = handed.attrs; fitted = await E.size(g, jar, attrs); if (game !== g) return; await run(undefined, handed.player); return }
   try {
     jar = await E.jar(g, (p) => { if (game === g) wait('fetching', p) })
     if (game !== g) return
@@ -178,6 +179,8 @@ export async function start(g, forced, handed) {
     await E.ready()
     if (game !== g) return
     wait('starting')
+    fitted = await E.size(g, jar, attrs)
+    if (game !== g) return
     const auto = await lastMoment(true)
     // A first visit goes on from the moment the sign shows; later the visitor's own place comes first.
     // Without previews a game starts at its beginning.
@@ -271,7 +274,7 @@ function stats(s) {
   if (cfg.stats) el.textContent = s ? `${Math.round(s.fps)} fps · ${Math.round(s.load * 100)}% busy${s.cost ? ` · ${s.using} ${s.cost.toFixed(1)} ms` : ''}` : '…'
 }
 /** The screen size the game runs at: its own, unless the visitor chose one for it. */
-const screen = () => cfg.screen !== 'auto' ? cfg.screen.split('x').map(Number) : E.size(game, jar)
+const screen = () => (cfg.screen !== 'auto' ? cfg.screen : fitted).split('x').map(Number)
 async function over(s) {
   const p = player; if (!p || p.over) return
   p.over = true
@@ -490,7 +493,12 @@ const rarer = (group, ...kids) => {
   d.open = more.has(group)
   return d
 }
-const SIZES = ['128x128', '128x160', '176x208', '176x220', '240x320', '320x240', '240x400', '360x640']
+/** The screen's size: chosen first, then used, because the game starts again and a controller goes through the list one by one. */
+function screens() {
+  const use = h('button.key', { type: 'button', hidden: true, 'data-f': 'resize', onclick: () => change('screen', list.value) }, 'Start again at this size')
+  const list = sizeList({ first: [['auto', `Automatic, ${shown(fitted)}`]], value: cfg.screen, label: 'Screen size', id: 'screen', change: (v) => { use.hidden = v === cfg.screen } })
+  return h('fieldset.sized', null, h('legend', null, 'Screen size'), list.el, use)
+}
 const alone = () => h('button.toggle', { type: 'button', role: 'switch', 'aria-checked': String(conf.alone()), 'data-f': 'alone', onclick: async () => {
   if (conf.alone() && conf.differs() && !await ask({ title: 'Use the shared settings?', text: 'What you chose for this game alone is forgotten. It then looks, sounds and plays as you set it for all games.', yes: 'Use shared' })) return
   conf.keepAlone(!conf.alone()); for (const k of ['look', 'strength', 'tier', 'volume', 'keypad', 'fit', 'dead', 'stats']) apply(k); fill()
@@ -516,8 +524,8 @@ const TABS = {
     pick('speed', [[0.5, 'Half'], [1, 'Normal'], [2, 'Double'], [4, '4×']], 'Speed'),
     pick('maker', [[0, 'Automatic'], [4, 'Nokia'], [1, 'Siemens'], [2, 'Motorola']], 'Phone'),
     h('p.aside', null, 'Whose keys the game expects. Try another if the arrows or soft keys do nothing. The game starts again.'),
-    pick('screen', [['auto', 'Automatic'], ...SIZES.map((z) => [z, z.replace('x', ' × ')])], 'Screen'),
-    h('p.aside', null, 'The game starts again at this size.'),
+    screens(),
+    h('p.aside', null, 'Automatic is the size this game was made for.'),
     h('button.key', { type: 'button', 'data-f': 'over', onclick: async () => { if (await ask({ title: 'Start over?', text: LOST, yes: 'Start over', grave: true })) { panel(false); restart() } } }, 'Start over'),
     rarer('Game',
       pick('frameMs', [[0, 'Automatic'], [16, '60'], [33, '30'], [50, '20'], [66, '15']], 'Frames a second'),
@@ -652,7 +660,8 @@ export function pad(input, down, padObj, held, repeated) {
     // A held direction repeats. On a slider, left and right move it.
     const at = document.activeElement
     if (dir && at.type === 'range' && /b14|b15|left|right/.test(input)) { at[dir > 0 ? 'stepUp' : 'stepDown'](); at.dispatchEvent(new Event('input')) }
-    else if (dir) { const all = $$('button, input, summary', scope).filter((x) => x.checkVisibility()), i = all.indexOf(at); all[(i + dir + all.length) % all.length]?.focus() }
+    else if (dir && at.matches('select') && /b14|b15|left|right/.test(input)) turnList(at, dir)
+    else if (dir) { const all = $$('button, input, select, summary', scope).filter((x) => x.checkVisibility()), i = all.indexOf(at); all[(i + dir + all.length) % all.length]?.focus() }
     if (dir) again = setTimeout(() => { if (held.has(input) && !asking()) pad(input, true, padObj, held, true) }, repeated ? 110 : 420)
     if (input === 'b0') document.activeElement?.click()
     if (input === 'b4' || input === 'b5') step(input === 'b4' ? -1 : 1)

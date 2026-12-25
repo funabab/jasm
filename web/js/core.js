@@ -190,6 +190,10 @@ export class Machine {
   get typing() { return this.x.jm_state(this.h, 3) !== 0; }
   get unsaved() { return this.x.jm_state(this.h, 4) !== 0; }
   get heapKB() { return this.x.jm_state(this.h, 5); }
+  /** Gathers the sizes the game draws at, for size.js. */
+  set watch(on) { this.x.jm_set(this.h, 6, on ? 1 : 0); }
+  /** What was gathered, six numbers for each: see `note` in core/nat_lcdui.blood. */
+  get seen() { return Int32Array.from({ length: this.x.jm_state(this.h, 12) }, (_, i) => this.x.jm_state(this.h, 1000 + i)); }
   /** Next track to decode outside, 0 for none. */
   get foreign() { return this.x.jm_state(this.h, 7); }
   track(t) { return this.m.collect((p, n) => this.x.jm_track(this.h, t, p, n), 65536); }

@@ -9,6 +9,7 @@ import * as store from '../../js/store.js'
 import * as keys from '../../js/keys.js'
 import * as conf from './config.js'
 import { load, probe } from '../../js/core.js'
+import { sizeFor } from '../../js/sizing.js'
 import { Player, picture as frame, volume } from '../../js/player.js'
 import { Screens } from '../../js/screens.js'
 import { Pads, inputName } from '../../js/pads.js'
@@ -63,22 +64,31 @@ export async function look(files) {
   }
   return { bad, fresh }
 }
-/** Copies JAR files into this browser and answers the ids of their entries. */
-export async function addFiles(files) {
+/** What each JAR among the files says of itself, with the .jad that belongs to it: [{ file, jar, title, maker, attrs }]. */
+export async function read(files) {
   await ready()
   const jads = files.filter((f) => /\.jad$/i.test(f.name)), jars = files.filter((f) => /\.jar$/i.test(f.name)), stem = (f) => f.name.toLowerCase().slice(0, -4)
   const out = []
   for (const f of jars) {
-    const b = await f.arrayBuffer()
+    const jar = await f.arrayBuffer()
     let facts = sources.fromFile(f.name)
     try {
-      const p = probe(b), get = (k) => new RegExp(`^${k}:\\s*(.+)$`, 'mi').exec(p.manifest)?.[1].trim()
+      const p = probe(jar), get = (k) => new RegExp(`^${k}:\\s*(.+)$`, 'mi').exec(p.manifest)?.[1].trim()
       const title = get('MIDlet-Name')
-      facts = { title: title && !/\w\.(ru|com|net|org|ua|cn)\b/i.test(title) ? title : facts.title, maker: get('MIDlet-Vendor'), screen: facts.screen ?? (p.screen || undefined) }
+      facts = { title: title && !/\w\.(ru|com|net|org|ua|cn)\b/i.test(title) ? title : facts.title, maker: get('MIDlet-Vendor') }
     } catch { /* the file name will do */ }
     const jad = jads.find((j) => stem(j) === stem(f)) ?? (jars.length === 1 && jads.length === 1 ? jads[0] : null)
     if (jad) facts.attrs = await jad.text()
-    out.push('mine/' + await mine.add(f.name, b, facts))
+    out.push({ file: f, jar, ...facts })
+  }
+  return out
+}
+/** Copies games as `read` gives them into this browser and answers the ids of their entries. `sizes` has the screen of those that are new. */
+export async function addGames(games, sizes) {
+  const out = []
+  for (const g of games) {
+    const { file, jar, ...facts } = g, had = await mine.facts(jar), screen = sizes.get(g) ?? (had?.sized ? had.screen : undefined)
+    out.push('mine/' + await mine.add(file.name, jar, { ...facts, ...(screen && { screen, sized: true }) }))
   }
   return out
 }
@@ -103,7 +113,8 @@ export const picture = async (g, signal) => navigator.connection?.saveData ? kno
 export const known = (g) => finder.kept(bare(g)).then((n) => (n === undefined ? undefined : n.png ?? null), () => undefined)
 /** The JAR to play, from this browser or from its source, telling `on` how much has come. */
 export const jar = (g, on) => keep.fetched(g, { played: true, on })
-export const size = (g, data) => (g.screen || probe(data).screen || '240x320').split('x').map(Number)
+/** The screen a game was made for, as `240x320`: from the list, from when it was added, or asked of the game now. */
+export const size = sizeFor
 /** The presses that lead to the play a game's sign shows, if the finder has them already. */
 export const way = (g) => finder.kept(bare(g)).then((n) => (n?.kind === 'play' ? { keys: n.keys, until: n.until } : undefined), () => undefined)
 
@@ -152,7 +163,7 @@ export function live(g, holder, tell) {
       tell('starting', 0)
       await ready()
       signal.throwIfAborted()
-      const [width, height] = size(g, data), a = await attrs(g)
+      const a = await attrs(g), [width, height] = (await size(g, data, a)).split('x').map(Number)
       const note = await finder.find(bare(g), { signal, jar: data })
       signal.throwIfAborted()
       if (note.kind !== 'play' && note.kind !== 'moving') { tell('still'); return }

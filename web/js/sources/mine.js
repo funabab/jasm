@@ -11,7 +11,10 @@ export async function add(name, bytes, facts) {
   await store.put('games', 'file/' + file, { file, size: bytes.byteLength, added: Date.now(), ...facts });
   return file;
 }
-export async function list() { return (await store.under('games', 'file/')).map(([, g]) => g).sort((a, b) => b.added - a.added); }
+/** What is kept of this very file, or undefined. */
+export const facts = async (bytes) => store.get('games', 'file/' + await print(bytes));
+// A size without `sized` came from the file's name, as older versions had it: the game is asked instead.
+export async function list() { return (await store.under('games', 'file/')).map(([, g]) => (g.sized ? g : { ...g, screen: undefined })).sort((a, b) => b.added - a.added); }
 export async function open(s, g) {
   const b = await store.get('jars', 'mine/' + g.file);
   if (!b) throw new Error('The browser has cleared this file. Add it again.');

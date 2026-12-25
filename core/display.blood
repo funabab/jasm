@@ -72,6 +72,10 @@ pub struct Phone {
     phone: u32
     /// Something was drawn on the screen's Graphics and has yet to be shown.
     late: bool
+    /// Whether to keep in `sizes_seen` what a game draws at, to find out which screen it was made for: six numbers
+    /// each, see `note` in core/nat_lcdui.blood.
+    watch: bool
+    sizes_seen: Vec<i32>
     /// A GameCanvas showed its buffer during this `paint`.
     flushed: bool
     learned: u64
@@ -106,7 +110,7 @@ pub fn Phone.new() -> Phone {
         w: 0, h: 0, front: [], frame: 0, back: 0, pen: 0, midlet: 0, aside: false, display: 0, current: 0
         queue: [], dirty: false, painting: false, area: jasm.gfx.Clip { x0: 0, y0: 0, x1: 0, y1: 0 }
         keys: 0, latched: 0, held: 0, repeat_at: 0, menu: false, menu_at: 0, vibrate: 0, url: ""
-        frame_ms: 0, last_frame: 0, boot: 0, paint: 0, main: "", hits: [], rows: [], maker: 0, phone: 0, late: false, flushed: false, learned: 0, body: (0, 0), scroll: 0, follow: true, extent: 0, anim_at: 0, turn: 1, rev: 1, tap: 0, tap_at: 0, taps: 0, case: 0, pad: false, grab: -1, slid: false
+        frame_ms: 0, last_frame: 0, boot: 0, paint: 0, main: "", hits: [], rows: [], maker: 0, phone: 0, late: false, watch: false, sizes_seen: [], flushed: false, learned: 0, body: (0, 0), scroll: 0, follow: true, extent: 0, anim_at: 0, turn: 1, rev: 1, tap: 0, tap_at: 0, taps: 0, case: 0, pad: false, grab: -1, slid: false
     }
 }
 

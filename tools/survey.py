@@ -13,8 +13,6 @@ prints the summary of what OUT.json (or its .part) holds.
 """
 import argparse, collections, concurrent.futures as cf, hashlib, json, os, re, subprocess, sys, tempfile, threading
 
-SIZE = re.compile(r'(?<!\d)(\d{3})[xX_](\d{3})(?!\d)')
-
 TURNS = [['-5', '-6', '53', '-5', '-7', '-2'], ['-5', '-6', '53', '-5', '-2', '-6'], ['-5', '-7', '53', '-5', '-2'],
          ['-5', '53', '-2', '-5', '49', '-4'], ['-2', '-5', '-2', '-6', '53', '48'], ['-6', '-6', '-5', '-1', '-6', '42', '35'],
          ['-1', '52', '55', '50', '-5', '-7', '54', '56', '-6']]
@@ -59,9 +57,8 @@ def once(a, path, turn, late):
     size = []
     raw = os.path.join(a.tmp, hashlib.md5(path.encode()).hexdigest())
     r = {'path': os.path.relpath(path, a.dir), 'md5': hashlib.md5(d).hexdigest(), 'size': len(d)}
-    m, known = SIZE.search(os.path.basename(path)), KNOWN.get(r['md5'])
+    known = KNOWN.get(r['md5'])
     if known: size = ['--size', known['screen']]
-    elif m: size = ['--size', f'{m[1]}x{m[2]}']
     try:
         p = subprocess.run([a.jasm, path, '--ms', str(a.ms), '--keys', keys(a.ms, turn, late), '--every', '2000', '--frames', raw] + size + (['--work', str(a.work)] if a.work else []) + jad(a, path, r['md5']),
                            capture_output=True, timeout=a.timeout)

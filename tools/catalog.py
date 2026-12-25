@@ -99,10 +99,10 @@ def main():
             else: why['another JAR of the same game'] += 1
     games = sorted(best.values(), key=lambda g: -g['score'])
     os.makedirs(out, exist_ok=True)
-    # The moments that tools/stills.mjs found stay with their games; an empty one means something too.
+    # The screens that tools/sizes.mjs found and the moments of tools/stills.mjs stay with their games; an empty moment means something too.
     place = os.path.join(out, 'archive.json')
-    still = {g['file']: g['still'] for g in json.load(open(place))['games'] if 'still' in g} if os.path.exists(place) else {}
-    rows = [{k: v for k, v in dict(title=g['title'], maker=g['maker'], file=g['file'], size=g['size'], sum=fingerprint(g['path']), screen=g['screen'], still=still.get(g['file']), attrs=g['attrs']).items() if v or v == ''} for g in games]
+    had = {g['file']: g for g in json.load(open(place))['games']} if os.path.exists(place) else {}
+    rows = [{k: v for k, v in dict(title=g['title'], maker=g['maker'], file=g['file'], size=g['size'], sum=fingerprint(g['path']), screen=had.get(g['file'], g)['screen'], still=had.get(g['file'], {}).get('still'), attrs=g['attrs']).items() if v or v == ''} for g in games]
     rows = [{k: v for k, v in r.items() if v or k == 'still'} for r in rows]
     with open(place, 'w') as f:
         f.write('{\n "name": %s,\n "base": %s,\n "games": [\n  ' % (json.dumps(name), json.dumps(base)) + ',\n  '.join(json.dumps(r, ensure_ascii=False) for r in rows) + '\n ]\n}\n')

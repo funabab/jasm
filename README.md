@@ -95,7 +95,7 @@ To add games, run `tools/survey.py` and `tools/catalog.py`, which write the list
 
 `file` is relative to the list's `base` or an address of its own, `attrs` is what the game's `.jad` file said that it needs. In a folder, the `.jad` beside a JAR is found by its name. To allow another server, add it to `hosts.js`. Addresses of the first version (`play/#/play/bounce-tales`) still work.
 
-`web/catalog/archive.json` was made by `tools/survey.py`, which plays each JAR unattended, and `tools/catalog.py`, which keeps those that reached moving pictures. `tools/known.json` has what cannot be read from a JAR, such as the one screen size a game runs on.
+`web/catalog/archive.json` was made by `tools/survey.py`, which plays each JAR unattended, and `tools/catalog.py`, which keeps those that reached moving pictures. `tools/sizes.mjs` then asks each game for its screen (`web/js/size.js`), and that goes into the list as `screen`. `tools/known.json` has what neither can tell, such as the one screen size a game runs on, or a size that was put right by looking.
 
 No pictures of the games are kept here either. `web/js/finder.js` takes them in the visitor's browser: it runs the game unseen, as fast as the device can, up to the moment `still` in the list names (`a12500` is 12.5 seconds in, by the keys called `a` in `web/js/opening.js`), and keeps the picture in IndexedDB. The clock and the portions of work are the same everywhere, so the picture is too. `tools/stills.mjs` found the moments; where it says `""` the game shows nothing worth a picture.
 
@@ -105,7 +105,7 @@ A game is downloaded once. `web/js/keep.js` keeps the JARs and the pictures in I
 
 ## Screens and keys
 
-Phones had different screens, and Nokia, Siemens and Motorola sent different numbers for the arrows, fire and the soft keys. The core works both out from the JAR: the size from the manifest, the pictures and numbers in the code (`Jar.screen` in `core/zip.blood`), the keys from what `keyPressed` compares with (`core/keys.blood`). The player's Game settings change either for one game.
+Phones had different screens, and Nokia, Siemens and Motorola sent different numbers for the arrows, fire and the soft keys. The core works the keys out from the JAR, from what `keyPressed` compares with (`core/keys.blood`). The size is asked of the running game: `web/js/size.js` plays it out of sight on two screens no phone ever had, and what it draws at the same size on both is its own idea of a screen. Where that says nothing, the manifest, the pictures and the numbers in the code do (`Jar.screen` in `core/zip.blood`). File names are never asked: they are often wrong. The games of the list carry their sizes; a file the visitor adds is asked when it is added, and the dialog shows the game at the size found and lets them choose another. The player's Game settings change either for one game.
 
 ## Slow devices
 

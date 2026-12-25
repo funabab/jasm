@@ -7,6 +7,7 @@ import { $, $$, h, kb, reduced } from './ui.js'
 import * as L from './library.js'
 import { install } from './install.js'
 import { ask, tell } from './ask.js'
+import { fit } from './fitting.js'
 
 const norm = (s) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[’']/g, '')
 const makerOf = (g) => g.maker || 'Unknown maker', count = (n) => `${n.toLocaleString('en')} ${n === 1 ? 'game' : 'games'}`
@@ -154,7 +155,11 @@ export function panels({ said, jump, enter, leave, playing, rest }) {
 
   // ---------------------------------------------------------------- files, chosen or dropped anywhere
   $('#files').onchange = async (e) => { const f = [...e.target.files]; e.target.value = ''; await addAll(f) }
-  /** Nobody has checked a visitor's own files, so they say yes to each before anything of it is kept or run. A file that was here before is not asked about again. */
+  /**
+   * Nobody has checked a visitor's own files, so they say yes to each before anything of it is kept or run; then
+   * comes the size of its screen. A file that was here before is not asked about again. Answers the games and the
+   * sizes for `put`, or null.
+   */
   async function trust(files, dirs = []) {
     const jars = files.filter((f) => /\.jar$/i.test(f.name)), { bad, fresh } = await E.look(jars)
     if (!dirs.length && bad.length === jars.length) {
@@ -168,13 +173,14 @@ export function panels({ said, jump, enter, leave, playing, rest }) {
       yes: one && dirs.length ? 'Add folder' : one ? 'Open file' : 'Open',
     })) return null
     if (bad.length) await tell({ title: `${bad.length === 1 ? 'One file' : `${bad.length} files`} can’t be opened`, text: `${bad.map((f) => f.name).join(', ')}: not a working .jar file. The others are added.` })
-    return files.filter((f) => !bad.includes(f))
+    const games = await E.read(files.filter((f) => !bad.includes(f))), sizes = await fit(games.filter((g) => fresh.includes(g.file)))
+    return sizes && { games, sizes }
   }
   const addAll = async (files, dirs = []) => { const ok = await trust(files, dirs); return ok ? put(ok, dirs) : [] }
-  async function put(files, dirs = []) {
+  async function put({ games, sizes }, dirs = []) {
     if (dlg.open) dlg.close()
     for (const d of dirs) await E.addFolder({ kind: 'folder', name: d.name, handle: d })
-    const ids = files.length ? await E.addFiles(files).catch(async () => { await tell({ title: 'The files could not be added', text: 'This browser may have no room left. Remove downloaded games in Settings, then try again.' }); return [] }) : []
+    const ids = games.length ? await E.addGames(games, sizes).catch(async () => { await tell({ title: 'The files could not be added', text: 'This browser may have no room left. Remove downloaded games in Settings, then try again.' }); return [] }) : []
     await L.gather()
     if (ids.length) { L.shelf({ source: 'mine', name: 'Added files' }, { id: ids[0] }); said(`Added ${count(ids.length)}`) }
     else if (dirs.length) toSource(L.placed.findLast((p) => p.place.kind === 'folder').place)

@@ -47,10 +47,9 @@ export async function attrs(game) {
 }
 
 const plain = (t) => t.normalize('NFKD').toLowerCase().replace(/[’'\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
-/** A readable title from a file name: `Bounce_Tales_(240x320).jar` is `Bounce Tales`, 240x320. */
+/** A readable title from a file name: `Bounce_Tales_(240x320).jar` is `Bounce Tales`. The size in a name is often wrong, so it is not used. */
 export function fromFile(path) {
   const name = path.split('/').pop().replace(/\.jar$/i, '');
-  const s = /(?<!\d)(\d{3})\s?[xX*_]\s?(\d{3})(?!\d)/.exec(name);
   const title = name.replace(/[([]?\d{3}\s?[xX*_]\s?\d{3}[)\]]?.*$/, '').replace(/[_+]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/\s+/g, ' ').replace(/[\s([-]+$/, '').trim();
-  return { title: title || name, screen: s ? `${s[1]}x${s[2]}` : undefined };
+  return { title: title || name };
 }

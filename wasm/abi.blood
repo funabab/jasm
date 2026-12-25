@@ -179,7 +179,8 @@ priv fn audio_of(mut vm: jasm.Vm, mut out: [u8]) -> u32 {
 /// since `jm_save`, 5 KB of live objects, 6 collections, 7 the next track the host must decode,
 /// 8 whether the game is making sound, 9 how many asks wait for `jm_ask`, 10 what this build can do
 /// with a host's help (the bits of `jm_set` 3), 11 for a host that shows the phone's own screens:
-/// 0 while there is none, else a number that changes when `jm_screen` may have something new.
+/// 0 while there is none, else a number that changes when `jm_screen` may have something new, 12 how
+/// many numbers `jm_set` 6 has gathered; from 1000 on those numbers.
 @export("jm_state")
 pub fn state(h: u64, what: u32) -> i32 {
     let (lease, vm) = take(h)
@@ -206,7 +207,8 @@ priv fn state_of(mut vm: jasm.Vm, what: u32) -> i32 {
         9 => vm.port.asks.len().to_i32()
         10 => jasm.BUILT.to_i32()
         11 => vm.face_now().to_i32()
-        _ => 0
+        12 => vm.ui.sizes_seen.len().to_i32()
+        _ => if what >= 1000 && what.to_u64() - 1000 < vm.ui.sizes_seen.len() { vm.ui.sizes_seen[what.to_u64() - 1000] } else { 0 }
     }
 }
 /// Settings: 0 the shortest time between frames in milliseconds, 1 whose key codes to send
@@ -216,6 +218,7 @@ priv fn state_of(mut vm: jasm.Vm, what: u32) -> i32 {
 /// own screens. A host sets 3 once
 /// after `jm_open` and again after bringing a machine back from a snapshot. 4 says whether the
 /// host translates code, as web/js/jit.js does; `jm_advance` may then answer -1.
+/// 6 set to 1 gathers the sizes a game draws at (`note` in core/nat_lcdui.blood), for finding out its screen.
 @export("jm_set")
 pub fn set(h: u64, what: u32, value: i32) {
     let (lease, vm) = take(h)
@@ -229,6 +232,7 @@ priv fn set_of(mut vm: jasm.Vm, what: u32, value: i32) {
     if what == 2 { vm.set_aside(value != 0) }
     if what == 3 { vm.set_host(value.to_u32()) }
     if what == 4 { vm.set_hot(value) }
+    if what == 6 { vm.ui.watch = value != 0 }
     // Marks guest memory, so that a host can find where in its own memory it lies.
     if what == 5 { vm.set_i(jasm.mem.R_LEFT, value) }
 }

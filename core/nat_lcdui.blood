@@ -410,7 +410,9 @@ pub fn image_new(mut vm: jasm.Vm, a: u32) {
     let h = vm.i(a + 4)
     if w <= 0 || h <= 0 { return vm.throw_new(IAE, "") }
     if w.to_i64() * h.to_i64() > 0x1000000 { return vm.throw_new("java/lang/OutOfMemoryError", "") }
-    vm.set_u(a, blank_image(mut vm, w, h))
+    let o = blank_image(mut vm, w, h)
+    note(mut vm, 4, w, h, 0, 0, vm.u(o + HDR).to_u64())
+    vm.set_u(a, o)
 }
 /// An immutable image from encoded bytes, or 0.
 @overflow(wrap)
@@ -616,6 +618,40 @@ priv fn set_clip(mut vm: jasm.Vm, g: u32, c: jasm.gfx.Clip) {
     vm.set_i(g + G_X0 + 8, c.x1)
     vm.set_i(g + G_X0 + 12, c.y1)
 }
+/// Counts the large things a game draws, when the host asked for it (`jm_set` 6): what it is (1 a clip, 2 a filled
+/// box, 3 a picture, 4 a buffer it makes, 5 pixels, 6 a frame), its width and height, where it lies on what it is
+/// drawn on (0 its corner, 1 its middle), whether that is as large as the screen, and how often. Run on a screen no phone ever had,
+/// a size that is not the screen's own is the game's.
+@overflow(wrap)
+priv fn note(mut vm: jasm.Vm, what: i32, w: i32, h: i32, x: i32, y: i32, on: u64) {
+    if !vm.ui.watch || w < 64 || h < 48 { return }
+    let tw = vm.ui.images[on].w
+    let th = vm.ui.images[on].h
+    let mid = (x * 2 + w - tw + 1).to_u32() <= 2 && (y * 2 + h - th + 1).to_u32() <= 2
+    if !mid && (x != 0 || y != 0) { return }
+    let r: [i32; 5] = [what, w, h, if x == 0 && y == 0 { 0 } else { 1 }, if tw == vm.ui.w && th == vm.ui.h { 1 } else { 0 }]
+    let i: u64 = 0
+    while i < vm.ui.sizes_seen.len() {
+        let same = true
+        for k in 0u64..5 { if vm.ui.sizes_seen[i + k] != r[k] { same = false } }
+        if same {
+            vm.ui.sizes_seen[i + 5] += 1
+            return
+        }
+        i += 6
+    }
+    if i < 3000 {
+        for v in r { vm.ui.sizes_seen.push(v) }
+        vm.ui.sizes_seen.push(1)
+    }
+}
+/// The same for a call whose arguments are a box.
+@overflow(wrap)
+priv fn note_box(mut vm: jasm.Vm, a: u32, what: i32) {
+    if !vm.ui.watch { return }
+    let on = vm.u(vm.u(a) + G_ID).to_u64()
+    note(mut vm, what, vm.i(a + 12), vm.i(a + 16), dx(vm, a, 1), dy(vm, a, 2), on)
+}
 /// Argument `i` of a drawing call moved into device space, along x or y.
 @inline
 @overflow(wrap)
@@ -689,12 +725,14 @@ priv fn clip_to(mut vm: jasm.Vm, a: u32, base: jasm.gfx.Clip) {
 }
 @overflow(wrap)
 pub fn g_clip_rect(mut vm: jasm.Vm, a: u32) {
+    note_box(mut vm, a, 1)
     let g = vm.u(a)
     let c = clip_of(mut vm, g)
     clip_to(mut vm, a, c)
 }
 @overflow(wrap)
 pub fn g_set_clip(mut vm: jasm.Vm, a: u32) {
+    note_box(mut vm, a, 1)
     let im: view jasm.Image = vm.ui.images[vm.u(vm.u(a) + G_ID).to_u64()]
     let all = jasm.gfx.Clip { x0: 0, y0: 0, x1: im.w, y1: im.h }
     clip_to(mut vm, a, all)
@@ -716,6 +754,7 @@ pub fn g_line(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 pub fn g_fill_rect(mut vm: jasm.Vm, a: u32) {
+    note_box(mut vm, a, 2)
     let g = vm.u(a)
     let i = vm.u(g + G_ID).to_u64()
     let w = vm.ui.images[i].w
@@ -729,6 +768,7 @@ pub fn g_fill_rect(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 pub fn g_rect(mut vm: jasm.Vm, a: u32) {
+    note_box(mut vm, a, 6)
     let g = vm.u(a)
     let i = vm.u(g + G_ID).to_u64()
     let w = vm.ui.images[i].w
@@ -854,6 +894,7 @@ pub fn stamp(mut vm: jasm.Vm, g: u32, from: u32, sx: i32, sy: i32, sw: i32, sh: 
     let ink = vm.ui.images[k].ink
     let w = vm.ui.images[i].w
     let clip = clip_of(mut vm, g)
+    if turn < 4 { note(mut vm, 3, sw2, sh2, x, y, i) } else { note(mut vm, 3, sh2, sw2, x, y, i) }
     if i == k {
         let src = vm.ui.images[k].px.clone()
         jasm.gfx.blit(mut vm.ui.images[i].px, w, clip, src, stride, sx, sy, sw2, sh2, turn, x, y, ink)
@@ -909,9 +950,10 @@ pub fn g_rgb(mut vm: jasm.Vm, a: u32) {
     if w <= 0 || h <= 0 { return }
     let last = off + scan * (h - 1).to_i64()
     if off < 0 || last < 0 || std.num.max(off, last) + w.to_i64() > vm.len(arr).to_i64() { return vm.throw_new(AIOOB, "") }
+    let i = vm.u(g + G_ID).to_u64()
+    note(mut vm, 5, w, h, x, y, i)
     let c = clip_of(mut vm, g).cut(x, y, x.wrapping_add(w), y.wrapping_add(h))
     if c.empty() { return }
-    let i = vm.u(g + G_ID).to_u64()
     let stride = vm.ui.images[i].w
     let a1 = vm.i(a + 32) != 0
     rows(mut vm.ui.images[i].px, stride, c, vm.mem, arr + ARR, off, scan, x, y, a1)

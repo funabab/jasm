@@ -57,3 +57,25 @@ dialog { color: var(--ink); padding: 0; border: 0; }
 @media (max-width: 480px) { .ask-in { padding: 24px 20px 20px; } .ask-acts .key { flex: 1; } }
 .drop { position: fixed; inset: 0; z-index: 90; background: #171717e6; display: grid; place-items: center; pointer-events: none; font: 800 40px/1.1 var(--display); letter-spacing: -.035em; text-align: center; padding: 24px; }
 @media (max-width: 799px) { .sheet h2, #q, .drop { font-size: 30px; } }
+/* A list to choose from, on a key, with an arrow of square dots; and the size of a screen (sizes.js). */
+.choose { display: block; --low: 6px; }
+.choose select { display: block; width: 100%; min-height: 48px; padding: 0 46px 4px 16px; appearance: none; border: 0; background: none; color: inherit; font: inherit; font-size: 16px; font-weight: 600; outline: 0; cursor: pointer; }
+.choose option { background: #303030; color: #e6e6e6; }
+.choose:has(:focus-visible) { outline: 2px solid var(--text); outline-offset: -7px; }
+.choose i { position: absolute; right: 18px; top: 18px; width: 15px; height: 9px; pointer-events: none; background: linear-gradient(currentcolor 0 0) 0 0 / 3px 3px, linear-gradient(currentcolor 0 0) 100% 0 / 3px 3px, linear-gradient(currentcolor 0 0) 3px 3px / 3px 3px, linear-gradient(currentcolor 0 0) 9px 3px / 3px 3px, linear-gradient(currentcolor 0 0) 50% 6px / 3px 3px; background-repeat: no-repeat; }
+.sides { display: flex; align-items: center; gap: 10px; margin-top: 8px; } .sides[hidden] { display: none; }
+.sides input { flex: 1; min-width: 0; min-height: 48px; padding: 0 14px; border: 0; border-radius: 0; background: #1b1b1b; color: var(--ink); font: inherit; font-size: 16px; appearance: textfield; clip-path: var(--cut); }
+.sides input::-webkit-inner-spin-button { appearance: none; }
+.sides input:focus-visible { outline: 2px solid var(--ink); outline-offset: -5px; }
+.sized > .key:not(.choose) { width: 100%; min-height: 48px; margin-top: 8px; padding: 0 16px 4px; }
+/* The step that adds a file: the game at its size, or at each that could be right (fitting.js). */
+.fit { display: grid; gap: 16px; }
+.fit-see { display: flex; justify-content: center; align-items: flex-end; gap: 8px; } .fit-see[hidden] { display: none; }
+.fit-see canvas { display: block; min-width: 0; max-width: 100%; height: calc(min(240px, 38dvh) * var(--part)); image-rendering: pixelated; }
+.fit-see.busy canvas { opacity: .5; }
+.fit-pick { display: grid; justify-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; padding: 10px 10px 8px; border: 0; background: #1b1b1b; color: var(--ink-2); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; clip-path: var(--cut); }
+.fit-pick canvas { height: auto; width: 100%; max-height: min(200px, 32dvh); object-fit: contain; object-position: bottom; }
+.fit-pick[aria-pressed=true] { background: #b4b4b4; color: #141414; }
+.fit-pick:focus-visible { outline: 2px solid var(--ink); outline-offset: -5px; }
+.fit-size { display: grid; gap: 8px; } .fit-size > span { color: var(--ink); font-weight: 600; }
+.ask-acts .key:disabled { opacity: .45; }
