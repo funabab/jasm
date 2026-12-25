@@ -2,7 +2,7 @@
 // and fetches one. To support another kind of place, write a module and add it to KINDS.
 //
 //   list(source)         -> [{ file, title, maker?, size?, screen?, cover? }]
-//   open(source, entry)  -> ArrayBuffer of the JAR
+//   open(source, entry, on)  -> ArrayBuffer of the JAR; `on` hears how much of it has come, 0 to 1
 //
 // An entry with a .jad file has its address in `jad`, or what it says in `attrs`: the text, or an
 // object. Some games keep settings there that the JAR lacks.
@@ -26,7 +26,7 @@ export async function list(source) {
     return { ...g, id: `${source.id}/${g.file}`, slug, source };
   });
 }
-export const open = (game) => KINDS[game.source.kind].open(game.source, game);
+export const open = (game, on) => KINDS[game.source.kind].open(game.source, game, on);
 /** What the game's .jad file says, as text: empty when it has none or it cannot be had. */
 export async function attrs(game) {
   const a = game.attrs;
@@ -70,8 +70,16 @@ export function fromFile(path) {
 }
 export async function fetched(url, how) {
   let r;
-  try { r = await fetch(url, how); } catch { throw new Error(`Could not reach ${new URL(url, location.href).hostname}. It may be down, or it may not allow other sites to read it.`); }
+  try { r = await fetch(url, how); } catch { throw Object.assign(new Error(`Could not reach ${new URL(url, location.href).hostname}. It may be down, or it may not allow other sites to read it.`), { offline: !navigator.onLine }); }
   if (r.status === 403 && r.headers.get('x-ratelimit-remaining') === '0') throw new Error(`GitHub lists 60 repositories an hour for each connection, and that is used up. Try again after ${new Date(r.headers.get('x-ratelimit-reset') * 1000).toLocaleTimeString([], { timeStyle: 'short' })}.`);
   if (!r.ok) throw new Error(`${new URL(r.url || url, location.href).hostname} answered ${r.status} for ${decodeURIComponent(url.split('/').pop())}.`);
   return r;
+}
+/** The bytes at an address. `size` is what the list says of them, for `on`: a packed answer does not say itself. */
+export async function bytes(url, size, on) {
+  const r = await fetched(url);
+  if (!on) return r.arrayBuffer();
+  const parts = [], from = r.body.getReader(), all = size || +r.headers.get('content-length') || 4e5;
+  for (let n = 0; ;) { const { done, value } = await from.read(); if (done) break; parts.push(value); n += value.length; on(Math.min(1, n / all)); }
+  return new Blob(parts).arrayBuffer();
 }

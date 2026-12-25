@@ -1,0 +1,107 @@
+/* The library: a plain dark room, one game in the middle of it, its name and three keys below.
+   Sizes and places of the games come from library.js. */
+* { box-sizing: border-box; }
+html, body { overflow: hidden; background: var(--bg); }
+body { margin: 0; color: var(--ink); font: 400 16px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+h1, h2, h3, p, ul, ol, dl, dd, fieldset { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+fieldset { border: 0; min-width: 0; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+[hidden] { display: none !important; }
+button { border: 0; background: none; color: inherit; cursor: pointer; font: 600 16px/1.25 var(--sans); display: inline-flex; align-items: center; justify-content: center; gap: 9px; padding: 0; min-height: 44px; min-width: 44px; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+button:disabled { opacity: .35; cursor: default; }
+button svg { width: 20px; height: 20px; flex: none; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+
+main { position: fixed; inset: 0; overflow: hidden; isolation: isolate; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+/* It ends where the neighbours begin (its reach is the gap, library.js), and lies under the game it comes from. */
+.glow { position: absolute; z-index: 10; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; }
+main.inside .glow { visibility: hidden; }
+
+/* ------------------------------------------------------------------ the bar: the shelf's map */
+.top { --step: steps(3, jump-none); position: absolute; z-index: 20; inset: 0 0 auto; height: 68px; }
+.bar-in { position: relative; height: 100%; width: calc(100% - 2 * clamp(20px, 4.5vw, 64px)); margin: 0 auto; display: flex; align-items: center; gap: 28px; }
+.bar-in > canvas { position: absolute; left: 0; top: 0; image-rendering: pixelated; pointer-events: none; }
+.brand .mark { --dot: 2px; background: #303030; }
+.brand:is(:hover, :focus-visible) .mark, .brand .mark { animation: none; }
+.top nav { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: center; }
+.word { min-height: 44px; flex: none; font-size: 15px; font-weight: 500; color: #a2a2a2; white-space: nowrap; transition: color 180ms var(--step); }
+.word[aria-current] { color: #f0f0f0; }
+@media (hover: hover) { .word:hover { color: #f0f0f0; } }
+.way { position: relative; flex: 0 1 calc(var(--n, 1) * 10px + 48px); min-width: 84px; height: 44px; cursor: pointer; touch-action: none; }
+.way.long { flex: 1 1 200px; max-width: 540px; }
+.way span { position: absolute; top: 50%; translate: -50% -50%; font: 500 13px/1 var(--sans); color: #a2a2a2; opacity: 0; pointer-events: none; }
+.way:is(:hover, :focus-visible) span { opacity: 1; }
+.way span.on { color: #ffffff; font-weight: 800; }
+/* What it stands on: the letter, or the name of the game under the pointer. */
+.tag { position: absolute; left: 0; top: calc(50% + 14px); font: 700 13px/1.3 var(--sans); color: var(--red-text); white-space: nowrap; pointer-events: none; }
+.tag.lit { color: var(--ink); }
+.word.filter { gap: 10px; color: #f0f0f0; font-weight: 600; }
+.filter i { width: 14px; height: 14px; background: currentColor; clip-path: polygon(0 0, 28% 0, 50% 22%, 72% 0, 100% 0, 100% 28%, 78% 50%, 100% 72%, 100% 100%, 72% 100%, 50% 78%, 28% 100%, 0 100%, 0 72%, 22% 50%, 0 28%); scale: .8; }
+.actions { display: flex; align-items: center; gap: 24px; }
+.actions svg { display: none; }
+.add { padding: 0 16px 4px; font-size: 15px; white-space: nowrap; }
+
+/* ------------------------------------------------------------------ the games */
+.shelf { position: absolute; inset: 0; }
+.board { position: absolute; left: 0; top: 0; transform-origin: 0 0; cursor: pointer; background: #0e0e0e; overflow: hidden; }
+.board > * { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.board .photo, .board .screen { visibility: hidden; }
+.board .photo.on { visibility: visible; }
+.board .screen canvas { width: 100%; height: 100%; display: block; }
+.board .grey { image-rendering: pixelated; }
+@media (hover: hover) { .board:not(.focus):hover .grey { filter: brightness(1.5); } }
+.board .shot { image-rendering: auto; }
+/* Only when a game takes a while to come and has nothing to show yet. */
+.board .load { inset: auto 0 0; height: 6px; visibility: hidden; background: linear-gradient(var(--red) 0 0) 0 0 / calc(var(--part, 0) * 100%) 100% no-repeat, repeating-conic-gradient(#5a5a5a 0 25%, #1b1b1b 0 50%) 0 0 / 6px 6px; }
+.board.slow .load { visibility: visible; }
+.board.cut > :not(.grey) { filter: grayscale(1) brightness(.35); }
+.board.flying { transition: transform 380ms steps(9); }
+.board.chosen { z-index: 60 !important; }
+main.inside .board.chosen { opacity: 0; }
+
+/* ------------------------------------------------------------------ its name and the keys
+   Every line here has a height of its own, so nothing moves with the length of a name. */
+.now { position: absolute; z-index: 15; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; text-align: center; pointer-events: none; }
+.now button { pointer-events: auto; }
+h1 { height: 50px; line-height: 50px; max-width: calc(100vw - 40px); font-family: var(--display); font-weight: 800; letter-spacing: -.035em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 .06em; }
+.sub { height: 28px; display: flex; align-items: center; gap: 18px; font-size: 16px; color: var(--ink-3); white-space: nowrap; max-width: calc(100vw - 40px); }
+.sub.bad { color: var(--red-text); }
+.maker { position: relative; min-height: 28px; font-weight: 500; font-size: 16px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; }
+.maker::after { content: ''; position: absolute; inset: -8px -6px; }
+.sub.bad .maker { color: var(--ink); font-weight: 600; }
+@media (hover: hover) { .maker:hover { color: #ffffff; } }
+.hand { display: flex; gap: 6px; margin-top: 20px; }
+.hand button { height: 54px; padding-bottom: 4px; }
+.hand #go { width: 216px; font-size: 19px; font-weight: 650; }
+.step { width: 66px; }
+.step svg { width: 22px; height: 22px; shape-rendering: crispEdges; fill: currentColor; }
+
+.tall .now { bottom: 0; padding: 0 16px calc(20px + env(safe-area-inset-bottom)); }
+.tall h1 { height: 38px; line-height: 38px; }
+.tall .sub { font-size: 15px; } .tall .maker { font-size: 15px; }
+.tall .hand { width: 100%; max-width: 480px; margin-top: 16px; }
+.tall .hand button { height: 58px; }
+.tall .hand #go { flex: 1; width: auto; }
+.flat .now { left: 53%; right: 24px; top: calc(50% + 24px); translate: 0 -50%; }
+.flat h1 { height: 36px; line-height: 36px; max-width: 44vw; }
+.flat .hand { margin-top: 14px; } .flat .hand button { height: 50px; } .flat .hand #go { width: 150px; }
+
+@media (max-width: 799px) {
+  .top { height: 56px; top: env(safe-area-inset-top); }
+  .bar-in { gap: 6px; width: calc(100% - 28px); }
+  .brand { gap: 8px; margin-right: 6px; }
+  .way, .way.long { flex: 1 1 0; max-width: none; }
+  .way.long span { display: none; }
+  .actions { gap: 0; } .actions .word span { display: none; } .actions svg { display: block; width: 22px; height: 22px; shape-rendering: crispEdges; fill: currentColor; } .actions .add { display: none; }
+  .actions .word { color: var(--ink-2); }
+  .tag { top: calc(50% + 12px); }
+  .tag.lit { top: calc(100% + 2px); padding: 6px 14px; min-width: 56px; text-align: center; font: 800 40px/1.1 var(--display); background: var(--raised); z-index: 3; }
+  .word.filter { max-width: 40vw; } .word.filter span { overflow: hidden; text-overflow: ellipsis; }
+}
+/* Where there is room for it the map stands in the middle, over the game. */
+@media (min-width: 1280px) { .bar-in > :is(.brand, .actions) { flex: 0 0 268px; } .actions { justify-content: flex-end; } }
+@media (min-width: 800px) and (max-width: 1100px) { .bar-in { gap: 18px; } .actions { gap: 14px; } }
+
+/* Until the shelf is filled its controls wait too: a Play key with no game says nothing. */
+html:not(.ready) :is(.now, .top nav, .top .actions, .bar-in > canvas) { visibility: hidden; }

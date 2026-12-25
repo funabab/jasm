@@ -1,13 +1,13 @@
 {
- "name": "Bloody Jasm",
- "short_name": "Bloody Jasm",
+ "name": "JASM",
+ "short_name": "JASM",
  "description": "Plays J2ME games.",
  "id": "play/",
  "start_url": "play/",
  "scope": "./",
  "display": "standalone",
- "background_color": "#222021",
- "theme_color": "#222021",
+ "background_color": "#171717",
+ "theme_color": "#171717",
  "icons": [
   {
    "src": "icon.svg",

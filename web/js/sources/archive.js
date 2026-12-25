@@ -1,6 +1,6 @@
 // Any Internet Archive item: loose JARs, and JARs inside its ZIP files, which the Archive can
 // list and unpack itself, so a 160 MB pack costs only the games that are played.
-import { fetched, fromFile, paired } from './index.js';
+import { fetched, bytes, fromFile, paired } from './index.js';
 
 const HOST = 'https://archive.org/';
 const enc = (p) => p.split('/').map(encodeURIComponent).join('/');
@@ -23,9 +23,9 @@ export async function list(s) {
   if (!out.length) throw new Error(`"${s.item}" holds no JAR files, loose or in a ZIP.`);
   return paired(out, jads);
 }
-export async function open(s, g) {
+export function open(s, g, on) {
   const url = g.zip
     ? `${HOST}download/${enc(s.item)}/${enc(g.zip)}/${encodeURIComponent(g.file.slice(g.zip.length + 1))}`
     : `${HOST}cors/${enc(s.item)}/${enc(g.file)}`;
-  return (await fetched(url)).arrayBuffer();
+  return bytes(url, g.size, on);
 }

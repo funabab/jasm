@@ -67,14 +67,15 @@ class Shelf {
   }
 }
 const worth = (m) => m.used + (m.played ? MONTH : 0);
-const sizeOf = (v) => v?.byteLength ?? v?.size ?? 0;
+const sizeOf = (v) => v?.byteLength ?? v?.size ?? v?.png?.size ?? 0;
 /** What the visitor chose, but never more than a quarter of what the browser gives the site. */
 async function allowed() {
   const [mb, room] = await Promise.all([store.get('kv', 'keep').catch(() => 0), navigator.storage?.estimate?.().catch(() => null)]);
   return Math.min((mb || usual) * MB, room?.quota ? room.quota / 4 : Infinity);
 }
 export const jars = new Shelf('jars', '', 'jar/', allowed, 6e4);
-export const pictures = new Shelf('games', 'still/', 'pic/', async () => 40 * MB, 864e5);
+/** What finder.js found out about games: mostly their pictures. */
+export const pictures = new Shelf('games', 'find/', 'pic/', async () => 40 * MB, 864e5);
 
 export const limit = async () => (await store.get('kv', 'keep')) || usual;
 export async function setLimit(mb) { await store.put('kv', 'keep', mb); await jars.sweep(); }
@@ -82,27 +83,39 @@ export async function setLimit(mb) { await store.put('kv', 'keep', mb); await ja
 export async function held() { const all = await jars.list(); return { games: all.length, bytes: all.reduce((n, [, m]) => n + m.size, 0) }; }
 export async function clear() { for (const [id] of await jars.list()) await jars.drop(id); }
 
-const coming = new Map();
 /** Whether a game is on the visitor's own disk, or here since they added it. */
 const here = (g) => ['folder', 'mine'].includes(g.source.kind);
+// The Internet Archive takes two seconds to unpack a game however small, so several are on their way
+// at once. A browser holds six connections to a server; one stays free for the game somebody picks.
+const LINES = 5, coming = new Map(), waiting = [];
+let busy = 0;
+function send(p) {
+  const i = waiting.indexOf(p); if (i >= 0) waiting.splice(i, 1);
+  busy++; p.go();
+}
 /**
  * A game's JAR. Whoever asks for one that is on its way waits for the same download, which goes on
- * when they lose interest, since it is worth having.
+ * when they lose interest, since it is worth having. The one asked for last goes first, and one
+ * that is to be `played` at once. `on` hears how much of it has come, from 0 to 1.
  */
-export async function fetched(g, { played = false } = {}) {
+export async function fetched(g, { played = false, on } = {}) {
   if (here(g)) return sources.open(g);
   const had = await jars.read(g.id, played);
   if (had) return had;
   let p = coming.get(g.id);
   if (!p) {
-    p = sources.open(g).then((jar) => {
+    coming.set(g.id, p = { hear: new Set() });
+    p.jar = new Promise((ok) => { p.go = ok; }).then(() => sources.open(g, (part) => { for (const f of p.hear) f(part); })).then((jar) => {
       if (jar.byteLength < 4 || new DataView(jar).getUint16(0) !== 0x504b) throw new Error('What came back is not a JAR file.');
       jars.write(g.id, jar).catch(() => {});
       return jar;
-    }).finally(() => coming.delete(g.id));
-    coming.set(g.id, p);
+    }).finally(() => { coming.delete(g.id); busy--; if (waiting.length && busy < LINES) send(waiting.at(-1)); });
+    waiting.push(p);
+    if (busy < LINES) send(p);
   }
-  const jar = await p;
+  if (played && waiting.includes(p)) send(p);
+  if (on) p.hear.add(on);
+  const jar = await p.jar;
   if (played) jars.touch(g.id, jar.byteLength, true).catch(() => {});
   return jar;
 }

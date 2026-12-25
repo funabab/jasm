@@ -15,8 +15,10 @@ import * as store from './store.js';
 import * as keep from './keep.js';
 import { Player } from './player.js';
 
-const HERE = new URL('..', import.meta.url).href, BASE = 'https://archive.org/download/1000_J2ME_Games_Pack/1000JavaGames.zip/';
-const OWN = { title: 'Red Route', maker: 'Bloody Jasm', url: HERE + 'demo/red-route.jar', size: 82558, screen: '240x320', own: true };
+const HERE = new URL('..', import.meta.url).href;
+/** Where `file` of a game in catalog/showcase.json is, unless it is a whole address. */
+export const BASE = 'https://archive.org/download/1000_J2ME_Games_Pack/1000JavaGames.zip/';
+const OWN = { title: 'Red Route', maker: 'JASM', url: HERE + 'demo/red-route.jar', size: 82558, screen: '240x320', own: true };
 const TRIES = 2, SLOW = 15000; // games tried before Red Route, and how long one may send nothing
 const address = (g) => g.url ?? (/^https:/.test(g.file) ? g.file : BASE + g.file.split('/').map(encodeURIComponent).join('/'));
 const key = (g) => 'archive/' + g.file; // as the app's library calls it, so a game got here is there too

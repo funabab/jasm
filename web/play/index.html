@@ -2,88 +2,143 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Games | Bloody Jasm</title>
-<meta name="description" content="Pick a J2ME game and play it in this tab, or bring your own JAR files.">
-<meta name="theme-color" content="#222021">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#171717">
+<meta name="description" content="Pick a J2ME game and play it in your browser.">
+<title>Games · JASM</title>
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../icon-192.png">
 <link rel="manifest" href="../app.webmanifest">
-<link rel="icon" href="../icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="../base.css">
+<link rel="preload" as="font" type="font/woff2" href="../fonts/bricolagegrotesque.woff2" crossorigin>
+<link rel="preload" as="font" type="font/woff2" href="../fonts/dmsans.woff2" crossorigin>
+<link rel="preload" as="fetch" href="../sources.json" crossorigin>
+<link rel="preload" as="fetch" href="../catalog/archive.json" crossorigin>
+<link rel="preload" as="fetch" href="../catalog/showcase.json" crossorigin>
+<!-- Every module the page starts with, so that they come at once and not one after the other; node tools/app.mjs checks the list. -->
+<link rel="modulepreload" href="covers.js">
+<link rel="modulepreload" href="fonts.js">
+<link rel="modulepreload" href="../js/dither.js">
+<link rel="modulepreload" href="glow.js">
+<link rel="modulepreload" href="ui.js">
+<link rel="modulepreload" href="trail.js">
+<link rel="modulepreload" href="panels.js">
+<link rel="modulepreload" href="engine.js">
+<link rel="modulepreload" href="../js/sources/index.js">
+<link rel="modulepreload" href="../js/sources/catalog.js">
+<link rel="modulepreload" href="../js/sources/archive.js">
+<link rel="modulepreload" href="../js/sources/github.js">
+<link rel="modulepreload" href="../js/sources/folder.js">
+<link rel="modulepreload" href="../js/sources/mine.js">
+<link rel="modulepreload" href="../js/store.js">
+<link rel="modulepreload" href="../js/finder.js">
+<link rel="modulepreload" href="../js/keep.js">
+<link rel="modulepreload" href="../js/core.js">
+<link rel="modulepreload" href="../js/jit.js">
+<link rel="modulepreload" href="../js/keys.js">
+<link rel="modulepreload" href="config.js">
+<link rel="modulepreload" href="../js/player.js">
+<link rel="modulepreload" href="../js/camera.js">
+<link rel="modulepreload" href="../js/screens.js">
+<link rel="modulepreload" href="../js/pads.js">
+<link rel="modulepreload" href="../js/showcase.js">
+<link rel="modulepreload" href="play.js">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="library.css">
 <link rel="stylesheet" href="../screens.css">
-<link rel="stylesheet" href="app.css">
-<link rel="preload" href="../fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
-<script type="module" src="app.js"></script>
+<link rel="stylesheet" href="panels.css">
+<link rel="stylesheet" href="play.css">
+<link rel="stylesheet" href="keys.css">
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
-  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
-  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
-  <symbol id="i-down" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
-  <symbol id="i-back" viewBox="0 0 24 24"><path d="m14.5 5-7 7 7 7"/></symbol>
-  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/></symbol>
-  <symbol id="i-play" viewBox="0 0 24 24" class="solid"><path d="M8 5.6v12.8c0 .9 1 1.4 1.7.9l9.3-6.4c.6-.4.6-1.4 0-1.8L9.7 4.7C9 4.2 8 4.700 8 5.600Z"/></symbol>
-  <symbol id="i-pause" viewBox="0 0 24 24" class="solid"><rect x="6.500" y="5" width="4" height="14" rx="1.300"/><rect x="13.500" y="5" width="4" height="14" rx="1.300"/></symbol>
-  <symbol id="i-keep" viewBox="0 0 24 24"><path d="M7 4.500h10a1 1 0 0 1 1 1V20l-6-4.500L6 20V5.500a1 1 0 0 1 1-1Z"/></symbol>
-  <symbol id="i-loud" viewBox="0 0 24 24"><path d="M4.500 9.500v5h3l4.500 4v-13l-4.500 4zM15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/></symbol>
-  <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4.500 9.500v5h3l4.500 4v-13l-4.500 4zM16 9.500l5 5M21 9.500l-5 5"/></symbol>
-  <symbol id="i-full" viewBox="0 0 24 24"><path d="M9 4.500H6A1.500 1.500 0 0 0 4.500 6v3M15 4.500h3A1.500 1.500 0 0 1 19.500 6v3M9 19.500H6A1.500 1.500 0 0 1 4.500 18v-3M15 19.500h3a1.500 1.500 0 0 0 1.500-1.500v-3"/></symbol>
-  <symbol id="i-keys" viewBox="0 0 24 24" class="solid"><g><circle cx="6.500" cy="6" r="1.700"/><circle cx="12" cy="6" r="1.700"/><circle cx="17.500" cy="6" r="1.700"/><circle cx="6.500" cy="12" r="1.700"/><circle cx="12" cy="12" r="1.700"/><circle cx="17.500" cy="12" r="1.700"/><circle cx="6.500" cy="18" r="1.700"/><circle cx="12" cy="18" r="1.700"/><circle cx="17.500" cy="18" r="1.700"/></g></symbol>
-  <symbol id="i-tune" viewBox="0 0 24 24"><path d="M4 8h8M18 8h2M4 16h2M12 16h8"/><circle cx="15" cy="8" r="2.600"/><circle cx="9" cy="16" r="2.600"/></symbol>
-</defs></svg>
-<div id="shelf">
-  <header class="mast">
-    <a class="mark" href="../"><i>Bloody</i> Jasm</a>
-    <label class="find"><span class="sr">Search games</span><svg class="i"><use href="#i-search"/></svg><input id="find" type="search" placeholder="Search" autocomplete="off" spellcheck="false"></label>
-    <div class="tools">
-      <button id="add" class="key"><svg class="i"><use href="#i-plus"/></svg>Add games</button>
+<main id="library">
+  <canvas class="glow" aria-hidden="true"></canvas>
+  <div class="shelf" id="shelf"></div>
+  <header class="top">
+    <div class="bar-in">
+      <a class="brand" href="../"><span class="mark" aria-hidden="true"></span><span>JASM</span></a>
+      <nav aria-label="Shelf"></nav>
+      <div class="actions">
+        <button class="word search" type="button" aria-label="Search" aria-keyshortcuts="/"><svg viewBox="0 0 11 11" aria-hidden="true"><path d="M2 0h4v1H2zM1 1h1v1H1zM6 1h1v1H6zM0 2h1v4H0zM7 2h1v4H7zM1 6h1v1H1zM6 6h1v1H6zM2 7h4v1H2zM7 7h1v1H7zM8 8h1v1H8zM9 9h1v1H9zM10 10h1v1H10z"/></svg><span>Search</span></button>
+        <button class="word menu" type="button" aria-label="Settings" aria-haspopup="dialog"><svg viewBox="0 0 11 11" aria-hidden="true"><path d="M0 1h11v1H0zM0 5h11v1H0zM0 9h11v1H0z"/></svg><span>Settings</span></button>
+        <button class="add" type="button" aria-haspopup="dialog" data-wipe><span>Add games</span></button>
+      </div>
     </div>
   </header>
-  <div class="page">
-    <main>
-      <section id="recent" hidden><h2>Recently played</h2><div class="row"></div></section>
-      <div class="bar">
-        <h1><button id="from" popovertarget="places"><span id="heading">All games</span><svg class="i"><use href="#i-down"/></svg></button></h1>
-        <span id="count"></span>
-        <button id="by" class="key" popovertarget="makers"><span id="maker">Every maker</span><svg class="i"><use href="#i-down"/></svg></button>
+  <section class="now" aria-labelledby="name">
+    <h1 id="name"></h1>
+    <p class="sub" id="sub"></p>
+    <div class="hand">
+      <button id="prev" class="step" type="button"><svg viewBox="0 0 11 11" aria-hidden="true"><path d="M6 1h2v1h-2zM5 2h2v1h-2zM4 3h2v1h-2zM3 4h2v1h-2zM2 5h2v1h-2zM6 9h2v1h-2zM5 8h2v1h-2zM4 7h2v1h-2zM3 6h2v1h-2z"/></svg></button>
+      <button id="go" type="button" data-wipe><span>Play</span></button>
+      <button id="next" class="step" type="button"><svg viewBox="0 0 11 11" aria-hidden="true"><path d="M3 1h2v1h-2zM4 2h2v1h-2zM5 3h2v1h-2zM6 4h2v1h-2zM7 5h2v1h-2zM3 9h2v1h-2zM4 8h2v1h-2zM5 7h2v1h-2zM6 6h2v1h-2z"/></svg></button>
+    </div>
+    <p class="sr" id="said" aria-live="polite"></p>
+  </section>
+</main>
+
+<dialog id="find" class="sheet find" aria-label="Search games">
+  <div class="sheet-in">
+    <header>
+      <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Game or maker" role="combobox" aria-expanded="true" aria-controls="hits" aria-label="Search by game or maker">
+      <form method="dialog"><button class="shut" data-wipe><span>Close</span></button></form>
+    </header>
+    <section id="index"><h3>Letters</h3><div id="abc"></div><h3>Makers</h3></section>
+    <p class="empty" id="none" role="status" hidden></p>
+    <ol id="hits" class="hits" role="listbox" aria-label="Games found"></ol>
+  </div>
+</dialog>
+
+<dialog id="drawer" class="sheet" aria-labelledby="drawer-title">
+  <div class="sheet-in">
+    <header><h2 id="drawer-title"></h2><button class="shut" type="button" data-wipe><span>Close</span></button></header>
+    <div></div>
+  </div>
+</dialog>
+<input type="file" id="files" accept=".jar,.jad" multiple hidden>
+<div class="drop" id="drop" hidden><p>Drop .jar files or a folder here</p></div>
+
+<section id="play" class="play" hidden aria-label="Game">
+  <header class="bar">
+    <button id="leave" class="tool back" data-i="prev"><span>Games</span></button>
+    <h2 id="game-title"></h2>
+    <div class="tools">
+      <button id="pause" class="tool" data-i="pause" aria-label="Pause" title="Pause (P)"></button>
+      <button id="keep" class="tool" data-i="keep" aria-label="Save this moment" title="Save this moment (B)"></button>
+      <button id="loud" class="tool" data-i="loud" aria-label="Mute" title="Mute (M)"></button>
+      <button id="keyset" class="tool wide-only" data-i="keypad" aria-label="Hide the keypad" aria-pressed="true" title="Keypad (K)"></button>
+      <button id="tune" class="tool" data-i="tune" aria-label="Settings" aria-expanded="false" title="Settings (Esc)"></button>
+      <button id="full" class="tool" data-i="full" aria-label="Full screen" title="Full screen (F)"></button>
+    </div>
+  </header>
+  <div class="stage">
+    <div class="device">
+      <div class="glass" tabindex="-1" aria-label="Game screen">
+        <div class="holder" id="holder"></div>
+        <div class="wait" id="wait">
+          <canvas class="poster" id="poster"></canvas>
+          <div class="line" id="line"><i></i></div>
+          <div class="wait-text"><p id="wait-say"></p><div class="wait-act"></div></div>
+        </div>
       </div>
-      <div id="notice" hidden></div>
-      <div id="rail" role="group" aria-label="Go to a letter"></div>
-      <div id="list"></div>
-    </main>
-    <aside id="look" class="slab" aria-label="Preview">
-      <div class="window"><div id="reel"></div><div id="boot"><b></b><p></p><progress></progress></div></div>
-      <div class="what"><h2></h2><p></p></div>
-      <div class="go"><button id="play" class="key red"><svg class="i"><use href="#i-play"/></svg><span>Play</span></button><button id="link" class="key" title="Copy a link to this game" aria-label="Copy a link to this game"><svg class="i"><use href="#i-link"/></svg></button></div>
-    </aside>
+      <div class="sill">
+        <button class="soft" data-key="softl" aria-label="Left soft key"><span></span></button>
+        <span class="sill-mark" aria-hidden="true"></span>
+        <button class="soft" data-key="softr" aria-label="Right soft key"><span></span></button>
+      </div>
+    </div>
+    <div class="keypad" id="keypad">
+      <div class="ring" role="group" aria-label="Arrows">
+        <button data-key="up" aria-label="Up"></button><button data-key="left" aria-label="Left"></button>
+        <button data-key="fire" class="ok" aria-label="Fire">OK</button>
+        <button data-key="right" aria-label="Right"></button><button data-key="down" aria-label="Down"></button>
+      </div>
+      <div class="digits" role="group" aria-label="Number keys"></div>
+    </div>
+    <p class="stats" id="stats" hidden></p>
+    <aside class="panel" id="panel" hidden aria-label="Settings"></aside>
   </div>
-  <div id="told" class="said" role="status"></div>
-  <div id="places" class="pop" popover></div>
-  <div id="makers" class="pop" popover></div>
-</div>
-<div id="stage" hidden>
-  <div id="holder"></div>
-  <b id="title"></b>
-  <span id="stats"></span>
-  <div id="phone" class="slab" aria-label="Phone keys"></div>
-  <div id="dock" role="toolbar" aria-label="Player">
-    <button id="softl" class="soft"></button>
-    <button id="back" data-tip="Games"><svg class="i"><use href="#i-back"/></svg></button>
-    <hr>
-    <button id="hush" data-tip="Pause"><svg class="i"><use href="#i-pause"/></svg></button>
-    <button id="keep" data-tip="Save this moment"><svg class="i"><use href="#i-keep"/></svg></button>
-    <button id="loud" data-tip="Mute"><svg class="i"><use href="#i-loud"/></svg></button>
-    <button id="keys" data-tip="Digits" aria-label="Digit keys"><svg class="i"><use href="#i-keys"/></svg></button>
-    <button id="full" data-tip="Full screen"><svg class="i"><use href="#i-full"/></svg></button>
-    <hr>
-    <button id="tune" data-tip="Settings" aria-expanded="false"><svg class="i"><use href="#i-tune"/></svg></button>
-    <button id="softr" class="soft"></button>
-  </div>
-  <section id="panel" hidden aria-label="Settings"></section>
-  <div id="said" class="said" role="status"></div>
-</div>
-<dialog id="adder"></dialog>
-<div id="drop" hidden><p>Drop JARs or a folder</p></div>
-<input id="files" type="file" accept=".jar,.jad,application/java-archive" multiple hidden>
+  <p class="sr" id="play-said" aria-live="polite"></p>
+</section>
+<script type="module" src="library.js"></script>
 </body>
 </html>

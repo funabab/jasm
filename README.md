@@ -1,4 +1,4 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+<img src="web/icon.svg" width="64" height="64" alt="">
 
 # Bloody Jasm
 
@@ -39,6 +39,7 @@ Browsers need WebAssembly SIMD and OffscreenCanvas: Safari 16.4, Chrome 91, Fire
 | How many games of a folder play | `python3 tools/survey.py .blood/jasm DIR OUT.json --work 20000`, then `--report` |
 | Speed, start, load and compatibility against other emulators, in Chrome on this machine or on an Android phone | [tools/rivals](tools/rivals), as [docs/benchmarks.md](docs/benchmarks.md) says |
 | The keys that lead a game into play, and the moment worth a picture | `node tools/opening.mjs GAME.jar OUT.png --keys "3000:-5 ..."` lays its pictures out; `node tools/stills.mjs GAMES.json OUT.jsonl` finds the moments |
+| The site: landing page, library, game view, links, files of one's own, play without a connection | `node tools/app.mjs [--shots DIR]`, with `node tools/serve.mjs 8123` running and `.blood/screens.jar` made as above |
 | What games use that the class library lacks | `python3 tools/refs.py DIR...` |
 | Speed of the browser build | `node tools/bench.mjs web/bin/jasm.wasm 20000 "$(cat tools/keys.txt)" GAME.jar...`, and `node tools/phone.mjs GAME.jar...` for Chrome with its CPU throttled as a rough stand-in for a phone |
 | What the browser build is made of | `python3 tools/wasm_sections.py web/bin/jasm.wasm` |
@@ -54,7 +55,7 @@ The core does none of these itself. It asks the program around it, which answers
 - `core/`: the emulator. Java bytecode is translated to register code, and runs in a 64 MB block of guest memory with its own garbage collector and green threads. Only the pages a game touches are used: natively the system sees to that, and the web player opens a game in a helper worker and keeps the pages that hold something (`Machine.open` in `web/js/core.js`). The Java and MIDP classes are declared in `core/api/*.api`, which `tools/gen_api.py` turns into `core/gen_api.blood`.
 - `wasm/abi.blood`: the 23 functions a host calls; five of them are only for a host that translates code. `native/mac.m` is the shortest full example of a host, and `native/ports.m` is its network, files and camera.
 - `web/js/`: the browser host. One worker per game, sound in an AudioWorklet, the picture in WebGPU while the network redraws it and in WebGL for the other looks. `jit.js` translates the loops and methods a game spends its time in from register code to WebAssembly while it runs; the core points them out, and interprets everything else. Play is the same to the last pixel either way.
-- `web/play/`: the games page and the player. `web/index.html` is the landing page.
+- `web/play/`: the games library and the game view, one page. `library.js` is the shelf, `play.js` the game view, `engine.js` what both ask of `web/js/`. `web/index.html` and `web/landing/` are the landing page. [docs/design.md](docs/design.md) has the rules they follow. Visitors read the name as JASM.
 - `tools/upscaler/`: how the upscaler was trained. `pack.sh` makes a Colab notebook with every script inside it; the notebook fetches the games, plays them for pictures and trains both networks.
 
 ## Change where games come from
@@ -80,13 +81,13 @@ A `catalog` is a JSON file. Only `title` and `file` are needed:
 
 A game with a `.jad` file may need it: some keep settings there. In a folder, a repository or an Internet Archive item the `.jad` beside the JAR is found by its name. A `catalog` names it in `jad`, or holds what it says in `attrs`.
 
-Every game has an address, such as `play/#/play/bounce-tales`. For a source that is not built in, the address carries it: `?from=archive.org/details/ITEM`.
+Every game has an address, such as `play/?game=bounce-tales`. For a source that is not built in, the address carries it: `play/?game=NAME&from=archive.org/details/ITEM`. Addresses of the first version (`play/#/play/bounce-tales`) still work.
 
 `web/catalog/archive.json` was made by `tools/survey.py`, which plays each JAR unattended, and `tools/catalog.py`, which keeps those that reached moving pictures. `tools/known.json` has what cannot be read from a JAR, such as the one screen size a game runs on.
 
-No pictures of the games are kept here either. `web/js/still.js` takes them in the visitor's browser: it runs the game unseen, as fast as the device can, up to the moment `still` in the list names (`a12500` is 12.5 seconds in, by the keys called `a` in `web/js/opening.js`), and keeps the PNG in IndexedDB. The clock and the portions of work are the same everywhere, so the picture is too. `tools/stills.mjs` found the moments; where it says `""` the game shows nothing worth a picture.
+No pictures of the games are kept here either. `web/js/finder.js` takes them in the visitor's browser: it runs the game unseen, as fast as the device can, up to the moment `still` in the list names (`a12500` is 12.5 seconds in, by the keys called `a` in `web/js/opening.js`), and keeps the picture in IndexedDB. The clock and the portions of work are the same everywhere, so the picture is too. `tools/stills.mjs` found the moments; where it says `""` the game shows nothing worth a picture.
 
-A game is downloaded once. `web/js/keep.js` keeps the JARs and the pictures in IndexedDB, and whoever wants a game that is on its way (a picture, the preview, play) waits for the same download. Games may take 150 MB, which holds the whole list; Settings, under Saves, offers 50 and 500 as well. Past the limit the games unused the longest go, and one that was played counts as used a month later than it was. Files the visitor added, saves and saved moments are never removed. `node tools/keep.mjs` checks it.
+A game is downloaded once. `web/js/keep.js` keeps the JARs and the pictures in IndexedDB, and whoever wants a game that is on its way (a picture, the preview, play) waits for the same download. Games may take 150 MB, which holds the whole list; Settings in the library offers 50 and 500 as well. Past the limit the games unused the longest go, and one that was played counts as used a month later than it was. Files the visitor added, saves and saved moments are never removed. `node tools/keep.mjs` checks it.
 
 `web/catalog/showcase.json` lists the well-known games the landing page picks from. Each comes with its `opening`: the keys that lead through its menus, pressed out of sight before the first picture, and those that show it off until the visitor presses one. `web/js/showcase.js` fetches, opens and falls back.
 

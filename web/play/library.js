@@ -1,296 +1,495 @@
-// The library: a drawer of titles, and one screen that plays whichever is picked.
-import * as store from '../js/store.js';
-import * as sources from '../js/sources/index.js';
-import * as folder from '../js/sources/folder.js';
-import * as mine from '../js/sources/mine.js';
-import * as keep from '../js/keep.js';
-import { probe, load } from '../js/core.js';
-import { Player } from '../js/player.js';
-import { fromFile } from '../js/sources/index.js';
-import { h, $, icon, kb } from './dom.js';
+// The library: one game at a time in the middle of the dark, playing by itself, its neighbours
+// beside it in dim grey dots. Below it, always in the same place, its name and three keys. The bar
+// at the top (trail.js) is the map of the whole shelf. The game itself runs in the same page (play.js).
+import { painted, signSize, RAMP, BAYER } from './covers.js'
+import { dissolve, wipe } from '../js/dither.js'
+import { glow } from './glow.js'
+import { trail } from './trail.js'
+import { panels } from './panels.js'
+import * as E from './engine.js'
+import { $, $$, h, icons, ago, reduced, after, sleep } from './ui.js'
+import * as play from './play.js'
 
-const MINE = { id: 'mine', kind: 'mine', name: 'Added files' };
-let places = [], games = new Map(), at = 'all', maker = '', launch, seen = [];
-const bad = new Map();
+icons($('#play'))
+for (const b of $$('[data-wipe]')) wipe(b)
+// Addresses of older versions: #/play/NAME, with ?from=ADDRESS after it.
+const old = /^#\/play\/([^?]+)(?:\?from=(.*))?$/.exec(location.hash)
+if (old) history.replaceState(null, '', './?' + new URLSearchParams({ game: decodeURIComponent(old[1]), ...(old[2] && { from: decodeURIComponent(old[2]) }) }))
+const params = new URLSearchParams(location.search), forced = params.get('state')
+const main = $('#library'), shelfEl = $('#shelf')
+export const prefs = Object.assign({ live: true }, JSON.parse(localStorage.getItem('jasm.prefs') || '{}'))
+export const keepPrefs = () => { localStorage.setItem('jasm.prefs', JSON.stringify(prefs)); unsettle(); settle() }
+const lively = () => prefs.live && params.get('live') !== '0' // ?live=0: as if previews were off
+const said = (t) => { $('#said').textContent = ''; setTimeout(() => { $('#said').textContent = t }, 30) }
 
-export async function open(onLaunch) {
-  launch = onLaunch;
-  const [fixed, added] = await Promise.all([
-    fetch('../sources.json').then((r) => r.json()).catch(() => []),
-    store.get('kv', 'sources').then((s) => s ?? []),
-  ]);
-  for (const s of fixed) if (s.url) s.url = new URL('../' + s.url, location.href.split('#')[0]).href;
-  places = [MINE, ...fixed.map((s) => ({ ...s, fixed: true })), ...added];
-  $('find').oninput = draw;
-  $('add').onclick = adder;
-  $('files').onchange = (e) => { take([...e.target.files]); e.target.value = ''; };
-  for (const [pop, by, side] of [['places', 'from', 'left'], ['makers', 'by', 'right']]) $(pop).addEventListener('beforetoggle', (e) => {
-    if (e.newState !== 'open') return;
-    const r = $(by).getBoundingClientRect(), s = $(pop).style;
-    s.top = r.bottom + 12 + 'px'; s[side] = (side === 'left' ? r.left - 8 : document.documentElement.clientWidth - r.right) + 'px';
-    s.maxHeight = `calc(100vh - ${r.bottom + 28}px)`;
-  });
-  $('play').onclick = () => picked && start(picked, document.querySelector('#look .window'));
-  document.querySelector('#look .window').onclick = $('play').onclick;
-  $('link').onclick = async () => { await navigator.clipboard.writeText(address(picked)); $('link').classList.add('on'); setTimeout(() => $('link').classList.remove('on'), 900); tell('Link copied'); };
-  railing(); dropping(); draw(); recent();
-  await Promise.all(places.map(refresh));
+// ---------------------------------------------------------------- the games
+const guests = [] // the source a link came with, for this visit only
+export let everything = [], placed = [], popular = [], recents = []
+export const byId = (id) => everything.find((g) => g.id === id)
+export async function gather(all = true) {
+  const list = (await E.places()).filter((p) => all || p.fixed)
+  // The lists the site comes with are read once; the others may have changed.
+  const had = (p) => p.fixed && p.kind !== 'mine' && placed.find((q) => q.place.id === p.id && !q.error)
+  placed = [...await Promise.all(list.map(async (p) => had(p) || { place: p, ...(await E.gamesOf(p)) })), ...guests]
+  const seen = new Set(), out = []
+  for (const { place, games } of placed) if (place.id !== 'link') for (const g of games) if (!seen.has(g.id)) { seen.add(g.id); out.push(g) }
+  everything = E.sort(out)
 }
 
-async function refresh(s) {
-  bad.delete(s.id);
-  try { games.set(s.id, await sources.list(s)); } catch (e) { bad.set(s.id, e); games.set(s.id, []); }
-  draw();
+// ---------------------------------------------------------------- the shelf
+// Recent games, the popular ten and every game by name stand on one shelf, one after the other; a
+// filter (a maker, a source) puts its own games there instead. The shelf is a ring: left of the
+// first game is the last. `target` and `cam` count on for ever, `at` brings them back.
+let list = [], sections = [], filter = null, cam = 0, target = 0
+const n = () => list.length, mod = (i) => ((i % n()) + n()) % n(), at = (i) => list[mod(i)] ?? null
+const letters = (from, games) => { const out = []; games.forEach((g, k) => { const l = E.initial(g); if (out.at(-1)?.label !== l) out.push({ i: from + k, label: l }) }); return out }
+/** Fills the shelf. `focus` is `{ id, section }`: the game to stand at, in that section if it is there. */
+export function shelf(want = null, focus = {}) {
+  filter = want; list = []; sections = []
+  const add = (name, games, byLetter) => {
+    if (!games.length) return
+    const from = list.length; list.push(...games)
+    sections.push({ name, from, to: list.length, letters: byLetter, marks: byLetter ? letters(from, games) : games.map((g, k) => ({ i: from + k, label: g.title })) })
+  }
+  if (!filter) {
+    add('Recent', recents.slice(0, 12).map((r) => ({ ...(byId(r.id) ?? r), thumb: r.thumb, last: r.last })))
+    add('Popular', popular)
+    add('All games', everything, true)
+  } else {
+    const games = filter.maker ? everything.filter((g) => (g.maker || 'Unknown maker') === filter.maker) : E.sort([...placed.find((p) => p.place.id === filter.source)?.games ?? []])
+    add(filter.name, games, games.length > 40)
+  }
+  const inSection = sections.find((s) => s.name === focus.section), find = (s) => { const k = list.slice(s.from, s.to).findIndex((g) => g.id === focus.id); return k < 0 ? -1 : s.from + k }
+  let i = focus.id ? (inSection ? find(inSection) : -1) : -1
+  if (i < 0 && focus.id) for (const s of [...sections].reverse()) if (i < 0) i = find(s)
+  if (i < 0) i = 0
+  unsettle()
+  for (const L of boards.values()) L.el.remove()
+  boards.clear()
+  cam = target = i
+  map.set(sections, filter?.name)
+  name(); place(); settle()
 }
-const everything = () => [...games.values()].flat();
-export const byId = (id) => everything().find((g) => g.id === id);
-/** Finds the game an address names. `from` is where to look when no source here has it. */
-export async function named(slug, from) {
-  const find = () => everything().find((g) => g.slug === slug && (!from || sources.toAddress(g.source) === from)) ?? byId(slug);
-  for (let i = 0; i < 100; i++) { const g = find(); if (g) return g; if (games.size >= places.length && places.length) break; await new Promise((ok) => setTimeout(ok, 100)); }
-  const s = from && sources.fromAddress(from);
-  if (s) return (await sources.list({ ...s, id: 'link' }).catch(() => [])).find((g) => g.slug === slug);
+export const sectionOf = (i = target) => sections.find((s) => mod(i) >= s.from && mod(i) < s.to)
+export const current = () => ({ id: at(target)?.id, section: sectionOf()?.name })
+export const indexOf = (id, last = true) => { const k = last ? list.findLastIndex((g) => g.id === id) : list.findIndex((g) => g.id === id); return k }
+
+// ---------------------------------------------------------------- the view
+const SIZE = [1, .6, .42, .3], GAIN = [.62, .62, .4, .26], CELL = 3
+let view
+function measure() {
+  const W = innerWidth, H = innerHeight, tall = H > W * 1.05, flat = !tall && H < 500, r = devicePixelRatio
+  main.classList.toggle('tall', tall); main.classList.toggle('flat', flat)
+  const top = $('.top').offsetHeight, now = $('.now').offsetHeight
+  let box, x = W / 2, y
+  if (flat) { box = H - top - 24; x = W * .3; y = top + 4 + box / 2 }
+  else if (tall) {
+    const room = H - top - now
+    box = Math.min(W * .82 / .75, room - 48, 760); y = top + room / 2
+  } else {
+    box = Math.min(H * .58, H - top - now - 52, 820)
+    // The game and its words are one block in the middle of what the bar leaves.
+    const rest = H - top - box - 28 - now; y = top + rest / 2 + box / 2
+    $('.now').style.top = Math.round(y + box / 2 + 28) + 'px'
+  }
+  if (tall || flat) $('.now').style.top = ''
+  // The room between two games, and how far that puts them from the middle when all are three to four.
+  // On a phone there is room for one: its neighbours wait just outside and come with the finger.
+  const w = box * .75, gap = tall ? [(W - w) / 2 + 12, 24, 24, 24] : [box * .24, box * .1, box * .07, box * .07], X = [0]
+  for (let d = 1; d < 4; d++) X[d] = X[d - 1] + w * SIZE[d - 1] / 2 + gap[d - 1] + w * SIZE[d] / 2
+  view = { W, H, tall, flat, r, box, x, y, X, gap, most: tall ? W * .92 : box * .9 }
 }
-export function path(g) {
-  const s = g.source.id && places.find((p) => p.id === g.source.id), where = !s?.fixed && sources.toAddress(g.source);
-  return `#/play/${encodeURIComponent(g.slug ?? g.id)}${where ? `?from=${encodeURIComponent(where)}` : ''}`;
+const lerp = (a, d) => { const u = Math.min(3, Math.abs(d)), i = Math.min(2, Math.floor(u)); return a[i] + (a[i + 1] - a[i]) * (u - i) }
+
+// ---------------------------------------------------------------- the games on it
+const boards = new Map(), covers = new Map()
+function cover(g) {
+  if (covers.has(g.id)) return covers.get(g.id)
+  const c = document.createElement('canvas'); painted(g, c, ...signSize(g))
+  covers.set(g.id, c); if (covers.size > 40) covers.delete(covers.keys().next().value)
+  return c
 }
-const address = (g) => new URL(path(g), location.href).href;
-const shared = (g) => !!sources.toAddress(g.source);
+/** Pixels at a scale that is not whole: squares of whole pixels first, then smoothed down to size. */
+function squares(src, into, width) {
+  const k = Math.max(1, Math.min(8, Math.ceil(width * view.r / src.width)))
+  into.width = src.width * k; into.height = src.height * k
+  const x = into.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(src, 0, 0, into.width, into.height)
+}
+function board(i) {
+  if (boards.has(i)) return boards.get(i)
+  const g = at(i), L = { i, g, pic: null, level: -1, state: null }
+  L.cover = h('canvas'); L.photo = h('canvas.photo'); L.screen = h('div.screen'); L.grey = h('canvas.grey'); L.load = h('i.load')
+  L.el = h('div.board', { onclick: () => { if (dragged) return; if (L.i === target) enter(); else go(L.i) } }, L.cover, L.photo, L.screen, L.grey, L.load)
+  size(L); shelfEl.append(L.el); boards.set(i, L)
+  if (g.thumb) show(L, g.thumb, true)
+  else E.known(g).then((blob) => { if (blob && boards.get(i) === L) show(L, blob, true) })
+  return L
+}
+/** Every shape of screen fits in the same box, so another shape moves nothing around it. */
+function size(L, gw, gh) {
+  if (gw) { L.gw = gw; L.gh = gh } else if (!L.gw) [L.gw, L.gh] = (L.g.screen || '240x320').split('x').map(Number)
+  const f = Math.min(view.box / L.gh, view.most / L.gw), r = view.r
+  L.w = Math.round(L.gw * f * r) / r; L.h = Math.round(L.gh * f * r) / r
+  L.el.style.width = L.w + 'px'; L.el.style.height = L.h + 'px'
+  squares(cover(L.g), L.cover, L.w); if (L.pic) squares(L.pic, L.photo, L.w)
+  L.level = -1
+}
+/** Puts a picture of the game over its cover, dot by dot if the visitor sees it happen. */
+async function show(L, blob, now, over) {
+  if (L.pic && !over) return
+  const bmp = await createImageBitmap(blob).catch(() => null); if (!bmp) return
+  const c = h('canvas', { width: bmp.width, height: bmp.height }); c.getContext('2d').drawImage(bmp, 0, 0); bmp.close()
+  // A picture that is nearly black says less than the cover.
+  const t = new OffscreenCanvas(12, 16).getContext('2d'); t.drawImage(c, 0, 0, 12, 16)
+  const px = t.getImageData(0, 0, 12, 16).data; let light = 0
+  for (let i = 0; i < px.length; i += 4) light += px[i] * .3 + px[i + 1] * .59 + px[i + 2] * .11
+  if (light / 192 < 22 && !over) return
+  L.pic = c; size(L, c.width, c.height); L.photo.classList.add('on')
+  place()
+  if (!now && L.i === target) await dissolve(L.photo, true, 520)
+  if (L.i === target) light_()
+}
+/** The picture in grey dots of three pixels, for the size it has when it stands `level` places away. */
+function greyed(L, level) {
+  if (L.level === level) return
+  L.level = level
+  const src = L.pic ?? cover(L.g), cols = Math.max(8, Math.round(L.w * SIZE[level] / CELL)), rows = Math.max(8, Math.round(L.h * SIZE[level] / CELL)), c = L.grey
+  c.width = cols; c.height = rows
+  const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, cols, rows)
+  const d = x.getImageData(0, 0, cols, rows), a = d.data
+  for (let i = 0, j = 0; i < a.length; i += 4, j++) {
+    const v = (.2126 * a[i] + .7152 * a[i + 1] + .0722 * a[i + 2]) / 255 * GAIN[level], t = (BAYER[((j / cols) & 3) * 4 + (j % cols & 3)] + .5) / 16
+    a[i] = a[i + 1] = a[i + 2] = RAMP[Math.min(8, Math.floor(.35 + v * 8 + t))]; a[i + 3] = 255
+  }
+  x.putImageData(d, 0, 0)
+}
 
-let drawing;
-function draw() { cancelAnimationFrame(drawing); drawing = requestAnimationFrame(paint); }
-const order = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare;
-const initial = (g) => /^[A-Z]/.exec(g.title.normalize('NFKD').toUpperCase())?.[0] ?? '#';
-const rows = new Map();
-function paint() {
-  const q = $('find').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const pool = at === 'all' ? everything() : games.get(at) ?? [];
-  const hit = pool.filter((g) => { const t = `${g.title} ${g.maker ?? ''}`.toLowerCase(); return q.every((w) => t.includes(w)); });
-  const show = (maker ? hit.filter((g) => g.maker === maker) : hit).sort((a, b) => order(a.title, b.title));
-
-  const line = (name, on, count, pick) => h('button', { 'aria-current': String(on), onclick: pick }, h('span', null, name), h('small', null, count));
-  $('places').replaceChildren(...[{ id: 'all', name: 'All games' }, ...places].filter((s) => s.id !== 'mine' || games.get('mine')?.length).map((s) =>
-    line(s.name, s.id === at, s.id === 'all' ? everything().length.toLocaleString() : bad.has(s.id) ? 'unavailable' : games.has(s.id) ? games.get(s.id).length.toLocaleString() : 'reading', () => { at = s.id; maker = ''; $('places').hidePopover(); draw(); })));
-  const makers = new Map();
-  for (const g of pool) if (g.maker) makers.set(g.maker, (makers.get(g.maker) ?? 0) + 1);
-  const choose = (m) => () => { maker = m; $('makers').hidePopover(); draw(); };
-  $('makers').replaceChildren(line('Every maker', !maker, pool.length.toLocaleString(), choose('')), ...[...makers].filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1] || order(a[0], b[0])).map(([m, n]) => line(m, m === maker, n, choose(m))));
-  $('by').hidden = makers.size < 2; $('maker').textContent = maker || 'Every maker';
-
-  const here = places.find((s) => s.id === at);
-  $('heading').textContent = here?.name ?? 'All games';
-  $('count').textContent = show.length === pool.length ? pool.length.toLocaleString() : `${show.length.toLocaleString()} of ${pool.length.toLocaleString()}`;
-  notice(here);
-  $('recent').hidden = seen.length < 2 || at !== 'all' || !!maker || !!q.length;
-
-  const groups = new Map();
-  for (const g of show) { const l = initial(g); groups.has(l) ? groups.get(l).push(g) : groups.set(l, [g]); }
-  if (groups.has('#')) { const n = groups.get('#'); groups.delete('#'); groups.set('#', n); }
-  const split = show.length > 60;
-  rows.clear();
-  $('list').replaceChildren(...(split ? [...groups] : [['', show]]).map(([l, list]) => h('section', { 'data-l': l }, split && h('h2', null, l), h('div.titles', null, list.map(row)))));
-  $('rail').hidden = !split;
-  for (const b of $('rail').querySelectorAll('button')) b.disabled = !groups.has(b.textContent);
-  follow(); mark();
-  if (!picked && games.size) {
-    const known = everything().filter((g) => g.maker && g.screen === '240x320').slice(0, 60);
-    const g = (seen[0] && (byId(seen[0].id) ?? seen[0])) || known[Math.floor(Date.now() / 864e5) * 7 % known.length];
-    if (g) pick(g);
+// ---------------------------------------------------------------- moving along
+let timer = 0, drag = null, dragged = false, inside = false
+function place() {
+  if (inside) return
+  const still = cam === target && !drag, far = view.flat ? 0 : 3
+  for (let i = Math.floor(cam) - far; i <= Math.ceil(cam) + far; i++) if (Math.abs(i - cam) <= far + .5 && (n() > 6 || (i >= 0 && i < n()))) board(i)
+  for (const [i, L] of boards) if (Math.abs(i - cam) > far + .6) { L.el.remove(); boards.delete(i) }
+  // From left to right, each as wide as it is, with the same room between them whatever their shapes;
+  // then all moved so that the place of `cam` is in the middle.
+  const row = [...boards].sort((a, b) => a[0] - b[0]); let x = 0, last
+  for (const [i, L] of row) {
+    const w = L.w * lerp(SIZE, i - cam) / 2
+    if (last) x += last.half + lerp(view.gap, Math.max(0, Math.max(Math.abs(i - cam), Math.abs(i - 1 - cam)) - 1)) + w
+    L.half = w; L.x = x; last = L
+  }
+  const a = boards.get(Math.floor(cam)), b = boards.get(Math.ceil(cam)), mid = a && b ? a.x + (b.x - a.x) * (cam - Math.floor(cam)) : (a ?? b)?.x ?? 0
+  for (const [i, L] of row) {
+    const d = i - cam, u = Math.abs(d), s = lerp(SIZE, d), x = view.x + L.x - mid
+    L.el.style.transform = `translate(${Math.round(x - L.w * s / 2)}px,${Math.round(view.y - L.h * s / 2)}px) scale(${s})`
+    L.el.style.zIndex = u < .5 ? 11 : 9 - Math.round(u)
+    const focus = u < .5
+    if (still && u) greyed(L, Math.min(3, Math.round(u))); else if (L.level < 0) greyed(L, Math.max(1, Math.min(3, Math.round(u))))
+    // In focus the grey goes and the colours come, dot by dot; the other way round behind it.
+    if (focus !== L.focus) { const first = L.focus === undefined; L.focus = focus; L.el.classList.toggle('focus', focus); dissolve(L.grey, !focus, first ? 0 : 260) }
   }
 }
-function row(g) {
-  const e = h('button.title', {
-    // A click picks; a click on the picked one, or Enter, plays.
-    onclick: (x) => { if (picked?.id === g.id || !x.detail || !$('look').offsetParent) start(g, picked?.id === g.id && document.querySelector('#look .window')); else pick(g); },
-    onfocus: () => { if (e.matches(':focus-visible')) pick(g, 350); },
-  }, h('b', null, g.title), h('small', null, g.maker ?? (g.size ? kb(g.size) : g.source.name)), h('span.run', null, icon('play')));
-  rows.set(g.id, e);
-  return e;
+function tick() {
+  timer = 0
+  const gap = target - cam
+  cam = reduced.matches || Math.abs(gap) < .05 ? target : cam + gap * .42
+  place()
+  if (cam !== target) timer = setTimeout(tick, 40); else settle()
 }
-function mark() { for (const [id, e] of rows) e.setAttribute('aria-current', String(id === picked?.id)); }
+export function go(t, quick) {
+  if (n() <= 6) t = Math.max(0, Math.min(n() - 1, t))
+  if (t === target && !quick) return
+  // A long way is mostly skipped: the last few games are seen coming.
+  if (Math.abs(t - cam) > 5) { cam = t - Math.sign(t - cam) * 3; for (const [i, L] of boards) if (Math.abs(i - cam) > 3) { L.el.remove(); boards.delete(i) } }
+  if (quick) cam = t
+  target = t; leftAt = null
+  unsettle(); name()
+  if (!timer) timer = setTimeout(tick, 0)
+}
+/** To the game with this number on the shelf, round the ring the short way. */
+export const jump = (i) => { const base = target - mod(target), ways = [i + base, i + base - n(), i + base + n()]; go(n() > 6 ? ways.sort((a, b) => Math.abs(a - target) - Math.abs(b - target))[0] : i) }
+const letter = (dir) => {
+  const s = sectionOf(); if (!s) return
+  const i = mod(target), marks = s.letters ? s.marks : [], k = marks.findLastIndex((m) => m.i <= i), m = marks[k + (dir > 0 ? 1 : marks[k]?.i === i ? -1 : 0)]
+  if (m) return jump(m.i)
+  const q = sections[(sections.indexOf(s) + dir + sections.length) % sections.length]; jump(q.from)
+}
 
-function notice(s) {
-  const n = $('notice'), e = s && bad.get(s.id), kids = [];
-  if (e) {
-    kids.push(e.message, h('br'));
-    kids.push(e.ask
-      ? h('button.key', { onclick: async () => { if (await folder.allowed(s, true)) refresh(s); } }, 'Allow reading')
-      : h('button.key', { onclick: () => refresh(s) }, 'Try again'));
+// ---------------------------------------------------------------- its name
+const ruler = document.createElement('canvas').getContext('2d')
+function name() {
+  const g = at(target); if (!g) return
+  const el = $('#name'), sizes = view.tall ? [30, 25, 21] : view.flat ? [28, 23, 19] : [44, 36, 29], room = view.flat ? view.W * .4 : Math.min(view.W - 40, 860)
+  // One line, always as high: a long name is set smaller, and only the very long ones are cut.
+  const s = sizes.find((v) => { ruler.font = `800 ${v}px ${getComputedStyle(el).fontFamily}`; return ruler.measureText(g.title).width * .97 <= room }) ?? sizes.at(-1)
+  el.textContent = g.title; el.style.fontSize = s + 'px'
+  sub(g)
+  $('#go').setAttribute('aria-label', `Play ${g.title}`)
+  const end = n() <= 6
+  $('#prev').disabled = end && target === 0; $('#next').disabled = end && target === n() - 1
+  $('#prev').setAttribute('aria-label', `Previous game${at(target - 1) && !$('#prev').disabled ? ': ' + at(target - 1).title : ''}`)
+  $('#next').setAttribute('aria-label', `Next game${at(target + 1) && !$('#next').disabled ? ': ' + at(target + 1).title : ''}`)
+  map.to(mod(target))
+  sessionStorage.setItem('jasm.at', JSON.stringify(current()))
+}
+function sub(g) {
+  const maker = g.maker || 'Unknown maker'
+  $('#sub').className = 'sub'
+  $('#sub').replaceChildren(...[
+    filter?.maker ? h('span', null, maker) : h('button.maker', { type: 'button', 'aria-label': `All games by ${maker}`, onclick: () => shelf({ maker, name: maker }, { id: g.id }) }, maker),
+    g.last && h('span', null, `Played ${ago(g.last)}`)].filter(Boolean))
+}
+function trouble(text) {
+  $('#sub').className = 'sub bad'
+  $('#sub').replaceChildren(h('span', null, text), h('button.maker', { type: 'button', onclick: () => { name(); unsettle(); settle(); $('#go').focus() } }, 'Try again'))
+}
+
+// ---------------------------------------------------------------- the light, the pictures and the running game
+const shine = glow($('.glow'), () => {
+  const L = boards.get(target); if (!L || inside) return null
+  const live = L.state === 'playing' && L.screen.querySelector('canvas')
+  return { from: live || L.pic || cover(L.g), rect: L.el.getBoundingClientRect(), reach: view.tall ? 150 : view.gap[0], moving: !!live }
+})
+const light_ = () => shine(!inside && cam === target)
+let resting, running, slow, asked = new Map(), leftAt = null
+function unsettle() {
+  clearTimeout(resting); clearTimeout(slow)
+  running?.close(); running = null
+  for (const L of boards.values()) state(L, null)
+  shine(false)
+}
+function settle() {
+  clearTimeout(resting)
+  light_()
+  resting = setTimeout(() => {
+    // First the picture of the game in focus, whose JAR the preview needs as well; only then its
+    // neighbours', which would take their share of the line.
+    const here = target, near = (view.tall ? [1, -1, 2] : [1, -1, 2, -2, 3]).map((d) => here + d)
+    for (const [i, c] of asked) if (i !== here && !near.includes(i)) { c.abort(); asked.delete(i) }
+    const picture = async (i) => {
+      const L = boards.get(i); if (!L || L.pic || asked.has(i)) return
+      const c = new AbortController(); asked.set(i, c)
+      await E.picture(L.g, c.signal).then((blob) => { if (blob && boards.get(i) === L) show(L, blob) }).catch(() => {}).finally(() => { if (asked.get(i) === c) asked.delete(i) })
+    }
+    picture(here).then(() => { if (target === here && !inside) near.map(picture) })
+    const L = boards.get(target); if (!L || running || play.open()) return
+    if (forced && forced !== 'playing') return state(L, forced, .55, params.has('offline') ? 'offline' : 'stopped')
+    // Just back from a game, it keeps the picture of where it was left.
+    if (!lively() || L.g.id === leftAt) return
+    running = E.live(L.g, L.screen, (s, part) => {
+      if (boards.get(target) !== L) return
+      if (s === 'playing' && running?.player) { size(L, running.player.width, running.player.height); place() }
+      state(L, s, part, part)
+    })
+  }, 380)
+}
+/** fetching and starting: a line at the foot, only if there is no picture yet and it takes a while. */
+function state(L, s, part = 0, why) {
+  const was = L.state; L.state = s
+  if ((s === 'playing') !== (was === 'playing')) { L.el.classList.toggle('live', s === 'playing'); dissolve(L.screen, s === 'playing', s === 'playing' ? 480 : 0) }
+  const wait = s === 'fetching' || s === 'starting'
+  if (!wait) L.el.classList.remove('slow')
+  if (L.i !== target) return
+  if (wait && was !== 'fetching' && was !== 'starting') { clearTimeout(slow); slow = setTimeout(() => L.el.classList.add('slow'), forced ? 0 : 900) }
+  if (!wait) { clearTimeout(slow); L.el.classList.remove('slow') }
+  L.load.style.setProperty('--part', s === 'fetching' ? part * .8 : .8 + part * .2)
+  L.el.classList.toggle('cut', s === 'failed')
+  if (s === was) return
+  if (s === 'playing') { light_(); said(`${L.g.title} is playing, without sound. Press Play to take over.`) }
+  if (s === 'failed') { shine(false); trouble(why === 'offline' || !navigator.onLine ? 'No connection.' : 'This game would not start.'); said($('#sub').textContent) }
+}
+
+// ---------------------------------------------------------------- into the game and back
+let pushed = false
+/** The game's place on the game screen, as a transform of its board. */
+const over = (L, to) => { const k = Math.min(to.width / L.w, to.height / L.h); return `translate(${to.left + to.width / 2 - k * L.w / 2}px,${to.top + to.height / 2 - k * L.h / 2}px) scale(${k})` }
+/** Everything but the game goes or comes in dots. */
+function rest(come, L) {
+  for (const el of [$('.top'), $('.now')]) dissolve(el, come, come ? 420 : 260)
+  for (const M of boards.values()) if (M !== L) dissolve(M.el, come, come ? 420 : 260)
+}
+async function fly(L, css) { L.el.classList.add('flying'); void L.el.offsetWidth; L.el.style.transform = css; await after(L.el, reduced.matches ? 0 : 380); L.el.classList.remove('flying') }
+/** `again`: the browser's way forward leads to it, so its address is there already. */
+async function enter(again) {
+  if (inside || enter.busy) return
+  if (cam !== target) { clearTimeout(timer); timer = 0; cam = target; place() }
+  const L = boards.get(target), g = L?.g; if (!g) return
+  enter.busy = true
+  // What it shows now goes along: the moving game, its picture or its cover.
+  let poster; const p = running?.player
+  if (p && L.state === 'playing') { const s = await Promise.race([p.ask('shot'), sleep(300)]); if (s) { poster = E.frame(s); poster.className = 'shot'; L.el.append(poster) } }
+  poster ??= L.pic ?? cover(g)
+  // The game running here is the one that opens, where it is, unless the visitor has saves or a
+  // place left off in it: those come first.
+  const handed = p && !forced && (L.state === 'playing' || L.state === 'starting') && await play.fresh(g) ? running.take() : null
+  running?.close(); running = null; clearTimeout(resting); clearTimeout(slow); L.el.classList.remove('slow')
+  shine(false)
+  const to = play.prepare(g, poster, handed)
+  inside = true; L.el.classList.add('chosen'); rest(false, L)
+  play.start(g, forced, handed)
+  await fly(L, over(L, to))
+  main.classList.add('inside'); main.inert = true
+  if (!again) history.pushState({ play: g.id }, '', E.link(g))
+  pushed = true
+  play.reveal()
+  enter.busy = false
+}
+function reframe() { const L = boards.get(target); if (inside && L) L.el.style.transform = over(L, play.glassRect()) }
+async function leave(fromHistory) {
+  if (!play.open() || leave.busy) return
+  leave.busy = true
+  const g = play.game(), to = play.glassRect(), was = current(), shot = await play.close()
+  // A game opened by its address has no library behind it in the history: this becomes one.
+  if (!fromHistory) { if (pushed) history.back(); else history.replaceState(null, '', './') }
+  pushed = false
+  recents = await E.recent()
+  inside = false
+  shelf(filter, { ...was, id: g.id })
+  clearTimeout(resting); shine(false)
+  const L = boards.get(target); leftAt = g.id
+  if (shot) await show(L, shot, true, true)
+  const home = L.el.style.transform
+  for (const el of [$('.top'), $('.now'), ...[...boards.values()].filter((M) => M !== L).map((M) => M.el)]) el.style.visibility = 'hidden'
+  L.el.classList.add('chosen'); L.el.style.transform = over(L, to)
+  main.inert = false; main.classList.remove('inside')
+  const fade = play.hide()
+  rest(true, L)
+  await fly(L, home)
+  L.el.classList.remove('chosen')
+  await fade
+  $('#go').focus({ preventScroll: true })
+  leave.busy = false
+  settle()
+}
+addEventListener('popstate', () => {
+  if (play.open()) return leave(true)
+  const i = history.state?.play ? indexOf(history.state.play) : -1
+  if (i >= 0) { jump(i); enter(true) }
+})
+
+// ---------------------------------------------------------------- the bar, search and drawers
+const map = trail($('.top'), { jump, home: () => shelf(null, { id: at(target)?.id, section: 'All games' }) })
+const { find, drawer, dlg, open } = panels({ said, jump, enter, playing: () => play.open(), leave })
+
+// ---------------------------------------------------------------- keys, pointer, wheel and controller
+addEventListener('keydown', (e) => {
+  if (play.open()) { if (!play.key(e) && e.key === 'Escape') { e.preventDefault(); leave() } return }
+  if (dlg.open || find.el.open || e.target.closest?.('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return
+  const k = e.key
+  if (k === 'ArrowLeft' || k === 'ArrowRight') { e.preventDefault(); go(target + (k === 'ArrowLeft' ? -1 : 1)) }
+  else if (k === 'PageUp' || k === 'PageDown') { e.preventDefault(); letter(k === 'PageUp' ? -1 : 1) }
+  else if (k === 'Home') { e.preventDefault(); jump(sectionOf()?.from ?? 0) }
+  else if (k === 'Escape' && filter) { e.preventDefault(); shelf(null, { id: at(target)?.id, section: 'All games' }) }
+  else if (k === 'Enter' && (e.target === document.body || e.target === main)) { e.preventDefault(); enter() }
+  else if (k === '/') { e.preventDefault(); find.open('') }
+  else if (/^[\p{L}\p{N}]$/u.test(k)) { e.preventDefault(); find.open(k) }
+})
+addEventListener('keyup', (e) => { if (play.open()) play.keyup(e) })
+addEventListener('blur', () => play.blur())
+$('#prev').onclick = () => go(target - 1)
+$('#next').onclick = () => go(target + 1)
+$('#go').onclick = () => enter()
+$('.search').onclick = () => find.open('')
+$('.menu').onclick = () => drawer('menu')
+$('.add').onclick = () => drawer('add')
+main.addEventListener('pointerdown', (e) => {
+  dragged = false
+  if (e.button || inside || e.target.closest('button, a, .way')) return
+  drag = { x: e.clientX, cam, t: performance.now(), v: 0, lx: e.clientX, on: false }
+})
+addEventListener('pointermove', (e) => {
+  if (!drag) return
+  if (!drag.on && Math.abs(e.clientX - drag.x) < 7) return
+  if (!drag.on) { drag.on = dragged = true; unsettle() }
+  const now = performance.now(); drag.v = (e.clientX - drag.lx) / Math.max(1, now - drag.t); drag.lx = e.clientX; drag.t = now
+  let c = drag.cam - (e.clientX - drag.x) / view.X[1]
+  if (n() <= 6) c = Math.max(-.3, Math.min(n() - .7, c))
+  cam = c; const t = Math.round(c); if (t !== target && (n() > 6 || at(t) && t >= 0 && t < n())) { target = t; name() }
+  place()
+})
+const drop = () => {
+  if (!drag) return
+  const d = drag; drag = null
+  if (!d.on) return
+  const to = Math.round(cam - Math.max(-3, Math.min(3, d.v * 150 / view.X[1])))
+  if (to === target) { if (!timer) timer = setTimeout(tick, 0) } else go(to)
+  setTimeout(() => { dragged = false })
+}
+addEventListener('pointerup', drop); addEventListener('pointercancel', drop)
+let rolled = 0, rolledAt = 0
+main.addEventListener('wheel', (e) => {
+  if (inside) return
+  const v = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY, now = performance.now()
+  if (now - rolledAt > 250) rolled = 0
+  rolled += e.deltaMode ? v * 30 : v; rolledAt = now
+  if (Math.abs(rolled) >= 60) { go(target + Math.sign(rolled)); rolled = Math.sign(rolled) * Math.min(59, Math.abs(rolled) - 60) * .5 }
+}, { passive: true })
+// Controllers: the stick or pad moves along, A plays, B goes back, Y searches, shoulders jump a letter.
+const held = new Set()
+const pads = new E.Pads((input, down, pad) => {
+  if (down) held.add(input); else held.delete(input)
+  if (play.open()) { if (play.pad(input, down, pad, held) === 'leave') leave(); return }
+  if (!down) return
+  const dir = { b12: 'up', b13: 'down', b14: 'left', b15: 'right', 'l-up': 'up', 'l-down': 'down', 'l-left': 'left', 'l-right': 'right' }[input], open = dlg.open ? dlg : find.el.open ? find.el : null
+  if (open) {
+    if (input === 'b1') return open.close()
+    if (open === find.el && (dir === 'down' || dir === 'up')) return find.mark(find.at + (dir === 'down' ? 1 : -1))
+    if (open === find.el && input === 'b0') return find.choose(find.at)
+    if (dir) { const all = $$('button, input', open).filter((x) => !x.disabled && x.offsetParent), i = all.indexOf(document.activeElement); all[(i + (dir === 'down' || dir === 'right' ? 1 : -1) + all.length) % all.length]?.focus() }
+    if (input === 'b0') document.activeElement?.click()
+    return
   }
-  if (s && !s.fixed && s.id !== 'mine') kids.push(h('button.quiet', { onclick: () => forget(s) }, 'Remove this source'));
-  if (!kids.length && $('find').value && !$('list').children.length && games.size) kids.push('No game matches this search.');
-  n.hidden = !kids.length; n.replaceChildren(...kids);
-}
-async function forget(s) {
-  places = places.filter((p) => p !== s); games.delete(s.id); bad.delete(s.id); at = 'all';
-  await remember(); draw();
-}
-const remember = () => store.put('kv', 'sources', places.filter((p) => !p.fixed && p.id !== 'mine'));
+  if (dir === 'left' || dir === 'right') go(target + (dir === 'left' ? -1 : 1))
+  if (input === 'b0') { const a = document.activeElement; if (a?.matches('button') && a !== $('#go')) a.click(); else enter() }
+  if (input === 'b1' && filter) shelf(null, { id: at(target)?.id, section: 'All games' })
+  if (input === 'b3') find.open('')
+  if (input === 'b4' || input === 'b5') letter(input === 'b4' ? -1 : 1)
+  if (input === 'b2') drawer('menu')
+}, () => {})
+addEventListener('resize', () => { if (!list.length) return; measure(); for (const L of boards.values()) size(L); if (inside) reframe(); else { place(); name(); light_() } play.layout() })
 
-// The letters are a slider: drag along them, or press one.
-let cap;
-function railing() {
-  const rail = $('rail'); cap = h('i.cap');
-  rail.append(cap, ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ#'.split('').map((l) => h('button', { tabIndex: -1, 'data-l': l }, l)));
-  let down = false;
-  const go = (e) => {
-    const all = [...rail.querySelectorAll('button:not(:disabled)')], up = upright(), gap = (b) => { const r = b.getBoundingClientRect(); return up ? Math.abs((r.top + r.bottom) / 2 - e.clientY) : Math.abs((r.left + r.right) / 2 - e.clientX); };
-    const l = all.reduce((a, b) => (gap(b) < gap(a) ? b : a)).dataset.l, s = document.querySelector(`#list [data-l="${l}"]`);
-    if (s) scrollTo({ top: s.getBoundingClientRect().top + scrollY - line() - 14, behavior: 'instant' });
-    // Reaching the bottom can leave a late letter below the top line, so the cap goes where the finger is.
-    place(l);
-  };
-  rail.addEventListener('pointerdown', (e) => { e.preventDefault(); down = true; rail.setPointerCapture(e.pointerId); go(e); go(e); });
-  rail.addEventListener('pointermove', (e) => { if (down) go(e); });
-  for (const t of ['pointerup', 'pointercancel']) rail.addEventListener(t, () => { down = false; });
-  addEventListener('scroll', () => { $('shelf').classList.toggle('moved', scrollY > 8); if (!down) follow(); }, { passive: true });
-  addEventListener('resize', follow);
-}
-const upright = () => getComputedStyle($('rail')).flexDirection === 'column';
-const line = () => (upright() ? document.querySelector('.mast').offsetHeight : $('rail').getBoundingClientRect().bottom);
-function place(l) {
-  const b = $('rail').querySelector(`button[data-l="${l}"]`); if (!b) return;
-  cap.style.translate = upright() ? `0 ${b.offsetTop + b.offsetHeight / 2 - cap.offsetHeight / 2}px` : `${b.offsetLeft + b.offsetWidth / 2 - cap.offsetWidth / 2}px 0`; cap.textContent = l;
-}
-function follow() {
-  if ($('rail').hidden) return;
-  const top = line() + 40;
-  let l; for (const s of $('list').children) { if (!l || s.getBoundingClientRect().top <= top) l = s.dataset.l; else break; }
-  if (l) place(l);
-}
-
-// The preview: fetches the picked game and lets it run, pressing a key now and then.
-let picked = null, show = null, wait, turn = 0;
-export function pick(g, delay = 0) {
-  if (picked?.id === g.id) return;
-  picked = g; mark();
-  const last = seen.find((s) => s.id === g.id);
-  document.querySelector('#look h2').textContent = g.title;
-  document.querySelector('#look .what p').textContent = [g.maker, g.size && kb(g.size), last && spent(last)].filter(Boolean).join(' · ');
-  $('play').lastChild.textContent = last ? 'Continue' : 'Play'; $('link').hidden = !shared(g);
-  screenful(g, last);
-  clearTimeout(wait); wait = setTimeout(() => preview(g), delay);
-}
-function screenful(g, last) {
-  const [w, t] = (g.screen ?? '240x320').split('x').map(Number), box = document.querySelector('#look .window'), poster = last?.thumb ? URL.createObjectURL(last.thumb) : g.cover;
-  box.style.setProperty('--r', w / t); box.classList.remove('on');
-  box.style.backgroundImage = poster ? `url("${poster}")` : '';
-  $('boot').hidden = false; $('boot').classList.toggle('over', !!poster);
-  $('boot').children[0].textContent = g.title; $('boot').children[1].textContent = `Fetching from ${g.source.name}`; $('boot').children[2].hidden = false;
-}
-async function preview(g) {
-  const n = ++turn, off = () => n !== turn;
-  show?.close(); show = null;
-  if (!$('look').offsetParent) return;
-  const fail = (t) => { if (off()) return; $('boot').hidden = false; $('boot').children[1].textContent = t; $('boot').children[2].hidden = true; };
-  try {
-    const jar = await keep.fetched(g);
-    const attrs = await sources.attrs(g);
-    if (off()) return;
-    await load(() => fetch('../bin/jasm.wasm'));
-    const [width, height] = (g.screen || probe(jar).screen || '240x320').split('x').map(Number);
-    if (off()) return;
-    const p = show = new Player($('reel'), { jar, attrs, width, height, silent: true });
-    document.querySelector('#look .window').style.setProperty('--r', width / height);
-    p.addEventListener('opened', () => { if (!off()) { $('boot').children[1].textContent = 'Starting'; setTimeout(() => !off() && p.emit('lively'), 9000); } });
-    p.addEventListener('lively', () => { if (!off()) { $('boot').hidden = true; document.querySelector('#look .window').classList.add('on'); } });
-    p.addEventListener('state', ({ detail: s }) => { if (s.fault) fail('The preview stopped. Play may still work.'); else if (s.ended && !off()) preview(g); });
-    demo(p, () => !off() && show === p);
-  } catch (e) { fail(e.message); }
-}
-/** Gets a game past its questions and menus, then moves about in it. */
-async function demo(p, on) {
-  const rest = (ms) => new Promise((ok) => setTimeout(ok, ms)), tap = async (k, ms) => { p.press(k, 'demo', true); await rest(ms); p.press(k, 'demo', false); };
-  await rest(3500);
-  for (let i = 0; on(); i++) {
-    if (p.paused) { await rest(500); continue; }
-    if (i % 60 < 22) { await tap(['fire', 'softl', '5', 'fire', 'softr', 'down'][i % 6], 90); await rest(1100); } else { await tap(['right', 'fire', 'up', 'left', '5'][i % 5], 500); await rest(250); }
+// ---------------------------------------------------------------- start
+await Promise.all([E.conf.start(), document.fonts.load('800 44px "Bricolage Grotesque"').catch(() => {})])
+await gather(false)
+;[popular, recents] = await Promise.all([E.showcase(), params.has('fresh') ? [] : E.recent()])
+measure()
+await play.setup({ lively, rumble: (ms) => pads.rumble(ms), leave: () => leave(), said, moved: () => reframe(), pads: () => { pads.dead = E.conf.cfg.dead; pads.diagonals = E.conf.cfg.diagonals !== 'off' } })
+for (const g of popular) g.slug = byId(g.id)?.slug
+const address = params.get('game'), from = params.get('from'), linked = address && (E.named(popular, address, from) ?? E.named(everything, address, from))
+const title = params.get('title'), titled = title && everything.find((g) => g.title === title), last = JSON.parse(sessionStorage.getItem('jasm.at') || 'null')
+shelf(null, linked ? { id: linked.id } : titled ? { id: titled.id, section: 'All games' } : !params.has('fresh') && last || {})
+if (linked) {
+  // A game opened by its address: the library waits behind it.
+  const L = boards.get(target), to = play.prepare(linked, cover(linked))
+  inside = true; L.el.classList.add('chosen'); L.el.style.transform = over(L, to); main.classList.add('inside'); main.inert = true
+  history.replaceState({ play: linked.id }, '')
+  play.start(linked, forced); play.reveal()
+} else if (address && !from) history.replaceState(null, '', './')
+document.documentElement.classList.add('ready')
+E.ready().catch(() => {})
+// Sources the visitor added may take a while: the shelf stands without them, then takes them in.
+gather(true).then(async () => {
+  if (everything.some((g) => !g.source.fixed) && !play.open() && !filter) shelf(null, current())
+  if (address && from && !linked) await visit()
+})
+/** A game by a link that names its source: one of the visitor's own, or one that is shown for this visit. */
+async function visit() {
+  let g = E.named(everything, address, from)
+  const place = !g && E.fromAddress(from)
+  if (place) {
+    $('#sub').replaceChildren(h('span', null, `Reading ${place.name}…`))
+    place.id = 'link'
+    const list = await E.gamesOf(place)
+    if (list.error) return trouble(list.error)
+    guests.push({ place, ...list }); placed.push(guests[0])
+    g = E.named(list.games, address, from)
   }
+  if (play.open()) return
+  if (g) { shelf(place ? { source: 'link', name: place.name } : null, { id: g.id }); history.replaceState(null, '', './'); enter() }
+  else { history.replaceState(null, '', './'); trouble('This link names no game.') }
 }
-/** Stops the preview while a game is played, and takes it up again after. */
-export function rest(on) { if (on) { turn++; clearTimeout(wait); show?.close(); show = null; } else if (picked) { const g = picked; picked = null; pick(g, 300); } }
-document.addEventListener('visibilitychange', () => show?.pause(document.hidden));
-const spent = (g) => (g.secs < 90 ? 'just started' : `${Math.round(g.secs / 60)} min played`);
-
-/** Opens a game. `art` is where its picture is now: it grows into the player from there. */
-function start(g, art) {
-  if (picked?.id !== g.id) picked = g;
-  if (!document.startViewTransition || !art || matchMedia('(prefers-reduced-motion: reduce)').matches) { launch(g); return; }
-  art.style.viewTransitionName = 'game';
-  document.startViewTransition(async () => {
-    launch(g);
-    for (let i = 0; i < 40 && !document.querySelector('#holder .wait'); i++) await new Promise((ok) => setTimeout(ok, 10));
-    art.style.viewTransitionName = '';
-  }).finished.catch(() => {});
-}
-export async function recent() {
-  seen = (await store.under('games', 'seen/')).map(([, g]) => g).sort((a, b) => b.last - a.last).slice(0, 12);
-  $('recent').querySelector('.row').replaceChildren(...seen.map((g) => {
-    const src = g.thumb ? URL.createObjectURL(g.thumb) : g.cover, art = h('div.art', null, src ? h('img', { src, alt: '' }) : h('span', null, g.title));
-    return h('button.game', { title: g.title, onclick: () => start(byId(g.id) ?? g, art) }, art, h('b', null, g.title), h('small', null, spent(g)));
-  }));
-  draw();
-}
-function tell(t) { const e = $('told'); e.textContent = t; e.classList.add('on'); clearTimeout(tell.t); tell.t = setTimeout(() => e.classList.remove('on'), 1800); }
-
-// Bringing games.
-function adder() {
-  const d = $('adder'), say = h('p.bad'), field = h('input', { type: 'text', id: 'where', placeholder: 'archive.org/details/…, github.com/…, or a .json address', spellcheck: false });
-  const done = () => d.close();
-  d.replaceChildren(h('header', null, h('h2', null, 'Add games'), h('button.key', { onclick: done }, 'Done')),
-    h('div.ways', null,
-      h('button.key', { onclick: () => { done(); $('files').click(); } }, h('b', null, 'JAR files'), h('span', null, 'Copied into this browser. You can also drop them on the page.')),
-      folder.usable
-        ? h('button.key', { onclick: async () => { try { const s = await folder.pick(); done(); await join(s); } catch (e) { if (e.name !== 'AbortError') say.textContent = e.message; } } }, h('b', null, 'A folder'), h('span', null, 'Read where it is. New JARs show up when you come back.'))
-        : h('button.key', { disabled: true }, h('b', null, 'A folder'), h('span', null, 'This browser cannot open folders. Chrome and Edge can.'))),
-    h('form', { onsubmit: async (e) => {
-      e.preventDefault();
-      const s = sources.fromAddress(field.value);
-      if (!s) { say.textContent = 'That is not an address this page understands.'; return; }
-      say.textContent = 'Reading the list…';
-      try { await sources.list({ ...s, id: 'try' }); done(); await join(s); } catch (x) { say.textContent = x.message; }
-    } }, h('label', { htmlFor: 'where' }, 'A place on the web'), h('div.line', null, field, h('button.key.red', null, 'Add')), say,
-    h('p', null, 'Works with any Internet Archive item, any public GitHub repository, and a JSON list you host yourself.')));
-  d.showModal();
-}
-async function join(s) {
-  s.id = 's' + Date.now().toString(36);
-  places.push(s); at = s.id;
-  await remember(); await refresh(s);
-}
-export async function take(files) {
-  await load(() => fetch('../bin/jasm.wasm'));
-  const jads = files.filter((f) => /\.jad$/i.test(f.name)), jars = files.filter((f) => /\.jar$/i.test(f.name)), stem = (f) => f.name.toLowerCase().slice(0, -4);
-  let last;
-  for (const f of jars) {
-    const b = await f.arrayBuffer();
-    let facts = fromFile(f.name);
-    try {
-      const p = probe(b), get = (k) => new RegExp(`^${k}:\\s*(.+)$`, 'mi').exec(p.manifest)?.[1].trim();
-      const named = get('MIDlet-Name');
-      facts = { title: named && !/\w\.(ru|com|net|org|ua|cn)\b/i.test(named) ? named : facts.title, maker: get('MIDlet-Vendor'), screen: facts.screen ?? (p.screen || undefined) };
-    } catch { /* the file name will do */ }
-    const jad = jads.find((j) => stem(j) === stem(f)) ?? (jars.length === 1 && jads.length === 1 ? jads[0] : null);
-    if (jad) facts.attrs = await jad.text();
-    last = await mine.add(f.name, b, facts);
-  }
-  if (!last) return;
-  at = 'mine';
-  await refresh(MINE);
-  if (jars.length === 1) launch(byId('mine/' + last));
-}
-function dropping() {
-  let deep = 0;
-  const has = (e) => e.dataTransfer?.types.includes('Files');
-  addEventListener('dragenter', (e) => { if (has(e)) { e.preventDefault(); deep++; $('drop').hidden = false; } });
-  addEventListener('dragleave', () => { if (--deep <= 0) { deep = 0; $('drop').hidden = true; } });
-  addEventListener('dragover', (e) => { if (has(e)) e.preventDefault(); });
-  addEventListener('drop', async (e) => {
-    if (!has(e)) return;
-    e.preventDefault(); deep = 0; $('drop').hidden = true;
-    const files = [...e.dataTransfer.files], handles = await Promise.all([...e.dataTransfer.items].map((i) => i.getAsFileSystemHandle?.()));
-    for (const d of handles.filter((x) => x?.kind === 'directory')) await join({ kind: 'folder', name: d.name, handle: d });
-    await take(files);
-  });
-}
+// The copy for days without a connection can wait until the first game has come.
+setTimeout(() => navigator.serviceWorker?.register('../sw.js').catch(() => {}), 6000)
+// Installed, the app opens JAR files from the desktop.
+window.launchQueue?.setConsumer(async ({ files }) => { if (files.length) open(await Promise.all(files.map((f) => f.getFile()))) })

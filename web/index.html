@@ -1,96 +1,183 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Bloody Jasm: J2ME games in the browser</title>
-<meta name="description" content="Plays the Java games phones ran from 2000 until smartphones took over, in a browser tab. Choose from more than a thousand on the Internet Archive or open your own JAR files.">
-<meta name="theme-color" content="#222021">
-<link rel="apple-touch-icon" href="icon-192.png">
-<link rel="manifest" href="app.webmanifest">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="base.css">
-<link rel="stylesheet" href="landing.css">
-<link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
-<script type="module" src="js/landing.js"></script>
-</head>
-<body>
-<nav><a class="mark" href="./"><i>Bloody</i> Jasm</a><a href="#games">Games</a><a href="#pad">Controllers</a><a href="#picture">Picture</a><a href="#own">Your games</a><a class="key" href="play/">Open the games</a></nav>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#171717" />
+    <title>JASM · A bloody fast J2ME emulator for your browser</title>
+    <meta name="description" content="Play Java phone games in your browser. A J2ME emulator under 1 MB that draws 12 times as fast as the next one on the web. Free, with no account and nothing to install." />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="icon-192.png" />
+    <link rel="manifest" href="app.webmanifest" />
+    <link rel="preload" as="font" type="font/woff2" href="fonts/bricolagegrotesque.woff2" crossorigin />
+    <link rel="stylesheet" href="landing/landing.css" />
+    <script type="module" src="landing/page.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#play">Skip to the game</a>
 
-<div class="desk">
-  <main>
-    <section class="pitch" id="top">
-      <h1>Your old phone’s games, running in this tab</h1>
-      <p>Bloody Jasm plays J2ME games: the .jar files phones ran from 2000 until smartphones took over. Pick one of <span class="total">1,364</span> on the Internet Archive or open your own.</p>
-      <p class="go"><a class="key red" href="play/">See the games</a><button class="key" id="sound" aria-pressed="false">Sound</button></p>
-      <p class="hint">The phone works. Its keys are yours to press<span>, or use the arrow keys</span>.</p>
-    </section>
-
-    <section class="picks" id="games">
-      <h2>Pick one and it starts on this phone</h2>
-      <p id="now">Your browser fetches it straight from the Internet Archive. Half the games there are smaller than 65 KB. Each title is also a link you can send to someone.</p>
-      <ul id="list"></ul>
-      <p class="go"><a class="key red" id="large" href="play/" hidden>Play it large</a><a class="key" href="play/">All <span class="total">1,364</span> games</a></p>
-    </section>
-
-    <section class="pads" id="pad">
-      <h2>Any controller, mapped to a phone keypad</h2>
-      <p id="padsays" class="pit">Connect a controller and press a button. The key it works lights up on the phone.</p>
-      <p>Left stick and D-pad are the arrows, the right stick is 2, 4, 6 and 8, and the shoulder buttons are the corner keys that many games use to jump sideways. Every button can be changed, for all games or for one.</p>
-      <p>When a game buzzes the phone, the controller rumbles.</p>
-    </section>
-  </main>
-
-  <div class="stand">
-    <div class="phone slab" aria-label="A phone running Red Route, a playable demo">
-      <div class="ear"></div>
-      <div class="glass screen">
-        <div id="live" tabindex="0" role="application" aria-label="Red Route. Steer with the arrow keys."></div>
-        <div id="boot" hidden><b></b><p></p></div>
+    <header class="bar">
+      <div class="bar-in wrap">
+        <a class="brand" href="#top"><span class="mark" aria-hidden="true"></span><b>JASM</b></a>
+        <nav aria-label="Sections"><a href="#play">Play</a><a href="#features">Features</a><a href="#speed">Speed</a><a href="#start">Start</a></nav>
+        <a class="bar-open key" href="play/" data-wipe><span>Open player</span></a>
+        <button class="menu-open" type="button" aria-haspopup="dialog" aria-controls="menu">Menu</button>
       </div>
-      <div class="nav"><div class="side"></div><div class="ring key"></div><div class="side"></div></div>
-      <div class="pad"></div>
-    </div>
-  </div>
-</div>
+    </header>
+    <dialog id="menu" class="menu" aria-label="Sections">
+      <form method="dialog"><button>Close</button></form>
+      <a href="#play">Play</a>
+      <a href="#features">Features</a>
+      <a href="#speed">Speed</a>
+      <a href="#start">Start</a>
+    </dialog>
 
-<section class="picture" id="picture">
-  <div class="glass zoom"><canvas id="after" width="960" height="480"></canvas><canvas id="before" width="240" height="120"></canvas></div>
-  <label class="wipe"><span>Phone’s pixels</span><input id="wipe" type="range" min="0" max="100" value="50" step="0.1"><span>Redrawn</span></label>
-  <div class="cols">
-    <h2>240 × 320, redrawn for a large monitor</h2>
-    <div>
-      <p>Phone games were drawn for a screen four centimetres wide. Stretch one over a monitor and every pixel becomes a tile. The upscaler here is a small neural network that redraws each frame at 960 × 1280 on your graphics card, sixteen pixels for every one the game drew.</p>
-      <p>It learned from 1,700 frames of real J2ME games. Upscalers like it tend to polish pixel art into smooth blobs, so this one was taught to give back what it rubs out: the bricks, dither and single-pixel highlights of the original. If you would rather have squares, there is a setting for squares.</p>
-    </div>
-  </div>
-</section>
+    <main id="top">
+      <section class="hero" aria-labelledby="title">
+        <div class="scene" aria-hidden="true"></div>
+        <div class="wrap">
+          <h1 id="title"><span class="fast">Bloody fast</span> J2ME emulator <span>under 1 MB</span></h1>
+          <p>Pick a J2ME game from the library or open your own .jar file.</p>
+          <div class="actions">
+            <a class="cta key" href="play/" data-wipe><span>Open player</span></a>
+            <a class="quiet" href="#play">Try one here</a>
+          </div>
+        </div>
+      </section>
 
-<section class="own" id="own">
-  <h2>Bring your own games</h2>
-  <dl>
-    <div><dt>Files</dt><dd>Drop JARs on the games page. They stay in your browser and are never uploaded.</dd></div>
-    <div><dt>A folder</dt><dd>Point it at a folder of JARs and it reads them where they are. New ones appear next time.</dd></div>
-    <div><dt>Internet Archive</dt><dd>Paste the address of any item. JARs inside a ZIP are fetched one by one, so a 160 MB pack costs you only what you play.</dd></div>
-    <div><dt>GitHub</dt><dd>Paste a public repository, or a folder in one.</dd></div>
-    <div><dt>Your own list</dt><dd>A JSON file with titles and addresses, hosted anywhere. The built-in list is one of these.</dd></div>
-  </dl>
-</section>
+      <section id="play" class="play" aria-labelledby="play-title" data-state="idle">
+        <div class="dark" aria-hidden="true" hidden></div>
+        <div class="wrap">
+          <h2 id="play-title" data-come>Try one here.</h2>
+          <div class="game">
+            <canvas class="glow" aria-hidden="true"></canvas>
+            <div class="screen" tabindex="-1" role="group" aria-label="A game playing by itself. Press an arrow key or Play to take over.">
+              <div class="holder"></div>
+              <canvas class="last" aria-hidden="true" hidden></canvas>
+              <div class="veil">
+                <svg class="fill" viewBox="0 0 11 10" aria-hidden="true"></svg>
+                <p class="veil-what" aria-live="polite"></p>
+                <p class="veil-more"></p>
+              </div>
+              <div class="over" hidden>
+                <div class="shade" aria-hidden="true"></div>
+                <canvas class="rings" aria-hidden="true"></canvas>
+                <button class="take key" type="button"><svg viewBox="0 0 7 9" aria-hidden="true"><path d="M0 0h2v1h2v1h1v1h1v1h1v1H6v1H5v1H4v1H2v1H0z" /></svg><span>Play</span></button>
+                <canvas class="hand" aria-hidden="true"></canvas>
+              </div>
+            </div>
+          </div>
+          <div class="keys cross" role="group" aria-label="Arrow keys">
+            <button class="key" data-key="up" aria-label="Up"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5m-6 6 6-6 6 6" /></svg></button>
+            <button class="key" data-key="left" aria-label="Left"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5m6-6-6 6 6 6" /></svg></button>
+            <button class="key" data-key="right" aria-label="Right"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6" /></svg></button>
+            <button class="key" data-key="down" aria-label="Down"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15m-6-6 6 6 6-6" /></svg></button>
+          </div>
+          <div class="keys pad" id="pad" role="group" aria-label="Phone keys"></div>
+          <p class="now" aria-live="polite"><span class="now-name">&nbsp;</span><span class="now-maker">&nbsp;</span></p>
+          <button class="key pad-open" type="button" hidden aria-expanded="false" aria-controls="pad"><svg viewBox="0 0 11 14" aria-hidden="true"><path d="M0 0h3v2h-3zM4 0h3v2h-3zM8 0h3v2h-3zM0 4h3v2h-3zM4 4h3v2h-3zM8 4h3v2h-3zM0 8h3v2h-3zM4 8h3v2h-3zM8 8h3v2h-3zM0 12h3v2h-3zM4 12h3v2h-3zM8 12h3v2h-3z" /></svg><span>All keys</span></button>
+          <button class="key sound" type="button" hidden aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 11 9" aria-hidden="true"><path d="M4 0h1v9H4zM3 1h1v7H3zM2 2h1v5H2zM0 3h2v3H0z" /><path class="waves" d="M6 3h1v3H6zM8 2h1v5H8zM10 1h1v7h-1z" /><path class="cross-out" d="M6 2h1v1H6zM7 3h1v1H7zM8 4h1v1H8zM9 5h1v1H9zM10 6h1v1h-1zM10 2h1v1h-1zM9 3h1v1H9zM7 5h1v1H7zM6 6h1v1H6z" /></svg></button>
+          <button class="key close" type="button" hidden><svg viewBox="0 0 7 7" aria-hidden="true"><path d="M0 0h1v1H0zM1 1h1v1H1zM2 2h1v1H2zM3 3h1v1H3zM4 4h1v1H4zM5 5h1v1H5zM6 6h1v1H6zM6 0h1v1H6zM5 1h1v1H5zM4 2h1v1H4zM2 4h1v1H2zM1 5h1v1H1zM0 6h1v1H0z" /></svg><span>Close</span></button>
+        </div>
+      </section>
 
-<section class="facts">
-  <h2>What is in it</h2>
-  <table class="pit">
-    <tr><th>Emulator</th><td>0.9 MB of WebAssembly, 0.4 MB to download. Written in <a href="https://blood-lang.org/">Blood</a>.</td></tr>
-    <tr><th>Tested on</th><td>1,654 JARs from the Archive’s pack, each played by an unattended script. 1,648 reached moving pictures. The built-in list is made from those, with one JAR for each title.</td></tr>
-    <tr><th>Phone features</th><td>MIDP 2.0, the Mobile 3D Graphics API, Mascot Capsule 3D, the camera and a game’s own files. MIDI, WAV, MP3, AMR, SMAF and tone sound. Also the extras Nokia, Siemens, Samsung, Motorola and Vodafone added.</td></tr>
-    <tr><th>Saves</th><td>The game’s own saves, plus a snapshot of any moment with F5. All kept in your browser.</td></tr>
-    <tr><th>Not yet</th><td>Online play and Bluetooth. No server these games name lets a web page read it.</td></tr>
-  </table>
-</section>
+      <section id="features" class="features" aria-labelledby="features-title">
+        <div class="wrap">
+          <h2 id="features-title" data-come>Keys, saves and <span>your own games.</span></h2>
+          <p class="lede">Everything the player keeps for you stays in this browser.</p>
 
-<footer>
-  <a class="mark" href="play/"><i>Bloody</i> Jasm</a>
-  <p>A port of <a href="https://github.com/nikita36078/J2ME-Loader">J2ME-Loader</a> (Apache 2.0). The games belong to their makers. This site stores none of them: your browser fetches each one from the Internet Archive when you open it.</p>
-</footer>
-</body>
+          <div class="board">
+            <article class="picture">
+              <div class="glass" data-come tabindex="0" role="application" aria-roledescription="magnifier" aria-label="A picture from Street Fighter II. Move the magnifier with the arrow keys.">
+                <img src="landing/art/still-pixels.png" width="240" height="160" alt="" loading="lazy" decoding="async" />
+                <div class="lens"><span><i></i><i></i></span></div>
+              </div>
+              <div class="cell-words">
+                <h3>Change the picture</h3>
+                <p class="look-say">A small neural network redraws each frame at four times the size.</p>
+                <div class="looks" role="group" aria-label="Picture under the magnifier">
+                  <button class="key" data-look="detail" aria-pressed="true">Detail</button>
+                  <button class="key" data-look="crisp" aria-pressed="false">Crisp</button>
+                  <button class="key" data-look="lcd" aria-pressed="false">LCD</button>
+                  <button class="key" data-look="pixels" aria-pressed="false">Pixels</button>
+                </div>
+              </div>
+            </article>
+            <article>
+              <canvas class="dots" data-word="GAMEPAD" aria-hidden="true"></canvas>
+              <div class="cell-words">
+                <h3>Choose your controls</h3>
+                <p>Use the touch keypad or connect a controller with rumble. Change any button, for one game or for all of them.</p>
+              </div>
+            </article>
+            <article>
+              <canvas class="dots" data-word="SAVED" aria-hidden="true"></canvas>
+              <div class="cell-words">
+                <h3>Save anywhere</h3>
+                <p>Take a snapshot at any moment and go back to it. Snapshots and in-game saves stay with you.</p>
+              </div>
+            </article>
+            <article>
+              <canvas class="dots" data-word=".JAR" aria-hidden="true"></canvas>
+              <div class="cell-words">
+                <h3>Bring your games</h3>
+                <p>Open files, a folder, a GitHub repository or your own list of games.</p>
+              </div>
+            </article>
+            <article>
+              <canvas class="dots" data-word="OFFLINE" aria-hidden="true"></canvas>
+              <div class="cell-words">
+                <h3>Play without a connection</h3>
+                <p>Install the player from your browser and it works offline.</p>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section id="speed" class="speed" aria-labelledby="speed-title">
+        <div class="wrap">
+          <h2 id="speed-title" data-come>Under the hood.</h2>
+          <p class="lede">JASM runs the original .jar file. Its JIT compiler speeds up the code each game uses most.</p>
+          <div class="benchmark"></div>
+          <section class="compatibility" aria-labelledby="compatibility-title">
+            <div class="context">
+              <h3 id="compatibility-title" data-come>How many games start?</h3>
+              <p>Each web emulator was tested on the same 60 randomly selected games.</p>
+              <p class="aside">JASM was developed against the same pack, giving it an advantage here.</p>
+            </div>
+            <div class="starts"></div>
+          </section>
+        </div>
+      </section>
+
+      <section id="start" class="end" aria-labelledby="end-title">
+        <div class="ride" aria-hidden="true"></div>
+        <div class="wrap">
+          <h2 id="end-title">Pick a game.</h2>
+          <p>Choose from the library or open your own .jar file. Free to play, with no account or installation.</p>
+          <div class="actions">
+            <a class="cta key" href="play/" data-wipe><span>Open player</span></a>
+            <a class="passing quiet" hidden></a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <div class="wrap">
+        <div class="foot-top">
+          <div class="foot-brand">
+            <p><strong>JASM EMULATOR</strong>Phone games, in a browser tab.</p>
+          </div>
+          <nav aria-label="Footer">
+            <div><h3>Play</h3><a href="play/">Open player</a><a href="#play">Try one here</a></div>
+            <div><h3>This page</h3><a href="#features">Features</a><a href="#speed">Speed</a><a href="#top">Back to the top</a></div>
+          </nav>
+        </div>
+      </div>
+      <div class="wrap snake-line"><p class="snake-how"></p><p class="snake-score" aria-hidden="true"></p></div>
+      <canvas class="snake" tabindex="0" role="img" aria-label="A snake eats the dots of the words JASM EMULATOR. Steer it with the arrow keys."></canvas>
+    </footer>
+  </body>
 </html>

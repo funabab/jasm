@@ -1,0 +1,101 @@
+// The footer is a game too: a snake on the page's name. By itself it goes for the nearest dots and
+// eats the letters; it follows the pointer or a tap, and with the field in focus the arrow keys
+// steer it as on an old phone. What it ate comes back after a while. Steered into itself, it falls
+// to pieces and starts again. It stands still out of sight, and under reduced motion moves only
+// when it is steered.
+import { reduced } from '../js/dither.js';
+import { FONT } from './font.js';
+const TICK = 95, START = 5, MOST = 46, BACK = 190; // a dot is back after so many ticks
+const DIRS = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+
+export function start(foot) {
+  const canvas = foot.querySelector('.snake'), g = canvas.getContext('2d'), how = foot.querySelector('.snake-how'), score = foot.querySelector('.snake-score');
+  const coarse = matchMedia('(pointer: coarse)').matches;
+  how.textContent = coarse ? 'Tap where the snake should go.' : 'Point where the snake should go, or click and use the arrow keys.';
+  let cols = 0, rows = 0, cell = 0, dpr = 1, left = 0, food = null, snake = [], dir = [1, 0], turns = [], grow = 0, ate = 0, n = 0, timer = 0, seen = false, mode = 'auto', aim = null, bits = [], best = 0, down = 0, flash = 0;
+  try { best = +localStorage.getItem('snake-best') || 0; } catch {}
+  const at = (x, y) => y * cols + x, wrap = (v, m) => ((v % m) + m) % m;
+
+  function fit() {
+    const w = canvas.clientWidth, lines = w < 640 ? ['JASM', 'EMULATOR'] : ['JASM EMULATOR'], wide = Math.max(...lines.map((l) => l.length * 6 - 1));
+    if (!w) return;
+    cell = Math.floor(Math.min(foot.querySelector('.snake-line').clientWidth / wide, w / (wide + 3), 13)); cols = Math.ceil(w / cell); rows = lines.length * 9 - 2 + 6; left = Math.round((w - cols * cell) / 2);
+    dpr = Math.min(2, devicePixelRatio || 1); canvas.style.height = `${rows * cell}px`; canvas.width = Math.round(w * dpr); canvas.height = Math.round(rows * cell * dpr);
+    food = new Int16Array(cols * rows).fill(-1); // -1 bare, 0 a dot, more: ticks until it is back
+    lines.forEach((l, k) => { const x0 = Math.floor((cols - (l.length * 6 - 1)) / 2); [...l].forEach((ch, i) => FONT[ch]?.forEach((r, y) => [...r].forEach((v, x) => { if (v === '1') food[at(x0 + i * 6 + x, 3 + k * 9 + y)] = 0; }))); });
+    born(); draw();
+  }
+  function born() { const y = rows - 2; snake = Array.from({ length: START }, (_, i) => [wrap(3 - i, cols), y]); dir = [1, 0]; turns = []; grow = ate = 0; }
+  const body = (x, y, but = 1) => snake.some(([a, b], i) => i < snake.length - but && a === x && b === y);
+
+  /** The first step of the shortest way to what `is` names, round its own body. */
+  function way(is) {
+    const [hx, hy] = snake[0], from = new Map([[at(hx, hy), null]]), line = [[hx, hy]], shut = new Set(snake.slice(0, -1).map(([x, y]) => at(x, y)));
+    for (let i = 0; i < line.length; i++) {
+      const [x, y] = line[i];
+      if (i && is(x, y)) { let k = at(x, y), p; while ((p = from.get(k)) !== at(hx, hy)) k = p; return [k % cols, Math.floor(k / cols)]; }
+      for (const d of [dir, ...Object.values(DIRS)]) { const a = x + d[0], b = y + d[1], k = at(a, b); if (a < 0 || b < 0 || a >= cols || b >= rows || from.has(k) || shut.has(k)) continue; from.set(k, at(x, y)); line.push([a, b]); }
+    }
+    return null;
+  }
+  function think() {
+    const [hx, hy] = snake[0];
+    if (mode === 'keys') { let t; while ((t = turns.shift())) if (t[0] !== -dir[0] || t[1] !== -dir[1]) { dir = t; break; } return true; }
+    let to = null;
+    if (mode === 'point' && aim) { if (aim[0] === hx && aim[1] === hy) { if (coarse) { mode = 'auto'; aim = null; } else return false; } else to = way((x, y) => x === aim[0] && y === aim[1]); }
+    to ??= way((x, y) => food[at(x, y)] === 0) ?? way(() => true);
+    if (!to) { fall(); return false; }
+    dir = [to[0] - hx, to[1] - hy]; return true;
+  }
+  function fall() {
+    bits = snake.map(([x, y], i) => ({ x, y, v: -Math.random() * 0.9, d: (Math.random() - 0.5) * 0.7, red: !i })); down = 16; snake = []; ate = 0;
+  }
+  function step() {
+    timer = 0; n++;
+    for (let i = 0; i < food.length; i++) if (food[i] > 0) food[i]--;
+    if (flash) flash--;
+    if (down) { for (const b of bits) { b.v += 0.28; b.x += b.d; b.y += b.v; } if (!--down) { bits = []; born(); } }
+    else if (think()) {
+      const [hx, hy] = snake[0], x = wrap(hx + dir[0], cols), y = wrap(hy + dir[1], rows);
+      if (body(x, y)) fall();
+      else {
+        snake.unshift([x, y]);
+        if (food[at(x, y)] === 0) { food[at(x, y)] = BACK; ate++; if (ate % 4 === 0 && snake.length < MOST) grow++; if (mode === 'keys' && ate > best) { best = ate; try { localStorage.setItem('snake-best', best); } catch {} }
+          if (!food.includes(0)) { flash = 8; food.forEach((f, i) => { if (f > 0) food[i] = 8; }); } }
+        if (grow) grow--; else snake.pop();
+      }
+    }
+    draw(); wake();
+  }
+  function square(x, y, c, s = 0.72) { const k = cell * s; g.fillStyle = c; g.fillRect(Math.round(left + x * cell + (cell - k) / 2), Math.round(y * cell + (cell - k) / 2), Math.round(k), Math.round(k)); }
+  function draw() {
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, canvas.width, canvas.height);
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+      const f = food[at(x, y)];
+      if (f === 0) square(x, y, flash % 2 ? '#d0d0d0' : '#5e5e5e'); else if (f > 0 && f < 24) square(x, y, f > 12 ? '#333333' : '#464646', f > 12 ? 0.4 : 0.56); else square(x, y, '#2a2a2a', 0.2);
+    }
+    if (aim && mode === 'point') { const [x, y] = aim; for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) square(x + a, y + b, '#8a4541', 0.32); }
+    const GREY = ['#e0e0e0', '#cccccc', '#b4b4b4', '#9c9c9c', '#868686', '#707070'];
+    for (let i = snake.length - 1; i > 0; i--) {
+      const [x, y] = snake[i], [a, b] = snake[i - 1], c = GREY[Math.min(5, Math.floor((i / snake.length) * 6))]; square(x, y, c, 0.86);
+      if (Math.abs(a - x) + Math.abs(b - y) === 1) square((x + a) / 2, (y + b) / 2, c, 0.6);
+    }
+    if (snake.length) { // the head: red, with two eyes that look where it goes
+      const [x, y] = snake[0]; square(x, y, '#be5c56', 1); const e = 0.24, [dx, dy] = dir;
+      for (const s of [-1, 1]) square(x + dx * 0.14 + (dy ? s * 0.24 : 0), y + dy * 0.14 + (dx ? s * 0.24 : 0), '#191919', e);
+    }
+    for (const b of bits) if (b.y < rows) square(b.x, b.y, b.red ? '#be5c56' : '#9c9c9c', 0.8);
+    score.textContent = `${ate} eaten${mode === 'keys' ? ` · Best ${best}` : ''}`;
+  }
+  const lively = () => mode !== 'auto' || !reduced.matches || down;
+  function wake() { if (!timer && seen && !document.hidden && lively()) timer = setTimeout(step, TICK); }
+  const cellAt = (e) => { const r = canvas.getBoundingClientRect(); return [Math.min(cols - 1, Math.max(0, Math.floor((e.clientX - r.left - left) / cell))), Math.min(rows - 1, Math.max(0, Math.floor((e.clientY - r.top) / cell)))]; };
+  canvas.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && mode !== 'keys') { mode = 'point'; aim = cellAt(e); wake(); } });
+  canvas.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && mode === 'point') { mode = 'auto'; aim = null; } });
+  canvas.addEventListener('click', (e) => { mode = 'point'; aim = cellAt(e); wake(); });
+  canvas.addEventListener('keydown', (e) => { const d = DIRS[e.key]; if (!d) return; e.preventDefault(); if (mode !== 'keys') { mode = 'keys'; aim = null; ate = 0; } if (turns.length < 3) turns.push(d); wake(); });
+  canvas.addEventListener('blur', () => { if (mode === 'keys') mode = 'auto'; });
+  new IntersectionObserver(([e]) => { seen = e.isIntersecting; wake(); }, { threshold: 0.1 }).observe(canvas);
+  document.addEventListener('visibilitychange', wake); reduced.addEventListener('change', wake);
+  let w = 0; new ResizeObserver(() => { if (canvas.clientWidth !== w) { w = canvas.clientWidth; fit(); } }).observe(canvas); fit();
+}

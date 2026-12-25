@@ -4,9 +4,9 @@
 const wait = (p, ms) => p.waitForTimeout(ms);
 export const emulators = {
   jasm: {
-    name: 'Jasm', page: 'http://localhost:8123/play/', view: 'canvas',
+    name: 'Jasm', page: 'http://localhost:8123/play/' + (process.env.LIVE ? '' : '?live=0'), view: '#holder > canvas', // LIVE=1: with previews, as a visitor has it
     keys: { fire: 'Enter', left: 'q', right: 'w', up: 'ArrowUp', down: 'ArrowDown', west: 'ArrowLeft', east: 'ArrowRight', five: '5' },
-    ready: (p) => p.waitForSelector('.title'),
+    ready: (p) => p.waitForSelector('html.ready #go'),
     async open(p, jar, o) {
       if (o.log) await p.evaluate(async () => {
         const { Player } = await import('/js/player.js'), was = Player.prototype.hear;
@@ -20,6 +20,8 @@ export const emulators = {
       if (o.look) await p.evaluate(async (l) => (await import('/play/config.js')).set('look', l), o.look);
       const t0 = Date.now();
       await p.setInputFiles('#files', jar);
+      await p.waitForFunction(() => /^mine/.test(JSON.parse(sessionStorage['jasm.at'] ?? '{}').id));
+      await p.click('#go');
       return t0;
     },
   },

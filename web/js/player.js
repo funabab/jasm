@@ -44,7 +44,7 @@ function locale() {
 export class Player extends EventTarget {
   /**
    * `can` limits what the game may ask of the browser, as bits: 4 files of its own, 8 the camera;
-   * left out, it may have whatever the browser has. `files` names the folder its files are kept
+   * left out, it may have whatever the browser has, but nothing while its `opening` runs. `files` names the folder its files are kept
    * in, which games share when they name none. `background` keeps it running while the page is
    * out of sight; `tune({ background })` changes that later. `swift` lets a game use nearly all
    * of a processor, which costs battery; without it a tenth is the limit.
@@ -83,12 +83,11 @@ export class Player extends EventTarget {
     const attrs = (game.attrs ? game.attrs.replace(/\s*$/, '\n') : '') + Object.entries(props).map(([k, v]) => `@${k}: ${String(v).replace(/[\r\n]+/g, ' ')}\n`).join('');
     // Whether there is a camera takes the browser a moment to say, and the game has to know
     // from its first instruction. What is posted meanwhile waits behind `open`.
-    const can = game.opening ? 0 : game.can ?? 31;
     this.held = [];
-    (can & 8 ? hasCamera() : Promise.resolve(false)).then((camera) => {
+    this.able(game).then((can) => {
       const held = this.held;
       this.held = null;
-      this.post('open', { jar: game.jar, save: game.save, attrs, width: game.width, height: game.height, maker: game.maker, frameMs: game.frameMs, swift: game.swift, aside: game.aside, state: game.state, opening: game.opening, zone: -new Date().getTimezoneOffset() * 60000, can: can & (camera ? 12 : 4) | (game.screens ? 32 : 0), files: game.files, background: game.background });
+      this.post('open', { jar: game.jar, save: game.save, attrs, width: game.width, height: game.height, maker: game.maker, frameMs: game.frameMs, swift: game.swift, aside: game.aside, state: game.state, opening: game.opening, zone: -new Date().getTimezoneOffset() * 60000, can, files: game.files, background: game.background });
       for (const [m, move] of held) this.worker.postMessage(m, move);
     });
     // Out of sight a game stands still: no work, and what it saved is written out first.
@@ -161,6 +160,9 @@ export class Player extends EventTarget {
     old.replaceWith(this.canvas);
   }
   tune(o) { this.post('tune', o); }
+  /** What the game may ask for from now on, as `can` and `screens` of the constructor: a preview that somebody goes on to play gets the rest here. */
+  async allow(o) { const can = await this.able(o); this.post('host', { can, files: this.game.files }); }
+  async able({ can = 31, screens }) { return can & (can & 8 && await hasCamera() ? 12 : 4) | (screens ? 32 : 0); }
   pause(on) {
     if (this.paused === on) return;
     this.paused = on;

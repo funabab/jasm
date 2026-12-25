@@ -1,0 +1,52 @@
+/* The sheet over the shelf: search, adding games, settings. Plain ground, one column. */
+dialog { color: var(--ink); padding: 0; border: 0; }
+.sheet { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; background: var(--bg); overflow-y: auto; overscroll-behavior: contain; scrollbar-color: #565656 var(--bg); }
+.sheet::backdrop { background: none; }
+.sheet-in { width: min(680px, 100% - 40px); margin: 0 auto; padding: clamp(20px, 9vh, 96px) 0 64px; }
+.sheet header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.sheet h2 { font: 800 40px/1.1 var(--display); letter-spacing: -.035em; }
+.sheet h3 { font: 700 19px/1.3 var(--display); letter-spacing: -.015em; margin: 36px 0 10px; }
+.shut { padding: 0 16px 4px; font-size: 15px; flex: none; }
+
+.find .sheet-in { padding-top: 0; }
+.find header { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: clamp(14px, 7vh, 72px) 0 14px; }
+#q { flex: 1; min-width: 0; height: 60px; padding: 0; border: 0; outline: 0; background: none; color: var(--ink); caret-color: var(--red); font: 800 40px/1.2 var(--display); letter-spacing: -.035em; }
+#q::placeholder { color: #6e6e6e; opacity: 1; }
+#q::-webkit-search-cancel-button { display: none; }
+#abc { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); margin: 0 -12px; }
+#abc button { font: 700 19px/1 var(--display); color: var(--ink-2); }
+.hits [role=option] { display: flex; align-items: center; gap: 16px; min-height: 76px; padding: 6px 14px; margin: 0 -14px; cursor: pointer; }
+.hits [aria-selected=true] { background: var(--raised); clip-path: var(--cut); }
+.hits > li > small { margin-left: auto; }
+.hits.makers [role=option] { min-height: 48px; }
+.hits b { font-weight: 600; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hits small { color: var(--ink-3); font-size: 15px; }
+.hits [aria-selected=true] small { color: var(--ink-2); }
+.thumb { width: 48px; height: 62px; flex: none; display: grid; place-items: center; }
+.thumb > * { max-width: 100%; max-height: 100%; display: block; image-rendering: pixelated; }
+.what { display: flex; flex-direction: column; min-width: 0; }
+.empty { padding: 8px 0 18px; color: var(--ink-2); text-wrap: pretty; }
+
+.sheet-in > div { margin-top: 28px; }
+.pair { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.small { padding: 0 18px 4px; min-height: 48px; font-size: 16px; }
+.aside { color: var(--ink-3); font-size: 16px; text-wrap: pretty; }
+.aside + .small { margin-top: 14px; }
+.address { display: flex; gap: 6px; }
+.field { flex: 1; min-width: 0; height: 48px; border: 0; background: var(--raised); clip-path: var(--cut); color: var(--ink); font: 500 16px var(--sans); padding: 0 16px; }
+.field::placeholder { color: var(--ink-3); opacity: 1; }
+.field:focus { outline: 2px solid var(--focus); outline-offset: -5px; }
+.out:empty { display: none; } .out { margin-top: 10px; color: var(--ink-2); } .bad, .out.bad { color: var(--red-text) !important; }
+.rows li { display: flex; align-items: center; gap: 8px; }
+.rows .row { flex: 1; justify-content: space-between; gap: 16px; min-height: 48px; padding: 0 14px; margin: 0 -14px; text-align: left; }
+.row b { font-weight: 600; } .row small { color: var(--ink-3); font-size: 15px; font-weight: 400; }
+@media (hover: hover) { .row:hover:not(:disabled) { background: var(--raised); clip-path: var(--cut); } #abc button:hover { color: #ffffff; } }
+.pick { margin-bottom: 26px; }
+.pick legend { font-weight: 600; font-size: 17px; margin-bottom: 10px; }
+.pick > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.pick button { min-height: 48px; min-width: 84px; padding: 0 18px 4px; }
+.sheet .strong { margin-bottom: 0; } .sheet-in > div > .strong { margin-bottom: 28px; }
+.keys { display: grid; grid-template-columns: max-content 1fr; gap: 8px 28px; }
+.keys dt { color: var(--ink); font-weight: 600; } .keys dd { color: var(--ink-2); }
+.drop { position: fixed; inset: 0; z-index: 90; background: #171717e6; display: grid; place-items: center; pointer-events: none; font: 800 40px/1.1 var(--display); letter-spacing: -.035em; text-align: center; padding: 24px; }
+@media (max-width: 799px) { .sheet h2, #q, .drop { font-size: 30px; } }

@@ -5,6 +5,8 @@
   background: var(--ps-paper); color: var(--ps-ink); font-size: 1rem; line-height: 1.4; text-align: left; -webkit-user-select: none; user-select: none; touch-action: pan-y; }
 .ps[data-kind=canvas] { background: none; pointer-events: none; } .ps[data-kind=canvas] > * { pointer-events: auto; }
 .ps > * { font-size: clamp(1rem, var(--w) * .05, 1.5rem); }
+/* Whatever the page makes of its buttons, these start plain. Load this file after the page's own. */
+:where(.ps) button { display: block; justify-content: normal; gap: 0; min-width: 0; min-height: 0; padding: 0; font: inherit; text-align: inherit; }
 .ps header { border-bottom: 1px solid var(--ps-line); padding: .7em 1em; }
 .ps-title { font-size: 1.15em; line-height: 1.2; letter-spacing: -.01em; font-weight: 650; font-stretch: 100%; overflow-wrap: anywhere; }
 .ps-ticker { overflow: hidden; white-space: nowrap; color: var(--ps-dim); font-size: .875em; } .ps-ticker span { display: inline-block; padding-left: 100cqw; animation: ps-ticker var(--n, 12s) linear infinite; }

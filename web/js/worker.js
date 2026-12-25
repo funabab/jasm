@@ -70,10 +70,7 @@ const handlers = {
       show(o.opening);
     }
     machine.frameMs = o.frameMs ?? 0;
-    // What the game may ask of this host: its files are kept here, its camera is the page's.
-    const can = (o.can ?? 0) & ((hasFiles ? 4 : 0) | 8 | 32);
-    era++; files = can & 4 ? new Files(o.files ?? 'shared') : null;
-    machine.can = can;
+    era++; this.host(o);
     tell = o.aside !== false;
     swift = !!o.swift; background = !!o.background; hidden = away && !background;
     paused = false; last = 0;
@@ -81,6 +78,14 @@ const handlers = {
     next(0);
   },
   tune(o) { if (machine) { if ('frameMs' in o) machine.frameMs = o.frameMs; } if ('speed' in o) speed = o.speed; if ('swift' in o) swift = o.swift; if ('background' in o) sight(away, !!o.background); },
+  /** What the game may ask of this host: its files are kept here, its camera is the page's. */
+  host(o) {
+    const can = (o.can ?? 0) & ((hasFiles ? 4 : 0) | 8 | 32);
+    files = can & 4 ? new Files(o.files ?? 'shared') : null;
+    if (!machine) return;
+    machine.can = can;
+    if (!paused && !hidden) next(-1);
+  },
   look(o) { screen?.set(o.look); },
   size({ w, h }) { screen?.resize(w, h); },
   /** `port` leads to the speaker; `on` tells whether anything is listening at its other end,
