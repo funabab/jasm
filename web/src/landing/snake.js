@@ -17,7 +17,7 @@ export function start(foot) {
   const at = (x, y) => y * cols + x, wrap = (v, m) => ((v % m) + m) % m;
 
   function fit() {
-    const w = canvas.clientWidth, lines = w < 640 ? ['JASM', 'EMULATOR'] : ['JASM EMULATOR'], wide = Math.max(...lines.map((l) => l.length * 6 - 1));
+    const w = canvas.clientWidth, lines = w < 640 ? ['BLOODY', 'JASM'] : ['BLOODY JASM'], wide = Math.max(...lines.map((l) => l.length * 6 - 1));
     if (!w) return;
     cell = Math.floor(Math.min(foot.querySelector('.snake-line').clientWidth / wide, w / (wide + 3), 13)); cols = Math.ceil(w / cell); rows = lines.length * 9 - 2 + 6; left = Math.round((w - cols * cell) / 2);
     dpr = Math.min(2, devicePixelRatio || 1); canvas.style.height = `${rows * cell}px`; canvas.width = Math.round(w * dpr); canvas.height = Math.round(rows * cell * dpr);

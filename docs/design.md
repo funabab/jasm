@@ -108,7 +108,7 @@ In scripts it is `h('button.key')`, with `.lit` and `.held`. Text on a key stays
 
 **Game view.** Nothing floats over the game, and nothing that opens moves or resizes it. On a phone held upright it is as wide as the screen. On a wide screen the bar goes after two seconds and comes back for the pointer or Tab; on a phone it has its own room and stays. The keypad on the screen, its ticks and the game's own vibration can each be switched off.
 
-**Words.** Visitors read the name as JASM. Short sentences with facts in them; a figure instead of an adjective. "Bloody fast" is the tag over the headline and appears nowhere else. Say what a thing does: "Keep: 50 MB, 150 MB, 500 MB".
+**Words.** Visitors read the name as JASM; only the footer says Bloody Jasm, after the language it is written in. The button to the games is called "Open game library" everywhere. Short sentences with facts in them; a figure instead of an adjective. "Bloody fast" is the tag over the headline and appears nowhere else. Say what a thing does: "Keep: 50 MB, 150 MB, 500 MB".
 
 ## The pictures
 

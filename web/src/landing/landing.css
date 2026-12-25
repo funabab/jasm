@@ -76,8 +76,8 @@ h3 { font: 700 21px/1.25 var(--display); letter-spacing: -0.02em; }
 }
 
 /* ------------------------------------------------------------------ buttons */
-.actions { display: flex; align-items: center; gap: 28px; }
-.cta { display: inline-flex; align-items: center; min-height: 54px; padding: 0 28px 4px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; }
+.cta { display: inline-flex; align-items: center; min-height: 54px; padding: 0 28px 4px; white-space: nowrap; }
 /* A link of its own: a line of dots, closed under the pointer. */
 .quiet { padding: 12px 0; font-weight: 600; background: linear-gradient(90deg, #6e6e6e 50%, #0000 0) 0 calc(100% - 8px) / 6px 2px repeat-x; }
 .quiet:hover { background: linear-gradient(#b0b0b0 0 0) 0 calc(100% - 8px) / 100% 2px no-repeat; }
@@ -133,14 +133,14 @@ h3 { font: 700 21px/1.25 var(--display); letter-spacing: -0.02em; }
 
 /* Take it (hand.js): the Play key over the game and the hand that taps it. */
 .over { position: absolute; inset: 0; pointer-events: none; } .over[hidden] { display: none; }
-.over.on { pointer-events: auto; cursor: pointer; } .over.near, .over.near .take { cursor: none; }
+.over.on { pointer-events: auto; cursor: pointer; }
 .over > * { position: absolute; left: 0; top: 0; }
 /* The game stands back behind the key, however bright it is; the shade goes in dots when it is taken. */
 .shade { width: 100%; height: 100%; background: #0e0e0e99; pointer-events: none; }
 .rings { width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; }
 .hand { width: 42px; height: 51px; image-rendering: pixelated; pointer-events: none; }
 .take { --face: #ededed; --lip: #7c7c7c; --text: #101010; display: flex; align-items: center; gap: 16px; min-height: 84px; padding: 0 34px 6px 30px; font: 800 34px/1 var(--display); letter-spacing: -0.03em; }
-.take:hover { --face: #ffffff; --text: #101010; }
+.take:hover:not(:disabled) { --face: #ffffff; --text: #101010; }
 .take svg { width: 21px; height: 27px; fill: currentcolor; }
 .take:is(.down, :active) { translate: 0 6px; --face: #ffffff; } .take.down::after { content: none; }
 .take:focus-visible { outline-offset: -8px; }
@@ -211,6 +211,7 @@ tr:nth-child(1) { --bar: #9a9a9a; } tr:nth-child(2) { --bar: #8a8a8a; } tr:nth-c
 .foot-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 40px 64px; padding: 64px 0 56px; }
 .foot-brand { display: flex; align-items: center; gap: 18px; height: fit-content; }
 .foot-brand p { color: var(--ink-2); font-size: 15px; }
+.foot-brand a { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; } .foot-brand a:hover { color: var(--ink); }
 .foot-brand strong { display: block; color: var(--ink); font: 800 20px/1.4 var(--display); letter-spacing: -0.005em; }
 .foot nav { display: flex; gap: clamp(40px, 6vw, 88px); }
 .foot nav h3 { font: 500 15px/1.5 var(--sans); letter-spacing: 0; color: var(--ink-3); margin-bottom: 8px; }
@@ -301,7 +302,7 @@ tr:nth-child(1) { --bar: #9a9a9a; } tr:nth-child(2) { --bar: #8a8a8a; } tr:nth-c
 /* A sign, not a key: the whole first screen takes a .jar file. */
 .sign { display: inline-flex; align-items: center; gap: 12px; min-height: 50px; padding: 0 4px; font-weight: 500; color: #c0c0c0; }
 .sign svg { width: 22px; height: 22px; fill: currentColor; shape-rendering: crispEdges; overflow: visible; }
-.sign .finger { display: none; }
+.sign .finger { display: none; white-space: nowrap; }
 @media (hover: none) { .sign .mouse { display: none; } .sign .finger { display: inline; } }
 @media (hover: hover) { .sign:hover { color: #ffffff; } }
 .sign.bad { color: var(--red-text); }
@@ -315,7 +316,7 @@ tr:nth-child(1) { --bar: #9a9a9a; } tr:nth-child(2) { --bar: #8a8a8a; } tr:nth-c
 .held-big span { display: block; color: var(--tone); max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-bottom: .12em; }
 .held-words small { display: block; margin-top: 14px; font-size: 18px; color: #c0c0c0; }
 .hero.holding .streaks { visibility: hidden; }
-.hero .actions { gap: 16px; } .hero .cta { min-height: 50px; padding-inline: 24px; }
+.hero .actions { gap: 8px 16px; } .hero .cta { min-height: 50px; padding-inline: 24px; }
 /* A small tag over the headline that leans into the wind (speed.js). */
 .hero h1 .fast { width: max-content; margin-bottom: 18px; transform: skewX(-11deg); font-size: clamp(20px, .29em, 26px); line-height: 1.1; letter-spacing: -.015em; color: var(--red-text); cursor: default; }
 @media (min-width: 800px) and (max-height: 760px) { .hero p { margin: 18px 0 26px; font-size: 17px; } .hero h1 .fast { margin-bottom: 14px; } }
