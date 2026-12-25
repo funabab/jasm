@@ -1,0 +1,24 @@
+---
+// What lies over the shelf while it is needed (play/panels.js).
+import Key from './Key.astro';
+---
+<dialog id="find" class="sheet find" aria-label="Search games">
+  <div class="sheet-in">
+    <header>
+      <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Game or maker" role="combobox" aria-expanded="true" aria-controls="hits" aria-label="Search by game or maker">
+      <form method="dialog"><Key class="shut" type="submit" wipe><span>Close</span></Key></form>
+    </header>
+    <section id="index"><h3>Letters</h3><div id="abc"></div><h3>Makers</h3></section>
+    <p class="empty" id="none" role="status" hidden></p>
+    <ol id="hits" class="hits" role="listbox" aria-label="Games found"></ol>
+  </div>
+</dialog>
+
+<dialog id="drawer" class="sheet" aria-labelledby="drawer-title">
+  <div class="sheet-in">
+    <header><h2 id="drawer-title"></h2><Key class="shut" wipe><span>Close</span></Key></header>
+    <div></div>
+  </div>
+</dialog>
+<input type="file" id="files" accept=".jar,.jad" multiple hidden>
+<div class="drop" id="drop" hidden><p>Drop .jar files or a folder here</p></div>

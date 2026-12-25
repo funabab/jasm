@@ -1,0 +1,24 @@
+---
+import Page from '../layouts/Page.astro';
+import Bar from '../components/Bar.astro';
+import Hero from '../components/Hero.astro';
+import TryOne from '../components/TryOne.astro';
+import Features from '../components/Features.astro';
+import Speed from '../components/Speed.astro';
+import PickOne from '../components/PickOne.astro';
+import Foot from '../components/Foot.astro';
+import '../landing/landing.css';
+---
+<Page title="JASM · A bloody fast J2ME emulator for your browser" description="Play Java phone games in your browser. A J2ME emulator under 1 MB that draws 12 times as fast as the next one on the web. Free, with no account and nothing to install.">
+  <a class="skip" href="#play">Skip to the game</a>
+  <Bar />
+  <main id="top">
+    <Hero />
+    <TryOne />
+    <Features />
+    <Speed />
+    <PickOne />
+  </main>
+  <Foot />
+  <script>import '../landing/page.js';</script>
+</Page>

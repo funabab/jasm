@@ -15,36 +15,17 @@ import * as store from './store.js';
 import * as keep from './keep.js';
 import { Player } from './player.js';
 
-const HERE = new URL('..', import.meta.url).href;
-/** Where `file` of a game in catalog/showcase.json is, unless it is a whole address. */
-export const BASE = 'https://archive.org/download/1000_J2ME_Games_Pack/1000JavaGames.zip/';
-const OWN = { title: 'Red Route', maker: 'JASM', url: HERE + 'demo/red-route.jar', size: 82558, screen: '240x320', own: true };
-const TRIES = 2, SLOW = 15000; // games tried before Red Route, and how long one may send nothing
-const address = (g) => g.url ?? (/^https:/.test(g.file) ? g.file : BASE + g.file.split('/').map(encodeURIComponent).join('/'));
-const key = (g) => 'archive/' + g.file; // as the app's library calls it, so a game got here is there too
-
-/** Fetches a JAR, telling `on` how much of it is there. */
-async function fetchJar(g, on, signal) {
-  const stuck = new AbortController(), all = AbortSignal.any([signal, stuck.signal]);
-  let t; const alive = () => { clearTimeout(t); t = setTimeout(() => stuck.abort(new Error('The Internet Archive is taking too long.')), SLOW); };
-  try {
-    alive();
-    const r = await fetch(address(g), { signal: all });
-    if (!r.ok) throw new Error(`${new URL(r.url).hostname} answered ${r.status}.`);
-    const parts = [], from = r.body.getReader();
-    let n = 0;
-    for (;;) { const { done, value } = await from.read(); if (done) break; alive(); parts.push(value); n += value.length; on?.(Math.min(1, n / g.size)); }
-    const jar = await new Blob(parts).arrayBuffer();
-    if (n < 4 || new DataView(jar).getUint16(0) !== 0x504b) throw new Error('What came was not a JAR.');
-    return jar;
-  } finally { clearTimeout(t); }
-}
+const SOURCE = { kind: 'catalog', id: 'archive', name: 'Internet Archive', base: 'https://archive.org/download/1000_J2ME_Games_Pack/1000JavaGames.zip/', fixed: true };
+const OWN = { title: 'Red Route', maker: 'JASM', size: 82558, screen: '240x320', own: true };
+const TRIES = 2; // games tried before Red Route
+const get = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(`${r.status}`); return r; };
+const open = (g, on) => (g.own ? get(new URL('../demo/red-route.jar', import.meta.url)).then((r) => r.arrayBuffer()) : keep.fetched(g, { on }));
 
 export class Showcase extends EventTarget {
   /** `options` go to the Player: `look`, `silent` (true unless given). */
   constructor(holder, options = {}) { super(); this.holder = holder; this.options = { silent: true, ...options }; this.player = this.game = null; this.phase = ''; this.turn = null; }
-  /** All the games there are to pick from. */
-  static list() { return Showcase.games ??= fetch(HERE + 'catalog/showcase.json').then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }); }
+  /** All the games there are to pick from, under the names the library's list gives them, so that a game got here is there too. */
+  static list() { return Showcase.games ??= get(new URL('../catalog/showcase.json', import.meta.url)).then((r) => r.json()).then((all) => all.map((g) => ({ ...g, id: 'archive/' + g.file, source: SOURCE }))); }
   tell(name, detail) { this.phase = name; this.dispatchEvent(new CustomEvent('phase', { detail: { name, game: this.game, ...detail } })); }
 
   /** Opens `game`, or one at random. Opening another one ends the last. */
@@ -68,11 +49,9 @@ export class Showcase extends EventTarget {
     }
   }
   async try(g, signal) {
-    let jar = g.own ? null : await keep.jars.read(key(g));
-    if (!jar) {
-      this.tell('fetching', { part: 0 });
-      jar = await fetchJar(g, (part) => this.tell('fetching', { part }), signal);
-    } else g = { ...g, had: true };
+    // A game that is here already comes at once and is not said to be fetched.
+    const wait = setTimeout(() => { if (!signal.aborted) this.tell('fetching', { part: 0 }); }, 60);
+    const jar = await open(g, (part) => { if (!signal.aborted) this.tell('fetching', { part }); }).finally(() => clearTimeout(wait));
     signal.throwIfAborted();
     this.tell('starting', { part: 0 });
     const [width, height] = g.screen.split('x').map(Number), attrs = Object.entries(g.attrs ?? {}).map(([k, v]) => `${k}: ${v}\n`).join('');
@@ -89,7 +68,6 @@ export class Showcase extends EventTarget {
         if (this.phase === 'playing' && !signal.aborted) this.open(); // left by its own menu: another one
       });
     });
-    if (!g.own && !g.had) keep.jars.write(key(g), jar).catch(() => {}); // only now is it known to be a game
   }
   /** Fetches the next visit's game, unless the visitor's connection is paid for by the byte. */
   async after(games, g, signal) {
@@ -97,8 +75,7 @@ export class Showcase extends EventTarget {
     await store.put('kv', 'showcase', { shown: g.title, next: next?.title }).catch(() => {});
     if (!next || navigator.connection?.saveData) return;
     await new Promise((ok) => setTimeout(ok, 4000));
-    if (signal.aborted || await keep.jars.read(key(next))) return;
-    fetchJar(next, null, signal).then((jar) => keep.jars.write(key(next), jar)).catch(() => {});
+    if (!signal.aborted) keep.fetched(next).catch(() => {});
   }
   close() { this.turn?.abort(new Error('closed')); this.turn = null; this.player?.close(); this.player = null; }
 }

@@ -1,0 +1,104 @@
+// The bar at the top is a small game. The heart from the logo runs along a trail of dots through the
+// names of the sections: it eats the dots while the reader reads, hops over the next name when that
+// section begins, and at the page's end it leaps into the button, which goes red from where it
+// went in. Scrolling back brings the heart out again, and the dots.
+// It moves only when the page does; at rest it blinks now and then. On phones there is one trail for the whole page.
+import { reduced } from '../../js/dither.js';
+const DOT = 2, TICK = 45, GAP = 5, STEP = 7; // sizes in dots of 2 px
+const HEART = ['.###...###.', '#####.#####', '###########', '###########', '###########', '###########', '.#.......#.', '..#.#.#.#..', '...#####...', '....###....'];
+const SHUT = [...HEART.slice(0, 6), '.#########.', '..#.#.#.#..', '...#####...', '....###....'];
+const WIDE = 11, TALL = 10, RISE = 10;
+// The leap, in ticks: it crouches, flies, is in, and the red has filled the button.
+const CROUCH = 2, IN = 10, FULL = 18, HIT = 3, GRAIN = 3; // HIT ticks the button stays down; a dot of the red is 3 px
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+
+export function start(bar) {
+  const row = bar.querySelector('.bar-in'), mark = row.querySelector('.mark'), name = row.querySelector('.brand b'), links = [...row.querySelectorAll('nav a')], open = row.querySelector('.bar-open'), menu = row.querySelector('.menu-open');
+  const sections = links.map((a) => document.querySelector(a.hash)), grounds = [...document.querySelectorAll('main > section, .foot')];
+  const canvas = document.createElement('canvas'), g = canvas.getContext('2d'); canvas.setAttribute('aria-hidden', 'true'); row.append(canvas);
+  let cols = 0, rows = 0, mid = 0, words = [], trails = [], x = 0, home = 0, look = 0, face = 0, n = 0, timer = 0, lids = 0, placed = false, current, ground, leap = 0, door = [0, 0];
+  const flood = document.createElement('canvas'), f = flood.getContext('2d'); flood.className = 'wipe flood'; flood.setAttribute('aria-hidden', 'true'); open.querySelector('span').before(flood);
+
+  function fit() {
+    const r = row.getBoundingClientRect(), box = (el) => { const b = el.getBoundingClientRect(); return [(b.left - r.left) / DOT, (b.right - r.left) / DOT]; };
+    cols = Math.ceil(r.width / DOT); rows = Math.ceil(r.height / DOT); mid = Math.round(rows / 2);
+    if (canvas.width !== cols || canvas.height !== rows) { canvas.width = cols; canvas.height = rows; canvas.style.width = `${cols * DOT}px`; canvas.style.height = `${rows * DOT}px`; }
+    home = Math.round(box(mark)[0]);
+    const shown = links.filter((a) => a.offsetWidth), stops = [name, ...shown, shown.length ? open : menu].map(box);
+    words = stops.slice(0, -1);
+    trails = words.map((w, i) => [Math.ceil(w[1] + GAP), Math.floor(stops[i + 1][0] - GAP)]);
+    const b = open.getBoundingClientRect(); door = [Math.round((b.left - r.left + b.width / 2) / DOT), Math.round((b.top - r.top) / DOT)];
+    flood.width = Math.ceil(b.width / GRAIN); flood.height = Math.ceil(b.height / GRAIN); flood.style.width = `${flood.width * GRAIN}px`; flood.style.height = `${flood.height * GRAIN}px`;
+    placed = false; wake();
+  }
+  /** The red in the button: a loose round front that runs out from where the heart went in. */
+  function fill() {
+    const w = flood.width, h = flood.height, p = leap - IN, at = (p / (FULL - IN)) * (w / 2 + 9);
+    f.clearRect(0, 0, w, h);
+    if (p >= 0 && leap < FULL) { f.fillStyle = '#b8544e'; for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if ((at + 5 - Math.hypot(i + 0.5 - w / 2, j + 0.5 - h / 2)) / 8 > (BAYER[(j % 4) * 4 + (i % 4)] + 0.5) / 16) f.fillRect(i, j, 1, 1); }
+    open.classList.toggle('hit', leap >= IN && leap < IN + HIT); open.classList.toggle('turning', leap >= IN + 4);
+  }
+  /** Where the heart belongs for this place in the page. */
+  function aim() {
+    const y = scrollY, end = document.documentElement.scrollHeight - innerHeight;
+    if (y < 8) return home;
+    const from = trails.length > 1 ? [0, ...sections.map((s) => s.getBoundingClientRect().top + y - innerHeight * 0.4)] : [0];
+    let i = from.length - 1; while (i && y < from[i]) i--;
+    const to = i + 1 < from.length ? from[i + 1] : end, p = Math.min(1, Math.max(0, (y - from[i]) / Math.max(1, to - from[i]))), [a, b] = trails[i];
+    return Math.round(a + p * Math.max(0, b - a - WIDE));
+  }
+  function draw() {
+    g.clearRect(0, 0, cols, rows);
+    const c = leap ? cols : x + WIDE / 2;
+    for (const [a, b] of trails) {
+      const many = Math.max(0, Math.floor((b - a - 2) / STEP) + 1), first = a + Math.floor((b - a - 2 - (many - 1) * STEP) / 2);
+      for (let i = 0; i < many; i++) { const at = first + i * STEP, eaten = at + 1 < c; g.fillStyle = eaten ? '#333333' : '#707070'; g.fillRect(eaten ? at : at, mid - 1, eaten ? 1 : 2, eaten ? 1 : 2); }
+    }
+    if (leap > IN) { // it is in: a few drops fly up from the button's upper edge
+      const t = leap - IN; g.fillStyle = '#be5c56';
+      if (t < 6) for (const [i, v] of [[-13, 2.1], [-6, 2.9], [1, 2.4], [8, 3], [14, 2]]) { const y = Math.round(door[1] - v * t + 0.42 * t * t); if (y < door[1]) g.fillRect(door[0] + i + Math.round((i * t) / 9), y, 2, 2); }
+      return;
+    }
+    // Over a word it goes in a hop, by where it is, so a hop can stop, turn and go back.
+    let up = 0;
+    if (!leap) for (const [l, r] of words) { const d = Math.min(c - (l - 7), r + 7 - c) / 8; if (d > 0) up = Math.round(RISE * Math.sin((Math.min(1, d) * Math.PI) / 2)); }
+    let run = timer && n % 4 > 1, left = x, top = mid - TALL / 2 - up + (up ? 0 : run ? -1 : 0);
+    if (leap) { const t = Math.max(0, (leap - CROUCH) / (IN - CROUCH)); run = !t; left = Math.round(x + t * (door[0] - WIDE / 2 - x)); top = Math.round(mid - TALL / 2 + (t ? -45 * t * (1 - t) : leap)); }
+    const shape = run ? SHUT : HEART;
+    g.fillStyle = '#be5c56';
+    shape.forEach((line, j) => { for (let i = 0; i < WIDE; i++) {
+      const eye = j > 2 && j < 5 && (i === 3 + look || i === 7 + look) && !(lids && j === 3);
+      if (line[i] === '#' && !eye) g.fillRect(left + i, top + j, 1, 1);
+    } });
+  }
+  function step() {
+    timer = 0; if (!trails.length) return;
+    const goal = aim(), far = goal - x, there = trails.length > 1 && goal >= trails.at(-1)[1] - WIDE - 2;
+    if (!placed || reduced.matches) { x = goal; placed = true; look = face; leap = there ? FULL : 0; draw(); done(); return; }
+    if (there && !far ? leap < FULL : leap) { leap = there ? leap + 1 : Math.max(0, leap - 2); look = 1; timer = setTimeout(step, TICK); }
+    else if (far && !leap) { x += Math.sign(far) * Math.min(Math.abs(far), Math.max(1, Math.min(Math.round(Math.abs(far) * 0.3), Math.max(9, Math.round(Math.abs(far) * 0.16))))); n++; look = Math.sign(far); timer = setTimeout(step, TICK); }
+    else look = face;
+    draw(); done();
+  }
+  function done() {
+    const at = leap === FULL; fill();
+    if (at !== open.classList.contains('reached')) { open.classList.toggle('reached', at); open.dispatchEvent(new Event('relit')); }
+  }
+  function wake() { if (!timer) timer = setTimeout(step, 0); }
+  function locate() {
+    let at = -1; sections.forEach((s, i) => { if (s.getBoundingClientRect().top < innerHeight * 0.4) at = i; });
+    if (at !== current) { current = at; links.forEach((a, i) => (i === at ? a.setAttribute('aria-current', 'location') : a.removeAttribute('aria-current'))); }
+    // The bar has the shade of the section under it.
+    const under = grounds.findLast((s) => s.getBoundingClientRect().top <= bar.offsetHeight) ?? grounds[0];
+    if (under !== ground) { ground = under; bar.style.setProperty('--under', getComputedStyle(under).backgroundColor); }
+    wake();
+  }
+  // It looks at the name pointed at.
+  links.concat(open).forEach((a) => {
+    a.addEventListener('pointerenter', (e) => { if (e.pointerType !== 'mouse') return; const r = a.getBoundingClientRect(), b = row.getBoundingClientRect(); face = Math.sign((r.left + r.width / 2 - b.left) / DOT - x - WIDE / 2); wake(); });
+    a.addEventListener('pointerleave', () => { face = 0; wake(); });
+  });
+  (function blink() { setTimeout(() => { if (!timer && !document.hidden && !reduced.matches) { lids = 1; draw(); setTimeout(() => { lids = 0; if (!timer) draw(); }, 130); } blink(); }, 3800 + Math.random() * 3600); })();
+  addEventListener('scroll', locate, { passive: true }); new ResizeObserver(fit).observe(row); reduced.addEventListener('change', wake);
+  document.fonts.ready.then(fit); fit(); locate();
+}

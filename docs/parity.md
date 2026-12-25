@@ -147,7 +147,7 @@ These touch every game in principle. Details are in section 4.
 | `destroyApp()` is never called; the Mac host and the web pause button stop the clock without `pauseApp()`; `notifyPaused()` and `resumeRequest()` do nothing | all MIDlets define `destroyApp`; 129 games call `notifyPaused()` |
 | Per-game system properties have no field on the games page (the core, the CLI and the `Player` option `props` take them; the Mac host takes `@name: value` lines in the JAD file given as its third argument); `microedition.locale` follows the browser on the web and stays `en-US` on the Mac | 375 games call `System.getProperty`; 271 read `microedition.locale`, 102 `microedition.platform` |
 | A game's own copy of a `java.*` or `javax.*` class loses to the built-in one (upstream: it wins); a copy under `com/` wins since `f004256` | corpus count: no JAR bundles a `java/` or `javax/microedition/` class; 176 bundle `com/nokia/mid/ui` or `sound` classes |
-| ~~The games page does not pass a JAD~~ It does since 2026-12-24: from the list (`attrs` or `jad`), from a `.jad` beside the JAR in a folder, a GitHub repository or an Internet Archive item, and from one dropped with the JAR. A JAR with several MIDlets gets a "Start" setting | 6 games hold more than one different MIDlet |
+| ~~The games page does not pass a JAD~~ It does since 2026-12-24: from the list (`attrs`), from a `.jad` beside the JAR in a folder, and from one dropped with the JAR. A JAR with several MIDlets gets a "Start" setting | 6 games hold more than one different MIDlet |
 | No E62 or custom key-code layout | not counted |
 | Vibration reaches a gamepad and an Android phone (web; Safari on an iPhone offers none); the Mac host does not read it | 266 games call `DeviceControl.startVibra`, 90 `Display.vibrate` |
 
@@ -480,13 +480,13 @@ AMR and SMAF are decoded in the core, because browsers do not decode them. That 
 "Here" names the place a host reaches the behaviour: an export of `wasm/abi.blood` (`jm_…`), a CLI
 flag of `cli/main.blood`, or JavaScript under `web/`. Web settings are kept per game for `screen`,
 `maker`, `frameMs` and `speed`, and for the rest either for all games or for one
-(`web/play/config.js`).
+(`web/src/play/config.js`).
 
 ### 4.1 Upstream per-game settings (`config/ProfileModel.java`)
 
 | Item | Status | Here | Upstream | How checked |
 |---|---|---|---|---|
-| `ScreenWidth`, `ScreenHeight` | partial | `jm_open` arguments `w`, `h` (64 to 2048); web setting `screen`: "auto" or one of 8 presets (`web/play/play.js`); CLI `--size WxH`. No free-form size in the web player, no "use the display size" | `lcdui/Displayable.java:74-87`, default 240x320 | read handler |
+| `ScreenWidth`, `ScreenHeight` | partial | `jm_open` arguments `w`, `h` (64 to 2048); web setting `screen`: "auto" or one of 8 presets (`web/src/play/play.js`); CLI `--size WxH`. No free-form size in the web player, no "use the display size" | `lcdui/Displayable.java:74-87`, default 240x320 | read handler |
 | Automatic screen size | done | `Jar.screen` in `core/zip.blood`: six manifest keys, else a score over 18 known screens from the pictures in the JAR, pairs of numbers in its code that are a known size, Siemens packages (101x80), and the widest picture. On 105 games whose size is written in their file name it is right for 92; the rule before was right for 80. `tools/known.json` has the size of 40 games that this gets wrong, for the list of games only | none: upstream always uses the setting | read handler; corpus survey |
 | `ScreenBackgroundColor` | missing | the page background is fixed by the style sheet | `lcdui/Canvas.java:194-196` | read handler |
 | `ScreenScaleType` | partial | web setting `fit`: fill (keep aspect), whole pixels, small; no stretch without aspect, no "as is" | `lcdui/Canvas.java:449-477` | read handler |
@@ -512,7 +512,7 @@ flag of `cli/main.blood`, or JavaScript under `web/`. Web settings are kept per 
 | `KeyMappings` (device key to phone key) | done | web settings `keyboard` and `pad`: every phone key can be bound to keyboard keys and controller buttons (`web/js/keys.js`, `web/js/pads.js`); stick dead zone and diagonals settings | `KeyMapper.java:371-382` | read handler |
 | `SoundBank` | missing | built-in synth only | `shell/MicroLoader.java:299-302` | read handler |
 | `SystemProperties` | partial | a line `@name: value` in the attribute text given to `jm_open` sets a property (`Vm.attribute` in `core/host.blood:55`), and `system_property` (`:173`) asks those first. CLI: `--attrs FILE`. Web: `Player` option `props` (`web/js/player.js:57-58`); the games page has no field for it. `native/mac.m` passes no attributes. A `@` line in the JAR's own manifest sets nothing (`Vm.read_manifest` clears the properties after reading it) | per-game setting (`config/ProfileModel.java:207`, `shell/MicroLoader.java:258-267`) | read handler; self-test "property.host" (CLI path) |
-| `DisablePause` | partial | the web worker takes `aside: false` when a game is opened and then never tells the game it was put aside (`web/js/worker.js`, option of `Player` in `web/js/player.js`). `web/play/play.js` does not pass it and there is no setting for it. In the CLI the game is put aside only when the key script says so | `shell/MicroActivity.java:235-242` | read handler |
+| `DisablePause` | partial | the web worker takes `aside: false` when a game is opened and then never tells the game it was put aside (`web/js/worker.js`, option of `Player` in `web/js/player.js`). `web/src/play/play.js` does not pass it and there is no setting for it. In the CLI the game is put aside only when the key script says so | `shell/MicroActivity.java:235-242` | read handler |
 | Volume | done | web setting `volume`; applied to the mixed output | Android media volume | read handler |
 | Save states | done | web: snapshot and restore of the whole machine, F5 and F8 (`web/js/core.js`, table `states` in `web/js/store.js`) | none | read handler |
 
@@ -596,7 +596,7 @@ flag of `cli/main.blood`, or JavaScript under `web/`. Web settings are kept per 
 |---|---|---|---|---|
 | RMS storage | done | all stores of a game as one block: `jm_save` out, `jm_open` argument `save` in, `jm_state 4` says when it changed. Web: IndexedDB table `saves`, written at most every 1.5 s; Mac: a file; CLI: `--save FILE` | one header file and one file per record (`rms/impl/AndroidRecordStoreManager.java:233-266`) | read handler; unit test "stores survive a round trip" |
 | Reading upstream's `.rsh`/`.rsr` save files | missing | no importer | `rms/impl/RecordStoreImpl.java:110-139` | read handler |
-| Vibration | partial | `jm_state 2` gives the pending milliseconds. Web: controller rumble and `navigator.vibrate` on touch screens, with a `rumble` switch (`web/js/worker.js`, `web/js/pads.js`, `web/play/play.js`). `native/mac.m` never asks | phone or gamepad vibrator, global switch (`javax/microedition/util/VibrationController.java:30-54`) | read handler |
+| Vibration | partial | `jm_state 2` gives the pending milliseconds. Web: controller rumble and `navigator.vibrate` on touch screens, with a `rumble` switch (`web/js/worker.js`, `web/js/pads.js`, `web/src/play/play.js`). `native/mac.m` never asks | phone or gamepad vibrator, global switch (`javax/microedition/util/VibrationController.java:30-54`) | read handler |
 | Backlight and lights | done | every lights call does nothing | same | read api |
 | Network access | partial | through the host, in the native build: `native/ports.m` does HTTP with `NSURLSession` and sockets with Network.framework. None in the browser (see 2.6 and `docs/ports.md`) | Android sockets and `HttpURLConnection` | read handler; `tests/Probe.java` in the macOS player against servers on 127.0.0.1 |
 | Game file system (`fs/c`, `e:/`) | done | the host keeps a folder per drive: the browser's private file system under `files/NAME/c/` (`web/js/files.js`), `~/Library/Application Support/Bloody Jasm/files/GAME/c/` on the Mac. Siemens `File` still uses record stores | `config/Config.java:124-134` | read handler; `tests/Probe.java` "files.*" in both |
@@ -631,7 +631,7 @@ Third-party material in this tree that does not come from upstream (from `NOTICE
 | Material | Licence | Here |
 |---|---|---|
 | Roboto glyph outlines, converted by `tools/gen_font.py` | SIL Open Font License 1.1 | `core/gen_font.blood` |
-| Archivo web fonts | SIL Open Font License 1.1 | `web/fonts/` |
+| Bricolage Grotesque, DM Sans and IBM Plex Mono web fonts | SIL Open Font License 1.1 | `web/src/fonts/` |
 | Upscaler weights, trained on output of Real-ESRGAN | Real-ESRGAN is BSD-3-Clause | `web/models/` |
 
 `NOTICE` at this commit names J2ME-Loader as the project ported ("Copyright the J2ME-Loader

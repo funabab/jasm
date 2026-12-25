@@ -1,6 +1,6 @@
 # Next to other J2ME emulators
 
-Measured on 24 December 2026 on the same two machines. On 25 December Jasm was measured again on the Mac, after its module had shrunk from 1,032 to 888 KB: the speed tests came out as before, old and new version taking turns, and of the sixty games below all still start. The first visit was measured again the same day with the new pages. The table of processor time and key response for the Mac was made anew that day for every emulator, because its first version rested on a single run each. The phone was not measured again. Every number can be made again with the tools in [tools/rivals](../tools/rivals); the last section says how.
+Measured on 24 December 2026 on the same two machines. On 25 December Jasm was measured again on the Mac, after its module had shrunk from 1,032 to 888 KB: the speed tests came out as before, old and new version taking turns, and of the sixty games below all still start. The first visit was measured again the same day, last with the pages as Astro builds them. The table of processor time and key response for the Mac was made anew that day for every emulator, because its first version rested on a single run each. The phone was not measured again. Every number can be made again with the tools in [tools/rivals](../tools/rivals); the last section says how.
 
 ## What was compared
 
@@ -23,12 +23,12 @@ What someone goes through who has never opened the page: an empty Chrome on the 
 
 |  | Jasm | j2me-web | freej2me-web | FreeJ2ME-Plus | wie |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Page ready, s | 0.9 | **0.2** | 22.5 | 2.3 | 6.3 |
-| JAR chosen to first picture, s | **1.4** | 3.5 | 13.9 | 49.3 | 1.8 |
+| Page ready, s | 0.5 | **0.2** | 22.5 | 2.3 | 6.3 |
+| JAR chosen to first picture, s | **1.1** | 3.5 | 13.9 | 49.3 | 1.8 |
 | Downloaded, MB | **1.0** | 6.0 | 29.7 | 24.4 | 8.9 |
 | Memory, MB | 213 | **181** | 348 | 450 | 318 |
 
-`Downloaded` is everything the page fetched until the game's first picture, packed as a server sends it. The module is 436 KB of Jasm's 1.0 MB (998,664 bytes); unpacked it is 888 KB. The preview of a game in the library was off (`play/?live=0`), because it downloads a second game; with it on, the first picture came after the same 1.4 seconds. Before its redesign Jasm needed 1.1 seconds and 0.9 MB. `Memory` is that of Chrome's page and graphics processes, the physical footprint as macOS counts it. J2ME-Loader takes 10.8 MB on the phone once it is installed.
+`Downloaded` is everything the page fetched until the game's first picture, packed as a server sends it. The module is 436 KB of Jasm's 1.0 MB (981,740 bytes); unpacked it is 888 KB. The preview of a game in the library was off (`play/?live=0`), because it downloads a second game; with it on, the first picture comes as soon. Built by Astro the page is ready in 0.5 instead of 0.9 seconds and the first picture there after 1.1 instead of 1.4, both versions measured in turns. `Memory` is that of Chrome's page and graphics processes, the physical footprint as macOS counts it. J2ME-Loader takes 10.8 MB on the phone once it is installed.
 
 ## Processor time and key response
 

@@ -1,0 +1,40 @@
+---
+// The magnifier and the displays of dots are landing/board.js.
+import Key from './Key.astro';
+import still from '../landing/art/still-pixels.png?url';
+const LOOKS = ['Detail', 'Crisp', 'LCD', 'Pixels'];
+const CELLS = [
+  ['GAMEPAD', 'Choose your controls', 'Use the touch keypad or connect a controller with rumble. Change any button, for one game or for all of them.'],
+  ['SAVED', 'Save anywhere', 'Take a snapshot at any moment and go back to it. Snapshots and in-game saves stay with you.'],
+  ['.JAR', 'Bring your games', 'Open .jar files or a whole folder from your own disk. They stay in this browser.'],
+  ['OFFLINE', 'Play without a connection', 'Install the player from your browser and it works offline.'],
+];
+---
+<section id="features" class="features" aria-labelledby="features-title">
+  <div class="wrap">
+    <h2 id="features-title" data-come>Keys, saves and <span>your own games.</span></h2>
+    <p class="lede">Everything the player keeps for you stays in this browser.</p>
+
+    <div class="board">
+      <article class="picture">
+        <div class="glass" data-come tabindex="0" role="application" aria-roledescription="magnifier" aria-label="A picture from Street Fighter II. Move the magnifier with the arrow keys.">
+          <img src={still} width="240" height="160" alt="" loading="lazy" decoding="async" />
+          <div class="lens"><span><i></i><i></i></span></div>
+        </div>
+        <div class="cell-words">
+          <h3>Change the picture</h3>
+          <p class="look-say">A small neural network redraws each frame at four times the size.</p>
+          <div class="looks" role="group" aria-label="Picture under the magnifier">
+            {LOOKS.map((name, i) => <Key data-look={name.toLowerCase()} aria-pressed={String(i === 0)}>{name}</Key>)}
+          </div>
+        </div>
+      </article>
+      {CELLS.map(([word, title, text]) => (
+        <article>
+          <canvas class="dots" data-word={word} aria-hidden="true"></canvas>
+          <div class="cell-words"><h3>{title}</h3><p>{text}</p></div>
+        </article>
+      ))}
+    </div>
+  </div>
+</section>

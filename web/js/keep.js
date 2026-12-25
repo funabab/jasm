@@ -37,7 +37,7 @@ class Shelf {
     await this.touch(id, sizeOf(v), played);
     clearTimeout(this.timer); this.timer = setTimeout(() => this.sweep().catch(() => {}), 1500);
   }
-  async drop(id) { await store.del(this.table, this.front + id); await store.del('games', this.mark + id); if (this === jars) await store.del('jars', id + '.jad'); }
+  async drop(id) { await store.del(this.table, this.front + id); await store.del('games', this.mark + id); }
   /** What is here: `[id, { size, used, played }]`. Things kept before there was a limit are noted now, as old. */
   async list() {
     const [keys, known] = await Promise.all([store.keys(this.table), store.under('games', this.mark)]);
@@ -83,8 +83,6 @@ export async function setLimit(mb) { await store.put('kv', 'keep', mb); await ja
 export async function held() { const all = await jars.list(); return { games: all.length, bytes: all.reduce((n, [, m]) => n + m.size, 0) }; }
 export async function clear() { for (const [id] of await jars.list()) await jars.drop(id); }
 
-/** Whether a game is on the visitor's own disk, or here since they added it. */
-const here = (g) => ['folder', 'mine'].includes(g.source.kind);
 // The Internet Archive takes two seconds to unpack a game however small, so several are on their way
 // at once. A browser holds six connections to a server; one stays free for the game somebody picks.
 const LINES = 5, coming = new Map(), waiting = [];
@@ -99,14 +97,14 @@ function send(p) {
  * that is to be `played` at once. `on` hears how much of it has come, from 0 to 1.
  */
 export async function fetched(g, { played = false, on } = {}) {
-  if (here(g)) return sources.open(g);
+  if (sources.own(g)) return sources.open(g);
   const had = await jars.read(g.id, played);
-  if (had) return had;
+  // What an older version kept was not checked, and a disk can go wrong: only the right file is used again.
+  if (had && await sources.genuine(g, had)) return had;
   let p = coming.get(g.id);
   if (!p) {
     coming.set(g.id, p = { hear: new Set() });
     p.jar = new Promise((ok) => { p.go = ok; }).then(() => sources.open(g, (part) => { for (const f of p.hear) f(part); })).then((jar) => {
-      if (jar.byteLength < 4 || new DataView(jar).getUint16(0) !== 0x504b) throw new Error('What came back is not a JAR file.');
       jars.write(g.id, jar).catch(() => {});
       return jar;
     }).finally(() => { coming.delete(g.id); busy--; if (waiting.length && busy < LINES) send(waiting.at(-1)); });

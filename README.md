@@ -1,4 +1,4 @@
-<img src="web/icon.svg" width="64" height="64" alt="">
+<img src="web/public/icon.svg" width="64" height="64" alt="">
 
 # Bloody Jasm
 
@@ -8,10 +8,18 @@ Plays J2ME games in a browser tab. A port of [J2ME-Loader](https://github.com/ni
 
 ```sh
 sh tools/wasm.sh              # builds web/bin/jasm.wasm, which is not in the repository
+npm --prefix web ci           # once: Astro, which builds the site (Node 22.23 or later)
+npm --prefix web run build    # the site, into web/dist/
 node tools/serve.mjs 8080     # then open http://localhost:8080/
 ```
 
-Apart from that file, `web/` is a static site with no build step. Any static host will do, as long as it is served over HTTPS, which WebGPU, the File System API and offline use need.
+`npm --prefix web run dev` shows the site while it is being changed; `/design/` there shows every colour, key and icon.
+
+## Put it online
+
+The site is made with [Astro](https://astro.build/) and is static: upload `web/dist/` to any host with HTTPS, which WebGPU, the File System API and offline use need. Build it with its address, `SITE_URL=https://example.org npm --prefix web run build`, so that it gets canonical links, a sitemap and the picture for shared links.
+
+`web/public/_headers` holds the security headers. Cloudflare and Netlify read it as it is; elsewhere give the host the same headers, because two of them (nobody may frame the site, and what its workers may do) work only that way. JavaScript, WebAssembly, JSON and SVG have to be sent compressed, with gzip or Brotli.
 
 ## Build it
 
@@ -39,7 +47,7 @@ Browsers need WebAssembly SIMD and OffscreenCanvas: Safari 16.4, Chrome 91, Fire
 | How many games of a folder play | `python3 tools/survey.py .blood/jasm DIR OUT.json --work 20000`, then `--report` |
 | Speed, start, load and compatibility against other emulators, in Chrome on this machine or on an Android phone | [tools/rivals](tools/rivals), as [docs/benchmarks.md](docs/benchmarks.md) says |
 | The keys that lead a game into play, and the moment worth a picture | `node tools/opening.mjs GAME.jar OUT.png --keys "3000:-5 ..."` lays its pictures out; `node tools/stills.mjs GAMES.json OUT.jsonl` finds the moments |
-| The site: landing page, library, game view, links, files of one's own, play without a connection | `node tools/app.mjs [--shots DIR]`, with `node tools/serve.mjs 8123` running and `.blood/screens.jar` made as above |
+| The built site: landing page, library, game view, links, files of one's own, play without a connection, and that games come from nowhere but the list | `npm --prefix web run build`, then `node tools/app.mjs [--shots DIR]` with `node tools/serve.mjs 8123` running and `.blood/screens.jar` made as above |
 | What games use that the class library lacks | `python3 tools/refs.py DIR...` |
 | Speed of the browser build | `node tools/bench.mjs web/bin/jasm.wasm 20000 "$(cat tools/keys.txt)" GAME.jar...`, and `node tools/phone.mjs GAME.jar...` for Chrome with its CPU throttled as a rough stand-in for a phone |
 | What the browser build is made of | `python3 tools/wasm_sections.py web/bin/jasm.wasm` |
@@ -55,33 +63,33 @@ The core does none of these itself. It asks the program around it, which answers
 - `core/`: the emulator. Java bytecode is translated to register code, and runs in a 64 MB block of guest memory with its own garbage collector and green threads. Only the pages a game touches are used: natively the system sees to that, and the web player opens a game in a helper worker and keeps the pages that hold something (`Machine.open` in `web/js/core.js`). The Java and MIDP classes are declared in `core/api/*.api`, which `tools/gen_api.py` turns into `core/gen_api.blood`.
 - `wasm/abi.blood`: the 23 functions a host calls; five of them are only for a host that translates code. `native/mac.m` is the shortest full example of a host, and `native/ports.m` is its network, files and camera.
 - `web/js/`: the browser host. One worker per game, sound in an AudioWorklet, the picture in WebGPU while the network redraws it and in WebGL for the other looks. `jit.js` translates the loops and methods a game spends its time in from register code to WebAssembly while it runs; the core points them out, and interprets everything else. Play is the same to the last pixel either way.
-- `web/play/`: the games library and the game view, one page. `library.js` is the shelf, `play.js` the game view, `engine.js` what both ask of `web/js/`. `web/index.html` and `web/landing/` are the landing page. [docs/design.md](docs/design.md) has the rules they follow. Visitors read the name as JASM.
+- `web/src/`: the site. `pages/` has the landing page (`index.astro`) and the player (`play.astro`), `components/` their parts, `styles/tokens.css` every shared colour, typeface and corner. `landing/` and `play/` hold their scripts: `play/library.js` is the shelf, `play/play.js` the game view, `play/engine.js` what both ask of `web/js/`. [docs/design.md](docs/design.md) is the design system: the rules, the pieces and how the pictures were made. Visitors read the name as JASM.
 - `tools/upscaler/`: how the upscaler was trained. `pack.sh` makes a Colab notebook with every script inside it; the notebook fetches the games, plays them for pictures and trains both networks.
 
-## Change where games come from
+## Where games come from, and what is refused
 
-The site holds no games. `web/sources.json` lists the built-in sources:
+The site holds no games. There are three places a game can come from:
+
+- **The list that comes with the site**, `web/catalog/archive.json`: 1,364 games in the Internet Archive.
+- **Files the visitor adds** from their own disk. They stay in that browser, and what is in them is the visitor's own business.
+- **A folder on the visitor's disk**, read in place where the browser can do that.
+
+Nobody can make the site load a JAR from an address, neither by typing one nor with a link, so it cannot be used to pass on harmful files. This holds in four places, each without the others:
+
+1. A link names a game of the list, `play/?game=bounce-tales`, and nothing else. Any other link opens the library.
+2. `web/js/hosts.js` names the servers a game may be asked for. There is one, archive.org. Redirects count.
+3. Each game of the list has a fingerprint, `sum`, the first half of the JAR's SHA-256. Whatever comes back is opened only if it is that very file, and so is a copy kept from an earlier visit. A file somebody swaps at the Archive is refused.
+4. The browser holds the pages to a content security policy (`web/astro.config.mjs`): scripts only from the site, connections only to the site and the hosts of `hosts.js`, no forms, no frames.
+
+A game itself runs in a worker, inside WebAssembly. In the browser it has no network at all and sees only the files that games here keep for themselves; an address it wants opened is shown as text. The camera needs the visitor's permission, and its pictures stay in the browser. `node tools/app.mjs` tries links, addresses, swapped files and the policy.
+
+To add games, run `tools/survey.py` and `tools/catalog.py`, which write the list with its fingerprints. An entry:
 
 ```json
-[
-  { "id": "archive", "kind": "catalog", "name": "Internet Archive", "url": "catalog/archive.json" },
-  { "id": "mine2",   "kind": "archive", "name": "Another item", "item": "java-games-collection-1" },
-  { "id": "gh",      "kind": "github",  "name": "A repository", "repo": "someone/jars", "path": "games" }
-]
+{ "title": "Snake", "file": "snake.jar", "size": 61440, "sum": "jA3NWRV9qPssU1jWMC8cCg", "maker": "Nokia", "screen": "240x320", "attrs": { "Level-Count": "9" } }
 ```
 
-Kinds are modules in `web/js/sources/`. To support another kind of place, write one with `list(source)` and `open(source, entry)` and add it to `KINDS` in `index.js`. Visitors can add their own sources on the page without any of this.
-
-A `catalog` is a JSON file. Only `title` and `file` are needed:
-
-```json
-{ "name": "My games", "base": "https://example.org/jars/",
-  "games": [{ "title": "Snake", "file": "snake.jar", "maker": "Nokia", "size": 61440, "screen": "240x320", "jad": "snake.jad" }] }
-```
-
-A game with a `.jad` file may need it: some keep settings there. In a folder, a repository or an Internet Archive item the `.jad` beside the JAR is found by its name. A `catalog` names it in `jad`, or holds what it says in `attrs`.
-
-Every game has an address, such as `play/?game=bounce-tales`. For a source that is not built in, the address carries it: `play/?game=NAME&from=archive.org/details/ITEM`. Addresses of the first version (`play/#/play/bounce-tales`) still work.
+`file` is relative to the list's `base` or an address of its own, `attrs` is what the game's `.jad` file said that it needs. In a folder, the `.jad` beside a JAR is found by its name. To allow another server, add it to `hosts.js`. Addresses of the first version (`play/#/play/bounce-tales`) still work.
 
 `web/catalog/archive.json` was made by `tools/survey.py`, which plays each JAR unattended, and `tools/catalog.py`, which keeps those that reached moving pictures. `tools/known.json` has what cannot be read from a JAR, such as the one screen size a game runs on.
 

@@ -4,7 +4,9 @@ import { Camera, hasCamera } from './camera.js';
 import { loaded } from './core.js';
 
 const DIGIT = { up: '2', down: '8', left: '4', right: '6', fire: '5' };
-const here = new URL('..', import.meta.url).href;
+// The files a game's worker and the speaker need; written out so that a bundler finds them.
+const CORE = new URL('../bin/jasm.wasm', import.meta.url).href, SPEAKER = new URL('./speaker.js', import.meta.url).href;
+const MODELS = { high: new URL('../models/high.bin', import.meta.url).href, fast: new URL('../models/fast.bin', import.meta.url).href };
 const players = new Set(); // every game on the page, to tell them when the speaker goes and comes
 let audio; // one context for the page: browsers cap them, and it must start from a key or click
 
@@ -15,7 +17,7 @@ export function sound() {
     // Sound that is on costs a phone a fifth of a processor, heard or not. So it goes off when
     // nothing has played for a while, and a game that has something to play again says so.
     const idle = () => { audio.idle = true; ctx.suspend(); for (const p of players) p.post('sound', { idle: true }); };
-    audio = { ctx, gain, idle: false, since: 0, node: ctx.audioWorklet.addModule(here + 'js/speaker.js').then(() => { const n = new AudioWorkletNode(ctx, 'speaker', { outputChannelCount: [2] }); n.connect(gain); n.port.onmessage = idle; return n; }) };
+    audio = { ctx, gain, idle: false, since: 0, node: ctx.audioWorklet.addModule(SPEAKER).then(() => { const n = new AudioWorkletNode(ctx, 'speaker', { outputChannelCount: [2] }); n.connect(gain); n.port.onmessage = idle; return n; }) };
     // A phone takes the speaker away for a call, an alarm or another app (Safari says
     // `interrupted`); it comes back on the next touch, or by itself on returning to the page.
     const wake = () => { if (ctx.state !== 'running' && !audio.idle && !document.hidden) ctx.resume().catch(() => {}); };
@@ -67,14 +69,14 @@ export class Player extends EventTarget {
     holder.replaceChildren(canvas);
     this.asks = new Map(); this.n = 0; this.paused = false; this.info = {};
     this.presser = new Presser((name, down) => { this.post('key', { code: CODE[game.digits && DIGIT[name] || name], down }); this.emit('press', { name, down }); });
-    this.worker = new Worker(here + 'js/worker.js', { type: 'module' });
+    this.worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
     this.worker.onmessage = ({ data }) => this.hear(data);
     this.worker.onerror = (e) => this.emit('state', { fault: `The emulator stopped: ${e.message}` });
     // Drawing happens in the worker. Browsers without that (before Safari 16.4) cannot run the emulator either.
     if (!canvas.transferControlToOffscreen) { setTimeout(() => this.emit('state', { fault: 'This browser is too old to run the emulator (it needs Safari 16.4, Chrome 91 or Firefox 105).' })); return; }
     const off = canvas.transferControlToOffscreen();
     this.looks = { look: 'detail', ...game.look };
-    this.worker.postMessage({ t: 'init', canvas: off, core: loaded() ?? here + 'bin/jasm.wasm', models: here + 'models/', look: this.looks.look }, [off]);
+    this.worker.postMessage({ t: 'init', canvas: off, core: loaded() ?? CORE, models: MODELS, look: this.looks.look }, [off]);
     this.look(this.looks);
     if (!game.silent) this.listen();
     // System properties the game may ask for. Its language is the browser's unless told otherwise,

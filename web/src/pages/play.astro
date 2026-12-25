@@ -1,0 +1,31 @@
+---
+import Page from '../layouts/Page.astro';
+import Library from '../components/Library.astro';
+import Sheets from '../components/Sheets.astro';
+import Game from '../components/Game.astro';
+import sans from '../fonts/dmsans.woff2?url';
+import archive from '../../catalog/archive.json?url';
+import showcase from '../../catalog/showcase.json?url';
+import first from '../play/first.js?raw';
+import '../play/library.css';
+import '../../screens.css';
+import '../play/panels.css';
+import '../play/play.css';
+import '../play/controls.css';
+import { createHash } from 'node:crypto';
+// The one script written into a page as text: the security policy lets it run by its fingerprint.
+const early = first.replace(/^\/\/.*\n/gm, '').replace(/\n\s*/g, '\n').trim();
+Astro.csp?.insertScriptHash(`sha256-${createHash('sha256').update(early).digest('base64')}`);
+---
+<Page title="Games · JASM" description="Pick a J2ME game and play it in your browser.">
+  <Fragment slot="head">
+    <link rel="preload" as="font" type="font/woff2" href={sans} crossorigin />
+    <link rel="preload" as="fetch" href={showcase} crossorigin />
+    <link rel="preload" as="fetch" href={archive} crossorigin />
+  </Fragment>
+  <Library />
+  <script is:inline set:html={early} />
+  <Sheets />
+  <Game />
+  <script>import '../play/library.js';</script>
+</Page>

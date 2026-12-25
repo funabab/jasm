@@ -37,7 +37,7 @@ const handlers = {
     // The module uses fixed-width SIMD, which every browser has had since Safari 16.4 (2023).
     if (!WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]))) throw new Error('this browser is too old for it (it needs Safari 16.4, Chrome 91 or Firefox 89)');
     await load(core instanceof WebAssembly.Module ? core : fetch(core));
-    draws = (c, l) => openScreen(c, (tier) => fetch(`${models}${tier}.bin`).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }), l);
+    draws = (c, l) => openScreen(c, (tier) => fetch(models[tier]).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }), l);
     screen = await draws(canvas, look);
     say('ready', { graphics: screen.kind });
   },

@@ -7,15 +7,20 @@ SURVEY comes from tools/survey.py. JAD_DIR holds descriptors named MD5.jad; what
 descriptor and its JAR lacks goes into the list as `attrs`. PLACES maps the MD5 of a JAR to its address, relative
 to BASE or absolute. Only games that ran and drew something make the list, one JAR per title: the
 one for the largest screen. The list holds names and addresses only: no part of a game is kept here.
+`sum` is the fingerprint of the very JAR that ran; the site refuses any other file from that address.
 The site fetches each JAR from its address, and draws cover pictures by playing it in the visitor's browser.
 """
-import collections, json, os, re, sys, zipfile
+import base64, collections, hashlib, json, os, re, sys, zipfile
 from survey import KNOWN, verdict
 
 BLUE = re.compile(r'xxx|sex|play ?mate|tones? ?of ?love|strip|erot|porn|nude|naked|kama|hentai|boob|bikini|babe|playboy|adult|lingerie|puta|sperm|condom|hooters|penis|hitler|nazi', re.I)
 TOOL = re.compile(r'e-?book|reader|calculat|calend|icq|messenger|browser|currency|dictionar|translat|converter|organi[sz]er|notepad|clock|alarm|stopwatch|gps|mail|torch|flashlight|remote control|timetable|horoscop|biorythm|biorhythm|demo app|sample|hello ?world|gameapi|periodic|metro map|exchange|budget|tip calc|mobile bible|bible|koran|quran|cookbook|wallpaper|screen ?saver|phone ?book|file ?manager|sms|midlet ?pascal|test|\bfax\b|\bems\b|\bmsn\b|\bzips?\b|area codes|\bcurr\b|quotes|websters|internet time|web ?viewer|moreco|^hello$|uidemo|remind|spruce draw|micro ?calc|benchmark|getprop', re.I)
 MAKERS = [('Gameloft', r'gameloft'), ('EA Mobile', r'\bea\b|electronic arts|jamdat'), ('Glu', r'\bglu\b|sorrent|i-?fone|macrospace'), ('Digital Chocolate', r'digital choc|sumea'), ('THQ', r'thq'), ('Disney', r'disney|living mobile'), ('Mr.Goodliving', r'goodliving'), ('Fishlabs', r'fishlabs'), ('HandyGames', r'handy-?games'), ('In-Fusio', r'in-?fusio'), ('Namco', r'namco'), ('Sega', r'\bsega'), ('Konami', r'konami'), ('Capcom', r'capcom'), ('Inlogic', r'inlogic'), ('Hands-On Mobile', r'hands-?on|mforma'), ('Elite', r'elite'), ('Player X', r'player ?x'), ('Vivendi', r'vivendi|sierra'), ('Mobile Scope', r'mobile ?scope'), ('Siemens', r'siemens'), ('Nokia', r'nokia'), ('Kiloo', r'kiloo'), ('Digital Red', r'digital ?red'), ('RealArcade', r'realarcade|real ?networks|real arcade')]
 JUNK = re.compile(r'^(unknown|vendor|midlet.*|sun.*|noname|none|na|n/a|default|company|.{0,2}|.*(www|http|\.(com|net|ru|cn|org)|crack|hack|by ).*)$', re.I)
+
+def fingerprint(path):
+    """The first half of the file's SHA-256 in base64url, as `sumOf` in web/js/sources/index.js has it."""
+    with open(path, 'rb') as f: return base64.urlsafe_b64encode(hashlib.sha256(f.read()).digest()[:16]).decode().rstrip('=')
 
 def facts(path):
     try:
@@ -86,7 +91,7 @@ def main():
             if r['w'] < 96: why['tiny screen'] += 1; continue
             area = min(r['w'] * r['h'], 240 * 320)
             score = area / 76800 * 2 + (r['size'] > 60000) + min(r['colors'], 400) / 400 + min(r['size'], 400000) / 400000 + ('Demo' not in url) * 0.5
-            g = dict(title=t, file=url, maker=maker(m), size=r['size'], screen=f"{r['w']}x{r['h']}", attrs={**(attrs(f"{jads}/{r['md5']}.jad", os.path.join(jars, r['path'])) or {}), **KNOWN.get(r['md5'], {}).get('attrs', {})}, score=score)
+            g = dict(title=t, file=url, maker=maker(m), size=r['size'], path=os.path.join(jars, r['path']), screen=f"{r['w']}x{r['h']}", attrs={**(attrs(f"{jads}/{r['md5']}.jad", os.path.join(jars, r['path'])) or {}), **KNOWN.get(r['md5'], {}).get('attrs', {})}, score=score)
             k = re.sub(r'\W|^the|the$', '', t.lower())
             if k not in best or best[k]['score'] < score:
                 if k in best: g['maker'] = g['maker'] or best[k]['maker']; why['another JAR of the same game'] += 1
@@ -97,7 +102,7 @@ def main():
     # The moments that tools/stills.mjs found stay with their games; an empty one means something too.
     place = os.path.join(out, 'archive.json')
     still = {g['file']: g['still'] for g in json.load(open(place))['games'] if 'still' in g} if os.path.exists(place) else {}
-    rows = [{k: v for k, v in dict(title=g['title'], maker=g['maker'], file=g['file'], size=g['size'], screen=g['screen'], still=still.get(g['file']), attrs=g['attrs']).items() if v or v == ''} for g in games]
+    rows = [{k: v for k, v in dict(title=g['title'], maker=g['maker'], file=g['file'], size=g['size'], sum=fingerprint(g['path']), screen=g['screen'], still=still.get(g['file']), attrs=g['attrs']).items() if v or v == ''} for g in games]
     rows = [{k: v for k, v in r.items() if v or k == 'still'} for r in rows]
     with open(place, 'w') as f:
         f.write('{\n "name": %s,\n "base": %s,\n "games": [\n  ' % (json.dumps(name), json.dumps(base)) + ',\n  '.join(json.dumps(r, ensure_ascii=False) for r in rows) + '\n ]\n}\n')

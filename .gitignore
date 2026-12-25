@@ -1,6 +1,8 @@
 # Build output: sh tools/wasm.sh, sh native/mac.sh, blood build
 .blood/
 web/bin/
+web/dist/
+web/.astro/
 *.a
 *.dylib
 *.so

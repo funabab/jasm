@@ -1,0 +1,31 @@
+---
+// The head both pages share. `preload` names fonts and files that are needed at once.
+import bricolage from '../fonts/bricolagegrotesque.woff2?url';
+import '../styles/tokens.css';
+import '../styles/key.css';
+const { title, description, hidden } = Astro.props, here = Astro.site && new URL(Astro.url.pathname, Astro.site).href;
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#171717" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    {hidden && <meta name="robots" content="noindex" />}
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    {here && <link rel="canonical" href={here} />}
+    {here && <meta property="og:url" content={here} />}
+    {here && <meta property="og:image" content={new URL('/og.png', Astro.site).href} />}
+    {here && <meta name="twitter:card" content="summary_large_image" />}
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <link rel="manifest" href="/app.webmanifest" />
+    <link rel="preload" as="font" type="font/woff2" href={bricolage} crossorigin />
+    <slot name="head" />
+  </head>
+  <body><slot /></body>
+</html>

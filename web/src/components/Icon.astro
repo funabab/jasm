@@ -1,0 +1,5 @@
+---
+import ICONS from '../icons.js';
+const [w, h, d] = ICONS[Astro.props.name];
+---
+<svg viewBox={`0 0 ${w} ${h}`} aria-hidden="true"><path d={d} /></svg>

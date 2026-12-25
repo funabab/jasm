@@ -11,15 +11,16 @@ await c.route('https://archive.org/**', async (r) => {
   const name = decodeURIComponent(r.request().url().split('/').pop()); asked.push(name);
   await new Promise((f) => setTimeout(f, 150));
   const size = +/(\d+)k/.exec(name)?.[1] * 1024 || 1024, body = Buffer.alloc(size, 7);
-  if (!name.startsWith('broken')) body.write('PK');
+  if (name.startsWith('broken')) body.write('other');
   await r.fulfill({ status: 200, body, headers: { 'access-control-allow-origin': '*' } });
 });
-await p.goto(site + '/404', { waitUntil: 'commit' }); await p.setContent('<p>keep');
+await p.goto(site + '/raw/');
 const run = (f, a) => p.evaluate(f, a), names = () => { const a = asked; asked = []; return a; };
 await run(async (s) => {
-  window.keep = await import(s + '/js/keep.js'); window.store = await import(s + '/js/store.js');
-  const source = { id: 'ia', kind: 'archive', item: 'x', name: 'x' };
-  window.game = (file) => ({ id: 'ia/' + file, file, title: file, source });
+  window.keep = await import(s + '/raw/js/keep.js'); window.store = await import(s + '/raw/js/store.js');
+  const source = { id: 'ia', kind: 'catalog', base: 'https://archive.org/download/x/', name: 'x' }, { sumOf } = await import(s + '/raw/js/sources/index.js'), sums = {};
+  for (const k of [1, 10, 100, 20480]) sums[k] = await sumOf(new Uint8Array(k * 1024).fill(7).buffer);
+  window.game = (file) => { const k = +/(\d+)k/.exec(file)?.[1] || 1; return { id: 'ia/' + file, file, title: file, source, size: k * 1024, sum: sums[k] }; };
   window.has = async (file) => (await store.get('jars', 'ia/' + file)) !== undefined;
   window.age = async (file, days) => { const k = 'jar/ia/' + file; await store.put('games', k, { ...await store.get('games', k), used: Date.now() - days * 864e5 }); };
 }, site);
@@ -27,22 +28,21 @@ await run(async (s) => {
 await run(() => Promise.all([keep.fetched(game('a-10k.jar')), keep.fetched(game('a-10k.jar')), keep.fetched(game('a-10k.jar'), { played: true })]));
 ok('three who want a game share one download', names().length === 1);
 ok('the second time it is here', await run(async () => (await keep.fetched(game('a-10k.jar'))).byteLength === 10240) && names().length === 0);
-ok('what is no JAR is refused and not kept', await run(async () => { const e = await keep.fetched(game('broken.jar')).catch((x) => x.message); return /not a JAR/.test(e) && !await has('broken.jar'); }));
+ok('what is not the file on the list is refused and not kept', await run(async () => { const e = await keep.fetched(game('broken.jar')).catch((x) => x.message); return /not the file/.test(e) && !await has('broken.jar'); }));
 ok('and asked for again', await run(() => keep.fetched(game('broken.jar')).catch(() => 1)) === 1 && names().length === 2);
+ok('a kept copy that was changed is not played but fetched again', await run(async () => { await store.put('jars', 'ia/a-10k.jar', new ArrayBuffer(10240)); return new Uint8Array(await keep.fetched(game('a-10k.jar')))[0] === 7; }) && names().length === 1);
 
 // Three games of 20 MB each in 50 MB.
 await run(() => keep.setLimit(50));
 await run(async () => {
   await store.put('jars', 'mine/own.jar', new ArrayBuffer(60 << 20)); // the visitor's own, larger than the limit
   await store.put('saves', 'ia/old-20480k.jar', new Uint8Array(9));
-  await store.put('jars', 'ia/old-20480k.jar.jad', new Uint8Array(9));
   await keep.fetched(game('old-20480k.jar')); await keep.fetched(game('played-20480k.jar'), { played: true });
 });
 await p.waitForTimeout(400);
 await run(async () => { await age('old-20480k.jar', 2); await age('played-20480k.jar', 9); await age('a-10k.jar', 40); });
 await run(() => keep.fetched(game('new-20480k.jar'))); await p.waitForTimeout(2600);
 ok('past the limit the one unused the longest goes', !await run(() => has('old-20480k.jar')));
-ok('its .jad goes with it', await run(async () => await store.get('jars', 'ia/old-20480k.jar.jad') === undefined));
 ok('its save stays', await run(async () => (await store.get('saves', 'ia/old-20480k.jar'))?.length === 9));
 ok('one played nine days ago outlasts one looked at two days ago', await run(() => has('played-20480k.jar')));
 ok('the new one is there', await run(() => has('new-20480k.jar')));

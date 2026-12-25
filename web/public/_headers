@@ -1,0 +1,15 @@
+# Read by Cloudflare Pages, Workers and Netlify; other hosts need the same lines in their own form.
+# The policy for scripts, styles and connections is in the pages (astro.config.mjs). Here is what
+# only a header can say: nobody may show this site in a frame, and what the page's workers may do.
+/*
+  Content-Security-Policy: frame-ancestors 'none'
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Resource-Policy: same-origin
+  Permissions-Policy: camera=(self), gamepad=(self), fullscreen=(self), screen-wake-lock=(self), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), hid=(), midi=(), display-capture=()
+  Strict-Transport-Security: max-age=31536000
+/_astro/*
+  Cache-Control: public, max-age=31536000, immutable
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'

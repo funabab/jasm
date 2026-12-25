@@ -1,0 +1,38 @@
+---
+// A game that plays by itself until somebody takes it (landing/play.js); the hand is landing/hand.js.
+import Key from './Key.astro';
+import Icon from './Icon.astro';
+const ARROWS = [['up', 'Up', 'M12 20V5m-6 6 6-6 6 6'], ['left', 'Left', 'M20 12H5m6-6-6 6 6 6'], ['right', 'Right', 'M4 12h15m-6-6 6 6-6 6'], ['down', 'Down', 'M12 4v15m-6-6 6 6 6-6']];
+---
+<section id="play" class="play" aria-labelledby="play-title" data-state="idle">
+  <div class="dark" aria-hidden="true" hidden></div>
+  <div class="wrap">
+    <h2 id="play-title" data-come>Try one here.</h2>
+    <div class="game">
+      <canvas class="glow" aria-hidden="true"></canvas>
+      <div class="screen" tabindex="-1" role="group" aria-label="A game playing by itself. Press an arrow key or Play to take over.">
+        <div class="holder"></div>
+        <canvas class="last" aria-hidden="true" hidden></canvas>
+        <div class="veil">
+          <svg class="fill" viewBox="0 0 11 10" aria-hidden="true"></svg>
+          <p class="veil-what" aria-live="polite"></p>
+          <p class="veil-more"></p>
+        </div>
+        <div class="over" hidden>
+          <div class="shade" aria-hidden="true"></div>
+          <canvas class="rings" aria-hidden="true"></canvas>
+          <Key class="take"><Icon name="play" /><span>Play</span></Key>
+          <canvas class="hand" aria-hidden="true"></canvas>
+        </div>
+      </div>
+    </div>
+    <div class="keys cross" role="group" aria-label="Arrow keys">
+      {ARROWS.map(([key, name, d]) => <Key data-key={key} aria-label={name}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg></Key>)}
+    </div>
+    <div class="keys pad" id="pad" role="group" aria-label="Phone keys"></div>
+    <p class="now" aria-live="polite"><span class="now-name">&nbsp;</span><span class="now-maker">&nbsp;</span></p>
+    <Key class="pad-open" hidden aria-expanded="false" aria-controls="pad"><Icon name="keypad" /><span>All keys</span></Key>
+    <Key class="sound" hidden aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 11 9" aria-hidden="true"><path d="M4 0h1v9H4zM3 1h1v7H3zM2 2h1v5H2zM0 3h2v3H0z" /><path class="waves" d="M6 3h1v3H6zM8 2h1v5H8zM10 1h1v7h-1z" /><path class="cross-out" d="M6 2h1v1H6zM7 3h1v1H7zM8 4h1v1H8zM9 5h1v1H9zM10 6h1v1h-1zM10 2h1v1h-1zM9 3h1v1H9zM7 5h1v1H7zM6 6h1v1H6z" /></svg></Key>
+    <Key class="close" hidden><Icon name="close" /><span>Close</span></Key>
+  </div>
+</section>

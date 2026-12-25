@@ -4,20 +4,26 @@
 const wait = (p, ms) => p.waitForTimeout(ms);
 export const emulators = {
   jasm: {
-    name: 'Jasm', page: 'http://localhost:8123/play/' + (process.env.LIVE ? '' : '?live=0'), view: '#holder > canvas', // LIVE=1: with previews, as a visitor has it
+    name: 'Jasm', page: (process.env.JASM ?? 'http://localhost:8123') + '/play/' + (process.env.LIVE ? '' : '?live=0'), view: '#holder > canvas', // LIVE=1: with previews, as a visitor has it; JASM: another copy of the site
     keys: { fire: 'Enter', left: 'q', right: 'w', up: 'ArrowUp', down: 'ArrowDown', west: 'ArrowLeft', east: 'ArrowRight', five: '5' },
     ready: (p) => p.waitForSelector('html.ready #go'),
     async open(p, jar, o) {
       if (o.log) await p.evaluate(async () => {
-        const { Player } = await import('/js/player.js'), was = Player.prototype.hear;
-        Player.prototype.hear = function (m) {
-          if (!this.told) { this.told = true; setInterval(async () => { const l = await this.ask('log'); if (l) console.log(l); }, 500); }
-          return was.call(this, m);
+        // The player is one file by now, so its worker is asked past it.
+        const W = Worker;
+        globalThis.Worker = class extends W {
+          constructor(...a) {
+            super(...a); if (!/\/worker/.test(a[0])) return;
+            this.addEventListener('message', (e) => { if (e.data.id === 'log' && e.data.value) console.log(e.data.value); });
+            setInterval(() => this.postMessage({ t: 'log', id: 'log' }), 500);
+          }
         };
       });
       // The setting `Let it use the whole processor`: the others have no limit either.
-      if (o.swift) await p.evaluate(async () => (await import('/play/config.js')).set('swift', true));
-      if (o.look) await p.evaluate(async (l) => (await import('/play/config.js')).set('look', l), o.look);
+      if (o.swift || o.look) {
+        await p.evaluate(async (o) => { const store = await import('/raw/js/store.js'); await store.put('kv', 'settings', { ...await store.get('kv', 'settings'), ...(o.swift && { swift: true }), ...(o.look && { look: o.look }) }); }, { swift: o.swift, look: o.look });
+        await p.reload(); await this.ready(p);
+      }
       const t0 = Date.now();
       await p.setInputFiles('#files', jar);
       await p.waitForFunction(() => /^mine/.test(JSON.parse(sessionStorage['jasm.at'] ?? '{}').id));

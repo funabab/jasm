@@ -9,8 +9,8 @@ It also contains:
 - Tables of the AMR speech codec, taken from OpenCORE AMR, Copyright 1998-2009 PacketVideo,
   Apache License 2.0 (core/gen_amr.blood).
 - Glyphs from Roboto, Copyright Google, SIL Open Font License 1.1 (core/gen_font.blood).
-- Archivo, Copyright The Archivo Project Authors, SIL Open Font License 1.1
-  (web/fonts/archivo.woff2, licence in web/fonts/OFL-Archivo.txt).
+- Bricolage Grotesque, DM Sans and IBM Plex Mono, Copyright their authors, SIL Open Font License
+  1.1 (web/src/fonts, each with its licence beside it).
 - Upscaler weights in web/models, trained for this project on the output of
   realesr-general-wdn-x4v3 from Real-ESRGAN, Copyright Xintao Wang, BSD 3-Clause.
 

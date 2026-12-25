@@ -1,0 +1,174 @@
+// Everything the page asks of the emulator and of the stores goes through here, so that only this
+// file changes when they do.
+import * as sources from '../../js/sources/index.js'
+import * as folder from '../../js/sources/folder.js'
+import * as mine from '../../js/sources/mine.js'
+import * as finder from '../../js/finder.js'
+import * as keep from '../../js/keep.js'
+import * as store from '../../js/store.js'
+import * as keys from '../../js/keys.js'
+import * as conf from './config.js'
+import { load, probe } from '../../js/core.js'
+import { Player, picture as frame, volume } from '../../js/player.js'
+import { Screens } from '../../js/screens.js'
+import { Pads, inputName } from '../../js/pads.js'
+import { Showcase } from '../../js/showcase.js'
+import { sleep } from './ui.js'
+
+export { Player, Screens, Pads, frame, volume, inputName, store, keep, folder, keys, conf, probe }
+export const attrs = sources.attrs
+const CORE = new URL('../../bin/jasm.wasm', import.meta.url)
+export const ready = () => load(() => fetch(CORE))
+/** Which build this is: a saved moment opens only in the one it was saved by. */
+let build
+export const buildId = () => build ??= fetch(CORE).then((r) => r.arrayBuffer()).then((b) => crypto.subtle.digest('SHA-1', b)).then((d) => [...new Uint8Array(d, 0, 6)].map((x) => x.toString(16).padStart(2, '0')).join(''))
+
+// ---------------------------------------------------------------- the games and where they come from
+const MINE = { kind: 'mine', id: 'mine', name: 'Added files', fixed: true }
+export const order = (g) => g.title.replace(/^the /i, '')
+export const initial = (g) => order(g)[0].toUpperCase().match(/[A-Z]/)?.[0] || '#'
+const byName = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare
+export const sort = (games) => games.map((g) => [order(g), g]).sort((a, b) => byName(a[0], b[0])).map(([, g]) => g)
+
+/** The list the site comes with. */
+const FIXED = { kind: 'catalog', id: 'archive', name: 'Internet Archive', fixed: true, url: new URL('../../catalog/archive.json', import.meta.url).href }
+/** Folders the visitor added. Older versions kept addresses here too; those are not read any more. */
+const added = async () => ((await store.get('kv', 'sources').catch(() => null)) ?? []).filter((p) => p.kind === 'folder')
+/** The places games come from: the site's list, added files, and the visitor's folders. */
+export const places = async () => [FIXED, MINE, ...await added()]
+/** Every game of one place; a place that cannot be read answers an empty list and why. */
+export async function gamesOf(place) {
+  try { return { games: await sources.list(place) } } catch (e) { return { games: [], error: e.message, ask: e.ask } }
+}
+/** The ten well-known games that are known to reach real play. They are in the archive's list too, under the same `id`. */
+export const showcase = () => Showcase.list().catch(() => [])
+export async function addFolder(place) {
+  place.id = 's' + Date.now().toString(36)
+  await store.put('kv', 'sources', [...await added(), place])
+  return place
+}
+export async function dropFolder(id) { await store.put('kv', 'sources', (await added()).filter((p) => p.id !== id)) }
+
+/** A game's address on this page: a name on the site's list, or what only this browser knows it by. */
+export const link = (g) => './?' + new URLSearchParams({ game: g.source.kind === 'catalog' ? g.slug : g.id })
+/** The game that an address names, among `games`. An address can only choose from what is here; it cannot bring anything. */
+export const named = (games, name) => games.find((g) => g.id === name) ?? games.find((g) => g.slug === name && g.source.kind === 'catalog')
+
+/** Copies JAR files into this browser and answers the ids of their entries. */
+export async function addFiles(files) {
+  await ready()
+  const jads = files.filter((f) => /\.jad$/i.test(f.name)), jars = files.filter((f) => /\.jar$/i.test(f.name)), stem = (f) => f.name.toLowerCase().slice(0, -4)
+  const out = []
+  for (const f of jars) {
+    const b = await f.arrayBuffer()
+    let facts = sources.fromFile(f.name)
+    try {
+      const p = probe(b), get = (k) => new RegExp(`^${k}:\\s*(.+)$`, 'mi').exec(p.manifest)?.[1].trim()
+      const title = get('MIDlet-Name')
+      facts = { title: title && !/\w\.(ru|com|net|org|ua|cn)\b/i.test(title) ? title : facts.title, maker: get('MIDlet-Vendor'), screen: facts.screen ?? (p.screen || undefined) }
+    } catch { /* the file name will do */ }
+    const jad = jads.find((j) => stem(j) === stem(f)) ?? (jars.length === 1 && jads.length === 1 ? jads[0] : null)
+    if (jad) facts.attrs = await jad.text()
+    out.push('mine/' + await mine.add(f.name, b, facts))
+  }
+  return out
+}
+/** Games played here, newest first, with the picture of where they were left. */
+export async function recent() {
+  return (await store.under('games', 'seen/').catch(() => [])).map(([, g]) => g).filter((g) => g.source?.kind in sources.KINDS).sort((a, b) => b.last - a.last)
+}
+
+// ---------------------------------------------------------------- one game
+/**
+ * A game as any source would give it. The hand-written notes of the landing page's games (which
+ * keys reach play, which use the digits) belong to that page; this one treats every game the same.
+ * A machine-made note of the list, `still`, may be the finder's first try.
+ */
+const bare = ({ still, opening: _o, digits: _d, ...g }) => ({ ...g, still: still || undefined })
+/** A picture of the game's best moment, found by the finder and kept: a Blob, or null when it has none. Whoever saves data sees those that are here. */
+export const picture = async (g, signal) => navigator.connection?.saveData ? known(g) : finder.find(bare(g), { signal }).then((n) => n.png ?? null)
+/** What is kept already, without fetching: a Blob, null (none) or undefined (not known yet). */
+export const known = (g) => finder.kept(bare(g)).then((n) => (n === undefined ? undefined : n.png ?? null), () => undefined)
+/** The JAR to play, from this browser or from its source, telling `on` how much has come. */
+export const jar = (g, on) => keep.fetched(g, { played: true, on })
+export const size = (g, data) => (g.screen || probe(data).screen || '240x320').split('x').map(Number)
+/** The presses that lead to the play a game's sign shows, if the finder has them already. */
+export const way = (g) => finder.kept(bare(g)).then((n) => (n?.kind === 'play' ? { keys: n.keys, until: n.until } : undefined), () => undefined)
+
+/** How much of a picture changed between two frames, from 0 to 1. */
+function change(a, b) {
+  if (!a || !b || a.px.length !== b.px.length) return 1
+  const x = new Uint32Array(a.px.buffer, a.px.byteOffset, a.px.length >> 2), y = new Uint32Array(b.px.buffer, b.px.byteOffset, b.px.length >> 2)
+  let n = 0
+  for (let i = 0; i < x.length; i += 3) if (x[i] !== y[i]) n++
+  return n / (x.length / 3)
+}
+/** Whether a frame has something to look at: not nearly black, not one colour. */
+function bright({ px }) {
+  let sum = 0, n = 0
+  const seen = new Set()
+  for (let i = 0; i < px.length; i += 4 * 13) { sum += px[i + 2] * .3 + px[i + 1] * .59 + px[i] * .11; n++; if (seen.size < 8) seen.add(px[i] | px[i + 1] << 8 | px[i + 2] << 16) }
+  return sum / n > 40 && seen.size > 3
+}
+/** Waits until the game has drawn a frame worth showing, or `limit` ms for games that really start dark. */
+export async function shown(p, limit = 3000) {
+  const end = performance.now() + limit
+  while (performance.now() < end) {
+    const s = await Promise.race([p.ask('shot'), sleep(400)])
+    if (s?.px && bright(s)) return true
+    await sleep(80)
+  }
+  return false
+}
+/**
+ * Runs the game in focus on its sign, without sound. `tell(state, part)` hears fetching, starting,
+ * playing, still (the sign keeps its picture) and failed. Every game is treated alike: the
+ * finder's note for it says where its best moment is and which presses lead there; the game is
+ * brought there out of sight and goes on running from there, if that moment is play or a moving
+ * intro and it keeps moving. A title stays a picture.
+ */
+export function live(g, holder, tell) {
+  const turn = new AbortController(), { signal } = turn
+  let player = null, given = null
+  ;(async () => {
+    try {
+      if (navigator.connection?.saveData) { tell('still'); return }
+      tell('fetching', 0)
+      const data = await keep.fetched(g, { on: (part) => { if (!signal.aborted) tell('fetching', part) } })
+      signal.throwIfAborted()
+      // Switching on starts as soon as the game is here: the emulator may take a while to arrive.
+      tell('starting', 0)
+      await ready()
+      signal.throwIfAborted()
+      const [width, height] = size(g, data), a = await attrs(g)
+      const note = await finder.find(bare(g), { signal, jar: data })
+      signal.throwIfAborted()
+      if (note.kind !== 'play' && note.kind !== 'moving') { tell('still'); return }
+      given = { data, attrs: a }
+      player = new Player(holder, { jar: data, attrs: a, width, height, silent: true, can: 0, look: { look: 'crisp' }, opening: { keys: note.keys, until: note.until } })
+      const p = player
+      p.addEventListener('lively', () => { p.lively = true }, { once: true })
+      p.addEventListener('opening', (e) => { if (!signal.aborted) tell('starting', e.detail.part) })
+      p.addEventListener('state', ({ detail: s }) => { if ((s.fault || s.ended) && !signal.aborted) tell('failed', s.fault || 'ended') })
+      await new Promise((ok, no) => { p.addEventListener('lively', ok, { once: true }); setTimeout(() => no(new Error('slow')), 30000); signal.addEventListener('abort', () => no(signal.reason)) })
+      // The picture stays until the game has drawn something brighter than its first, black frames.
+      await shown(p); if (signal.aborted) return
+      // A menu stands still; play moves. Look at a few frames before showing it.
+      let moving = 0, last = await p.ask('shot')
+      for (let i = 0; i < 5; i++) {
+        await sleep(320); if (signal.aborted) return
+        const now = await p.ask('shot')
+        if (change(last, now) > .04) moving++
+        last = now
+      }
+      if (moving >= 3) tell('playing', 1)
+      else { tell('still'); p.close(); player = null }
+    } catch (e) { if (!signal.aborted) tell(e.message === 'slow' ? 'still' : 'failed', e.offline ? 'offline' : e.message) }
+  })()
+  return {
+    close() { turn.abort(); player?.close(); player = null },
+    get player() { return player },
+    /** Hands the running game over, to be played: the sign lets go of it without stopping it. */
+    take() { if (!player || !given) return null; turn.abort(); const p = player; player = null; return { player: p, ...given } },
+  }
+}

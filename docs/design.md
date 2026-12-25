@@ -1,30 +1,132 @@
-# How the site looks and behaves
+# How the site looks, and how to make more of it
 
-The rules behind `web/landing/` and `web/play/`. They came out of five rounds of drafts.
+Everything needed to build another page or piece that belongs here. The rules came out of five rounds of drafts; what was tried and refused is at the end, so that nobody tries it again.
 
-## Everywhere
+See all of it at once: `npm --prefix web run dev`, then `/design/`. That page reads the code, so it is never out of date. Where this text and the code differ, the code is right.
 
-- **Ground.** Dark greys only, #121212 to #262626, with cells up to #343434. Nothing lies behind text except plain ground. One red, unsaturated: #be5c56 for the mark, #b8544e under white text (4.8:1).
-- **Dots.** Whatever comes, goes or changes does it dot by dot: `dissolve` and its relatives in `web/js/dither.js`. Things made of dots move every 45 to 83 ms, never with every picture of the display.
-- **Keys.** A button is a key of an old phone: corners cut in 3 px steps, one flat face, a lower edge that darkens in dots. It goes down when pressed. A key that does nothing is not drawn.
-- **Reduced motion.** Nothing moves by itself, and every change is immediate.
-- **Mark.** A heart with eyes and teeth, 11 × 10 dots (`web/logo.svg`, `web/icon.svg`). The drop belongs to Blood, the language.
+## The idea in five lines
 
-## Landing page
+1. A dark, quiet page of many greys, drawn as if on a phone from 2005: dots, square corners, steps.
+2. The games bring the colour. The site itself has one muted red and uses it in few places.
+3. Nothing but plain ground lies behind text.
+4. One thing to look at in each view. Everything else is dimmer, smaller or not there.
+5. Restraint. When something is liked, change it a little; do not start again.
 
-- The headline stays "J2ME emulator under 1 MB" as long as the emulator is: `jasm.wasm` is 888 KB. A first visit with one game is 1.0 MB.
-- The game plays by itself, silent. Whoever takes it gets the whole window, sound and every key; Close, Escape or the way back ends that.
-- Numbers come from [benchmarks.md](benchmarks.md) and stand in `web/landing/bench.js`. Change both.
-- The billboards of the ride link to games by their address (`GAMES` in `web/landing/art/ride.js`). `node tools/app.mjs` checks that the games are there.
+## Values
 
-## Library
+They stand in [tokens.css](../web/src/styles/tokens.css) and nowhere else. A colour, typeface or corner used in two places belongs there.
 
-- One game in the middle plays; the others stand beside it in grey dots. The library has to look finished without covers: `covers.js` paints one from the name.
-- Name, Previous, Play and Next keep their places for every game.
-- The bar is a map of the shelf: Recent, Popular, All games. In All games each dot is a letter.
+**Greys.** Each section stands on a shade of its own, and one goes over into the next in dots (`edge` in `dither.js`).
 
-## Game view
+| Where | Ground |
+| --- | --- |
+| First screen, library, game view | #171717 |
+| Try one here, Speed | #1f1f1f |
+| Features; its cells | #262626; #1d1d1d to #343434 |
+| Pick a game | #121212 |
+| Footer | #191919 |
 
-- Nothing floats over the game, and nothing that opens moves or resizes it. On a phone held upright it is as wide as the screen.
-- On a wide screen the bar goes after two seconds and comes back for the pointer or Tab. On a phone it has its own room and stays.
-- The keypad on the screen, its ticks and the game's own vibration can each be switched off.
+Black (under #121212) and white (over #e6e6e6) are kept for silhouettes and the brightest light in a picture. Text is `--ink`, second text `--ink-2`, notes `--ink-3`; the second line of a large heading is `--tone`. Every text keeps a contrast of 4.5:1 or more on its ground.
+
+**Red.** `--red` for shapes: the mark, the sun, JASM's bar in a chart, a key held down. `--red-text` for the few red words. `--red-key` under white words. Never more saturated, never as a ground.
+
+**Type.** Bricolage Grotesque 800 for headings, with tight letter spacing (-.035 to -.045em) and a line height near 1. DM Sans for everything else, 17 px, 16 on phones. IBM Plex Mono only for figures in the game view. Headings are one or two short lines. Font files are in `web/src/fonts/` with their licences.
+
+**Corners.** Large pieces are square. Small ones lose their corners in steps of 3 px (`clip-path: var(--cut)`). A round thing is a disc with a rim of squares (`--disc`, `--disc-small`). `border-radius`, shadows, blurs and gradients that run smoothly are not used.
+
+**Room.** Content is at most 1240 px wide (`.wrap`), with `clamp(20px, 4.5vw, 64px)` at the sides. The steps in width are 1100, 800 and 600 px. A finger gets at least 44 px.
+
+## Dots
+
+The pattern is the ordered one of 4 × 4 (Bayer): `0 8 2 10 / 12 4 14 6 / 3 11 1 9 / 15 7 13 5`. A tone between two greys is a share of dots of each. Pictures use its 8 × 8 version.
+
+| What | Size of a dot | Beat |
+| --- | --- | --- |
+| Pictures (`scene.js`, `ride.js`) | 2 px on a wide window, always a whole number of screen pixels | 83 ms the shore, 42 ms the ride |
+| Edges of keys, sliders, bars | 3 px | |
+| A key filling with light, the light round a game | 6 px | 70 ms, 125 ms |
+| What comes and goes (`dissolve`) | 4 px | 70 ms |
+| The mark | 3 px | |
+
+The greys a picture is laid out in, darkest first: 23, 44, 64, 88, 116, 146, 178, 208, 236. The ride is a little deeper (18 to 236). Red has steps of its own: (74, 37, 35), (140, 68, 64), (190, 92, 86).
+
+**Movement goes in steps.** Things made of dots move every 42 to 125 ms and never glide. Colours change in three steps (`--step`). Whatever comes, goes or changes does it dot by dot with [dither.js](../web/js/dither.js):
+
+| Call | Effect |
+| --- | --- |
+| `dissolve(el, true or false, ms)` | an element comes or goes |
+| `wipe(button)` | a key lights up from where the pointer came in |
+| `reveal(root)` | each `[data-come]` comes when it is first seen |
+| `edge()` | one section's shade goes over into the next |
+| `fade()` | the page goes in dots under the bar |
+
+With reduced motion nothing moves by itself and every change is immediate. What is out of sight stands still.
+
+## Pieces
+
+**Key**, [Key.astro](../web/src/components/Key.astro) and [key.css](../web/src/styles/key.css). Every button that has a face is one: a key of an old phone with one flat face and a lower edge that darkens in dots. Pressed, it goes down 3 px and the edge is gone.
+
+```astro
+<Key>Close</Key>
+<Key lit wipe><span>Play</span></Key>      <!-- the main one of its place: at most one in view -->
+<Key href="/play/">Games</Key>             <!-- a link that looks the same -->
+<Key aria-pressed="true">On</Key>          <!-- the chosen one of a group -->
+```
+
+In scripts it is `h('button.key')`, with `.lit` and `.held`. Text on a key stays readable in all its states; check the one under the pointer. A key that does nothing is not drawn, and there are none for decoration.
+
+**Word.** A button without a face: `.word` in the bars, `.quiet` (a dotted line below) next to a main key.
+
+**Icon**, [Icon.astro](../web/src/components/Icon.astro) and [icons.js](../web/src/icons.js). Drawn on a board of about 11 × 11 dots with whole numbers and straight lines only: `h1v1h-1z` is one dot. Shown at a whole multiple of that, with `shape-rendering: crispEdges`. No icon where a word fits.
+
+**Mark**, [logo.svg](../web/src/assets/logo.svg) and `.mark`. A life that bites: a heart with eyes and teeth, 11 × 10 dots, in `--red`. It blinks now and then. It runs along the bar and eats its dots ([nav.js](../web/src/landing/nav.js), [trail.js](../web/src/play/trail.js)). The drop is the mark of Blood, the language, and is not used.
+
+**Bar.** No box and no line below. The dots between the names are a map: of the page on the landing page, of the shelf in the library, where each dot of All games is a letter.
+
+**Chart**, [Bars.astro](../web/src/components/Bars.astro). One measure at a time, best first, names left and figures right. JASM is red, all others are grey. The figures are text in a table; the bar's loose end in dots is only drawn.
+
+**Cover**, [covers.js](../web/src/play/covers.js). A poster in greys made from a game's name, in three pixel faces ([fonts.js](../web/src/play/fonts.js)). The same name always gives the same one. The library has to look finished with these alone.
+
+**Sheet**, [panels.css](../web/src/play/panels.css). Search, Add games and Settings: plain ground, one column of 680 px, a heading and Close.
+
+## Pages
+
+**Landing page.**
+
+- First screen: a small slanted tag, a headline of two lines, one sentence, one key and one word. No more than that.
+- The headline stays "J2ME emulator under 1 MB" as long as it is true: `jasm.wasm` is 888 KB, and a first visit with one game 0.98 MB.
+- The game plays by itself, silent, behind a 60 % shade with a large Play key on it. Whoever takes it gets the whole window, sound and every key; Close, Escape or the way back ends that.
+- Figures come from [benchmarks.md](benchmarks.md) and stand in [benchmarks.json](../web/src/data/benchmarks.json). Change both.
+- The billboards link to games of the list: [games.js](../web/src/landing/games.js).
+
+**Library.** One game in the middle plays; its neighbours stand beside it in grey dots. Name, Previous, Play and Next keep their places for every game, however long its name. The name of the first game is in the page itself, and [first.js](../web/src/play/first.js) puts it where `measure()` in `library.js` will: change both.
+
+**Game view.** Nothing floats over the game, and nothing that opens moves or resizes it. On a phone held upright it is as wide as the screen. On a wide screen the bar goes after two seconds and comes back for the pointer or Tab; on a phone it has its own room and stays. The keypad on the screen, its ticks and the game's own vibration can each be switched off.
+
+**Words.** Visitors read the name as JASM. Short sentences with facts in them; a figure instead of an adjective. "Bloody fast" is the tag over the headline and appears nowhere else. Say what a thing does: "Keep: 50 MB, 150 MB, 500 MB".
+
+## The pictures
+
+The finished files are in `web/src/landing/art/`, 320 KB in all, and that is all the artwork the repository holds. The drawn pieces they are made of are large and stay out. To change or replace a scene, have the pieces drawn again:
+
+1. Give the texts in [tools/art/pieces.md](../tools/art/pieces.md) to an image model, and put the results where that file says.
+2. `python3 tools/art/shore.py PIECES` makes the first screen, `python3 tools/art/ride.py PIECES` the bus. They need Pillow and NumPy. The scripts cut each piece out, bring it down to one pixel a dot, set its tones and lay the pieces under each other.
+3. The scripts say where each piece lies. `ride.py` writes that itself; what `shore.py` prints goes into `TABLE` in [scene.js](../web/src/landing/scene.js). Scales and places are numbers at the top of each script: another drawing of a palm will need other ones.
+4. `node tools/og.mjs` makes the picture for shared links again.
+
+The page does the rest while it runs. A picture holds only tones, one byte a dot; the light, the red and the pattern come from [scene.js](../web/src/landing/scene.js) and [ride.js](../web/src/landing/ride.js). So a new scene needs no dots drawn by anybody, and nobody should draw them: a dithered picture that is scaled turns to noise.
+
+What makes a scene fit: one light, low and behind; dark shapes in front with a thin edge of light; three depths that move apart; one red thing; plain dark ground where the words stand, at least 45 % of the height.
+
+`still-*` are one frame of a game (Street Fighter II, 240 × 160 dots of it) in each look of the player, four times as large. The games' pictures on the billboards are frames of play, cut to 84 × 95.
+
+## Tried and refused
+
+- A light or silver page, and only near black next to near white. The greys between carry the design.
+- Colour in the site's own pictures, city scenes and windows behind the text: "overshadowing".
+- A bar at the side, straight, wavy or liquid; a box or a line around the bar at the top.
+- Buttons with smooth round corners, neumorphic relief, smooth hover effects.
+- A phone's body or a made-up phone menu around the game: J2ME was no operating system.
+- Cards with descriptions and numbers beside each game in the library. A second game that plays.
+- Buttons that float over a running game.
+- A headline of three lines, or one that does not say what is fast.

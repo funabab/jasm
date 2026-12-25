@@ -1,0 +1,31 @@
+/* The controls of the library and the game view that are not plain keys (styles/key.css): small
+   pieces with cut corners, the keypad's ring, switches and sliders, out of the same squares. */
+:is(.moment, .tool, .soft, .thumb) { clip-path: var(--cut); }
+:is(.tool, .soft, .moment, .row):focus-visible { outline: 2px solid var(--focus); outline-offset: -5px; }
+/* Pressed, with a finger, a key of the keyboard or a controller: red dots. */
+.key.on, .key.on:hover { background: repeating-conic-gradient(var(--red) 0 25%, #5e2c29 0 50%) 0 0 / 6px 6px; --text: #ffffff; translate: 0 3px; transform: none; }
+.key.on::after { content: none; }
+#go { padding: 0 28px 4px; }
+.pick button, .small, .row2 button, .done, .panel > .tab > button:not(.toggle), .wait-act button { padding-bottom: 4px; }
+.bind { --low: 6px; }
+.bind.wait { --face: var(--red); --lip: #6f3531; --text: #ffffff; }
+.moment { background: var(--raised); }
+
+/* The keypad: the same keys, quieter; the ring is a disc in square steps. */
+.digits .key { --face: #303030; --lip: #202020; --lit: #404040; --low: 6px; }
+.play .digits button { padding-bottom: 3px; }
+.ring { background: none; isolation: isolate; }
+.ring::before { content: ''; position: absolute; z-index: -1; inset: 0; background: #292929; clip-path: var(--disc); }
+.ring button { clip-path: var(--cut); }
+.ring .ok { clip-path: var(--disc-small); background: #414141; }
+
+/* Switches and sliders, out of the same squares. */
+.toggle i { position: relative; flex: none; width: 48px; height: 27px; clip-path: var(--cut); background: repeating-conic-gradient(#4a4a4a 0 25%, #333333 0 50%) 0 0 / 6px 6px; }
+.toggle i::after { content: ''; position: absolute; top: 6px; left: 6px; width: 15px; height: 15px; background: #8c8c8c; transition: transform 120ms steps(3); }
+.toggle[aria-checked=true] i { background: #b4b4b4; }
+.toggle[aria-checked=true] i::after { transform: translateX(21px); background: #1b1b1b; }
+.tab input[type=range] { appearance: none; background: none; cursor: pointer; }
+.tab input[type=range]::-webkit-slider-runnable-track { height: 6px; background: repeating-conic-gradient(#5a5a5a 0 25%, #333333 0 50%) 0 0 / 6px 6px; }
+.tab input[type=range]::-moz-range-track { height: 6px; background: repeating-conic-gradient(#5a5a5a 0 25%, #333333 0 50%) 0 0 / 6px 6px; }
+.tab input[type=range]::-webkit-slider-thumb { appearance: none; width: 18px; height: 27px; margin-top: -10.5px; border: 0; background: linear-gradient(#6c6c6c 0 0) 0 100% / 100% 3px no-repeat, #b4b4b4; clip-path: polygon(0 3px, 3px 3px, 3px 0, calc(100% - 3px) 0, calc(100% - 3px) 3px, 100% 3px, 100% calc(100% - 3px), calc(100% - 3px) calc(100% - 3px), calc(100% - 3px) 100%, 3px 100%, 3px calc(100% - 3px), 0 calc(100% - 3px)); }
+.tab input[type=range]::-moz-range-thumb { width: 18px; height: 27px; border: 0; background: #b4b4b4; }

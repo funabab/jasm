@@ -1,14 +1,16 @@
-// Checks the site in Chrome: the landing page, the library, the game view, links old and new, files
-// of one's own, the phone's own screens, and play without a connection. The Internet Archive is
-// played by this script, which answers every request with Red Route, so nothing is fetched from it.
+// Checks the built site in Chrome: the landing page, the library, the game view, links old and new,
+// files of one's own, the phone's own screens, play without a connection, and that games come from
+// nowhere but the list. The Internet Archive is played by this script, which answers every request
+// with Red Route and gives each game of the list its fingerprint, so nothing is fetched from it.
 // usage: python3 tools/selftest.py --screens .blood/screens.jar
-//        node tools/serve.mjs 8123 &   node tools/app.mjs [http://localhost:8123] [--shots DIR]
+//        npm --prefix web run build && node tools/serve.mjs 8123 &   node tools/app.mjs [http://localhost:8123] [--shots DIR]
 // Needs playwright-core (npm i --prefix tools/rivals playwright-core) and Chrome.
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { chromium } from './rivals/node_modules/playwright-core/index.mjs';
 const args = process.argv.slice(2), shots = args.includes('--shots') ? args.splice(args.indexOf('--shots'), 2)[1] : null, site = args[0] ?? 'http://localhost:8123';
-const top = path.join(import.meta.dirname, '..'), route = fs.readFileSync(top + '/web/demo/red-route.jar'), forms = top + '/.blood/screens.jar';
+const top = path.join(import.meta.dirname, '..'), route = fs.readFileSync(top + '/web/demo/red-route.jar'), forms = top + '/.blood/screens.jar', sum = createHash('sha256').update(route).digest().subarray(0, 16).toString('base64url');
 const b = await chromium.launch({ channel: 'chrome', headless: true });
 let good = 0, bad = 0;
 const WIDE = { viewport: { width: 1440, height: 900 } }, PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
@@ -19,13 +21,17 @@ async function part(name, how, f) {
   c.setDefaultTimeout(15000);
   const ok = (what, v) => { v ? good++ : bad++; console.log(v ? 'ok  ' : 'FAIL', `${name}: ${what}`); };
   p.on('pageerror', (e) => said.push(e.message)); p.on('response', (r) => { if (r.status() >= 400 && r.url().startsWith(site)) said.push(`${r.status()} ${r.url()}`); });
+  p.on('console', (m) => { if (/Content Security Policy/.test(m.text()) && !p.mayBlock) said.push(m.text()); });
+  // Nothing is ever asked of anybody else.
+  p.elsewhere = []; await c.route((u) => /^http/.test(u.protocol) && u.origin !== new URL(site).origin && u.hostname !== 'archive.org', (r) => { p.elsewhere.push(r.request().url()); r.abort(); });
   p.archive = 0;
+  const lists = async (r) => { const a = await r.fetch(), d = await a.json(); for (const g of d.games ?? d) Object.assign(g, { size: route.length, sum }); return r.fulfill({ response: a, json: d }); };
+  await c.route(/\/(archive|showcase)\.[\w-]+\.json$/, (r) => (p.gone ? r.abort('internetdisconnected') : lists(r)));
   await c.route('https://archive.org/**', async (r) => {
     const u = decodeURIComponent(r.request().url()), headers = { 'access-control-allow-origin': '*' }; p.archive++;
     if (p.gone) return r.abort('internetdisconnected');
-    if (u.includes('/metadata/')) return r.fulfill({ headers, json: u.endsWith('/shelf') ? { metadata: { title: 'A shelf' }, files: [{ name: 'Two Words.jar', size: '1' }, { name: 'Other.jar', size: '1' }] } : {} });
     await new Promise((go) => setTimeout(go, 100));
-    return r.fulfill({ headers, body: route });
+    return r.fulfill({ headers, body: p.false ?? route });
   });
   p.shot = (n) => shots && p.screenshot({ path: `${shots}/${name}-${n}.png` });
   p.until = (g, a) => p.waitForFunction(g, a).then(() => true, () => false);
@@ -33,6 +39,7 @@ async function part(name, how, f) {
   p.leave = async () => { await p.mouse.move(700, 20); await p.locator('#leave').click(); };
   p.playing =() => p.until(() => document.querySelector('#play.shown #wait.gone'));
   try { await f(p, ok, c); } catch (e) { ok(e.message.split('\n')[0], false); await p.shot('fault'); }
+  ok('nothing was asked of anybody else' + (p.elsewhere.length ? ': ' + p.elsewhere.join(' ') : ''), !p.elsewhere.length);
   ok('no errors on the page' + (said.length ? ': ' + [...new Set(said)].join('; ').slice(0, 300) : ''), !said.length);
   await c.close();
 }
@@ -46,8 +53,8 @@ await Promise.all([
     await p.shot('game');
     for (const q of ['#features', '#speed', '#start', '.foot']) { await p.evaluate((x) => document.querySelector(x).scrollIntoView(), q); await p.waitForTimeout(500); }
     ok('its links lead to games that are there', await p.evaluate(async () => {
-      const { GAMES } = await import('/landing/art/ride.js'), sources = await import('/js/sources/index.js');
-      const all = new Set((await sources.list({ id: 'archive', kind: 'catalog', url: '/catalog/archive.json' })).map((g) => g.slug));
+      const { GAMES } = await import('/raw/src/landing/games.js'), sources = await import('/raw/js/sources/index.js');
+      const all = new Set((await sources.list({ id: 'archive', kind: 'catalog', url: '/raw/catalog/archive.json' })).map((g) => g.slug));
       return GAMES.length > 5 && GAMES.every((g) => all.has(new URL(g.href, location.href).searchParams.get('game')));
     }));
     await p.evaluate(() => scrollTo(0, 0)); await p.click('.hero .cta'); await p.waitForSelector('#go');
@@ -72,7 +79,7 @@ await Promise.all([
     ok('typing searches', await p.textContent('#name') === 'Zuma');
     await p.click('.menu'); ok('Settings tell what is kept', await p.until(() => /games? takes? /.test(document.querySelector('#drawer').textContent)));
     await p.click('text=500 MB'); await p.waitForTimeout(300); await p.shot('settings');
-    ok('and change the limit', await p.evaluate(async () => (await import('/js/keep.js')).limit()) === 500);
+    ok('and change the limit', await p.evaluate(async () => (await import('/raw/js/keep.js')).limit()) === 500);
     await p.click('text=Remove downloaded games'); ok('and remove them', await p.until(() => /None yet/.test(document.querySelector('#drawer').textContent)));
   }),
   part('links', WIDE, async (p, ok, c) => {
@@ -80,16 +87,17 @@ await Promise.all([
     for (const [what, to, title, then] of [
       ['a game', '/play/?game=zuma', 'Zuma', '/play/?game=zuma'],
       ['a game, as addresses were before', '/play/#/play/bounce-tales', 'Bounce Tales', '/play/?game=bounce-tales'],
-      ['a game elsewhere', '/play/?game=two-words&from=archive.org%2Fdetails%2Fshelf', 'Two Words', '/play/?game=two-words&from=archive.org%2Fdetails%2Fshelf'],
-      ['a game elsewhere, as before', '/play/#/play/other?from=archive.org%2Fdetails%2Fshelf', 'Other', '/play/?game=other&from=archive.org%2Fdetails%2Fshelf'],
     ]) {
       await p.goto('about:blank'); await p.goto(site + to);
       ok(what, await p.playing() && await p.textContent('#game-title') === title && query(p) === then);
     }
-    await p.leave(); await p.waitForTimeout(1000); await p.shot('guest');
-    ok('its shelf is shown behind it', await p.textContent('#name') === 'Other');
-    await p.goto('about:blank'); await p.goto(site + '/play/?game=x&from=archive.org%2Fdetails%2Fnothing');
-    ok('a source that is gone is said', await p.until(() => /no item called/.test(document.querySelector('#sub').textContent)));
+    // Before, a link could bring a place of its own.
+    const asked = p.archive;
+    for (const to of ['?game=two-words&from=archive.org%2Fdetails%2Fshelf', '#/play/other?from=archive.org%2Fdetails%2Fshelf', '?game=zuma&from=github.com%2Fsomebody%2Fgames', '?game=https%3A%2F%2Fexample.com%2Fgame.jar', '?game=archive%2F..%2F..%2Fx.jar', '?jar=https%3A%2F%2Fexample.com%2Fgame.jar', '#https://example.com/game.jar']) {
+      await p.goto('about:blank'); await p.goto(site + '/play/' + to); await p.waitForSelector('html.ready', { state: 'attached' }); await p.waitForTimeout(400);
+      ok(`${to} opens the library and no game`, !await p.isVisible('#play.shown') && await p.isVisible('#go') && !/game=/.test(p.url()));
+    }
+    ok('and asks nobody for one', p.archive - asked <= 7 * 5); // the previews of the popular games may
   }),
   part('files', WIDE, async (p, ok) => {
     await p.addInitScript(() => { Object.defineProperty(window, 'launchQueue', { value: { setConsumer(f) { window.launched = f; } } }); });
@@ -102,18 +110,16 @@ await Promise.all([
     await p.click('.ps-row >> nth=1'); await p.waitForTimeout(500); await p.click('.sill [data-key=softl]');
     ok('a soft key opens their menu', await p.until(() => document.querySelector('.ps-menu')?.textContent)); await p.waitForTimeout(300); await p.shot('menu');
     await p.leave(); await p.waitForTimeout(1000);
-    await p.evaluate(async () => { const f = new File([await (await fetch('/demo/red-route.jar')).arrayBuffer()], 'Red Route.jar'); launched({ files: [{ getFile: async () => f }] }); });
+    await p.evaluate(async () => { const f = new File([await (await fetch('/raw/demo/red-route.jar')).arrayBuffer()], 'Red Route.jar'); launched({ files: [{ getFile: async () => f }] }); });
     ok('a file opened with the installed app plays', await p.playing() && /Red Route/.test(await p.textContent('#game-title')));
     await p.reload(); ok('and again after a reload', await p.playing());
   }),
   part('taken over', WIDE, async (p, ok) => {
     // The preview draws the phone's own screens into the picture; whoever takes it over gets them as part of the page.
     await p.goto(site + '/play/?live=0'); await p.waitForSelector('html.ready #go');
-    const late = await p.evaluate(() => { const early = new Set([...document.querySelectorAll('link[rel=modulepreload], script[src]')].map((l) => l.href || l.src)); return performance.getEntriesByType('resource').map((e) => e.name).filter((u) => /\.js$/.test(u) && !early.has(u)); });
-    ok('its modules are all asked for at once' + (late.length ? ': not ' + late.join(' ') : ''), !late.length);
     ok('a running preview hands its screens over', await p.evaluate(async (jar) => {
-      const { Player } = await import('/js/player.js'), { Screens } = await import('/js/screens.js'), core = await import('/js/core.js');
-      await core.load(() => fetch('/bin/jasm.wasm'));
+      const { Player } = await import('/raw/js/player.js'), { Screens } = await import('/raw/js/screens.js'), core = await import('/raw/js/core.js');
+      await core.load(() => fetch('/raw/bin/jasm.wasm'));
       const box = document.createElement('div'); document.body.append(box);
       const g = new Player(box, { jar: new Uint8Array(jar).buffer, width: 240, height: 320, silent: true, can: 0, look: { look: 'pixels' } }), s = new Screens(box, g);
       await new Promise((go) => g.addEventListener('lively', go, { once: true }));
@@ -129,7 +135,7 @@ await Promise.all([
       globalThis.test = { pad, lit: 0, workers: [], hold: (i, on) => { pad.buttons[i] = { pressed: on, value: +on }; } };
       navigator.getGamepads = () => [pad];
       Object.defineProperty(navigator, 'wakeLock', { value: { request: async () => { test.lit++; const l = new EventTarget(); l.release = async () => { test.lit--; l.dispatchEvent(new Event('release')); }; return l; } } });
-      const W = Worker; globalThis.Worker = class extends W { constructor(...a) { super(...a); if (/worker\.js/.test(a[0]) && !/finder/.test(a[0])) test.workers.push(this); } };
+      const W = Worker; globalThis.Worker = class extends W { constructor(...a) { super(...a); if (/\/worker/.test(a[0])) test.workers.push(this); } };
       test.say = (data) => test.workers.at(-1).onmessage({ data });
     });
     const press = async (i, ms = 80) => { await p.evaluate((n) => test.hold(n, true), i); await p.waitForTimeout(ms); await p.evaluate((n) => test.hold(n, false), i); await p.waitForTimeout(80); };
@@ -137,7 +143,7 @@ await Promise.all([
     ok('the display stays on', await p.evaluate(() => test.lit) === 1);
     await press(0); await p.evaluate(() => { test.say({ t: 'buzz', ms: 90 }); test.say({ t: 'url', url: 'https://example.com/more' }); });
     ok('the controller rumbles', await p.evaluate(() => test.rumbled) === 90);
-    ok('a page the game asks for is offered, not opened', /example\.com/.test(await p.textContent('.sill-mark')) && c.pages().length === 1);
+    ok('a page the game asks for is named, not opened or linked', /example\.com/.test(await p.textContent('.sill-mark')) && !await p.locator('a[href*=example]').count() && c.pages().length === 1);
     await press(16); ok('its middle button opens the settings, and the display may go off', await p.isVisible('#panel') && await p.evaluate(() => test.lit) === 0);
     const at = () => p.evaluate(() => document.activeElement.dataset.f);
     const first = await at(); await press(13, 900); const far = await at();
@@ -147,6 +153,32 @@ await Promise.all([
     ok('left and right move a slider', +await p.inputValue('#panel input[type=range]') < was && await at() === 'volume');
     await press(1); await p.waitForTimeout(500); ok('and B goes back to the game', !await p.isVisible('#panel') && await p.evaluate(() => test.lit) === 1);
     await p.leave(); await p.waitForTimeout(1200); ok('left, nothing keeps the display on', await p.evaluate(() => test.lit) === 0);
+  }),
+  part('only the list', WIDE, async (p, ok) => {
+    p.false = Buffer.concat([route.subarray(0, -1), Buffer.from([1])]);
+    await p.goto(site + '/play/?game=zuma&live=0');
+    ok('a file that is not the one on the list is not opened', await p.until(() => /not the file/.test(document.querySelector('#wait-say').textContent)));
+    ok('nor kept', await p.evaluate(async () => !(await (await import('/raw/js/store.js')).keys('jars')).length));
+    p.false = Buffer.concat([route, route]); await p.goto('about:blank'); await p.goto(site + '/play/?game=zuma&live=0');
+    ok('nor one that is longer', await p.until(() => /not the file/.test(document.querySelector('#wait-say').textContent)));
+    p.false = null;
+    ok('no address but the Archive’s is asked', await p.evaluate(async () => {
+      const c = await import('/raw/js/sources/catalog.js'), { answers } = await import('/raw/js/hosts.js'), sum = 'x', size = 9;
+      const no = (file, base = 'https://archive.org/download/x/') => c.open({ base }, { file, sum, size }).then(() => false, (e) => /not from a place/.test(e.message));
+      return (await Promise.all([no('https://example.com/a.jar'), no('https://archive.org.example.com/a.jar'), no('https://archive.org@example.com/a.jar'), no('https://archive.org:8080/a.jar'), no('a.jar', 'http://archive.org/'), no('a.jar', 'https://example.com/')])).every(Boolean)
+        && answers('https://ia800100.us.archive.org/x') && !answers('https://notarchive.org/x') && !answers('https://archive.org.example.com/x');
+    }));
+    // A place that somebody added while that was possible is not asked any more.
+    await p.evaluate(async () => { const store = await import('/raw/js/store.js'); await store.put('kv', 'sources', [{ id: 'bad', kind: 'github', name: 'bad', repo: 'x/y' }, { id: 'worse', kind: 'catalog', name: 'worse', url: 'https://example.com/list.json' }]); });
+    await p.goto(site + '/play/?live=0'); await p.waitForSelector('html.ready #go'); await p.waitForTimeout(800);
+    ok('places of earlier versions are gone', !p.elsewhere.length && !/bad|worse/.test(await p.textContent('.top nav')));
+    p.mayBlock = true;
+    ok('and the browser itself refuses any other', await p.evaluate(async () => {
+      const no = (f) => f().then(() => false, () => true), script = (s) => new Promise((go) => { const e = document.createElement('script'); Object.assign(e, s); e.onerror = () => go(true); e.onload = () => go(false); document.head.append(e); setTimeout(() => go(!globalThis.ran), 500); });
+      return await no(() => fetch('https://example.com/a.jar')) && await script({ src: 'https://example.com/a.js' }) && await script({ textContent: 'globalThis.ran = true' });
+    }) && !p.elsewhere.length);
+    const r = await p.request.get(site + '/play/'), h = r.headers();
+    ok('and no other site may show this one in a frame', /frame-ancestors 'none'/.test(h['content-security-policy']) && h['x-content-type-options'] === 'nosniff');
   }),
   part('phone', PHONE, async (p, ok) => {
     await p.goto(site + '/play/?game=zuma'); ok('a game plays', await p.playing());

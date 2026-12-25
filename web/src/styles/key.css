@@ -1,0 +1,19 @@
+/* Keys: every button that stands on a face of its own (components/Key.astro). A key of an old phone:
+   corners cut in steps of 3 px, one flat face, and a lower edge that goes darker in dots. The edge
+   lies between face and ground, so it shows on every shade. Pressed, a key goes down and the edge is
+   gone. `lit` or aria-pressed: the main one of its place, or the chosen one. */
+.key { --face: #3d3d3d; --lip: #2b2b2b; --text: #d6d6d6; --lit: #505050; --low: 9px; position: relative; isolation: isolate; overflow: hidden; border: 0; border-radius: 0; color: var(--text); font-weight: 600; background: var(--face); clip-path: var(--cut); }
+/* The edge lies over the light that fills a key, so the key keeps its shape. */
+.key::after { content: ''; position: absolute; z-index: -1; inset: auto 0 0; height: var(--low); pointer-events: none;
+  background: linear-gradient(var(--lip) 0 0) 0 100% / 100% 3px no-repeat, repeating-conic-gradient(var(--lip) 0 25%, #0000 0 50%) 0 0 / 6px 6px; }
+@media (hover: hover) { .key:hover:not(:disabled) { --face: var(--lit); --text: #ffffff; } }
+.key:is(.lit, [aria-pressed='true']:not(.sound)) { --face: #b4b4b4; --lip: #6c6c6c; --text: #141414; --lit: #c4c4c4; }
+@media (hover: hover) { .key:is(.lit, [aria-pressed='true']:not(.sound)):hover:not(:disabled) { --text: #141414; } }
+.key:active:not(:disabled), .key.held { translate: 0 3px; }
+.key:active:not(:disabled)::after, .key.held::after { content: none; }
+.key.held { --face: var(--red); --text: #ffffff; }
+.key:focus-visible { outline: 2px solid var(--text); outline-offset: -7px; }
+/* Under the pointer the light comes in dots, from where it came in (js/dither.js wipe); the face itself stays. */
+[data-wipe] { position: relative; overflow: hidden; isolation: isolate; }
+@media (hover: hover) { .key[data-wipe]:hover:not(:disabled) { --face: #3d3d3d; } .key.lit[data-wipe]:hover:not(:disabled) { --face: #b4b4b4; } }
+.wipe { position: absolute; z-index: -1; left: 0; top: 0; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; }

@@ -1,6 +1,13 @@
 // A folder on this computer, read in place through the File System Access API. The browser keeps
 // the permission; after a restart it may ask again, which takes a click.
-import { fromFile, paired } from './index.js';
+import { fromFile } from './index.js';
+
+/** Gives each game the .jad beside it: the same path but for the ending. */
+function paired(games, jads) {
+  const stem = (f) => f.toLowerCase().replace(/\.ja[rd]$/, ''), by = new Map(jads.map((j) => [stem(j.file), j]));
+  for (const g of games) g.paper = by.get(stem(g.file))?.handle;
+  return games;
+}
 
 export const usable = 'showDirectoryPicker' in globalThis;
 export async function pick() {
