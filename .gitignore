@@ -8,6 +8,9 @@ web/.astro/
 *.so
 *.o
 
+# Files of releases: node tools/assets.mjs fetches those that web/assets.json names
+web/models/
+
 # Caches
 __pycache__/
 *.pyc

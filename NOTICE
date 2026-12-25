@@ -11,7 +11,7 @@ It also contains:
 - Glyphs from Roboto, Copyright Google, SIL Open Font License 1.1 (core/gen_font.blood).
 - Bricolage Grotesque, DM Sans and IBM Plex Mono, Copyright their authors, SIL Open Font License
   1.1 (web/src/fonts, each with its licence beside it).
-- Upscaler weights in web/models, trained for this project on the output of
+- Upscaler weights (web/models, from this repository's releases), trained for this project on the output of
   realesr-general-wdn-x4v3 from Real-ESRGAN, Copyright Xintao Wang, BSD 3-Clause.
 
 No games are included except Red Route, the demo in web/demo, whose source is in demo/.

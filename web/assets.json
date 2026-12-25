@@ -1,5 +1,26 @@
 {
   "repo": "funabab/jasm",
-  "core": { "release": "", "source": "", "files": {} },
-  "models": { "release": "", "files": {} }
+  "core": {
+    "release": "core-1",
+    "source": "d7d5717eb54c1d641cde0bc9fe44516cf6e2a8d80e3022ba68ba7597ce40d868",
+    "files": {
+      "jasm.wasm": {
+        "size": 889642,
+        "sum": "d686c21bbd26152c527435154e4e35eff7ad886655db30e7ac255a3bfca6a30d"
+      }
+    }
+  },
+  "models": {
+    "release": "models-1",
+    "files": {
+      "fast.bin": {
+        "size": 43184,
+        "sum": "3b7fba9c8b0122d7985e5425a19e959decf454d95c44f0731900b7f956f25143"
+      },
+      "high.bin": {
+        "size": 215792,
+        "sum": "1b673b8af5146388bb0852d0e3dcd69a4d0bc2b572879a8ed37a7f89e61667a5"
+      }
+    }
+  }
 }

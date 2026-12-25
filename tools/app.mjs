@@ -300,9 +300,9 @@ await Promise.all([
   part('offline', WIDE, async (p, ok, c) => {
     await p.goto(site + '/play/?game=zuma'); await p.playing();
     await p.evaluate(() => caches.open('another-site')); // others may live at the same origin
-    const kept = async () => { for (let i = 0; i < 60; i++) { if (await p.evaluate(async () => !!navigator.serviceWorker.controller && (await caches.keys()).filter((k) => k.startsWith('jasm-')).length === 1)) return true; await p.waitForTimeout(250); } return false; };
+    const kept = async () => { for (let i = 0; i < 60; i++) { if (await p.evaluate(async () => !!navigator.serviceWorker.controller && (await caches.keys()).filter((k) => k.startsWith('jasm-') && k !== 'jasm-large').length === 1)) return true; await p.waitForTimeout(250); } return false; };
     ok('the first visit keeps the player', await kept());
-    const names = await p.evaluate(async () => { const all = await caches.keys(); return [all, (await (await caches.open(all.find((k) => k.startsWith('jasm-')))).keys()).map((q) => q.url)]; });
+    const names = await p.evaluate(async () => { const all = await caches.keys(); return [all, (await (await caches.open(all.find((k) => k.startsWith('jasm-') && k !== 'jasm-large'))).keys()).map((q) => q.url)]; });
     ok('the emulator with it', names[1].some((u) => /jasm\.[\w-]+\.wasm$/.test(u)));
     ok('and leaves what other sites keep', names[0].includes('another-site'));
     await p.goto('about:blank');

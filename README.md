@@ -7,11 +7,12 @@ Plays J2ME games in a browser tab. A port of [J2ME-Loader](https://github.com/ni
 ## Run it
 
 ```sh
-sh tools/wasm.sh              # builds web/bin/jasm.wasm, which is not in the repository
 npm --prefix web ci           # once: Astro, which builds the site (Node 22.23 or later)
 npm --prefix web run build    # the site, into web/dist/
 node tools/serve.mjs 8080     # then open http://localhost:8080/
 ```
+
+This needs no Blood. The emulator and the upscaler's models are not in the repository but in its releases, and the build fetches them, see [Files of releases](#files-of-releases).
 
 `npm --prefix web run dev` shows the site while it is being changed; `/design/` there shows every colour, key and icon.
 
@@ -19,11 +20,22 @@ node tools/serve.mjs 8080     # then open http://localhost:8080/
 
 The site is made with [Astro](https://astro.build/) and is static: upload `web/dist/` to any host with HTTPS, which WebGPU, the File System API and offline use need. Build it with its address, `SITE_URL=https://example.org npm --prefix web run build`, so that it gets canonical links, a sitemap and the picture for shared links. The address may have a folder (`https://example.org/jasm`); the build then works there and only there.
 
-`sh tools/publish.sh` does this for GitHub Pages: it builds for `https://funabab.github.io/jasm` and sends the result to the branch `gh-pages`. GitHub Pages sends no headers of ours, so there the two below are missing.
+[.github/workflows/site.yml](.github/workflows/site.yml) does this for `https://funabab.github.io/jasm`: every push to `main` builds the site, and puts it on GitHub Pages once the repository's variable `PUBLISH` is `yes`. GitHub Pages sends no headers of ours, so there the two below are missing.
 
-The player can be installed as an app. [sw.js](web/src/sw.js) keeps its page and all it uses, the emulator too, 2 MB in all, so games that were downloaded play without a connection.
+The player can be installed as an app. [sw.js](web/src/sw.js) keeps its page and all it uses, the emulator too, 2 MB in all, so games that were downloaded play without a connection. A file above 1 MB, which an upscaler model may be, is kept from its first use on; until it has come, the small model draws.
 
 `web/public/_headers` holds the security headers. Cloudflare and Netlify read it as it is; elsewhere give the host the same headers, because two of them (nobody may frame the site, and what its workers may do) work only that way. JavaScript, WebAssembly, JSON and SVG have to be sent compressed, with gzip or Brotli.
+
+## Files of releases
+
+`web/assets.json` names two releases, one with the emulator and one with the upscaler's models, and the size and SHA-256 of each file. `tools/assets.mjs` fetches what is missing before every build and refuses a file that is not the one named, so a commit always gets the files it was made with. Both are served with the site: browsers may not load files from GitHub's releases, and playing without a connection needs them here.
+
+| After changing | Do |
+| --- | --- |
+| The emulator (`core/`, `wasm/`) | `sh tools/wasm.sh` to try it here. To put it online: commit and push it to a branch, `node tools/assets.mjs release core`, and commit `web/assets.json`. |
+| The models (`web/models/*.bin`) | Put the new files there to try them here. To put them online: `node tools/assets.mjs release models`, and commit `web/assets.json`. |
+
+An emulator made here is used when it was built from the source as it is now. When the source has changed and there is neither such a build nor a release, the build of the site stops, on GitHub too: `web/js/` and the emulator have to fit each other.
 
 ## Build it
 
@@ -74,7 +86,7 @@ The core does none of these itself. It asks the program around it, which answers
 
 The site holds no games. There are three places a game can come from:
 
-- **The list that comes with the site**, `web/catalog/archive.json`: 1,364 games in the Internet Archive.
+- **The list that comes with the site**, `web/catalog/archive.json`: 1,361 games in the Internet Archive.
 - **Files the visitor adds** from their own disk, in the library or by dropping them on the landing page. They stay in that browser, and what is in them is the visitor's own business.
 - **A folder on the visitor's disk**, read in place where the browser can do that.
 

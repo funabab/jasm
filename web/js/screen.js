@@ -179,19 +179,23 @@ class Screen {
   net() {
     const want = this.pick();
     if (!want) { this.using = 'off'; return null; }
+    // The small network draws until the large one is here, however long that takes.
+    this.ask('fast'); this.ask(want);
     const have = this.nets[want];
-    if (have === undefined) {
-      this.nets[want] = null;
-      const { device } = this;
-      this.models(want).then((data) => {
-        if (this.device !== device) return;
-        const net = new Net(this.device, this.half, data);
-        if (this.small) net.size(this.w, this.h, this.small, this.large);
-        this.nets[want] = net; this.stale = true; this.redraw();
-      }).catch((e) => { this.broken = true; console.error('No upscaler model:', e); });
-    }
     this.using = have ? want : Object.keys(this.nets).find((k) => this.nets[k]);
     return this.nets[this.using];
+  }
+  /** Fetches a network, once; one that did not come, for want of a connection say, is asked for again a minute later. */
+  ask(tier) {
+    if (this.nets[tier] !== undefined) return;
+    this.nets[tier] = null;
+    const { device, nets } = this;
+    this.models(tier).then((data) => {
+      if (this.device !== device) return;
+      const net = new Net(this.device, this.half, data);
+      if (this.small) net.size(this.w, this.h, this.small, this.large);
+      nets[tier] = net; this.stale = true; this.redraw();
+    }).catch((e) => { console.error('No upscaler model:', e); setTimeout(() => { delete nets[tier]; }, 60000); });
   }
   redraw() {
     if (!this.device || !this.small || !this.canvas.width) return;
