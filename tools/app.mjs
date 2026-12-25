@@ -179,12 +179,17 @@ await Promise.all([
     ok('a page the game asks for is named, not opened or linked', /example\.com/.test(await p.textContent('.sill-mark')) && !await p.locator('a[href*=example]').count() && c.pages().length === 1);
     await press(16); ok('its middle button opens the settings, and the display may go off', await p.isVisible('#panel') && await p.evaluate(() => test.lit) === 0);
     const at = () => p.evaluate(() => document.activeElement.dataset.f);
+    ok('its marks are on the keys it works', await p.evaluate(() => ['.word.search', '#go', '.digits [data-key="5"]', '.ring .ok', '.sill [data-key=softl]', '.tools'].every((s) => document.querySelector(s + ' .pm')) && document.querySelector('.digits [data-key="2"] .pm').textContent === 'R'));
     const first = await at(); await press(13, 900); const far = await at();
     ok(`a held direction goes on (${first} to ${far})`, await p.evaluate(([a, b]) => { const all = [...document.querySelectorAll('#panel :is(button, input, summary)')].filter((x) => x.checkVisibility()).map((x) => x.dataset.f); return all.indexOf(b) - all.indexOf(a) > 2; }, [first, far]));
     for (let i = 0; i < 4; i++) await press(5);
     await p.focus('#panel input[type=range]'); const was = +await p.inputValue('#panel input[type=range]'); await press(14);
     ok('left and right move a slider', +await p.inputValue('#panel input[type=range]') < was && await at() === 'volume');
+    await press(9); await p.waitForTimeout(500); ok('Menu closes the settings', !await p.isVisible('#panel')); await press(9); await p.waitForTimeout(400); ok('and opens them', await p.isVisible('#panel'));
     await press(1); await p.waitForTimeout(500); ok('and B goes back to the game', !await p.isVisible('#panel') && await p.evaluate(() => test.lit) === 1);
+    const keysOf = async (x, y) => { await p.evaluate(([x, y]) => { test.keys = []; const w = test.workers.at(-1); w.own ??= w.postMessage.bind(w); w.postMessage = (m, t) => { if (m?.t === 'key') test.keys.push((m.down ? '' : '-') + m.code); w.own(m, t); }; test.pad.axes[2] = x; test.pad.axes[3] = y; }, [x, y]); await seen(60); await p.evaluate(() => { test.pad.axes[2] = test.pad.axes[3] = 0; }); await seen(60); return p.evaluate(() => test.keys.join()); };
+    ok('the right stick is the digits', await keysOf(0, -1) === '50,-50' && await keysOf(1, 0) === '54,-54'); ok('and between two the one in the corner alone', await keysOf(.7, -.7) === '51,-51' && await keysOf(-.7, .7) === '55,-55');
+    await p.evaluate(() => { navigator.getGamepads = () => []; const e = new Event('gamepaddisconnected'); e.gamepad = test.pad; dispatchEvent(e); }); ok('gone, it leaves no marks', await p.evaluate(() => !document.querySelector('.pm')));
     await p.leave(); await p.waitForTimeout(1200); ok('left, nothing keeps the display on', await p.evaluate(() => test.lit) === 0);
   }),
   part('dropped', WIDE, async (p, ok, c) => {
@@ -223,7 +228,7 @@ await Promise.all([
     await c.addInitScript(() => { const pad = { index: 0, id: 'Xbox', connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }; globalThis.hold = (i, on) => { pad.buttons[i] = { pressed: on, value: +on }; }; navigator.getGamepads = () => [pad]; });
     const button = async (i) => { for (const on of [true, false]) { await p.evaluate(([i, on]) => hold(i, on), [i, on]); await p.evaluate(async () => { for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame); }); } };
     const cell = (f) => p.textContent(`#panel [data-f="${f}"]`), is = (f, t) => p.until(([f, t]) => document.querySelector(`#panel [data-f="${f}"]`)?.textContent === t, [f, t]), open = (f) => p.click(`#panel [data-f="${f}"]`), shut = () => p.until(() => !document.querySelector('#ask').open);
-    await p.goto(site + '/play/?game=zuma&live=0'); await p.playing(); await p.click('#glass, .glass', { force: true }); await p.keyboard.press('Escape'); await p.click('text=Controls');
+    await p.goto(site + '/play/?game=zuma&live=0'); await p.playing(); await p.click('#glass, .glass', { force: true }); await p.keyboard.press('Escape'); await p.click('text=Controls'); await p.click('[data-f=boardkeyboard]');
     const had = await cell('keyboardsoftl'); await open('keyboardsoftl'); await p.waitForSelector('#ask[open]'); await p.waitForTimeout(300); await p.shot('key');
     ok('changing a key opens a dialog of its own', /Press a key for Left soft key/.test(await p.textContent('#ask')) && await p.evaluate(() => { const r = document.querySelector('#ask').getBoundingClientRect(), b = document.querySelector('#panel .bind').getBoundingClientRect(); return r.height < 400 && b.height < 60; }));
     await p.keyboard.press('Escape'); ok('Escape closes it and leaves the settings open, and the key as it was', await shut() && await p.isVisible('#panel') && await cell('keyboardsoftl') === had);
@@ -235,10 +240,16 @@ await Promise.all([
     await p.keyboard.press('Enter'); ok('one that has a job asks, and Enter alone changes nothing', await shut() && await cell('keyboardsoftl') === 'Tab');
     await open('keyboardsoftl'); await p.keyboard.press('Digit5'); await p.waitForFunction(() => /Use 5/.test(document.querySelector('#ask h2')?.textContent)); await p.yes(); ok('and moves when told to', await is('keyboardsoftl', '5') && !/(^|, )5/.test(await cell('keyboard5')));
     await open('keyboardsoftl'); await p.click('#ask >> text=Clear'); ok('Clear leaves none', await is('keyboardsoftl', 'None'));
-    await open('padstar'); await p.waitForSelector('#ask .left'); await p.waitForTimeout(250); await p.shot('button'); await button(1); await p.waitForFunction(() => /^Use B/.test(document.querySelector('#ask h2')?.textContent)); await button(15); await button(0);
-    ok('a controller’s button is taken, and answers with the controller', await is('padstar', 'B'));
-    await open('padstar'); await p.waitForTimeout(1300); ok('without one it goes by itself', /Closes in [89] /.test(await p.textContent('#ask .left'))); await p.click('#ask >> text=Cancel');
-    await open('reset'); await p.yes(); ok('the controls can be reset', await is('keyboardsoftl', had));
+    // The controller's half: a button is chosen, then what it does.
+    await open('boardpad'); const does = async (f, t) => is(f, t), now = () => p.evaluate(() => { const e = document.activeElement; return e.dataset.job ?? e.dataset.f; });
+    ok('a controller has a drawing and a row for each button', await p.isVisible('.pad-drawing') && await p.locator('.pad-rows button').count() === 15); await p.shot('pad');
+    await button(2); ok('a button leads to its row', await now() === 'padb2'); await button(13); ok('down from it is the row below', await now() === 'padb4'); await button(12);
+    await button(0); await p.waitForSelector('#ask[open]'); await p.waitForTimeout(250); await p.shot('button'); ok('the dialog begins at the key it works', await now() === 'star');
+    await button(1); ok('B leaves it as it was', await shut() && await does('padb2', '*')); await button(0); await p.waitForSelector('#ask[open]');
+    for (let i = 0; i < 5; i++) await button(12); ok('the keys lie as on a phone', await now() === 'softl'); await button(0); ok('A takes one', await shut() && await does('padb2', 'Left soft key') && await now() === 'padb2');
+    const on = (k) => p.evaluate((k) => [...document.querySelectorAll(`#play [data-key="${k}"] .pm`)].length, k); ok('and the keypad shows it', await on('star') === 0 && await on('softl') === 2);
+    await open('padr'); await p.click('#ask [data-job=arrows]'); ok('a stick is changed as one', await does('padr', 'Arrows') && await on('2') === 0);
+    await open('reset'); await p.yes(); ok('the controls can be reset', await does('padb2', '*') && await on('2') === 1); await open('boardkeyboard'); ok('the keyboard too', await is('keyboardsoftl', had));
     await p.click('#panel >> text=Saves'); await p.click('[data-f=keep]'); await p.waitForSelector('.moments .moment'); await p.click('.moments >> text=Delete'); await p.waitForSelector('#ask[open]'); await p.waitForTimeout(250); await p.shot('delete'); await button(1); ok('a moment is not deleted by B', await shut() && await p.locator('.moments .moment').count() === 1);
     await p.click('.moments >> text=Delete'); await p.yes(); ok('but by Delete', await p.until(() => !document.querySelector('.moments .moment')));
     await p.click('#panel >> text=Game'); await p.click('[data-f=over]'); ok('starting over is asked', /Start over/.test(await p.yes()) && await p.playing());

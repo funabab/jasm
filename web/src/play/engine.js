@@ -12,11 +12,11 @@ import { load, probe } from '../../js/core.js'
 import { sizeFor } from '../../js/sizing.js'
 import { Player, picture as frame, volume } from '../../js/player.js'
 import { Screens } from '../../js/screens.js'
-import { Pads, inputName } from '../../js/pads.js'
+import { Pads } from '../../js/pads.js'
 import { Showcase } from '../../js/showcase.js'
 import { sleep } from './ui.js'
 
-export { Player, Screens, Pads, frame, volume, inputName, store, keep, folder, keys, conf, probe }
+export { Player, Screens, Pads, frame, volume, store, keep, folder, keys, conf, probe }
 export const attrs = sources.attrs
 const CORE = new URL('../../bin/jasm.wasm', import.meta.url)
 export const ready = () => load(() => fetch(CORE))

@@ -3,33 +3,27 @@
 // a second waits for the first. While it is open it has every key and every button of a controller.
 //   if (await ask({ title, text, yes: 'Delete', grave: true })) …
 //   await tell({ title, text })
-//   const v = await form({ title, body, acts })                                      a step with parts of its own
-//   const code = await press({ map: 'keyboard', title, text, clear: true })   a code, 'clear' or null
-import { $, $$, h, reduced } from './ui.js'
+//   const v = await form({ title, body, acts, first })                               a step with parts of its own
+//   const code = await press({ title, text, clear: true })                    a key's code, 'clear' or null
+import { $, $$, h, reduced, walk } from './ui.js'
+import { hint } from './marks.js'
 import { dissolve } from '../../js/dither.js'
 
-const el = $('#ask'), SECONDS = 10
+const el = $('#ask')
 let line = Promise.resolve(), now = null
 export const asking = () => !!now
 
-function open(role, { title, text, body, acts, map, answer, wait, begun }) {
+function open(role, { title, text, body, acts, keys, answer, wait, begun, first }) {
   const turn = line.then(() => new Promise((done) => {
-    let timer = 0, s = SECONDS
-    now = { map, answer, end(v) { now = null; clearInterval(timer); el.close(); done(v) } }
-    const left = map === 'pad' && h('p.left')
+    now = { keys, answer, end(v) { now = null; el.close(); done(v) } }
     el.setAttribute('role', role)
     el.replaceChildren(h('div.ask-in', null,
       h('h2', { id: 'ask-title', tabindex: '-1' }, title),
-      h('div.ask-text', { id: 'ask-text' }, [text].flat().map((t) => t && h('p', null, t)), body, left),
-      h('div.ask-acts', null, acts.map(([label, value, face]) => h('button.key' + (face ? '.' + face : ''), { type: 'button', disabled: !!wait && face === 'lit', onclick: () => now?.end(typeof value === 'function' ? value() : value) }, h('span', null, label))))))
-    // With a controller alone every button is an answer, so this one goes by itself.
-    if (left) {
-      const count = () => { left.textContent = `Closes in ${s} ${s === 1 ? 'second' : 'seconds'}.` }
-      count(); timer = setInterval(() => { if (--s) count(); else now?.end(null) }, 1000)
-    }
+      h('div.ask-text', { id: 'ask-text' }, [text].flat().map((t) => t && h('p', null, t)), body),
+      h('div.ask-acts', null, acts.map(([label, value, face], i) => h('button.key' + (face ? '.' + face : ''), { type: 'button', disabled: !!wait && face === 'lit', onclick: () => now?.end(typeof value === 'function' ? value() : value) }, !i && hint(acts.length > 1 || value === null && face !== 'lit' ? 'b1' : 'b0'), h('span', null, label))))))
     el.showModal(); dissolve(el, true, reduced.matches ? 0 : 200)
     // The choice that changes nothing comes first to the hand.
-    $(map ? 'h2' : '.ask-acts button', el).focus()
+    ;(first ?? $(keys ? 'h2' : '.ask-acts button', el)).focus()
     begun?.()
   }))
   line = turn.catch(() => {})
@@ -41,18 +35,18 @@ export const ask = ({ title, text, yes, no = 'Cancel', grave }) => open('alertdi
 export const tell = ({ title, text }) => open('alertdialog', { title, text, acts: [['OK', null, 'lit']], answer: null })
 /**
  * A step with parts of its own (`body`); an act's value may be a function, asked when it is chosen.
- * The promise it answers has `end(v)` to close it from outside and, with `wait`, `ready()`: until
+ * `first` has the focus to begin with. The promise it answers has `end(v)` to close it from outside and, with `wait`, `ready()`: until
  * then the lit act is out of reach.
  */
-export function form({ title, body, acts, wait }) {
+export function form({ title, text, body, acts, wait, first }) {
   let mine = null, early, ready = !wait
-  const p = open('dialog', { title, body, acts, answer: null, wait, begun() { mine = now; if (early) mine.end(early[0]); else if (ready) p.ready() } })
+  const p = open('dialog', { title, text, body, acts, first, answer: null, wait, begun() { mine = now; if (early) mine.end(early[0]); else if (ready) p.ready() } })
   p.end = (v) => { if (mine) { if (now === mine) mine.end(v) } else early = [v] }
   p.ready = () => { ready = true; if (mine && now === mine) for (const b of $$('.ask-acts button', el)) b.disabled = false }
   return p
 }
-/** Waits for a key (`map` is 'keyboard') or a controller's button ('pad'). */
-export const press = ({ map, title, text, clear }) => open('dialog', { map, title, text, acts: [['Cancel', null], clear && ['Clear', 'clear']].filter(Boolean), answer: null })
+/** Waits for a key. */
+export const press = ({ title, text, clear }) => open('dialog', { keys: true, title, text, acts: [['Cancel', null], clear && ['Clear', 'clear']].filter(Boolean), answer: null })
 
 // However it is closed there is an answer: Escape, the way back on a phone, a press beside it. The
 // event comes late, when the next question may be open already.
@@ -64,7 +58,7 @@ addEventListener('keydown', (e) => {
   e.stopImmediatePropagation()
   if (e.code === 'Escape') { e.preventDefault(); now.end(now.answer); return }
   // A key still down from before is no answer.
-  if (now.map !== 'keyboard') { if (e.repeat && /^(Numpad)?Enter$|^Space$/.test(e.code)) e.preventDefault(); return }
+  if (!now.keys) { if (e.repeat && /^(Numpad)?Enter$|^Space$/.test(e.code)) e.preventDefault(); return }
   // The browser's own shortcuts go on working.
   if (e.metaKey || !e.code || e.repeat || /^(Meta|OS)/.test(e.code)) return
   e.preventDefault(); now.end(/^(Delete|Backspace)$/.test(e.code) ? 'clear' : e.code)
@@ -75,10 +69,9 @@ export function turnList(list, by) { const i = list.selectedIndex + by; if (i < 
 export function pad(input, down) {
   if (!now) return false
   if (!down) return true
-  if (now.map === 'pad') now.end(input)
-  else if (input === 'b1') now.end(now.answer)
+  if (input === 'b1') now.end(now.answer)
   else if (input === 'b0') document.activeElement?.closest('#ask button')?.click()
   else if (/^b1[45]$|^l-(left|right)$/.test(input) && document.activeElement?.matches('#ask select')) turnList(document.activeElement, /b14|left/.test(input) ? -1 : 1)
-  else if (/^b1[2-5]$|^l-/.test(input)) { const all = $$('button:not(:disabled), select, input', el).filter((x) => x.checkVisibility()), by = /b12|b14|up|left/.test(input) ? -1 : 1; all[(all.indexOf(document.activeElement) + by + all.length) % all.length]?.focus() }
+  else if (/^b1[2-5]$|^l-/.test(input)) { const all = $$('button:not(:disabled), select, input', el).filter((x) => x.checkVisibility()), dir = { b12: 'up', b13: 'down', b14: 'left', b15: 'right' }[input] ?? input.slice(2); walk(all, document.activeElement, dir)?.focus() }
   return true
 }

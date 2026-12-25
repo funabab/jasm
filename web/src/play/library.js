@@ -12,6 +12,7 @@ import * as play from './play.js'
 import { take } from './handover.js'
 import { keep } from './install.js'
 import { pad as answer, asking } from './ask.js'
+import { use } from './marks.js'
 
 icons($('#play'))
 for (const b of $$('[data-wipe]')) wipe(b)
@@ -435,11 +436,9 @@ main.addEventListener('wheel', (e) => {
   if (Math.abs(rolled) >= 60) { go(target + Math.sign(rolled)); rolled = Math.sign(rolled) * Math.min(59, Math.abs(rolled) - 60) * .5 }
 }, { passive: true })
 // Controllers: the stick or pad moves along, A plays, B goes back, Y searches, shoulders jump a letter.
-const held = new Set()
 const pads = new E.Pads((input, down, pad) => {
-  if (down) held.add(input); else held.delete(input)
   if (answer(input, down)) return
-  if (play.open()) { if (play.pad(input, down, pad, held) === 'leave') leave(); return }
+  if (play.open()) { if (play.pad(input, down, pad, pads.held) === 'leave') leave(); return }
   if (!down) return
   const dir = { b12: 'up', b13: 'down', b14: 'left', b15: 'right', 'l-up': 'up', 'l-down': 'down', 'l-left': 'left', 'l-right': 'right' }[input], open = dlg.open ? dlg : find.el.open ? find.el : null
   if (open) {
@@ -456,7 +455,7 @@ const pads = new E.Pads((input, down, pad) => {
   if (input === 'b3') find.open('')
   if (input === 'b4' || input === 'b5') letter(input === 'b4' ? -1 : 1)
   if (input === 'b2') drawer('menu')
-}, () => {})
+}, (pad) => { if (use(pad)) { play.padChanged(); dispatchEvent(new Event('resize')) } })
 addEventListener('resize', () => { if (!list.length) return; measure(); for (const L of boards.values()) size(L); if (inside) reframe(); else { place(); name(); light_() } play.layout() })
 
 // ---------------------------------------------------------------- start
@@ -466,7 +465,7 @@ await gather(false)
 ;[popular, recents] = await Promise.all([E.showcase(), params.has('fresh') ? [] : E.recent()])
 if (!navigator.onLine) { const ids = await E.downloaded(); here = everything.filter((g) => ids.has(g.id) || g.source.kind === 'mine') }
 measure()
-await play.setup({ lively, rumble: (ms) => pads.rumble(ms), leave: () => leave(), said, moved: () => reframe(), pads: () => { pads.dead = E.conf.cfg.dead; pads.diagonals = E.conf.cfg.diagonals !== 'off' } })
+await play.setup({ lively, rumble: (ms) => pads.rumble(ms), leave: () => leave(), said, moved: () => reframe(), pads: () => { pads.dead = E.conf.cfg.dead; const { cfg } = E.conf, eight = (s) => cfg.diagonals !== 'off' || /^\d$/.test(cfg.pad[s + '-up']); pads.diagonals = { l: eight('l'), r: eight('r') } } })
 for (const g of popular) g.slug = byId(g.id)?.slug
 // A link can name a game of the list and nothing else. One of the first version that brought its own source (`from`) opens the library.
 const address = params.get('game'), linked = address && !params.has('from') && (E.named(popular, address) ?? E.named(everything, address))

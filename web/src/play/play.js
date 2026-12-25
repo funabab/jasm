@@ -2,9 +2,11 @@
 // a keypad faint in the room on its left, settings in the room on its right, and a bar that goes
 // when it is not wanted. None of them moves or resizes the game.
 import * as E from './engine.js'
-import { $, $$, h, icon, icons, kb, coarse, after } from './ui.js'
+import { $, $$, h, icon, icons, kb, coarse, after, walk } from './ui.js'
 import { dissolve } from '../../js/dither.js'
-import { ask, tell, press as catchKey, asking, turnList } from './ask.js'
+import { ask, tell, form, press as catchKey, asking, turnList } from './ask.js'
+import { called, hint, rehint, mark, padId, padName, standard } from './marks.js'
+import { drawing } from './drawing.js'
 import { sizeList, shown } from './sizes.js'
 
 const { conf, store } = E, { KEYS, LABEL, codeName } = E.keys, cfg = conf.cfg
@@ -79,8 +81,9 @@ function glide(pad) {
 export async function setup(given) {
   hooks = given
   const digits = $('.digits', root)
-  digits.append(...['1', '2', '3', '4', '5', '6', '7', '8', '9', 'star', '0', 'hash'].map((n) => h('button.key', { type: 'button', tabIndex: -1, 'aria-label': LABEL[n], dataset: { key: n } }, h('b', null, { star: '*', hash: '#' }[n] ?? n), h('small', null, LETTERS[n] ?? ''))))
+  digits.append(...['1', '2', '3', '4', '5', '6', '7', '8', '9', 'star', '0', 'hash'].map((n) => h('button.key', { type: 'button', tabIndex: -1, 'aria-label': LABEL[n], dataset: { key: n } }, h('b', null, { star: '*', hash: '#' }[n] ?? n), h('small', null, LETTERS[n] ?? ''), hint())))
   for (const b of $$('.ring button', root)) b.tabIndex = -1
+  $('.ring .ok', root).append(hint())
   for (const b of $$('.sill .soft', root)) { b.tabIndex = -1; hold(b) }
   steer($('.ring', root)); glide(digits)
   icons(root)
@@ -103,7 +106,7 @@ export async function setup(given) {
   bar.addEventListener('focusin', () => showBar())
   // A tool clicked with the mouse gives the keys back to the game, so the bar may go again.
   bar.addEventListener('click', (e) => { if (e.detail) setTimeout(() => { if (bar.contains(document.activeElement)) $('.glass', root).focus({ preventScroll: true, focusVisible: false }) }) })
-  loud(); keypad()
+  loud(); keypad(); buttons()
 }
 // ---------------------------------------------------------------- the bar, and the keypad's light
 let barTimer
@@ -135,7 +138,7 @@ function keypad() { const on = cfg.keypad !== 'none'; $('#keyset').setAttribute(
 // ---------------------------------------------------------------- in and out
 /** Lays the game screen out out of sight, with the sign's picture in the glass, and says where the glass is. */
 export function prepare(g, poster, handed) {
-  game = g; isOpen = true; padded = false
+  game = g; isOpen = true; padded = false; since = performance.now()
   arrived = new Promise((ok) => { land = ok })
   root.hidden = false; root.classList.remove('shown')
   $('#game-title').textContent = g.title; document.title = `${g.title} · JASM`
@@ -168,7 +171,7 @@ export function reveal() {
 }
 /** Fetches and starts the game. This begins while the sign still grows, and waits for `reveal` with what is to be seen. */
 export async function start(g, forced, handed) {
-  await conf.choose(g.id); loud(); keypad(); hooks.pads?.()
+  await conf.choose(g.id); loud(); keypad(); apply('pad')
   if (forced && forced !== 'playing') { wait(forced, .55, offline ? 'offline' : 'stopped'); return }
   // The game from the sign goes on where it was.
   if (handed) { jar = handed.data; attrs = handed.attrs; fitted = await E.size(g, jar, attrs); if (game !== g) return; await run(undefined, handed.player); return }
@@ -393,7 +396,7 @@ export function layout() {
     // The room beside the game, the same on both sides; the keypad scales to it.
     const side = (W - w - 2 * rim) / 2, ks = Math.min(1.25, (side - 56) / 212, (H - 140) / 446)
     root.style.setProperty('--side', side + 'px'); root.style.setProperty('--ks', Math.max(.5, ks).toFixed(3))
-    cl.toggle('cramped', ks < .62); cl.toggle('narrow', side < 300)
+    cl.toggle('cramped', ks < .62); cl.toggle('small', ks < .9); cl.toggle('narrow', side < 300)
   }
   root.dataset.share = (hh / H).toFixed(3)
   hooks?.moved?.()
@@ -451,6 +454,7 @@ function panel(on) {
   // It comes and goes dot by dot; while it goes it still stands there, but is out of reach.
   panelEl.classList.toggle('leaving', !on); panelEl.inert = !on
   dissolve(panelEl, on, on ? 360 : 300).then(() => { if (panelEl.hidden) panelEl.classList.remove('leaving') })
+  letGo()
   if (on) fill()
   if (player && !player.over) player.pause(on)
   if (on) note('')
@@ -469,7 +473,8 @@ function apply(k) {
   if (k === 'keypad') keypad()
   if (k === 'fit') layout()
   if (k === 'tick') tick()
-  if (k === 'dead' || k === 'diagonals') hooks.pads?.()
+  if (/^(dead|diagonals|pad)$/.test(k)) hooks.pads?.()
+  if (k === 'pad') buttons()
   if (k === 'stats') stats(null)
   if (!player) return
   if (['look', 'strength', 'tier'].includes(k)) player.look({ [k]: cfg[k] })
@@ -501,7 +506,7 @@ function screens() {
 }
 const alone = () => h('button.toggle', { type: 'button', role: 'switch', 'aria-checked': String(conf.alone()), 'data-f': 'alone', onclick: async () => {
   if (conf.alone() && conf.differs() && !await ask({ title: 'Use the shared settings?', text: 'What you chose for this game alone is forgotten. It then looks, sounds and plays as you set it for all games.', yes: 'Use shared' })) return
-  conf.keepAlone(!conf.alone()); for (const k of ['look', 'strength', 'tier', 'volume', 'keypad', 'fit', 'dead', 'stats']) apply(k); fill()
+  conf.keepAlone(!conf.alone()); for (const k of ['look', 'strength', 'tier', 'volume', 'keypad', 'fit', 'pad', 'stats']) apply(k); fill()
 } }, 'Only for this game', h('i'))
 const TABS = {
   Picture: () => [
@@ -540,26 +545,34 @@ const TABS = {
       h('p.aside', null, 'The game keeps its own saves without this. B saves a moment, L goes back to the latest.'), box]
   },
   Controls: () => {
-    const pad = navigator.getGamepads?.().find(Boolean)
-    const cell = (map, name, one) => {
-      const has = inputs(map, name)
-      return h('td', null, h('button', { type: 'button', className: 'key bind', 'data-f': map + name, 'aria-label': `${one} for ${LABEL[name]}: ${has.join(', ') || 'none'}`, onclick: () => rebind(map, name) }, has.join(', ') || 'None'))
+    const cell = (name) => {
+      const has = inputs(name)
+      return h('td', null, h('button.key.bind', { type: 'button', 'data-f': 'keyboard' + name, 'aria-label': `Key for ${LABEL[name]}: ${has.join(', ') || 'none'}`, onclick: () => rebind(name) }, has.join(', ') || 'None'))
     }
-    return [
+    const reset = h('button.key', { type: 'button', 'data-f': 'reset', onclick: async () => {
+      if (!await ask({ title: 'Reset the controls?', text: `The keyboard and the controller go back to the keys they came with, for ${conf.alone() ? 'this game' : 'every game'}.`, yes: 'Reset', grave: true })) return
+      conf.set('keyboard', conf.DEFAULTS.keyboard); change('pad', conf.DEFAULTS.pad)
+    } }, 'Reset controls')
+    const diagonals = pick('diagonals', [['arrows', 'Two arrows'], ['numbers', '1 3 7 9'], ['off', 'None']], 'Diagonals')
+    const keypadOn = pick('keypad', [['all', 'All'], ['few', 'Without digits'], ['none', 'None']], 'Keypad on the screen')
+    const which = padId() && h('div.pick', { role: 'group', 'aria-label': 'Controls of' }, [['pad', 'Controller'], ['keyboard', 'Keyboard']].map(([v, l]) => h('button.key', { type: 'button', 'aria-pressed': String(board === v), 'data-f': 'board' + v, onclick: () => { board = v; fill() } }, l)))
+    if (which && board === 'pad') {
+      pic = standard() ? drawing(padId()) : null
+      return [which,
+        h('div.pad-card', null, h('p', null, h('b', null, padName())), pic?.el, h('div.pad-rows', { 'data-grid': '' }, rows().map(row))),
+        toggle('rumble', coarse.matches ? 'Vibrate when the game does' : 'Rumble the controller when the game vibrates'),
+        diagonals, reset, alone(),
+        rarer('Controls', slide('dead', 'Stick travel before it counts', .1, .8, .05, (v) => Math.round(v * 100) + '%')),
+      ]
+    }
+    return [which,
       coarse.matches && navigator.vibrate && pick('tick', [[0, 'Off'], [12, 'Light'], [25, 'Strong']], 'Vibrate when a key is pressed'),
-      pick('keypad', [['all', 'All'], ['few', 'Without digits'], ['none', 'None']], 'Keypad on the screen'),
-      h('p.aside', null, pad ? `Controller: ${pad.id.replace(/\s*\(.*/, '')}` : 'No controller found. Connect one and press a button on it.'),
-      pick('diagonals', [['arrows', 'Two arrows'], ['numbers', '1 3 7 9'], ['off', 'None']], 'Diagonals'),
-      toggle('rumble', coarse.matches ? 'Vibrate when the game does' : 'Rumble the controller when the game vibrates'),
-      h('table.map', null, h('thead', null, h('tr', null, h('th', null, 'Phone key'), h('th', null, 'Keyboard'), h('th', null, 'Controller'))),
-        h('tbody', null, KEYS.map(([n, , l]) => h('tr', null, h('th', null, l), cell('keyboard', n, 'Key'), cell('pad', n, 'Button'))))),
-      h('p.aside', null, 'Choose a key or button to change it.'),
-      h('button.key', { type: 'button', 'data-f': 'reset', onclick: async () => {
-        if (!await ask({ title: 'Reset the controls?', text: `The keyboard and the controller go back to the keys they came with, for ${conf.alone() ? 'this game' : 'every game'}.`, yes: 'Reset', grave: true })) return
-        conf.set('keyboard', conf.DEFAULTS.keyboard); change('pad', conf.DEFAULTS.pad)
-      } }, 'Reset controls'),
-      alone(),
-      rarer('Controls', slide('dead', 'Stick travel before it counts', .1, .8, .05, (v) => Math.round(v * 100) + '%')),
+      keypadOn,
+      !which && h('p.aside', null, 'To use a controller, connect it and press a button on it.'),
+      h('table.map', null, h('thead', null, h('tr', null, h('th', null, 'Phone key'), h('th', null, 'Keyboard'))),
+        h('tbody', null, KEYS.map(([n, , l]) => h('tr', null, h('th', null, l), cell(n))))),
+      h('p.aside', null, 'Choose a key to change it.'),
+      !which && diagonals, reset, alone(),
     ]
   },
   Sound: () => {
@@ -569,10 +582,11 @@ const TABS = {
 }
 function fill() {
   const f = document.activeElement?.dataset?.f, top = panelEl.scrollTop
+  pic = null
   panelEl.replaceChildren(
     h('div.tabs', { role: 'tablist', 'aria-label': 'Settings' }, Object.keys(TABS).map((t) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(t === tab), 'data-f': 'tab' + t, onclick: () => step(t) }, t))),
     h('div.tab', { role: 'tabpanel', 'aria-label': tab }, ...TABS[tab]().filter(Boolean)),
-    h('button.key.done', { type: 'button', onclick: () => panel(false) }, 'Back to the game'))
+    h('button.key.done', { type: 'button', onclick: () => panel(false) }, hint('b1'), 'Back to the game'))
   if (f) panelEl.querySelector(`[data-f="${f}"]`)?.focus()
   panelEl.scrollTop = top
 }
@@ -582,25 +596,80 @@ function step(t) {
   fill(); panelEl.scrollTop = 0
   panelEl.querySelector('[aria-selected=true]').focus()
 }
-const padId = () => navigator.getGamepads?.().find(Boolean)?.id
-const called = (map, input) => (map === 'pad' ? E.inputName(input, padId()) : codeName(input))
-/** What works a phone key now, by the names on it. */
-const inputs = (map, name) => Object.keys(cfg[map]).filter((c) => cfg[map][c] === name).map((c) => called(map, c))
+/** The keys that work a phone key now, by the names on them. */
+const inputs = (name) => Object.keys(cfg.keyboard).filter((c) => cfg.keyboard[c] === name).map(codeName)
 /** A phone key in a sentence. */
 const spoken = (name) => (LABEL[name].length === 1 ? `the ${LABEL[name]} key` : LABEL[name])
-/** Asks for another key or button for a phone key. One that has a job already changes it only after a question. */
-async function rebind(map, name) {
-  const has = inputs(map, name), what = map === 'pad' ? 'button' : 'key'
-  const input = await catchKey({
-    map, title: `Press a ${what} for ${spoken(name)}`, clear: !!has.length,
-    text: [map === 'pad' && !padId() && 'Connect a controller first, then press a button on it.', has.length ? `Now: ${has.join(', ')}. The new ${what} takes ${has.length === 1 ? 'its' : 'their'} place.` : `No ${what} works it now.`],
+/** Asks for another key for a phone key. One that has a job already changes it only after a question. */
+async function rebind(name) {
+  const has = inputs(name)
+  const code = await catchKey({
+    title: `Press a key for ${spoken(name)}`, clear: !!has.length,
+    text: has.length ? `Now: ${has.join(', ')}. The new key takes ${has.length === 1 ? 'its' : 'their'} place.` : 'No key works it now.',
   })
-  if (!input) return
-  const was = cfg[map][input]
-  if (was && was !== name && !await ask({ title: `Use ${called(map, input)} for ${spoken(name)}?`, text: `It works ${spoken(was)} now${inputs(map, was).length === 1 ? `, which is then left without a ${what}` : ''}.`, yes: 'Use it' })) return
-  const next = Object.fromEntries(Object.entries(cfg[map]).filter(([, n]) => n !== name))
-  if (input !== 'clear') next[input] = name
-  conf.set(map, next); fill()
+  if (!code) return
+  const was = cfg.keyboard[code]
+  if (was && was !== name && !await ask({ title: `Use ${codeName(code)} for ${spoken(name)}?`, text: `It works ${spoken(was)} now${inputs(was).length === 1 ? ', which is then left without a key' : ''}.`, yes: 'Use it' })) return
+  const next = Object.fromEntries(Object.entries(cfg.keyboard).filter(([, n]) => n !== name))
+  if (code !== 'clear') next[code] = name
+  conf.set('keyboard', next); fill()
+}
+
+// ---------------------------------------------------------------- the controller's buttons
+// A button has one job, and any number of buttons may have the same. The cross and the sticks are
+// changed as one: they are the arrows, or the digits round the 5.
+const GROUPS = { d: ['b12', 'b13', 'b14', 'b15'], l: ['l-up', 'l-down', 'l-left', 'l-right'], r: ['r-up', 'r-down', 'r-left', 'r-right'] }
+const JOBS = { arrows: ['up', 'down', 'left', 'right'], digits: ['2', '8', '4', '6'] }, CORNERS = { 1: 'up-left', 3: 'up-right', 7: 'down-left', 9: 'down-right' }
+const SHORT = { fire: 'OK', softl: 'Left soft key', softr: 'Right soft key', star: '*', hash: '#', up: 'Up', down: 'Down', left: 'Left', right: 'Right', pause: 'Pause', keep: 'Save moment', arrows: 'Arrows', digits: 'Digits', own: 'Mixed', none: 'Nothing' }
+let board = 'pad', pic = null
+const axes = new Set() // what a controller of an unusual kind has besides buttons, once it was moved
+function rows() {
+  if (standard()) return ['b0', 'b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7', 'b8', 'b9', 'd', 'l', 'r', 'b11', 'b10', /^Touch/.test(called('b17')) && 'b17'].filter(Boolean)
+  const pad = navigator.getGamepads().find((p) => p?.id === padId()), more = Object.keys(cfg.pad).filter((i) => /^a\d/.test(i))
+  return ['l', ...(pad?.buttons ?? []).map((_, i) => 'b' + i), ...new Set([...more, ...axes])]
+}
+const job = (of) => {
+  if (!GROUPS[of]) return cfg.pad[of] ?? 'none'
+  const now = GROUPS[of].map((i) => cfg.pad[i])
+  return Object.keys(JOBS).find((j) => JOBS[j].every((n, i) => n === now[i])) ?? (now.some(Boolean) ? 'own' : 'none')
+}
+const pieces = { d: 'D-pad', l: 'Left stick', r: 'Right stick' }, titled = (of) => pieces[of] ?? called(of)
+const row = (of) => h('button.key', { type: 'button', 'data-f': 'pad' + of, 'aria-label': `${titled(of)}: ${SHORT[job(of)] ?? job(of)}`, onfocus: () => pic?.choose(GROUPS[of] ?? [of]), onblur: () => pic?.choose([]), onclick: () => assign(of) }, mark(of), h('span', null, SHORT[job(of)] ?? job(of)))
+/** Asks what a button is to do, on keys that lie as they do on a phone. */
+async function assign(of) {
+  const is = job(of), name = titled(of), parts = GROUPS[of]
+  const key = (v) => v && h('button.key' + (v === is ? '.lit' : ''), { type: 'button', 'data-job': v, 'aria-pressed': String(v === is), onclick: () => step.end(v) }, h('span', null, v === 'softl' ? 'Left soft' : v === 'softr' ? 'Right soft' : SHORT[v] ?? v))
+  const block = (...keys) => h('div', null, keys.map((k) => key(k) || h('i')))
+  const body = h('div.jobs', { 'data-grid': '' }, parts ? block('arrows', 'digits', 'none') : [
+    block('softl', 'up', 'softr', 'left', 'fire', 'right', '', 'down', ''),
+    block('1', '2', '3', '4', '5', '6', '7', '8', '9', 'star', '0', 'hash'),
+    block('pause', 'keep', 'none')])
+  const step = form({
+    title: [mark(of), h('span.sr', null, `${name}: `), h('span', null, parts ? 'What should it do?' : 'Which phone key?')],
+    text: conf.alone() ? 'Changes it for this game.' : 'Changes it for every game.',
+    body, acts: [['Cancel', null]], first: $('.lit', body) ?? $('button', body),
+  })
+  const to = await step
+  if (!to || to === is) return
+  const next = { ...cfg.pad }
+  for (const [i, input] of (parts ?? [of]).entries()) { const n = parts ? JOBS[to]?.[i] : to; if (n && n !== 'none') next[input] = n; else delete next[input] }
+  change('pad', next)
+}
+/** Writes on every key of the screen's keypad which button works it. */
+const ORDER = ['b0', 'b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7', 'b8', 'b9', 'b11', 'b10', 'b16', 'b17', ...GROUPS.r, ...GROUPS.l, ...GROUPS.d]
+function buttons() {
+  const all = [...ORDER, ...Object.keys(cfg.pad).filter((i) => !ORDER.includes(i))]
+  const works = (name) => [...all.filter((i) => cfg.pad[i] === name && (standard() || i[0] !== 'r')), ...['r', 'l'].filter((s) => standard() && CORNERS[name] && job(s) === 'digits').map((s) => `${s}-${CORNERS[name]}`)]
+  for (const b of $$('.digits [data-key], .ring .ok', root)) rehint($('.pms', b), works(b.dataset.key)[0] ?? '')
+  for (const b of $$('.sill .soft', root)) rehint($('.pms', b), works(b.dataset.key).filter((i) => i[0] === 'b').slice(0, 2).join(' '))
+  rehint($('.tools > .pms', root), works('pause')[0] ?? '')
+}
+/** Another controller, or none any more. */
+export function padChanged() {
+  if (!padId()) { padded = false; letGo() }
+  if (!isOpen) return
+  layout()
+  if (!panelEl.hidden && tab === 'Controls') fill()
 }
 async function moments(box) {
   const all = (await store.under('states', game.id + '/').catch(() => [])).reverse()
@@ -645,35 +714,59 @@ export function key(e) {
   return true
 }
 export function keyup(e) { const k = cfg.keyboard[e.code]; if (k) { light(k, false); player?.press(k, e.code, false) } }
-export function blur() { player?.presser.clear(); for (const k of $$('.on', root)) k.classList.remove('on') }
-const DIAG = { 'up-left': '1', 'up-right': '3', 'down-left': '7', 'down-right': '9' }
-let again
-export function pad(input, down, padObj, held, repeated) {
+export function blur() { letGo(); for (const k of $$('.on', root)) k.classList.remove('on') }
+
+// Which phone keys the controller holds down. They are worked out from all that is down at once, so
+// that two directions of a stick can be one digit. What went down before `since` was meant for a
+// menu, or for the library.
+let down = new Set(), since = 0, again
+function letGo() { for (const n of down) light(n, false); down = new Set(); since = performance.now(); player?.presser.clear() }
+function works(held) {
+  const free = new Set([...held].filter(([i, t]) => t >= since && cfg.pad[i]).map(([i]) => i)), out = new Set()
+  for (const g of Object.values(GROUPS)) {
+    const on = g.filter((i) => free.has(i)), corner = Object.keys(CORNERS).find((c) => CORNERS[c] === on.map((i) => JOBS.arrows[JOBS.digits.indexOf(cfg.pad[i])]).join('-'))
+    if (corner) { out.add(corner); for (const i of on) free.delete(i) }
+  }
+  for (const i of free) out.add(cfg.pad[i])
+  out.delete('pause'); out.delete('keep')
+  if (cfg.diagonals === 'numbers') {
+    const pair = JOBS.arrows.filter((d) => out.has(d)), corner = Object.keys(CORNERS).find((c) => CORNERS[c] === pair.join('-'))
+    if (corner) { for (const d of pair) out.delete(d); out.add(corner) }
+  }
+  return out
+}
+/** A button of a controller. `held` has all that are down, and since when. */
+export function pad(input, on, padObj, held, repeated) {
   if (!isOpen) return
-  if (down && (input === 'b16' || (held.has('b8') && held.has('b9')))) { player?.presser.clear(); panel(panelEl.hidden); return }
-  if (!panelEl.hidden || root.querySelector('.wait:not(.gone) button')) {
-    clearTimeout(again)
-    if (!down) return
+  if (/^a/.test(input) && !standard()) axes.add(input)
+  const menu = !panelEl.hidden || !!root.querySelector('.wait:not(.gone) button'), does = cfg.pad[input]
+  const moves = /^(b[0145]|b1[2-5]|l-.*)$/.test(input) // what a menu is worked with keeps its meaning there
+  const both = held.has('b8') && held.has('b9') && !Object.values(cfg.pad).includes('pause')
+  if (on && !repeated && (input === 'b16' || both || (does === 'pause' && !(menu && moves)))) { panel(panelEl.hidden); return }
+  if (menu) {
+    clearTimeout(again); since = performance.now()
+    if (pic && !panelEl.hidden) pic.press(held.keys())
+    if (!on) return
     const scope = !panelEl.hidden ? panelEl : $('#wait')
-    const dir = { b12: -1, b13: 1, b14: -1, b15: 1, 'l-up': -1, 'l-down': 1, 'l-left': -1, 'l-right': 1 }[input]
+    const dir = { b12: 'up', b13: 'down', b14: 'left', b15: 'right' }[input] ?? /^l-(.+)$/.exec(input)?.[1], by = /up|left/.test(dir) ? -1 : 1, across = /left|right/.test(dir)
     if (input === 'b1') { if (!panelEl.hidden) panel(false); else return 'leave' }
     // A held direction repeats. On a slider, left and right move it.
     const at = document.activeElement
-    if (dir && at.type === 'range' && /b14|b15|left|right/.test(input)) { at[dir > 0 ? 'stepUp' : 'stepDown'](); at.dispatchEvent(new Event('input')) }
-    else if (dir && at.matches('select') && /b14|b15|left|right/.test(input)) turnList(at, dir)
-    else if (dir) { const all = $$('button, input, select, summary', scope).filter((x) => x.checkVisibility()), i = all.indexOf(at); all[(i + dir + all.length) % all.length]?.focus() }
+    if (across && at.type === 'range') { at[by > 0 ? 'stepUp' : 'stepDown'](); at.dispatchEvent(new Event('input')) }
+    else if (across && at.matches('select')) turnList(at, by)
+    else if (dir) walk($$('button, input, select, summary', scope).filter((x) => x.checkVisibility()), at, dir)?.focus()
     if (dir) again = setTimeout(() => { if (held.has(input) && !asking()) pad(input, true, padObj, held, true) }, repeated ? 110 : 420)
     if (input === 'b0') document.activeElement?.click()
     if (input === 'b4' || input === 'b5') step(input === 'b4' ? -1 : 1)
+    // Any other button leads to its own row.
+    if (tab === 'Controls' && !moves && !panelEl.hidden) { if (!$(`[data-f="pad${input}"]`, panelEl) && axes.has(input) && board === 'pad') fill(); $(`[data-f="pad${/^r-/.test(input) ? 'r' : input}"]`, panelEl)?.focus() }
     return
   }
-  if (down && !padded && coarse.matches) { padded = true; layout() }
-  const p = player, k = cfg.pad[input]
-  if (!p || !k) return
-  const dirs = ['up', 'down', 'left', 'right']
-  if (cfg.diagonals !== 'numbers' || !dirs.includes(k)) { light(k, down); p.press(k, input, down); return }
-  const on = dirs.filter((d) => [...held].some((i) => cfg.pad[i] === d)), v = on.find((d) => d === 'up' || d === 'down'), s = on.find((d) => d === 'left' || d === 'right')
-  const corner = v && s ? DIAG[`${v}-${s}`] : null
-  for (const c of Object.values(DIAG)) p.press(c, 'corner', c === corner)
-  for (const d of dirs) p.press(d, 'pad', !corner && on.includes(d))
+  if (on && !padded && coarse.matches) { padded = true; layout() }
+  if (on && does === 'keep') { keep(); return }
+  if (!player) return
+  const now = works(held), was = down
+  down = now
+  for (const n of was) if (!now.has(n)) { light(n, false); player.press(n, 'pad', false) }
+  for (const n of now) if (!was.has(n)) { light(n, true); player.press(n, 'pad', true) }
 }

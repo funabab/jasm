@@ -7,7 +7,7 @@ import Key from './Key.astro';
   <div class="sheet-in">
     <header>
       <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Game or maker" role="combobox" aria-expanded="true" aria-controls="hits" aria-label="Search by game or maker">
-      <form method="dialog"><Key class="shut" type="submit" wipe><span>Close</span></Key></form>
+      <form method="dialog"><Key class="shut" type="submit" wipe><i class="pms" data-pad="b1" aria-hidden="true"></i><span>Close</span></Key></form>
     </header>
     <section id="index"><h3>Letters</h3><div id="abc"></div><h3>Makers</h3></section>
     <p class="empty" id="none" role="status" hidden></p>
@@ -17,7 +17,7 @@ import Key from './Key.astro';
 
 <dialog id="drawer" class="sheet" aria-labelledby="drawer-title">
   <div class="sheet-in">
-    <header><h2 id="drawer-title"></h2><Key class="shut" wipe><span>Close</span></Key></header>
+    <header><h2 id="drawer-title"></h2><Key class="shut" wipe><i class="pms" data-pad="b1" aria-hidden="true"></i><span>Close</span></Key></header>
     <div></div>
   </div>
 </dialog>

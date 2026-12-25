@@ -39,7 +39,7 @@ main.inside .glow { visibility: hidden; }
 .word.filter { gap: 10px; color: #f0f0f0; font-weight: 600; }
 .filter i { width: 14px; height: 14px; background: currentColor; clip-path: polygon(0 0, 28% 0, 50% 22%, 72% 0, 100% 0, 100% 28%, 78% 50%, 100% 72%, 100% 100%, 72% 100%, 50% 78%, 28% 100%, 0 100%, 0 72%, 22% 50%, 0 28%); scale: .8; }
 .actions { display: flex; align-items: center; gap: 24px; }
-.actions svg { display: none; }
+.actions .word > svg { display: none; }
 .add { padding: 0 16px 4px; font-size: 15px; white-space: nowrap; }
 
 /* ------------------------------------------------------------------ the games */
@@ -93,14 +93,14 @@ h1 { height: 50px; line-height: 50px; font-size: 44px; max-width: calc(100vw - 4
   .brand { gap: 8px; margin-right: 6px; }
   .way, .way.long { flex: 1 1 0; max-width: none; }
   .way.long span { display: none; }
-  .actions { gap: 0; } .actions .word span { display: none; } .actions svg { display: block; width: 22px; height: 22px; shape-rendering: crispEdges; fill: currentColor; } .actions .add { display: none; }
+  .actions { gap: 0; } .actions .word span { display: none; } .actions .word > svg { display: block; width: 22px; height: 22px; shape-rendering: crispEdges; fill: currentColor; } .actions .add { display: none; }
   .actions .word { color: var(--ink-2); }
   .tag { top: calc(50% + 12px); }
   .tag.lit { top: calc(100% + 2px); padding: 6px 14px; min-width: 56px; text-align: center; font: 800 40px/1.1 var(--display); background: var(--raised); z-index: 3; }
   .word.filter { max-width: 40vw; } .word.filter span { overflow: hidden; text-overflow: ellipsis; }
 }
 /* Where there is room for it the map stands in the middle, over the game. */
-@media (min-width: 1280px) { .bar-in > :is(.brand, .actions) { flex: 0 0 268px; } .actions { justify-content: flex-end; } }
+@media (min-width: 1280px) { .bar-in > :is(.brand, .actions) { flex: 0 0 268px; } .has-pad .bar-in > :is(.brand, .actions) { flex-basis: 344px; } .actions { justify-content: flex-end; } }
 @media (min-width: 800px) and (max-width: 1100px) { .bar-in { gap: 18px; } .actions { gap: 14px; } }
 
 /* Until the shelf is filled its controls wait: a Play key with no game does nothing. The name of the

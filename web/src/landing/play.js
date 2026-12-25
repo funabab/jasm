@@ -263,5 +263,5 @@ export function start(section) {
     el.addEventListener('keyup', (e) => { if (e.code === 'Enter' || e.code === 'Space') key(k, 'focus', false); });
     el.addEventListener('blur', () => key(k, 'focus', false));
   }
-  new Pads((input, on) => { if (active() || !on) key(PAD[input], input, on); });
+  new Pads((input, on) => { if (PAD[input] && PAD[input] !== 'pause' && (active() || !on)) key(PAD[input], input, on); });
 }

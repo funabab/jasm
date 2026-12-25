@@ -19,11 +19,13 @@ export const KEYBOARD = {
   NumpadMultiply: 'star', NumpadDecimal: 'hash', NumpadEnter: 'fire',
 };
 
-/** Inputs of a standard controller. `b` and a number is a button; `l` and `r` are the sticks. */
+/** Inputs of a standard controller. `b` and a number is a button; `l` and `r` are the sticks. The right stick is
+ *  the digits as they lie round the 5: between two directions it gives the digit in that corner. Besides
+ *  the phone's keys a button can do two things of the player's own, `pause` and `keep` (save this moment). */
 export const PAD = {
   b12: 'up', b13: 'down', b14: 'left', b15: 'right', 'l-up': 'up', 'l-down': 'down', 'l-left': 'left', 'l-right': 'right',
   'r-up': '2', 'r-down': '8', 'r-left': '4', 'r-right': '6',
-  b0: 'fire', b1: 'softr', b2: 'star', b3: '0', b4: '1', b5: '3', b6: '7', b7: '9', b9: 'softl', b8: 'hash', b10: '5', b11: 'hash',
+  b0: 'fire', b1: 'softr', b2: 'star', b3: '0', b4: 'softl', b5: 'softr', b6: '1', b7: '3', b8: 'hash', b9: 'pause', b10: '5', b11: '5',
 };
 
 export function codeName(code) {

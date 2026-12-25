@@ -91,6 +91,8 @@ In scripts it is `h('button.key')`, with `.lit` and `.held`. Text on a key stays
 
 **Dialog**, [ask.js](../web/src/play/ask.js). One for the whole page, over the shelf and over a game: 460 px, a question as its heading, one or two sentences, two keys. It is asked before anything that cannot be taken back (deleting, starting again, resetting), before a visitor's own file is kept or run, and when a new key is wanted; it also says what went wrong. The key that changes nothing stands first and has the focus; Escape, B on a controller and a press beside it mean the same. The other key names what it does, and is red (`.key.grave`) only when something is lost for good. No question for what can be undone or is asked for by a key made for it (L goes back to the latest moment).
 
+**Controller marks**, [marks.js](../web/src/play/marks.js). What is printed on a controller's button, in squares, on the thing that button works: Play, Search, Close, a dialog's first key, and in a game every key of the keypad, where they take the place of the letters. Games speak of the phone ("press 5"), so the 5 says how to press it. Nothing explains the controller by itself, and nothing of this is there without one. They follow the kind of controller and what the visitor changed. In the settings [drawing.js](../web/src/play/drawing.js) draws the controller: what is pressed is red, the button whose row has the focus has a ring.
+
 **Sheet**, [panels.css](../web/src/play/panels.css). Search, Add games and Settings: plain ground, one column of 680 px, a heading and Close.
 
 ## Pages

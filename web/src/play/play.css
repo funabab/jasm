@@ -101,7 +101,7 @@
 .panel.leaving[hidden] { display: flex !important; }
 .panel { position: absolute; z-index: 4; right: 12px; top: 64px; bottom: 12px; width: min(380px, calc(100vw - 24px)); overflow-y: auto; background: var(--surface); padding: 14px 20px 20px; display: flex; flex-direction: column; gap: 16px; overscroll-behavior: contain; user-select: text; box-shadow: 0 18px 48px #0009; }
 .tabs { flex: none; display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: 0 -8px; overflow-x: auto; scrollbar-width: none; }
-.tabs [role=tab] { padding: 0 10px; color: var(--ink-3); position: relative; flex: none; }
+.tabs [role=tab] { padding: 0 8px; color: var(--ink-3); position: relative; flex: none; }
 .tabs [aria-selected=true] { color: var(--ink); }
 /* The strip clips what stands outside it: the ring goes inside the tab. */
 .tabs [role=tab]:focus-visible { outline: 2px solid var(--focus); outline-offset: -4px; }

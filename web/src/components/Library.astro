@@ -14,8 +14,8 @@ const [first] = popular;
       <a class="brand" href="../"><span class="mark" aria-hidden="true"></span><span>JASM</span></a>
       <nav aria-label="Shelf"></nav>
       <div class="actions">
-        <button class="word search" type="button" aria-label="Search" aria-keyshortcuts="/"><Icon name="search" /><span>Search</span></button>
-        <button class="word menu" type="button" aria-label="Settings" aria-haspopup="dialog"><Icon name="menu" /><span>Settings</span></button>
+        <button class="word search" type="button" aria-label="Search" aria-keyshortcuts="/"><i class="pms" data-pad="b3" aria-hidden="true"></i><Icon name="search" /><span>Search</span></button>
+        <button class="word menu" type="button" aria-label="Settings" aria-haspopup="dialog"><i class="pms" data-pad="b2" aria-hidden="true"></i><Icon name="menu" /><span>Settings</span></button>
         <Key class="add" aria-haspopup="dialog" wipe><span>Add games</span></Key>
       </div>
     </div>
@@ -25,7 +25,7 @@ const [first] = popular;
     <p class="sub" id="sub"><button class="maker" type="button" aria-label={`All games by ${first.maker}`}>{first.maker}</button></p>
     <div class="hand">
       <Key id="prev" class="step" aria-label="Previous game"><Icon name="previous" /></Key>
-      <Key id="go" lit wipe aria-label={`Play ${first.title}`}><span>Play</span></Key>
+      <Key id="go" lit wipe aria-label={`Play ${first.title}`}><i class="pms" data-pad="b0" aria-hidden="true"></i><span>Play</span></Key>
       <Key id="next" class="step" aria-label="Next game"><Icon name="next" /></Key>
     </div>
     <p class="sr" id="said" aria-live="polite"></p>

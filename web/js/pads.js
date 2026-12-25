@@ -1,7 +1,7 @@
 // Game controllers: finds them, turns buttons and sticks into named inputs, rumbles them.
 
 const XBOX = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', 'Menu', 'LS', 'RS', 'Up', 'Down', 'Left', 'Right', 'Guide'];
-const SONY = ['✕', '○', '□', '△', 'L1', 'R1', 'L2', 'R2', 'Create', 'Options', 'L3', 'R3', 'Up', 'Down', 'Left', 'Right', 'PS'];
+const SONY = ['✕', '○', '□', '△', 'L1', 'R1', 'L2', 'R2', 'Create', 'Options', 'L3', 'R3', 'Up', 'Down', 'Left', 'Right', 'PS', 'Touchpad'];
 const NINTENDO = ['B', 'A', 'Y', 'X', 'L', 'R', 'ZL', 'ZR', '−', '+', 'LS', 'RS', 'Up', 'Down', 'Left', 'Right', 'Home'];
 const DIRS = ['right', 'down-right', 'down', 'down-left', 'left', 'up-left', 'up', 'up-right'];
 
@@ -14,6 +14,8 @@ export function brand(id = '') {
 /** What is printed on the button behind an input name such as `b0` or `l-up`. */
 export function inputName(input, id) {
   const names = { PlayStation: SONY, Nintendo: NINTENDO }[brand(id)] ?? XBOX;
+  // The DualShock 4 says Share where the DualSense says Create.
+  if (input === 'b8' && /dualshock|05c4|09cc/i.test(id)) return 'Share';
   if (/^b\d+$/.test(input)) return names[+input.slice(1)] ?? `Button ${+input.slice(1) + 1}`;
   const m = /^([lr])-(\w+)$/.exec(input);
   if (m) return `${m[1] === 'l' ? 'Left' : 'Right'} stick ${m[2]}`;
@@ -21,13 +23,14 @@ export function inputName(input, id) {
 }
 
 export class Pads {
-  /** `on(input, down, pad)` hears every change; `changed(list)` when a controller comes or goes. */
+  /** `on(input, down, pad)` hears every change; `changed(pad)` which controller is in use, or none. `held`
+   *  has every input that is down, with the time it went down, and is whole before the first change is told. */
   constructor(on, changed) {
     this.on = on; this.changed = changed; this.last = new Map(); this.sticks = new Map();
-    this.dead = 0.35; this.diagonals = true;
+    this.held = new Map(); this.dead = 0.35; this.diagonals = { l: true, r: true };
     addEventListener('gamepadconnected', () => { this.watch(); this.list(); });
     addEventListener('gamepaddisconnected', (e) => { this.drop(e.gamepad.index); this.list(); });
-    if (this.connected().length) this.watch();
+    if (this.connected().length) { this.watch(); queueMicrotask(() => this.list()); }
   }
   /** Reads the controllers at every picture of the display, for as long as there is one. */
   watch() {
@@ -37,19 +40,24 @@ export class Pads {
     requestAnimationFrame(loop);
   }
   connected() { return [...(navigator.getGamepads?.() ?? [])].filter((p) => p?.connected); }
-  list() { this.changed?.(this.connected()); }
+  /** The controller used last, as long as it is there. */
+  list() { const all = this.connected(); this.changed?.(all.find((p) => p.index === this.pad?.index) ?? all[0]); }
   drop(i) {
-    for (const input of this.last.get(i) ?? []) this.on(input, false, this.pad);
+    const was = this.last.get(i) ?? [];
     this.last.delete(i);
+    for (const input of was) this.held.delete(input);
+    for (const input of was) this.on(input, false, this.pad);
   }
   poll() {
+    const news = [];
     for (const p of this.connected()) {
       const now = this.read(p), was = this.last.get(p.index) ?? new Set();
       this.last.set(p.index, now);
-      if (now.size) this.pad = p;
-      for (const x of was) if (!now.has(x)) this.on(x, false, p);
-      for (const x of now) if (!was.has(x)) this.on(x, true, p);
+      if (now.size && this.pad?.index !== p.index) { this.pad = p; this.list(); }
+      for (const x of was) if (!now.has(x)) { this.held.delete(x); news.push([x, false, p]); }
+      for (const x of now) if (!was.has(x)) { this.held.set(x, performance.now()); news.push([x, true, p]); }
     }
+    for (const n of news) this.on(...n);
   }
   read(p) {
     const out = new Set();
@@ -71,14 +79,14 @@ export class Pads {
   stick(out, p, side, x, y) {
     const key = p.index + side, was = this.sticks.get(key), far = Math.hypot(x, y);
     if (far < (was === undefined ? this.dead : this.dead * 0.7)) { this.sticks.delete(key); return; }
-    const parts = this.diagonals ? 8 : 4, turn = Math.atan2(y, x) / (2 * Math.PI) * parts;
+    const parts = this.diagonals[side] ? 8 : 4, turn = Math.atan2(y, x) / (2 * Math.PI) * parts;
     let s = ((Math.round(turn) % parts) + parts) % parts;
     if (was !== undefined && s !== was) {
       let off = Math.abs(turn - was) % parts; off = Math.min(off, parts - off);
       if (off < 0.6) s = was; // near the line between two directions: stay
     }
     this.sticks.set(key, s);
-    this.eight(out, this.diagonals ? s : s * 2, { up: side + '-up', down: side + '-down', left: side + '-left', right: side + '-right' });
+    this.eight(out, this.diagonals[side] ? s : s * 2, { up: side + '-up', down: side + '-down', left: side + '-left', right: side + '-right' });
   }
   eight(out, s, names) { for (const d of DIRS[s].split('-')) out.add(names[d]); }
   rumble(ms, strength = 1) {
