@@ -3,6 +3,7 @@ import * as store from '../js/store.js';
 import * as sources from '../js/sources/index.js';
 import * as folder from '../js/sources/folder.js';
 import * as mine from '../js/sources/mine.js';
+import * as keep from '../js/keep.js';
 import { probe, load } from '../js/core.js';
 import { Player } from '../js/player.js';
 import { fromFile } from '../js/sources/index.js';
@@ -184,10 +185,7 @@ async function preview(g) {
   if (!$('look').offsetParent) return;
   const fail = (t) => { if (off()) return; $('boot').hidden = false; $('boot').children[1].textContent = t; $('boot').children[2].hidden = true; };
   try {
-    const own = ['folder', 'mine'].includes(g.source.kind);
-    let jar = !own && await store.get('jars', g.id) || null;
-    if (off()) return;
-    if (!jar) { jar = await sources.open(g); if (!own) store.put('jars', g.id, jar).catch(() => {}); }
+    const jar = await keep.fetched(g);
     const attrs = await sources.attrs(g);
     if (off()) return;
     await load(() => fetch('../bin/jasm.wasm'));

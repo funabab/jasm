@@ -86,6 +86,8 @@ Every game has an address, such as `play/#/play/bounce-tales`. For a source that
 
 No pictures of the games are kept here either. `web/js/still.js` takes them in the visitor's browser: it runs the game unseen, as fast as the device can, up to the moment `still` in the list names (`a12500` is 12.5 seconds in, by the keys called `a` in `web/js/opening.js`), and keeps the PNG in IndexedDB. The clock and the portions of work are the same everywhere, so the picture is too. `tools/stills.mjs` found the moments; where it says `""` the game shows nothing worth a picture.
 
+A game is downloaded once. `web/js/keep.js` keeps the JARs and the pictures in IndexedDB, and whoever wants a game that is on its way (a picture, the preview, play) waits for the same download. Games may take 150 MB, which holds the whole list; Settings, under Saves, offers 50 and 500 as well. Past the limit the games unused the longest go, and one that was played counts as used a month later than it was. Files the visitor added, saves and saved moments are never removed. `node tools/keep.mjs` checks it.
+
 `web/catalog/showcase.json` lists the well-known games the landing page picks from. Each comes with its `opening`: the keys that lead through its menus, pressed out of sight before the first picture, and those that show it off until the visitor presses one. `web/js/showcase.js` fetches, opens and falls back.
 
 ## Screens and keys

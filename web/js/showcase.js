@@ -12,6 +12,7 @@
 //   broken    not even that: `error` says why
 // While one plays, the next visit's game is fetched, so that it starts at once.
 import * as store from './store.js';
+import * as keep from './keep.js';
 import { Player } from './player.js';
 
 const HERE = new URL('..', import.meta.url).href, BASE = 'https://archive.org/download/1000_J2ME_Games_Pack/1000JavaGames.zip/';
@@ -65,7 +66,7 @@ export class Showcase extends EventTarget {
     }
   }
   async try(g, signal) {
-    let jar = g.own ? null : await store.get('jars', key(g)).catch(() => null);
+    let jar = g.own ? null : await keep.jars.read(key(g));
     if (!jar) {
       this.tell('fetching', { part: 0 });
       jar = await fetchJar(g, (part) => this.tell('fetching', { part }), signal);
@@ -86,7 +87,7 @@ export class Showcase extends EventTarget {
         if (this.phase === 'playing' && !signal.aborted) this.open(); // left by its own menu: another one
       });
     });
-    if (!g.own && !g.had) store.put('jars', key(g), jar).catch(() => {}); // only now is it known to be a game
+    if (!g.own && !g.had) keep.jars.write(key(g), jar).catch(() => {}); // only now is it known to be a game
   }
   /** Fetches the next visit's game, unless the visitor's connection is paid for by the byte. */
   async after(games, g, signal) {
@@ -94,8 +95,8 @@ export class Showcase extends EventTarget {
     await store.put('kv', 'showcase', { shown: g.title, next: next?.title }).catch(() => {});
     if (!next || navigator.connection?.saveData) return;
     await new Promise((ok) => setTimeout(ok, 4000));
-    if (signal.aborted || await store.get('jars', key(next)).catch(() => true)) return;
-    fetchJar(next, null, signal).then((jar) => store.put('jars', key(next), jar)).catch(() => {});
+    if (signal.aborted || await keep.jars.read(key(next))) return;
+    fetchJar(next, null, signal).then((jar) => keep.jars.write(key(next), jar)).catch(() => {});
   }
   close() { this.turn?.abort(new Error('closed')); this.turn = null; this.player?.close(); this.player = null; }
 }

@@ -1,6 +1,7 @@
 // The player: one game, its keys and its settings.
 import * as store from '../js/store.js';
 import * as sources from '../js/sources/index.js';
+import * as keep from '../js/keep.js';
 import { load, probe } from '../js/core.js';
 import { Player, picture, volume } from '../js/player.js';
 import { Screens } from '../js/screens.js';
@@ -113,15 +114,11 @@ export async function start(g) {
   await conf.choose(g.id);
   stir(); hints();
   try {
-    jar = g.source.kind !== 'folder' && g.source.kind !== 'mine' && await store.get('jars', g.id) || null;
-    if (!jar) {
-      jar = await sources.open(g);
-      if (g.source.kind !== 'folder' && g.source.kind !== 'mine') store.put('jars', g.id, jar).catch(() => {});
-    }
+    jar = await keep.fetched(g, { played: true });
     attrs = await sources.attrs(g);
     if (game !== g) return;
     await load(fetch('../bin/jasm.wasm'));
-    if (new Uint8Array(jar, 0, 2).join() !== '80,75') { await store.del('jars', g.id); throw new Error('What came back is not a JAR file.'); }
+    if (new Uint8Array(jar, 0, 2).join() !== '80,75') throw new Error('This is not a JAR file.');
     await run();
   } catch (e) {
     if (game !== g) return;
@@ -274,8 +271,8 @@ const TABS = {
     h('button.key', { onclick: async () => { panel(false); await remember(); run(); } }, 'Restart the game'),
   ],
   Saves: () => {
-    const box = h('div.states'); states(box);
-    return [h('button.key', { onclick: keepState }, 'Save this moment'), h('p', null, 'The game’s own saves are kept without this. F5 saves a moment and F8 goes back to the latest one.'), box];
+    const box = h('div.states'), kept = h('div.kept'); states(box); keeping(kept);
+    return [h('button.key', { onclick: keepState }, 'Save this moment'), h('p', null, 'The game’s own saves are kept without this. F5 saves a moment and F8 goes back to the latest one.'), box, kept];
   },
   Controls: () => {
     const p = pads.connected()[0], cell = (map, name, one) => {
@@ -297,6 +294,14 @@ const TABS = {
   },
   Sound: () => [slide('volume', 'Volume', 0, 1, 0.05, (v) => Math.round(v * 100) + '%')],
 };
+/** How much room downloaded games may take. */
+async function keeping(box) {
+  const [now, mb] = await Promise.all([keep.held(), keep.limit()]);
+  const again = (f) => async () => { await f(); keeping(box); };
+  box.replaceChildren(set('Downloaded games', h('div.pick', { role: 'group' }, keep.LIMITS.map((n) => h('button', { 'aria-pressed': String(n === mb), onclick: again(() => keep.setLimit(n)) }, `${n} MB`))),
+    h('p', null, now.games ? `${now.games === 1 ? 'One game takes' : `${now.games} games take`} ${kb(now.bytes)}. What is here opens at once, even without a connection. Past the limit, the ones unused the longest go. Saves always stay.` : 'None yet. A game you open is kept here, so it is downloaded once. Saves always stay.')),
+    ...(now.games ? [h('button.key', { onclick: again(keep.clear) }, 'Remove downloaded games')] : []));
+}
 function fill() {
   const f = document.activeElement?.dataset?.f, top = $('panel').scrollTop;
   $('panel').replaceChildren(

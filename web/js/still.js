@@ -1,27 +1,19 @@
 // Pictures of games, taken by running them unseen: `still(g)` answers with one, a PNG Blob of the
 // game's own size, or with null when it has nothing worth showing. It is kept in this browser, so
 // the next time costs nothing. No picture comes from anywhere else.
-import * as store from './store.js';
+import * as keep from './keep.js';
 import * as sources from './sources/index.js';
 import { load, loaded, probe } from './core.js';
 
-// Most of the wait is for the download, so more games are on their way than run at once.
-const HANDS = navigator.hardwareConcurrency > 4 && !matchMedia('(pointer: coarse)').matches ? 2 : 1, FETCHES = 4;
-const waiting = [], jars = new Map(), idle = [], line = [];
+// Most of the wait is for the Internet Archive, which takes two seconds to unpack a game however
+// small, so more are on their way than run at once. A browser holds six connections to a server;
+// one stays free for the game somebody picks.
+const HANDS = navigator.hardwareConcurrency > 4 && !matchMedia('(pointer: coarse)').matches ? 2 : 1, FETCHES = 5;
+const waiting = [], idle = [], line = [];
 let busy = 0, running = 0;
 
 /** The picture of a game if it was taken before; null when it has none, undefined when nobody knows. */
-export const kept = (g) => (g.still === '' ? Promise.resolve(null) : store.get('games', 'still/' + g.id));
-
-/** The game's JAR: from the store, from the last few looked at, or from its source. */
-export async function jarOf(g, signal) {
-  let jar = jars.get(g.id) ?? (['folder', 'mine'].includes(g.source.kind) ? null : await store.get('jars', g.id));
-  signal?.throwIfAborted();
-  jar ??= await sources.open(g);
-  jars.delete(g.id); jars.set(g.id, jar);
-  if (jars.size > 6) jars.delete(jars.keys().next().value);
-  return jar;
-}
+export const kept = (g) => (g.still === '' ? Promise.resolve(null) : keep.pictures.read(g.id));
 
 /**
  * Takes a game's picture, or fetches the one kept. Those asked for last come first, since they are
@@ -43,11 +35,11 @@ async function turn() {
   const { g, signal, ok, no } = waiting.pop();
   busy++; turn();
   try {
-    const [jar, attrs] = await Promise.all([jarOf(g, signal), sources.attrs(g), load(() => fetch(new URL('../bin/jasm.wasm', import.meta.url)))]);
+    const [jar, attrs] = await Promise.all([keep.fetched(g), sources.attrs(g), load(() => fetch(new URL('../bin/jasm.wasm', import.meta.url)))]);
     signal?.throwIfAborted();
     const [width, height] = (g.screen || probe(jar).screen || '240x320').split('x').map(Number);
     const blob = await take({ jar, attrs, width, height, still: g.still }, signal);
-    store.put('games', 'still/' + g.id, blob).catch(() => {});
+    keep.pictures.write(g.id, blob).catch(() => {});
     ok(blob);
   } catch (e) { no(e); }
   busy--; turn();

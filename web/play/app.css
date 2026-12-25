@@ -151,6 +151,7 @@ progress::-webkit-progress-bar { background: linear-gradient(90deg, transparent,
 .map th { text-align: left; font-weight: 600; width: 32%; line-height: 1.2; } .map thead th { color: var(--dim); font-size: .8125rem; font-weight: 500; }
 .map .key { width: 100%; padding: .5rem .6rem; border-radius: 10px; min-height: 2.35rem; font-size: .875rem; font-weight: 550; line-height: 1.2; } .map .key.wait { background: linear-gradient(155deg, var(--red-lo), var(--red)); box-shadow: var(--sunk); color: #fff; }
 .states { display: grid; grid-template-columns: 1fr 1fr; gap: 1.3rem; margin-top: 1.4rem; }
+.kept { margin-top: 1.8rem; } .kept > .key { padding: .75rem 1.3rem; border-radius: 99px; }
 .states div { position: relative; } .states .glass { margin: 5px; } .states img { width: 100%; aspect-ratio: 3/4; object-fit: cover; }
 .states button.load { width: 100%; text-align: left; font-size: .875rem; line-height: 1.8; } .states button.gone { position: absolute; right: .8rem; top: .8rem; padding: .25rem .65rem; border-radius: 99px; font-size: .75rem; z-index: 1; }
 /* Held in the hand: keys below the picture, or on both sides of it. */

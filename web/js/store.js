@@ -19,6 +19,8 @@ async function run(table, mode, f) {
 }
 export const get = (t, k) => run(t, 'readonly', (s) => s.get(k));
 export const put = (t, k, v) => run(t, 'readwrite', (s) => s.put(v, k));
+/** Puts what `f` makes of the value there, with nothing in between; undefined leaves it. */
+export const change = (t, k, f) => run(t, 'readwrite', (s) => { const r = s.get(k); r.onsuccess = () => { const v = f(r.result); if (v !== undefined) s.put(v, k); }; });
 export const del = (t, k) => run(t, 'readwrite', (s) => s.delete(k));
 export const keys = (t) => run(t, 'readonly', (s) => s.getAllKeys());
 export const all = (t) => run(t, 'readonly', (s) => s.getAll());
