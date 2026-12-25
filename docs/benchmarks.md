@@ -1,6 +1,6 @@
 # Next to other J2ME emulators
 
-Measured on 24 December 2026, all on the same day and the same two machines. Every number can be made again with the tools in [tools/rivals](../tools/rivals); the last section says how.
+Measured on 24 December 2026 on the same two machines. On 25 December Jasm was measured again on the Mac, after its module had shrunk from 1,032 to 888 KB: the first visit and the speed tests came out as before, old and new version taking turns, and of the sixty games below all still start. The table of processor time and key response for the Mac was made anew that day for every emulator, because its first version rested on a single run each. The phone was not measured again. Every number can be made again with the tools in [tools/rivals](../tools/rivals); the last section says how.
 
 ## What was compared
 
@@ -28,20 +28,22 @@ What someone goes through who has never opened the page: an empty Chrome on the 
 | Downloaded, MB | **0.9** | 6.0 | 29.7 | 24.4 | 8.9 |
 | Memory, MB | 235 | **181** | 348 | 450 | 318 |
 
-`Memory` is that of Chrome's page and graphics processes, the physical footprint as macOS counts it. J2ME-Loader takes 10.8 MB on the phone once it is installed.
+`Downloaded` is everything the page fetched until the game's first picture, packed as a server sends it. The module is 436 KB of Jasm's 0.9 MB; unpacked it is 888 KB. `Memory` is that of Chrome's page and graphics processes, the physical footprint as macOS counts it. J2ME-Loader takes 10.8 MB on the phone once it is installed.
 
 ## Processor time and key response
 
-[tests/Reply.java](../tests/Reply.java) draws 30 simple pictures a second and flips the upper half of its screen at every key press. Thirty presses; the middle one counts. The processor time is that of all of Chrome's processes over 12 seconds without a key press. Jasm used its `Pixels` look, which does what the others do: enlarge the picture and nothing more.
+[tests/Reply.java](../tests/Reply.java) draws 30 simple pictures a second and flips the upper half of its screen at every key press. Thirty presses; the middle one counts. The processor time is that of all of Chrome's processes over 12 seconds without a key press. On the Mac the emulators took turns for five rounds, and the middle value of each is shown. Jasm used its `Pixels` look, which does what the others do: enlarge the picture and nothing more.
 
 On the Mac:
 
 |  | Jasm | j2me-web | freej2me-web | FreeJ2ME-Plus | wie |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Processor, % of one core | **15** | 18 | 36 | 33 | 24 |
-| Key to picture, ms | 21 | 28 | 27 | – | **10** |
-| Longest gap between pictures, ms | 51 | 50 | 50 | – | **49** |
-| Memory, MB | **174** | 175 | 410 | 389 | 303 |
+| Processor, % of one core | **18** | **21** | 51 | 53 | 27 |
+| Key to picture, ms | 21 | 26 | 27 | 41 | **11** |
+| Longest gap between pictures, ms | 52 | 52 | 53 | 55 | **51** |
+| Memory, MB | **179** | **172** | 439 | 384 | 305 |
+
+Jasm and j2me-web are level in processor time and memory: the rounds differ by more than the two do. Jasm took 11 to 21% and 172 to 216 MB, j2me-web 17 to 21% and 166 to 178 MB. Jasm's memory comes out near 175 or near 217 MB, by what Chrome's graphics process holds; in single runs on the same day the higher figure was the usual one.
 
 On the phone (J2ME-Loader's figure is that of the process the game runs in; Chrome's hold the whole browser, so memory is left out):
 
@@ -136,7 +138,7 @@ J2ME-Loader was not part of this, because it cannot be driven the same way.
 - The benchmark was written for this comparison by the author of one of the emulators in it. Jasm was made faster with its help, the others were not. Its source is in the repository, so it can be checked and argued with.
 - `scene` draws into an image, because emulators hold a game to a phone's pace on the screen. Real games gain less: at 30 pictures a second all that is left over is battery.
 - The 60 games are a random draw from the Internet Archive's pack of 1,654, which is also what Jasm was developed against. That favours Jasm. A different collection would show more failures in it.
-- The key response of FreeJ2ME-Plus is missing from the tables. It was measured in the evening, on the Mac with its screen locked, which slowed the others too: 83 ms, next to 42 to 48 for Jasm and 17 to 19 for wie.
+- The key response of FreeJ2ME-Plus is missing from the table for the phone.
 - One phone, one computer, one browser. Firefox and Safari were not measured.
 
 ## Making them again
@@ -150,7 +152,7 @@ python3 tools/selftest.py --bench .blood/bench.jar
 python3 tools/selftest.py --reply .blood/reply.jar
 node tools/rivals/measure.mjs GAME.jar visit.json --runs 3 --secs 10
 node tools/rivals/bench.mjs .blood/bench.jar bench1.json --secs 200
-node tools/rivals/reply.mjs .blood/reply.jar reply.json --look pixels
+node tools/rivals/reply.mjs .blood/reply.jar reply.json --look pixels     # five times, and the middle values
 node tools/rivals/compat.mjs GAMES.txt OUT --only jasm
 python3 tools/rivals/sheet.py OUT GAMES.txt OUT/sheet- jasm j2meweb freej2me plus wie
 python3 tools/rivals/table.py bench bench1.json bench2.json
