@@ -9,10 +9,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { chromium } from './rivals/node_modules/playwright-core/index.mjs';
+import { chromium, webkit } from './rivals/node_modules/playwright-core/index.mjs';
 const args = process.argv.slice(2), option = (n) => (args.includes(n) ? args.splice(args.indexOf(n), 2)[1] : null), shots = option('--shots'), only = option('--only')?.split(','), site = args[0] ?? 'http://localhost:8123';
 const top = path.join(import.meta.dirname, '..'), route = fs.readFileSync(top + '/web/demo/red-route.jar'), forms = top + '/.blood/screens.jar', sum = createHash('sha256').update(route).digest().subarray(0, 16).toString('base64url');
 const b = await chromium.launch({ channel: 'chrome', headless: true });
+const safari = await webkit.launch().catch(() => null); // its engine; without it, one part is left out
 let good = 0, bad = 0;
 const WIDE = { viewport: { width: 1440, height: 900 } }, PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
 
@@ -25,8 +26,9 @@ async function part(name, how, f) {
 }
 async function run(name, how, f) {
   // Storage in a browser's own profile behaves in other ways than in a passing one: large values come from the disk.
-  const { disk, ...rest } = how, dir = disk && fs.mkdtempSync(path.join(os.tmpdir(), 'jasm-'));
-  const c = disk ? await chromium.launchPersistentContext(dir, { channel: 'chrome', headless: true, ...rest }) : await b.newContext(rest), p = await c.newPage(), said = [];
+  const { disk, apple, ...rest } = how; if (apple && !safari) { console.log('left out', name + ': no WebKit (npx playwright-core install webkit)'); return; }
+  const dir = disk && fs.mkdtempSync(path.join(os.tmpdir(), 'jasm-'));
+  const c = disk ? await chromium.launchPersistentContext(dir, { channel: 'chrome', headless: true, ...rest }) : await (apple ? safari : b).newContext(rest), p = await c.newPage(), said = [];
   c.setDefaultTimeout(15000);
   const ok = (what, v) => { v ? good++ : bad++; console.log(v ? 'ok  ' : 'FAIL', `${name}: ${what}`); };
   p.on('pageerror', (e) => said.push(e.message)); p.on('response', (r) => { if (r.status() >= 400 && r.url().startsWith(site)) said.push(`${r.status()} ${r.url()}`); });
@@ -406,6 +408,15 @@ await Promise.all([
     await p.goto(site + '/play/'); ok('the player opens with a large file handed over', await p.until(() => document.documentElement.classList.contains('ready')));
     await p.goto(site); await p.locator('#play').scrollIntoViewIfNeeded(); ok('and a game plays on the next visit', await p.until(() => document.querySelector('#play').dataset.state === 'playing'));
   }),
+  // Safari's engine: every page of a browser started like this is a private window.
+  part('private Safari', { ...WIDE, apple: true }, async (p, ok) => {
+    await p.goto(site + '/play/?game=zuma&live=0'); ok('a game plays', await p.playing()); await p.waitForTimeout(700);
+    await p.keyboard.press('Escape'); await p.click('#panel [data-f=tabSaves]'); await p.click('[data-f=keep]'); ok('a moment is kept', await p.until(() => document.querySelectorAll('.moments .moment').length === 1));
+    ok('with its picture', await p.until(() => document.querySelector('.moments img').naturalWidth > 0)); await p.click('.moments .moment'); await p.yes(); ok('and can be gone back to', await p.playing() && await p.until(() => /Back at the saved/.test(document.querySelector('.sill-mark').textContent)));
+    await p.leave(); await p.waitForTimeout(1200); await p.goto(site + '/play/?live=0'); await p.waitForSelector('html.ready #go'); ok('the game is among the recent ones', /Recent/.test(await p.textContent('.top nav')) && (await p.textContent('#name')).trim() === 'Zuma');
+    await p.click('#go'); ok('and goes on where it was left', await p.playing() && await p.until(() => /Back where you left/.test(document.querySelector('.sill-mark').textContent)));
+    ok('a write that fails says so', /Error|refused/.test(await p.evaluate(async () => { const s = await import('/raw/js/store.js'), was = IDBObjectStore.prototype.put; let n = 0; IDBObjectStore.prototype.put = function (v, k) { n++; return was.call(this, new Blob(['x']), k); }; try { return await s.put('kv', 'x', { a: 1 }).then(() => 'kept', String); } finally { IDBObjectStore.prototype.put = was; } })));
+  }),
   part('moved', { ...WIDE, disk: true }, async (p, ok) => {
     // A game that was played, kept a moment, and then left the list under its old name; and one of which nothing is known any more.
     await p.goto(site + '/play/?game=zuma&live=0'); await p.playing(); await p.waitForTimeout(600); await p.keyboard.press('Escape'); await p.click('#panel [data-f=tabSaves]'); await p.click('[data-f=keep]'); await p.waitForSelector('.moments .moment'); await p.keyboard.press('Escape'); await p.leave(); await p.waitForTimeout(900);
@@ -447,5 +458,5 @@ await Promise.all([
     ok('a game that is not here says so', await p.until(() => /No connection/.test(document.querySelector('#wait-say').textContent)));
   }),
 ]);
-await b.close();
+await b.close(); await safari?.close();
 console.log(`${good} passed, ${bad} failed`); process.exit(bad ? 1 : 0);
