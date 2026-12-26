@@ -14,7 +14,10 @@ It also contains:
 - Glyphs from Roboto, Copyright Google, SIL Open Font License 1.1 (core/gen_font.blood).
 - Bricolage Grotesque, DM Sans and IBM Plex Mono, Copyright their authors, SIL Open Font License
   1.1 (web/src/fonts, each with its licence beside it).
-- Upscaler weights (web/models, from this repository's releases), trained for this project on the output of
-  realesr-general-wdn-x4v3 from Real-ESRGAN, Copyright Xintao Wang, BSD 3-Clause.
+- Upscalers, written again or converted for WebGL 2 (web/js/upscalers.js, web/js/artcnn.js,
+  web/js/artcnn-weights.js), all under the MIT licence, whose text is in web/public/licenses.txt:
+  ScaleFX, Copyright 2016 Sp00kyFox; xBR, Copyright 2011-2022 Hyllian; Super-xBR, Copyright 2015
+  Hyllian; OmniScale from SameBoy, Copyright 2015-2026 Lior Halphon; ArtCNN, Copyright 2024
+  Joao Chrisostomo, Kacper Michajlow.
 
 No games are included except Red Route, the demo in web/demo, whose source is in demo/.

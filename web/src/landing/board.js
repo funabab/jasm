@@ -1,65 +1,54 @@
-// The features board: a magnifier over a still picture, and four displays of dots.
+// The features board: a picture before and after an upscaler, and four displays of dots.
 import { reduced, dissolve, TICK } from '../../js/dither.js';
 import { FONT } from './font.js';
+import { LOOKS, named } from '../../js/looks.js';
+import { chooser, divider } from '../compare.js';
 
-import detail from './art/still-detail.webp?url';
-import crisp from './art/still-crisp.webp?url';
-import lcd from './art/still-lcd.webp?url';
-import pixels from './art/still-pixels.png?url';
-
-const STILLS = { detail, crisp, lcd, pixels };
-
-// ---------------------------------------------------------------- the magnifier
-const SAY = {
-  detail: 'A small neural network redraws each frame at four times the size.',
-  crisp: 'Smooth edges, without the network. Light work for any phone.',
-  lcd: 'The fine grid of a phone screen from 2006.',
-  pixels: 'Every pixel as the game drew it.',
-};
-function magnifier(cell) {
-  const glass = cell.querySelector('.glass'), lens = cell.querySelector('.lens'), sheets = [...lens.querySelectorAll('i')], say = cell.querySelector('.look-say');
-  const ZOOM = 2, GRID = 2; // the lens moves and is cut out in squares of two game pixels
-  let x = 0.5, y = 0.31, w = 0, h = 0, cut = 0;
-  const discs = (n, r) => {
-    const c = document.createElement('canvas'), g = c.getContext('2d'), k = Math.ceil(cut * devicePixelRatio); c.width = c.height = n * k;
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (Math.hypot(i + 0.5 - n / 2, j + 0.5 - n / 2) <= r) g.fillRect(i * k, j * k, k, k);
-    return `url(${c.toDataURL()})`;
-  };
+// ---------------------------------------------------------------- the comparison
+/** A still picture as the game drew it, and right of a line drawn large by the player's own upscalers. */
+function comparison(cell) {
+  const stage = cell.querySelector('.halves'), own = stage.querySelector('img'), made = stage.querySelector('.made'), large = made.firstElementChild;
+  const say = cell.querySelector('.look-say'), whole = cell.querySelector('.whole'), frame = whole.querySelector('i'), zooms = [...cell.querySelectorAll('[data-zoom]')];
+  const looks = LOOKS.filter((l) => l.id !== 'pixels'); // that one is on the left
+  let zoom = 2, x = 0.38, y = 0.64, split = 0.5, screen = null, chosen = looks[0].id;
+  const words = (l) => (l.by ? `${l.short} By ${l.by}.` : l.short), crisp = (v) => Math.round(v * devicePixelRatio) / devicePixelRatio;
+  const wide = () => Math.max(stage.clientWidth, stage.clientHeight * 1.5) * zoom; // of the whole picture
   function place() {
-    if (glass.clientWidth !== w) {
-      w = glass.clientWidth; h = glass.clientHeight; cut = (w / 240) * GRID;
-      const n = 2 * Math.round(Math.max(150, Math.min(250, w * (w < 500 ? 0.44 : 0.34))) / cut / 2);
-      lens.style.setProperty('--d', `${n * cut}px`); lens.style.setProperty('--disc', discs(n, n / 2)); lens.style.setProperty('--hole', discs(n, n / 2 - 1));
-      lens.n = n;
-    }
-    const X = Math.round((x * w) / cut) * cut, Y = Math.round((y * h) / cut) * cut;
-    lens.style.setProperty('--mx', `${X - (lens.n / 2) * cut}px`); lens.style.setProperty('--my', `${Y - (lens.n / 2) * cut}px`);
-    for (const i of sheets) Object.assign(i.style, { width: `${w * ZOOM}px`, height: `${h * ZOOM}px`, transform: `translate(${-X * ZOOM}px, ${-Y * ZOOM}px)` });
+    const W = stage.clientWidth, H = stage.clientHeight, w = wide(), h = w / 1.5, half = [W / w / 2, H / h / 2];
+    x = Math.min(1 - half[0], Math.max(half[0], x)); y = Math.min(1 - half[1], Math.max(half[1], y));
+    for (const el of [own, large]) Object.assign(el.style, { width: `${w}px`, height: `${h}px`, transform: `translate(${crisp(W / 2 - x * w)}px, ${crisp(H / 2 - y * h)}px)` });
+    made.style.clipPath = `inset(0 0 0 ${split * 100}%)`;
+    Object.assign(frame.style, { left: `${(x - half[0]) * 100}%`, top: `${(y - half[1]) * 100}%`, width: `${half[0] * 200}%`, height: `${half[1] * 200}%` });
   }
-  function go(nx, ny) { x = Math.min(1, Math.max(0, nx)); y = Math.min(1, Math.max(0, ny)); place(); }
-  glass.addEventListener('pointermove', (e) => { const r = glass.getBoundingClientRect(); go((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); });
-  glass.addEventListener('pointerdown', (e) => { const r = glass.getBoundingClientRect(); go((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); });
-  glass.addEventListener('keydown', (e) => {
+  // At the size it is shown, as in the player, up to a limit for the memory it takes. The limit is not a
+  // whole number: at one, Smooth is the same picture as the original.
+  function fit() { const k = Math.min(10.5, (wide() * devicePixelRatio) / 240); screen?.resize(Math.round(240 * k), Math.round(160 * k)); }
+  async function open() {
+    const { openScreen } = await import('../../js/screen.js');
+    await own.decode();
+    const w = own.naturalWidth, h = own.naturalHeight, g = Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d');
+    g.drawImage(own, 0, 0);
+    const px = g.getImageData(0, 0, w, h).data;
+    for (let i = 0; i < px.length; i += 4) [px[i], px[i + 2]] = [px[i + 2], px[i]]; // blue first, as from the emulator
+    screen = openScreen(large, chosen, (using, why) => {
+      large.style.imageRendering = using === 'pixels' ? 'pixelated' : 'auto';
+      say.textContent = why ? `${named(chosen).name} does not work in this browser. This is ${named(using).name}.` : words(named(chosen));
+    });
+    fit(); screen.frame(new Uint8Array(px.buffer), w, h);
+  }
+  cell.querySelector('.upscalers').append(chooser({ items: looks.map((l) => [l.id, l.name, l.by]), value: chosen, label: 'Upscaler', change(id) { chosen = id; say.textContent = words(named(id)); screen?.set({ look: id }); } }));
+  divider(stage, 'The line between the original and the upscaled picture', (v) => { split = v; place(); });
+  for (const b of zooms) b.addEventListener('click', () => { zoom = +b.dataset.zoom; for (const o of zooms) o.setAttribute('aria-pressed', o === b); place(); fit(); });
+  const go = (nx, ny) => { x = nx; y = ny; place(); }, point = (e) => { const r = whole.getBoundingClientRect(); go((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); };
+  whole.addEventListener('pointerdown', (e) => { if (e.button) return; whole.setPointerCapture(e.pointerId); point(e); });
+  whole.addEventListener('pointermove', (e) => { if (whole.hasPointerCapture(e.pointerId)) point(e); });
+  whole.addEventListener('keydown', (e) => {
     const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
     if (d) { e.preventDefault(); go(x + d[0] * 0.05, y + d[1] * 0.07); }
   });
-  const buttons = [...cell.querySelectorAll('[data-look]')];
-  let changed = false;
-  function look(name) {
-    buttons.forEach((b) => b.setAttribute('aria-pressed', b.dataset.look === name));
-    say.textContent = SAY[name];
-    // The new picture comes over the old one dot by dot.
-    const [under, over] = sheets;
-    under.style.cssText = over.style.cssText; under.style.removeProperty('mask');
-    over.style.setProperty('--look', `url(${STILLS[name]})`);
-    over.style.imageRendering = name === 'pixels' ? 'pixelated' : 'auto';
-    if (changed) dissolve(over, true, 420);
-    changed = true; place();
-  }
-  for (const b of buttons) b.addEventListener('click', () => look(b.dataset.look));
-  new ResizeObserver(place).observe(glass);
-  look('detail');
-  for (const n of ['crisp', 'lcd']) new Image().src = STILLS[n];
+  new ResizeObserver(() => { place(); fit(); }).observe(stage);
+  place();
+  new IntersectionObserver(([e], io) => { if (e.isIntersecting) { io.disconnect(); open().catch((e) => console.warn('The upscalers did not load:', e)); } }, { rootMargin: '600px' }).observe(stage);
 }
 
 // ---------------------------------------------------------------- the dots
@@ -182,6 +171,6 @@ function arrivals(all) {
   }
 }
 export function start(board) {
-  magnifier(board.querySelector('.picture'));
+  comparison(board.querySelector('.picture'));
   arrivals([...board.querySelectorAll('.dots')].map((c) => new Dots(c)));
 }

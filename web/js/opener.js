@@ -3,7 +3,7 @@ import { load, Machine } from './core.js';
 
 onmessage = async ({ data }) => {
   try {
-    await load(data.module);
+    await load(data.core);
     const machine = new Machine(data.game).snapshot();
     postMessage({ machine }, [machine.memory.buffer]);
   } catch (e) {

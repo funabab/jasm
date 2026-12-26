@@ -1,12 +1,11 @@
-// The files the site needs that are not in the repository: the emulator (web/bin) and the
-// upscaler's models (web/models). They are files of GitHub releases, and web/assets.json says which:
-// the release, and each file's size and SHA-256. A release is never changed and never "the latest",
-// so any commit always gets the files it was made with. Needs nothing but Node.
+// The emulator (web/bin), which the site needs and the repository does not hold. It is a file of a
+// GitHub release, and web/assets.json says which: the release, and the file's size and SHA-256. A
+// release is never changed and never "the latest", so any commit always gets the emulator it was
+// made with. Needs nothing but Node.
 //
-// usage: node tools/assets.mjs                    fetches what is missing; runs before every build of the site
+// usage: node tools/assets.mjs                    fetches it if it is missing; runs before every build of the site
 //        node tools/assets.mjs check              only looks whether web/assets.json fits the source
 //        node tools/assets.mjs release core       builds and tests the emulator, puts it in a new release
-//        node tools/assets.mjs release models     puts web/models/*.bin in a new release
 //        node tools/assets.mjs built              notes what web/bin was built from (tools/wasm.sh does it)
 //
 // `release` needs gh, signed in, and changes web/assets.json, which is then to be committed. While
@@ -19,7 +18,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 const top = path.join(import.meta.dirname, '..'), at = (...p) => path.join(top, ...p), LIST = at('web/assets.json');
-const DIR = { core: 'web/bin', models: 'web/models' }, WHAT = { core: 'emulator', models: 'upscaler models' };
+const DIR = { core: 'web/bin' }, WHAT = { core: 'emulator' };
 const list = JSON.parse(fs.readFileSync(LIST, 'utf8')), short = (h) => h.slice(0, 12), size = (n) => n < 1e6 ? `${Math.round(n / 1000)} KB` : `${(n / 1e6).toFixed(1)} MB`;
 const stop = (why) => { console.error(`error: ${why}`); process.exit(1); };
 const run = (cmd, args, o = {}) => execFileSync(cmd, args, { cwd: top, encoding: 'utf8', ...o })?.trim();
@@ -69,7 +68,7 @@ const stale = `the emulator's source is not the one ${list.core.release} was bui
 
 async function get() {
   const now = source();
-  for (const group of ['core', 'models']) {
+  for (const group of Object.keys(DIR)) {
     const { release, files } = list[group];
     fs.mkdirSync(at(DIR[group]), { recursive: true });
     for (const [name, want] of Object.entries(files)) {
@@ -87,7 +86,7 @@ async function get() {
 }
 
 async function release(group) {
-  if (!DIR[group]) stop('release core, or release models');
+  if (!DIR[group]) stop('release core');
   if (group === 'core') {
     if (run('git', ['status', '--porcelain', '--', 'core', 'wasm', 'workspace.blood', 'tools/wasm.sh'])) stop('the emulator has changes that are not committed');
     run('sh', ['tools/wasm.sh'], { stdio: 'inherit' });
@@ -97,7 +96,7 @@ async function release(group) {
   // The tag has to stand on a commit GitHub knows, and one that holds this source.
   const head = run('git', ['rev-parse', 'HEAD']);
   if (!run('git', ['branch', '-r', '--contains', head])) stop('push this commit first: the release is made from it');
-  const names = group === 'core' ? ['jasm.wasm'] : fs.readdirSync(at(DIR.models)).filter((f) => f.endsWith('.bin')).sort(), files = {};
+  const names = ['jasm.wasm'], files = {};
   for (const n of names) files[n] = { size: fs.statSync(at(DIR[group], n)).size, sum: await sum(at(DIR[group], n)) };
   const was = list[group], same = JSON.stringify(files) === JSON.stringify(was.files) && was.release;
   const write = (o) => { list[group] = o; fs.writeFileSync(LIST, JSON.stringify(list, null, 2) + '\n'); };

@@ -93,6 +93,10 @@ In scripts it is `h('button.key')`, with `.lit` and `.held`. Text on a key stays
 
 **Controller marks**, [marks.js](../web/src/play/marks.js). What is printed on a controller's button, in squares, on the thing that button works: Play, Search, Close, a dialog's first key, and in a game every key of the keypad, where they take the place of the letters. Games speak of the phone ("press 5"), so the 5 says how to press it. Nothing explains the controller by itself, and nothing of this is there without one. They follow the kind of controller and what the visitor changed. In the settings [drawing.js](../web/src/play/drawing.js) draws the controller: what is pressed is red, the button whose row has the focus has a ring.
 
+**Chooser**, [compare.js](../web/src/compare.js) and [compare.css](../web/src/styles/compare.css). One of a list that may grow: a key with the name of the choice and its place in the list, a key on either side for the one before and the one after, and the whole list, with a note to each entry, when the name is pressed. Up to four or five choices with short names stay a row of keys; more, or a list that will grow, is a chooser. It is worked by pointer, keyboard and controller, and Escape closes the list alone.
+
+**Line between two versions**, `divider()` in the same file. The same picture twice, the original left of a line that goes where it is dragged. On the landing page over a still picture, with a map and three zooms; in the player over the held game, while the settings are at Picture. All that changes the picture is in one view with it, and nothing that opens lies over it on a wide window. What is chosen changes the right side only: the line and the part shown stay.
+
 **Sheet**, [panels.css](../web/src/play/panels.css). Search, Add games and Settings: plain ground, one column of 680 px, a heading and Close.
 
 ## Pages
@@ -110,7 +114,7 @@ In scripts it is `h('button.key')`, with `.lit` and `.held`. Text on a key stays
 
 **Game view.** Nothing floats over the game, and nothing that opens moves or resizes it. On a phone held upright it is as wide as the screen. On a wide screen the bar goes after two seconds and comes back for the pointer or Tab; on a phone it has its own room and stays. The keypad on the screen, its ticks and the game's own vibration can each be switched off.
 
-**Words.** Visitors read the name as JASM; only the footer says Bloody JASM, after the language it is written in. The button to the games is called "Open game library" everywhere. Short sentences with facts in them; a figure instead of an adjective. "Bloody fast" is the tag over the headline and appears nowhere else. Say what a thing does: "Keep: 50 MB, 150 MB, 500 MB".
+**Words.** Visitors read the name as JASM; only the snake's large letters at the foot of the page say Bloody JASM, after the language it is written in. The button to the games is called "Open game library" everywhere. Short sentences with facts in them; a figure instead of an adjective. "Bloody fast" is the tag over the headline and appears nowhere else. Say what a thing does: "Keep: 50 MB, 150 MB, 500 MB".
 
 ## The pictures
 
@@ -125,7 +129,7 @@ The page does the rest while it runs. A picture holds only tones, one byte a dot
 
 What makes a scene fit: one light, low and behind; dark shapes in front with a thin edge of light; three depths that move apart; one red thing; plain dark ground where the words stand, at least 45 % of the height.
 
-`still-*` are one frame of a game (Street Fighter II, 240 × 160 dots of it) in each look of the player, four times as large. The games' pictures on the billboards are frames of play, cut to 84 × 95.
+`still-pixels.png` is one frame of a game (Street Fighter II, 240 × 160 dots of it); the comparison draws it large with the player's own upscalers, right of the line. The games' pictures on the billboards are frames of play, cut to 84 × 95.
 
 ## Tried and refused
 

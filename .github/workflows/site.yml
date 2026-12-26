@@ -1,6 +1,5 @@
 # Builds the site from every push to main, and puts it on GitHub Pages once that is switched on.
-# The emulator and the upscaler's models are not built here: web/assets.json names the releases they
-# come from. When the emulator's source has changed since its release, this stops and says so.
+# The emulator is not built here: web/assets.json names the release it comes from. When the emulator's source has changed since its release, this stops and says so.
 #
 # To switch it on, once: make the repository public; Settings > Pages > Source: GitHub Actions;
 # then gh variable set PUBLISH --body yes

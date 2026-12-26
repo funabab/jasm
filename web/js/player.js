@@ -6,8 +6,11 @@ import { loaded } from './core.js';
 const DIGIT = { up: '2', down: '8', left: '4', right: '6', fire: '5' };
 // The files a game's worker and the speaker need; written out so that a bundler finds them.
 const CORE = new URL('../bin/jasm.wasm', import.meta.url).href, SPEAKER = new URL('./speaker.js', import.meta.url).href;
-const MODELS = { high: new URL('../models/high.bin', import.meta.url).href, fast: new URL('../models/fast.bin', import.meta.url).href };
 const players = new Set(); // every game on the page, to tell them when the speaker goes and comes
+// Safari takes each piece of sound from the game's worker to the speaker by way of the page. While the
+// page is busy none arrives, and opening the settings alone keeps it busy for 70 ms, so the speaker
+// holds 120 ms there. Other browsers hand it over directly. Only WebKit knows a GestureEvent.
+const LEAST = typeof GestureEvent === 'undefined' ? 2600 : 5300;
 let audio; // one context for the page: browsers cap them, and it must start from a key or click
 
 export function sound() {
@@ -17,7 +20,7 @@ export function sound() {
     // Sound that is on costs a phone a fifth of a processor, heard or not. So it goes off when
     // nothing has played for a while, and a game that has something to play again says so.
     const idle = () => { audio.idle = true; ctx.suspend(); for (const p of players) p.post('sound', { idle: true }); };
-    audio = { ctx, gain, idle: false, since: 0, node: ctx.audioWorklet.addModule(SPEAKER).then(() => { const n = new AudioWorkletNode(ctx, 'speaker', { outputChannelCount: [2] }); n.connect(gain); n.port.onmessage = idle; return n; }) };
+    audio = { ctx, gain, idle: false, since: 0, node: ctx.audioWorklet.addModule(SPEAKER).then(() => { const n = new AudioWorkletNode(ctx, 'speaker', { outputChannelCount: [2], processorOptions: { least: LEAST } }); n.connect(gain); n.port.onmessage = idle; return n; }) };
     // A phone takes the speaker away for a call, an alarm or another app (Safari says
     // `interrupted`); it comes back on the next touch, or by itself on returning to the page.
     const wake = () => { if (ctx.state !== 'running' && !audio.idle && !document.hidden) ctx.resume().catch(() => {}); };
@@ -55,7 +58,7 @@ export class Player extends EventTarget {
    * game off until somebody presses a key, which is a `taken` event. `digits` turns the arrows
    * and fire into 2 4 6 8 and 5, for games that know nothing else. With `screens` the phone's own
    * screens come as `screen` events for a Screens (screens.js) to show; without it the core draws them.
-   * @param {{jar?: ArrayBuffer, width: number, height: number, save?: Uint8Array, attrs?: string, maker?: number, frameMs?: number, aside?: boolean, props?: Record<string, string>, look?: object, state?: object, silent?: boolean, can?: number, files?: string, background?: boolean, swift?: boolean, opening?: {keys: string, until: number, again?: string, span?: number, rounds?: number}, digits?: boolean, screens?: boolean}} game
+   * @param {{jar?: ArrayBuffer, width: number, height: number, save?: Uint8Array, attrs?: string, maker?: number, frameMs?: number, aside?: boolean, props?: Record<string, string>, look?: string, state?: object, silent?: boolean, can?: number, files?: string, background?: boolean, swift?: boolean, opening?: {keys: string, until: number, again?: string, span?: number, rounds?: number}, digits?: boolean, screens?: boolean}} game
    */
   constructor(holder, game) {
     super();
@@ -75,9 +78,7 @@ export class Player extends EventTarget {
     // Drawing happens in the worker. Browsers without that (before Safari 16.4) cannot run the emulator either.
     if (!canvas.transferControlToOffscreen) { setTimeout(() => this.emit('state', { fault: 'This browser is too old to run the emulator (it needs Safari 16.4, Chrome 91 or Firefox 105).' })); return; }
     const off = canvas.transferControlToOffscreen();
-    this.looks = { look: 'detail', ...game.look };
-    this.worker.postMessage({ t: 'init', canvas: off, core: loaded() ?? CORE, models: MODELS, look: this.looks.look }, [off]);
-    this.look(this.looks);
+    this.worker.postMessage({ t: 'init', canvas: off, core: loaded() ?? CORE, look: game.look }, [off]);
     if (!game.silent) this.listen();
     // System properties the game may ask for. Its language is the browser's unless told otherwise,
     // as J2ME-Loader gives it the phone's.
@@ -102,7 +103,6 @@ export class Player extends EventTarget {
   surface() {
     const c = this.canvas = document.createElement('canvas');
     c.tabIndex = -1;
-    this.fit.disconnect();
     try { this.fit.observe(c, { box: 'device-pixel-content-box' }); } catch { this.fit.observe(c); }
     this.touch();
     return c;
@@ -122,7 +122,7 @@ export class Player extends EventTarget {
     if (m.t === 'loud') { audio?.loud(); return; }
     // The game asks for the camera, which only the page has.
     if (m.t === 'ask') { (this.camera ??= new Camera()).serve(m.q).then(([status, data]) => { if (m.q.id) this.post('told', { id: m.q.id, of: m.of, status, data }, data ? [data.buffer] : []); }); return; }
-    if (m.t === 'state' || m.t === 'stats' || m.t === 'ready') Object.assign(this.info, m);
+    if (m.t === 'state' || m.t === 'stats' || m.t === 'drawn') Object.assign(this.info, m);
     if (m.t === 'opened') { this.width = m.width; this.height = m.height; }
     this.emit(m.t, m);
   }
@@ -152,15 +152,10 @@ export class Player extends EventTarget {
     const up = (e) => { if (down) { down = false; this.post('pointer', { ...at(e), what: 1 }); } };
     c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
   }
-  look(o) {
-    const was = this.looks.look;
-    Object.assign(this.looks, o);
-    // The network draws with WebGPU, everything else with WebGL, and a canvas knows only one of them.
-    if ((was === 'detail') === (this.looks.look === 'detail') || !navigator.gpu) { this.post('look', { look: o }); return; }
-    const old = this.canvas, off = this.surface().transferControlToOffscreen();
-    this.post('canvas', { canvas: off, look: { ...this.looks } }, [off]);
-    old.replaceWith(this.canvas);
-  }
+  /** `look` is how to draw the game large (looks.js), `split` how much of it, from the left, to leave as
+   *  it is. A `drawn` event tells what came of it: `using`, and `why` if that is another look, `slow`
+   *  or `cannot`. */
+  look(o) { this.post('look', { look: o }); }
   tune(o) { this.post('tune', o); }
   /** What the game may ask for from now on, as `can` and `screens` of the constructor: a preview that somebody goes on to play gets the rest here. */
   async allow(o) { const can = await this.able(o); this.post('host', { can, files: this.game.files }); }

@@ -168,7 +168,7 @@ export function live(g, holder, tell) {
       signal.throwIfAborted()
       if (note.kind !== 'play' && note.kind !== 'moving') { tell('still'); return }
       given = { data, attrs: a }
-      player = new Player(holder, { jar: data, attrs: a, width, height, silent: true, can: 0, look: { look: 'crisp' }, opening: { keys: note.keys, until: note.until } })
+      player = new Player(holder, { jar: data, attrs: a, width, height, silent: true, can: 0, look: 'crisp', opening: { keys: note.keys, until: note.until } })
       const p = player
       p.addEventListener('lively', () => { p.lively = true }, { once: true })
       p.addEventListener('opening', (e) => { if (!signal.aborted) tell('starting', e.detail.part) })

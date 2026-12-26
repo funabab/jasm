@@ -1,0 +1,24 @@
+/* Choosing by eye (compare.js): one of a list of any length, and the line between two versions of a picture. */
+.chooser { position: relative; display: flex; gap: 6px; }
+.chooser .key { min-height: 48px; padding: 0 0 4px; font-size: 15px; }
+.chooser > .key:not(.chooser-now) { flex: none; width: 48px; display: grid; place-items: center; }
+.chooser svg { width: 22px; height: 22px; fill: currentcolor; shape-rendering: crispEdges; }
+.chooser .chooser-now { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 0 16px 4px; text-align: left; }
+.chooser-now b { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chooser-now i { font-style: normal; font-weight: 400; font-size: 13px; color: var(--ink-2); white-space: nowrap; }
+/* An arrow of square dots. */
+.chooser-now s { width: 15px; height: 9px; background: linear-gradient(currentcolor 0 0) 0 0 / 3px 3px, linear-gradient(currentcolor 0 0) 100% 0 / 3px 3px, linear-gradient(currentcolor 0 0) 3px 3px / 3px 3px, linear-gradient(currentcolor 0 0) 9px 3px / 3px 3px, linear-gradient(currentcolor 0 0) 50% 6px / 3px 3px; background-repeat: no-repeat; }
+.chooser-now[aria-expanded='true'] s { scale: 1 -1; }
+.chooser-list { position: absolute; z-index: 3; left: 0; right: 0; top: calc(100% + 6px); max-height: 320px; overflow-y: auto; overscroll-behavior: contain; padding: 6px; background: var(--ground); scrollbar-width: thin; scrollbar-color: #5a5a5a transparent; }
+.chooser-list[hidden] { display: none; }
+.chooser-list button { display: flex; justify-content: space-between; align-items: center; gap: 16px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 0; background: none; color: var(--ink); text-align: left; cursor: pointer; }
+.chooser-list b { font-size: 15px; font-weight: 500; } .chooser-list small { font-size: 13px; font-weight: 400; color: var(--ink-3); }
+.chooser-list [aria-selected='true'] { background: #b4b4b4; color: #141414; } .chooser-list [aria-selected='true'] small { color: #333333; }
+.chooser-list button:focus-visible { outline: 2px solid var(--focus); outline-offset: -4px; } .chooser-list [aria-selected='true']:focus-visible { outline-color: #141414; }
+@media (hover: hover) { .chooser-list button:hover:not([aria-selected='true']) { background: var(--hover); } }
+
+.divider { position: absolute; z-index: 1; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; background: #ededed; cursor: ew-resize; outline: 0; }
+/* The grip: a key's corners, and three strokes. */
+.divider::after { content: ''; position: absolute; left: 50%; top: 50%; width: 42px; height: 42px; translate: -50% -50%; clip-path: var(--cut);
+  background: linear-gradient(#141414 0 0) 12px 50% / 3px 15px no-repeat, linear-gradient(#141414 0 0) 50% 50% / 3px 15px no-repeat, linear-gradient(#141414 0 0) 27px 50% / 3px 15px no-repeat, #ededed; }
+.divider:focus-visible::before { content: ''; position: absolute; z-index: 1; left: 50%; top: 50%; width: 28px; height: 28px; translate: -50% -50%; outline: 2px solid #141414; }

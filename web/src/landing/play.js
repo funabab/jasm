@@ -7,7 +7,6 @@ import { hand } from './hand.js';
 import { glow } from './glow.js';
 import { squares, PALE } from '../runner.js';
 
-const coarse = matchMedia('(pointer: coarse)').matches;
 // The mark (runner.js) in dots, four to a square: it fills as the game arrives, from the end of its
 // trail to its face, with a loose front, and blinks while the game starts.
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
@@ -194,7 +193,7 @@ export function start(section) {
     return;
   }
 
-  s = showcase(holder, { look: { look: navigator.gpu ? 'detail' : 'crisp', light: coarse } });
+  s = showcase(holder);
   s.addEventListener('phase', (e) => phase(e.detail));
   s.addEventListener('taken', () => set('taken'));
   s.open();
@@ -248,7 +247,7 @@ export function start(section) {
     if (!k || (button && k === 'fire' && !button.dataset.key)) return;
     // A key held down repeats: what the game has, the page must not get.
     if (e.repeat) { if (zen || held.has(e.code + k)) e.preventDefault(); return; }
-    if (!active() || (!zen && t.closest('a,input,select,dialog,summary,.snake,.glass')) || (button && !section.contains(button))) return;
+    if (!active() || (!zen && t.closest('a,input,select,dialog,summary,.snake,.picture')) || (button && !section.contains(button))) return;
     e.preventDefault(); key(k, e.code, true);
   });
   addEventListener('keyup', (e) => { const k = KEYBOARD[e.code]; if (k && held.has(e.code + k)) { e.preventDefault(); key(k, e.code, false); } });

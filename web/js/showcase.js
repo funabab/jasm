@@ -1,6 +1,6 @@
 // A well-known game picked at random and already in play, for the landing page.
 //
-//   const s = new Showcase(holder, { look: { look: 'detail' } });
+//   const s = new Showcase(holder, { look: 'scalefx' });
 //   s.addEventListener('phase', ({ detail }) => …);   s.open();
 //
 // The phases, in `detail.name` with the game in `detail.game`:

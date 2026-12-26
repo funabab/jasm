@@ -492,7 +492,7 @@ flag of `cli/main.blood`, or JavaScript under `web/`. Web settings are kept per 
 | `ScreenScaleType` | partial | web setting `fit`: fill (keep aspect), whole pixels, small; no stretch without aspect, no "as is" | `lcdui/Canvas.java:449-477` | read handler |
 | `ScreenScaleRatio`, `ScreenGravity` | missing | picture is always centred | `lcdui/Canvas.java:448-503` | read handler |
 | `Orientation` | not applicable | the browser window decides | `shell/MicroActivity.java:260-276` | read handler |
-| `ScreenFilter` | partial | web setting `look`: detail and crisp (neural upscaler, needs WebGPU), pixels, lcd, with `strength` and `tier` (`web/js/screen.js`); the Mac host has no choice | bilinear on or off (`lcdui/Canvas.java:882-883`) | read handler |
+| `ScreenFilter` | partial | web setting `look`: eight upscalers, `web/js/looks.js` (ScaleFX-Hybrid, xBR, ArtCNN, Super-xBR, OmniScale, smooth, lcd, pixels); the Mac host has no choice | bilinear on or off (`lcdui/Canvas.java:882-883`) | read handler |
 | `Shader` (external shader packs) | missing | none | `config/ShaderInfo.java:28-207` | read handler |
 | `GraphicsMode`, `ParallelRedrawScreen`, `HwAcceleration`, `FontApplyDimensions` | not applicable | Android surface and unit choices | `lcdui/Canvas.java:173-209` | read handler |
 | `ImmediateMode` | missing | events always go through the queue on the UI thread | `lcdui/event/EventQueue.java:69-77` | read handler |
@@ -632,7 +632,7 @@ Third-party material in this tree that does not come from upstream (from `NOTICE
 |---|---|---|
 | Roboto glyph outlines, converted by `tools/gen_font.py` | SIL Open Font License 1.1 | `core/gen_font.blood` |
 | Bricolage Grotesque, DM Sans and IBM Plex Mono web fonts | SIL Open Font License 1.1 | `web/src/fonts/` |
-| Upscaler weights, trained on output of Real-ESRGAN | Real-ESRGAN is BSD-3-Clause | `web/models/` |
+| Upscalers ScaleFX, xBR, Super-xBR, OmniScale, ArtCNN | MIT, texts in `web/public/licenses.txt` | `web/js/upscalers.js`, `web/js/artcnn.js` |
 
 `NOTICE` at this commit names J2ME-Loader as the project ported ("Copyright the J2ME-Loader
 contributors, licensed under the Apache License 2.0") and then lists four things the tree also

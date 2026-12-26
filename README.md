@@ -12,28 +12,25 @@ npm --prefix web run build    # the site, into web/dist/
 node tools/serve.mjs 8080     # then open http://localhost:8080/
 ```
 
-This needs no Blood. The emulator and the upscaler's models are not in the repository but in its releases, and the build fetches them, see [Files of releases](#files-of-releases).
+This needs no Blood. The emulator is not in the repository but in its releases, and the build fetches it, see [The emulator's releases](#the-emulators-releases).
 
 `npm --prefix web run dev` shows the site while it is being changed; `/design/` there shows every colour, key and icon.
 
 ## Put it online
 
-The site is made with [Astro](https://astro.build/) and is static: upload `web/dist/` to any host with HTTPS, which WebGPU, the File System API and offline use need. Build it with its address, `SITE_URL=https://example.org npm --prefix web run build`, so that it gets canonical links, a sitemap and the picture for shared links. The address may have a folder (`https://example.org/jasm`); the build then works there and only there.
+The site is made with [Astro](https://astro.build/) and is static: upload `web/dist/` to any host with HTTPS, which the File System API and offline use need. Build it with its address, `SITE_URL=https://example.org npm --prefix web run build`, so that it gets canonical links, a sitemap and the picture for shared links. The address may have a folder (`https://example.org/jasm`); the build then works there and only there.
 
 [.github/workflows/site.yml](.github/workflows/site.yml) does this for `https://funabab.github.io/jasm`: every push to `main` builds the site, and puts it on GitHub Pages once the repository's variable `PUBLISH` is `yes`. GitHub Pages sends no headers of ours, so there the two below are missing.
 
-The player can be installed as an app. [sw.js](web/src/sw.js) keeps its page and all it uses, the emulator too, 2 MB in all, so games that were downloaded play without a connection. A file above 1 MB, which an upscaler model may be, is kept from its first use on; until it has come, the small model draws.
+The player can be installed as an app. [sw.js](web/src/sw.js) keeps its page and all it uses, the emulator too, 2 MB in all, so games that were downloaded play without a connection.
 
 `web/public/_headers` holds the security headers. Cloudflare and Netlify read it as it is; elsewhere give the host the same headers, because two of them (nobody may frame the site, and what its workers may do) work only that way. JavaScript, WebAssembly, JSON and SVG have to be sent compressed, with gzip or Brotli.
 
-## Files of releases
+## The emulator's releases
 
-`web/assets.json` names two releases, one with the emulator and one with the upscaler's models, and the size and SHA-256 of each file. `tools/assets.mjs` fetches what is missing before every build and refuses a file that is not the one named, so a commit always gets the files it was made with. Both are served with the site: browsers may not load files from GitHub's releases, and playing without a connection needs them here.
+`web/assets.json` names a release and the size and SHA-256 of the emulator in it. `tools/assets.mjs` fetches it before a build when it is missing and refuses a file that is not the one named, so a commit always gets the emulator it was made with. It is served with the site: browsers may not load files from GitHub's releases, and playing without a connection needs it here.
 
-| After changing | Do |
-| --- | --- |
-| The emulator (`core/`, `wasm/`) | `sh tools/wasm.sh` to try it here. To put it online: commit and push it to a branch, `node tools/assets.mjs release core`, and commit `web/assets.json`. |
-| The models (`web/models/*.bin`) | Put the new files there to try them here. To put them online: `node tools/assets.mjs release models`, and commit `web/assets.json`. |
+After changing the emulator (`core/`, `wasm/`), `sh tools/wasm.sh` builds it to try it here. To put it online, commit and push it to a branch, run `node tools/assets.mjs release core`, and commit `web/assets.json`.
 
 An emulator made here is used when it was built from the source as it is now. When the source has changed and there is neither such a build nor a release, the build of the site stops, on GitHub too: `web/js/` and the emulator have to fit each other.
 
@@ -64,6 +61,7 @@ Browsers need WebAssembly SIMD and OffscreenCanvas: Safari 16.4, Chrome 91, Fire
 | Speed, start, load and compatibility against other emulators, in Chrome on this machine or on an Android phone | [tools/rivals](tools/rivals), as [docs/benchmarks.md](docs/benchmarks.md) says |
 | The keys that lead a game into play, and the moment worth a picture | `node tools/opening.mjs GAME.jar OUT.png --keys "3000:-5 ..."` lays its pictures out; `node tools/stills.mjs GAMES.json OUT.jsonl` finds the moments |
 | The built site: landing page, library, game view, links, files of one's own, play without a connection, and that games come from nowhere but the list | `npm --prefix web run build`, then `node tools/app.mjs [--shots DIR]` with `node tools/serve.mjs 8123` running and `.blood/screens.jar` made as above |
+| The upscalers: each against its author's own code, their speed, and what the player does on a device too slow for them | `node tools/upscalers.mjs [PICTURE.png...]` |
 | What games use that the class library lacks | `python3 tools/refs.py DIR...` |
 | Speed of the browser build | `node tools/bench.mjs web/bin/jasm.wasm 20000 "$(cat tools/keys.txt)" GAME.jar...`, and `node tools/phone.mjs GAME.jar...` for Chrome with its CPU throttled as a rough stand-in for a phone |
 | What the browser build is made of | `python3 tools/wasm_sections.py web/bin/jasm.wasm` |
@@ -78,9 +76,8 @@ The core does none of these itself. It asks the program around it, which answers
 
 - `core/`: the emulator. Java bytecode is translated to register code, and runs in a 64 MB block of guest memory with its own garbage collector and green threads. Only the pages a game touches are used: natively the system sees to that, and the web player opens a game in a helper worker and keeps the pages that hold something (`Machine.open` in `web/js/core.js`). The Java and MIDP classes are declared in `core/api/*.api`, which `tools/gen_api.py` turns into `core/gen_api.blood`.
 - `wasm/abi.blood`: the 23 functions a host calls; five of them are only for a host that translates code. `native/mac.m` is the shortest full example of a host, and `native/ports.m` is its network, files and camera.
-- `web/js/`: the browser host. One worker per game, sound in an AudioWorklet, the picture in WebGPU while the network redraws it and in WebGL for the other looks. `jit.js` translates the loops and methods a game spends its time in from register code to WebAssembly while it runs; the core points them out, and interprets everything else. Play is the same to the last pixel either way.
+- `web/js/`: the browser host. One worker per game, sound in an AudioWorklet, the picture in WebGL. `looks.js` lists the eight upscalers, `upscalers.js` and `artcnn.js` hold their shaders, and `screen.js` runs the one that was chosen, or a lighter one on a device that cannot keep up. `jit.js` translates the loops and methods a game spends its time in from register code to WebAssembly while it runs; the core points them out, and interprets everything else. Play is the same to the last pixel either way.
 - `web/src/`: the site. `pages/` has the landing page (`index.astro`) and the player (`play.astro`), `components/` their parts, `styles/tokens.css` every shared colour, typeface and corner. `landing/` and `play/` hold their scripts: `play/library.js` is the shelf, `play/play.js` the game view, `play/engine.js` what both ask of `web/js/`. [docs/design.md](docs/design.md) is the design system: the rules, the pieces and how the pictures were made. Visitors read the name as JASM.
-- `tools/upscaler/`: how the upscaler was trained. `pack.sh` makes a Colab notebook with every script inside it; the notebook fetches the games, plays them for pictures and trains both networks.
 
 ## Where games come from, and what is refused
 

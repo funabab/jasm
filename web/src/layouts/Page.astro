@@ -5,6 +5,7 @@
 import bricolage from '../fonts/bricolagegrotesque.woff2?url';
 import '../styles/tokens.css';
 import '../styles/key.css';
+import '../styles/compare.css';
 const { title, description, hidden, picture = 'og.png', pictureSays, facts } = Astro.props;
 // Paths begin at the site's own top, which may be a folder of its address.
 const top = import.meta.env.BASE_URL, at = (path) => new URL(top + path, Astro.site).href, here = !hidden && Astro.site && new URL(Astro.url.pathname, Astro.site).href;

@@ -4,15 +4,17 @@
 import * as E from './engine.js'
 import { $, $$, h, icon, icons, kb, coarse, after, walk } from './ui.js'
 import { dissolve } from '../../js/dither.js'
+import { LOOKS, named } from '../../js/looks.js'
 import { ask, tell, form, press as catchKey, asking, turnList } from './ask.js'
 import { called, hint, rehint, mark, padId, padName, standard } from './marks.js'
 import { drawing } from './drawing.js'
 import { sizeList, shown } from './sizes.js'
+import { chooser, divider } from '../compare.js'
 
 const { conf, store } = E, { KEYS, LABEL, codeName } = E.keys, cfg = conf.cfg
 const TITLE = document.title, root = $('#play'), holder = $('#holder'), panelEl = $('#panel')
 let hooks, player = null, game = null, jar = null, attrs = '', size = [240, 320], fitted = '240x320', started = 0, played = 0
-let isOpen = false, tab = 'Picture', padded = false, buzzing = 0, noteTimer, fitNote = '', suite = [], split = 0
+let isOpen = false, tab = 'Picture', padded = false, buzzing = 0, noteTimer, fitNote = '', suite = []
 const more = new Set() // the groups whose rarer settings are open
 const offline = import.meta.env.DEV && new URLSearchParams(location.search).has('offline')
 
@@ -203,13 +205,12 @@ function programs() {
 }
 async function run(state, given, opening) {
   if (player !== given) await player?.close()
-  const look = { look: cfg.look, strength: cfg.strength, tier: cfg.tier, light: coarse.matches }
-  suite = programs(); split = 0
+  suite = programs()
   const one = suite.find(([n]) => n === cfg.midlet)
   if (given && holder.firstChild !== given.canvas) holder.replaceChildren(given.canvas)
   const p = player = given ?? new E.Player(holder, {
     jar, attrs: one ? `${attrs}\nMIDlet-1: ${one[1]}\n` : attrs, width: screen()[0], height: screen()[1], state, save: await store.get('saves', game.id).catch(() => null),
-    opening, screens: true, background: cfg.background, swift: cfg.swift, maker: +cfg.maker, frameMs: cfg.frameMs, look,
+    opening, screens: true, background: cfg.background, swift: cfg.swift, maker: +cfg.maker, frameMs: cfg.frameMs, look: cfg.look,
   })
   // The phone's own screens (forms, lists, menus) are part of the page.
   new E.Screens(holder, p)
@@ -217,7 +218,7 @@ async function run(state, given, opening) {
     p.drawn = !!p.lively
     p.allow({ screens: true })
     // From the sign: it ran without sound, and in the sign's look.
-    p.listen(); p.look(look); p.tune({ background: cfg.background, swift: cfg.swift })
+    p.listen(); p.look({ look: cfg.look }); p.tune({ background: cfg.background, swift: cfg.swift })
     if (p.lively) seen(p)
   }
   E.volume(cfg.volume); loud(); awake(true)
@@ -227,6 +228,7 @@ async function run(state, given, opening) {
   p.addEventListener('save', (e) => { store.put('saves', game.id, e.detail.data); store.settle() })
   p.addEventListener('opened', () => { layout(); setTimeout(() => seen(p), 2500) })
   p.addEventListener('lively', () => E.shown(p).then(() => { p.drawn = true; seen(p) }), { once: true })
+  p.addEventListener('drawn', () => { if (p === player && !panelEl.hidden && tab === 'Picture') { $('#said').textContent = looked(); compare() } })
   p.addEventListener('stats', (e) => { if (p === player) stats(e.detail) })
   stats(null)
   p.addEventListener('pause', (e) => {
@@ -274,7 +276,7 @@ const drawn = (p) => new Promise((ok) => {
 function stats(s) {
   const el = $('#stats')
   el.hidden = !cfg.stats
-  if (cfg.stats) el.textContent = s ? `${Math.round(s.fps)} fps · ${Math.round(s.load * 100)}% busy${s.cost ? ` · ${s.using} ${s.cost.toFixed(1)} ms` : ''}` : '…'
+  if (cfg.stats) el.textContent = s ? `${Math.round(s.fps)} fps · ${Math.round(s.load * 100)}% busy${s.cost ? ` · ${named(s.using).name} ${s.cost < 5 ? 'under 5' : Math.round(s.cost)} ms` : ''}` : '…'
 }
 /** The screen size the game runs at: its own, unless the visitor chose one for it. */
 const screen = () => (cfg.screen !== 'auto' ? cfg.screen : fitted).split('x').map(Number)
@@ -458,7 +460,7 @@ function panel(on) {
   if (on) fill()
   if (player && !player.over) player.pause(on)
   if (on) note('')
-  layout(); showBar()
+  layout(); showBar(); compare()
   if (on) panelEl.querySelector('[aria-selected=true]')?.focus(); else $('.glass', root).focus({ preventScroll: true, focusVisible: false })
 }
 /** These change the phone the game believes it runs on, or the program: it starts again. */
@@ -477,7 +479,7 @@ function apply(k) {
   if (k === 'pad') buttons()
   if (k === 'stats') stats(null)
   if (!player) return
-  if (['look', 'strength', 'tier'].includes(k)) player.look({ [k]: cfg[k] })
+  if (k === 'look') player.look({ look: cfg.look })
   if (['speed', 'frameMs', 'background', 'swift'].includes(k)) player.tune({ [k]: cfg[k] })
   // It shows its first frame before the open settings hold it.
   if (AGAIN.includes(k)) {
@@ -506,21 +508,40 @@ function screens() {
 }
 const alone = () => h('button.toggle', { type: 'button', role: 'switch', 'aria-checked': String(conf.alone()), 'data-f': 'alone', onclick: async () => {
   if (conf.alone() && conf.differs() && !await ask({ title: 'Use the shared settings?', text: 'What you chose for this game alone is forgotten. It then looks, sounds and plays as you set it for all games.', yes: 'Use shared' })) return
-  conf.keepAlone(!conf.alone()); for (const k of ['look', 'strength', 'tier', 'volume', 'keypad', 'fit', 'pad', 'stats']) apply(k); fill()
+  conf.keepAlone(!conf.alone()); for (const k of ['look', 'volume', 'keypad', 'fit', 'pad', 'stats']) apply(k); fill()
 } }, 'Only for this game', h('i'))
+/** What the chosen upscaler does, or that another one stands in for it. */
+function looked() {
+  const { using, why } = player?.info ?? {}, now = named(cfg.look), other = named(using)?.name
+  if (why && using !== cfg.look) return why === 'slow' ? `This device cannot keep up with ${now.name}, so ${other} is shown.` : `${now.name} does not work in this browser, so ${other} is shown.`
+  return now.by ? `${now.short} By ${now.by}.` : now.short
+}
+/** While an upscaler is chosen, a line over the held game: left of it the pixels the game drew. */
+const halves = h('div.halves', { hidden: true }), line = divider(halves, 'The line between the original and the upscaled picture', (split) => player?.look({ split }))
+function compare() {
+  const on = !panelEl.hidden && tab === 'Picture' && !!player && !player.over && cfg.look !== 'pixels' && player.info.using !== 'pixels' && !$('.ps:not([hidden])', holder)
+  const note = $('#halved'); if (note) note.hidden = !on
+  if (on !== halves.hidden) return
+  halves.hidden = !on
+  let at = 0
+  if (on) {
+    // In the middle of what the settings leave of the picture.
+    holder.after(halves)
+    const g = halves.getBoundingClientRect(), p = panelEl.getBoundingClientRect(), beside = p.left > g.left && p.top < g.top + g.height / 2
+    at = ((beside ? Math.min(g.right, p.left) : g.right) - g.left) / 2 / g.width
+    line(at)
+  }
+  player?.look({ split: at })
+}
 const TABS = {
   Picture: () => [
-    pick('look', [['detail', 'Detail'], ['crisp', 'Smooth'], ['pixels', 'Pixels'], ['lcd', 'LCD']], 'Look'),
-    h('p.aside', null, { detail: player?.info.graphics && player.info.graphics !== 'webgpu' ? 'Needs WebGPU, which this browser does not offer. Smooth stands in for it.' : 'Redrawn at four times the size, with edges and texture.', crisp: 'Scaled without inventing anything.', pixels: 'The exact pixels the game drew, as squares.', lcd: 'The stripes and grid of a phone screen, seen close up.' }[cfg.look]),
+    h('fieldset', null, h('legend', null, 'Upscaler'), chooser({ items: LOOKS.map((l) => [l.id, l.name, l.by]), value: cfg.look, label: 'Upscaler', mark: 'look', change: (v) => change('look', v) })),
+    h('p.aside', { id: 'said', role: 'status' }, looked()),
+    h('p.aside', { id: 'halved', hidden: true }, 'Left of the line is the original. Drag the line to compare.'),
     pick('fit', [['fill', 'Fill'], ['whole', 'Whole pixels'], ['half', 'Small']], 'Size'),
     h('p.aside', null, cfg.fit === 'half' ? 'Smaller than the room allows, with ground all round.' : fitNote),
     alone(),
     rarer('Picture',
-      cfg.look === 'detail' && slide('strength', 'Amount', 0, 1, .05, (v) => Math.round(v * 100) + '%'),
-      cfg.look === 'detail' && pick('tier', [['auto', 'Automatic'], ['high', 'Large'], ['fast', 'Small']], 'Network'),
-      cfg.look === 'detail' && h('p.aside', null, player?.info.using === 'off' ? 'Off for now: this device cannot keep up with it.' : player?.info.using ? `Using the ${player.info.using === 'high' ? 'large' : 'small'} one.` : 'Automatic takes the large one if this device keeps up.'),
-      cfg.look !== 'pixels' && h('fieldset', null, h('legend', null, 'Compare with the original'), h('input', { type: 'range', min: 0, max: 1, step: .005, value: split, 'aria-label': 'Compare with the original', 'data-f': 'split', oninput: (e) => { split = +e.target.value; player?.look({ split }) } })),
-      cfg.look !== 'pixels' && h('p.aside', null, 'Left of the line, the pixels the game drew.'),
       toggle('stats', 'Show frame rate')),
   ],
   Game: () => [
@@ -589,6 +610,7 @@ function fill() {
     h('button.key.done', { type: 'button', onclick: () => panel(false) }, hint('b1'), 'Back to the game'))
   if (f) panelEl.querySelector(`[data-f="${f}"]`)?.focus()
   panelEl.scrollTop = top
+  compare()
 }
 function step(t) {
   const names = Object.keys(TABS)
@@ -749,6 +771,8 @@ export function pad(input, on, padObj, held, repeated) {
     if (!on) return
     const scope = !panelEl.hidden ? panelEl : $('#wait')
     const dir = { b12: 'up', b13: 'down', b14: 'left', b15: 'right' }[input] ?? /^l-(.+)$/.exec(input)?.[1], by = /up|left/.test(dir) ? -1 : 1, across = /left|right/.test(dir)
+    const list = $('.chooser-now[aria-expanded=true]', scope)
+    if (input === 'b1' && list) { list.click(); return }
     if (input === 'b1') { if (!panelEl.hidden) panel(false); else return 'leave' }
     // A held direction repeats. On a slider, left and right move it.
     const at = document.activeElement

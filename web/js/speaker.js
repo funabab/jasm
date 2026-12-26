@@ -1,15 +1,16 @@
 // Plays what the emulator sends. The emulator makes sound in step with its own clock, so chunks
 // come in unevenly; this holds a short queue and bends the pitch by under half a percent to keep it
-// level. The queue starts at 59 ms. Each time it runs dry in the middle of a sound, as it does on
+// level. The queue starts at 59 ms, or at what the page says (`least`, in samples). Each time it runs dry in the middle of a sound, as it does on
 // a phone that is short of breath, it is made half as long again, up to 0.2 s; after twenty
 // seconds without trouble it shrinks back by a tenth. After five seconds with nothing to play it
 // says `idle`, so that the page can switch the sound off until there is some again.
-const LEAST = 2600, MOST = 9000;
+const MOST = 9000;
 class Speaker extends AudioWorkletProcessor {
-  constructor() {
+  constructor({ processorOptions: o } = {}) {
     super();
+    this.least = o?.least ?? 2600;
     this.ring = new Float32Array(2 * 32768); this.r = 0; this.w = 0; this.playing = false; this.l = 0; this.rt = 0;
-    this.want = LEAST; this.calm = 0; this.resting = false; this.still = 0;
+    this.want = this.least; this.calm = 0; this.resting = false; this.still = 0;
     const take = (e) => {
       if (e.data.port) { e.data.port.onmessage = take; return; }
       if (e.data === 'flush') { this.r = this.w = 0; this.playing = false; return; }
@@ -25,7 +26,7 @@ class Speaker extends AudioWorkletProcessor {
   process(_, [out]) {
     const n = out[0].length, want = this.want, have = this.w - this.r;
     if (!this.playing && (have > want || (this.resting && have > 2))) this.playing = true;
-    if (this.playing && ++this.calm > 20 * sampleRate / n) { this.calm = 0; this.want = Math.max(LEAST, this.want * 0.9); }
+    if (this.playing && ++this.calm > 20 * sampleRate / n) { this.calm = 0; this.want = Math.max(this.least, this.want * 0.9); }
     if (!this.playing && have <= 2 && this.still >= 0 && (this.still += n) > 5 * sampleRate) { this.still = -1; this.port.postMessage('idle'); }
     const step = (44100 / sampleRate) * (1 + Math.max(-0.004, Math.min(0.004, (have - want) / 200000)));
     for (let i = 0; i < n; i++) {

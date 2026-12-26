@@ -153,18 +153,30 @@ h3 { font: 700 21px/1.25 var(--display); letter-spacing: -0.02em; }
 .cell-words { padding: 0 28px 32px; }
 .cell-words p { margin-top: 8px; color: var(--ink-2); max-width: 44ch; text-wrap: pretty; }
 .dots { display: block; width: 100%; height: 232px; }
-.picture { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1.72fr) minmax(280px, 1fr); }
-.picture .cell-words { align-self: end; }
-.glass { position: relative; overflow: hidden; aspect-ratio: 3 / 2; cursor: none; touch-action: pan-y; }
-.glass:focus-visible { outline-offset: -4px; z-index: 1; }
-.glass img { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
-.lens { position: absolute; left: 0; top: 0; width: var(--d); height: var(--d); transform: translate(var(--mx, 0px), var(--my, 0px)); background: #d4d4d4; mask: var(--disc) 0 0 / 100% 100%; }
-.lens span { position: absolute; inset: 0; overflow: hidden; background: var(--panel); mask: var(--hole) 0 0 / 100% 100%; }
-.lens i { position: absolute; left: 50%; top: 50%; background: var(--look) 0 0 / 100% 100%; }
-.looks, .metrics { display: flex; flex-wrap: wrap; gap: 6px; }
-.looks { margin-top: 24px; }
-.looks button, .metrics button { padding: 8px 15px 11px; font-size: 15px; }
-.look-say { min-height: 3em; }
+/* A picture before and after an upscaler. All that changes it stands beside it, or on a narrow window
+   right above and below, so that it stays in sight while it is changed. */
+.picture { grid-column: 1 / -1; display: grid; grid-template: 'words view' 1fr 'upscalers view' auto 'part view' auto / 388px minmax(0, 1fr); }
+.picture .cell-words { grid-area: words; padding: 28px 24px 20px; }
+.upscalers { grid-area: upscalers; position: relative; z-index: 2; min-height: 48px; padding: 0 24px; }
+.view { grid-area: view; display: flex; flex-direction: column; min-width: 0; }
+.versions { display: flex; justify-content: space-between; padding: 13px 20px 14px; font-size: 15px; font-weight: 600; }
+.halves { position: relative; overflow: hidden; flex: 1 1 min(568px, 100svh - var(--bar) - 88px); cursor: ew-resize; touch-action: pan-y; user-select: none; -webkit-user-select: none; background: var(--ground); }
+.halves > img, .halves canvas { position: absolute; left: 0; top: 0; max-width: none; pointer-events: none; } .halves > img { image-rendering: pixelated; }
+.made { position: absolute; inset: 0; }
+.part { grid-area: part; padding: 16px 24px 24px; }
+.whole { position: relative; aspect-ratio: 3 / 2; overflow: hidden; cursor: move; touch-action: none; user-select: none; -webkit-user-select: none; }
+.whole:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.whole img { display: block; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; }
+.whole i { position: absolute; border: 2px solid #ffffff; box-shadow: 0 0 0 400px #0e0e0e99; pointer-events: none; }
+.zooms { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 12px; } .zooms button { min-height: 44px; padding: 0 0 4px; font-size: 15px; }
+.metrics { display: flex; flex-wrap: wrap; gap: 6px; }
+.metrics button { padding: 8px 15px 11px; font-size: 15px; }
+@media (max-width: 999px) {
+  .picture { grid-template: 'upscalers upscalers' auto 'view view' auto 'part words' auto / auto minmax(0, 1fr); }
+  .upscalers { padding: 10px 10px 0; } .halves { flex: none; aspect-ratio: 2; max-height: 60svh; }
+  .part { display: flex; gap: 12px; padding: 20px; } .whole { width: 192px; } .zooms { grid-template-columns: 56px; gap: 4px; margin: 0; } .zooms button { min-height: 40px; }
+  .picture .cell-words { padding: 20px 20px 20px 8px; }
+}
 
 /* ------------------------------------------------------------------ benchmark */
 .speed { position: relative; padding: clamp(100px, 16svh, 180px) 0 clamp(80px, 13svh, 150px); }
@@ -232,8 +244,11 @@ tr:nth-child(1) { --bar: #9a9a9a; } tr:nth-child(2) { --bar: #8a8a8a; } tr:nth-c
   .game { --h: min(600px, 100svh - var(--bar) - 268px); --w: min(100vw - 2 * var(--pad), var(--h) * 0.9); justify-self: center; height: auto; }
   .cross, .pad { height: auto; align-self: start; justify-self: auto; translate: none; }
   .play:not(.padded) .pad { align-self: center; } .play:not(.padded) .pad .key:not([data-key='fire']) { display: none; } .pad [data-key='fire'] { grid-column: 2; }
-  .board, .picture { grid-template-columns: minmax(0, 1fr); }
-  .picture .cell-words { padding-top: 26px; }
+  .board { grid-template-columns: minmax(0, 1fr); }
+  .picture { grid-template: 'upscalers' auto 'view' auto 'part' auto 'words' auto / minmax(0, 1fr); }
+  .halves { aspect-ratio: 1; max-height: 70svh; } .part { padding-bottom: 0; }
+  .picture .cell-words { padding: 20px 20px 24px; }
+  .look-say { min-height: 4.5em; } .picture .cell-words p { max-width: none; }
   .cell-words { padding-inline: 20px; }
   .dots { height: 176px; }
   .compatibility { grid-template-columns: minmax(0, 1fr); margin-top: 60px; padding-top: 52px; }

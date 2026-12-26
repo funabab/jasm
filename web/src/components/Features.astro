@@ -1,8 +1,8 @@
 ---
-// The magnifier and the displays of dots are landing/board.js.
+// The comparison and the displays of dots are landing/board.js.
 import Key from './Key.astro';
 import still from '../landing/art/still-pixels.png?url';
-const LOOKS = ['Detail', 'Crisp', 'LCD', 'Pixels'];
+import { LOOKS } from '../../js/looks.js';
 const CELLS = [
   ['GAMEPAD', 'Choose your controls', 'Use the touch keypad or connect a controller with rumble. Change any button, for one game or for all of them.'],
   ['SAVED', 'Save anywhere', 'Take a snapshot at any moment and go back to it. Snapshots and in-game saves stay with you.'],
@@ -17,16 +17,21 @@ const CELLS = [
 
     <div class="board">
       <article class="picture">
-        <div class="glass" data-come tabindex="0" role="application" aria-roledescription="magnifier" aria-label="A picture from Street Fighter II. Move the magnifier with the arrow keys.">
-          <img src={still} width="240" height="160" alt="" loading="lazy" decoding="async" />
-          <div class="lens"><span><i></i><i></i></span></div>
-        </div>
         <div class="cell-words">
-          <h3>Change the picture</h3>
-          <p class="look-say">A small neural network redraws each frame at four times the size.</p>
-          <div class="looks" role="group" aria-label="Picture under the magnifier">
-            {LOOKS.map((name, i) => <Key data-look={name.toLowerCase()} aria-pressed={String(i === 0)}>{name}</Key>)}
+          <h3>See what an upscaler does</h3>
+          <p class="look-say">{LOOKS[0].short} By {LOOKS[0].by}.</p>
+        </div>
+        <div class="upscalers"></div>
+        <div class="view">
+          <p class="versions"><span>Original</span><span>Upscaled</span></p>
+          <div class="halves" data-come>
+            <img src={still} width="240" height="160" alt="Two fighters in Street Fighter II, the original on the left of a line and upscaled on the right" loading="lazy" decoding="async" />
+            <div class="made"><canvas></canvas></div>
           </div>
+        </div>
+        <div class="part">
+          <div class="whole" tabindex="0" role="application" aria-roledescription="map" aria-label="The whole picture. Move the part that is shown with the arrow keys."><img src={still} width="240" height="160" alt="" loading="lazy" decoding="async" /><i></i></div>
+          <div class="zooms" role="group" aria-label="Zoom">{[1, 2, 4].map((n) => <Key data-zoom={n} aria-pressed={String(n === 2)}>{n}×</Key>)}</div>
         </div>
       </article>
       {CELLS.map(([word, title, text]) => (

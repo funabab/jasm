@@ -16,7 +16,7 @@ const WORK = 20000, LEAST = 50, MOST = 1e6, SHARE = 0.1, ALL = 0.8;
 // A slice of work gives way to waiting messages after SLICE milliseconds. With nothing due the
 // worker sleeps, NAP at the longest, or BEAT while sound has to be fetched for the speaker.
 const SLICE = 12, NAP = 250, BEAT = 12;
-let machine, screen, draws, port, clock = 0, speed = 1, paused = true, hidden = false, heard = false, last = 0, slept = 0, plan = 0, seen = -1, shown = 0, polled = 0, saved = 0, state = '', lively, loud = false, idle = false, tell = true;
+let machine, screen, port, clock = 0, speed = 1, paused = true, hidden = false, heard = false, last = 0, slept = 0, plan = 0, seen = -1, shown = 0, polled = 0, saved = 0, state = '', lively, loud = false, idle = false, tell = true;
 let busy = 0, wakes = 0, worst = 0, done = 0, portion = LEAST, swift = false;
 // `away`: the page is out of sight. `background`: the game runs on all the same. `era` counts the
 // games opened, so that an answer for an earlier one is known. `files` is this game's drive.
@@ -33,24 +33,12 @@ let faced = 0, face = '', pictures = new Map(), written = 0, echoed = 0;
 const say = (t, o = {}, move = []) => postMessage({ t, ...o }, move);
 
 const handlers = {
-  async init({ canvas, core, models, look }) {
+  async init({ canvas, core, look }) {
     // The module uses fixed-width SIMD, which every browser has had since Safari 16.4 (2023).
     if (!WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]))) throw new Error('this browser is too old for it (it needs Safari 16.4, Chrome 91 or Firefox 89)');
-    await load(core instanceof WebAssembly.Module ? core : fetch(core));
-    draws = (c, l) => openScreen(c, (tier) => fetch(models[tier]).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }), l);
-    screen = await draws(canvas, look);
-    say('ready', { graphics: screen.kind });
-  },
-  /** Another canvas, for a look that is drawn in another way: one canvas takes one kind of drawing only. */
-  async canvas({ canvas, look }) {
-    const old = screen;
-    if (old) { canvas.width = old.canvas.width; canvas.height = old.canvas.height; }
-    const now = await draws(canvas, look.look);
-    now.set(look); screen = now;
-    const px = old?.kept ?? (machine && [machine.pixels(), machine.width, machine.height]);
-    if (px) now.frame(...px);
-    old?.close?.();
-    say('ready', { graphics: screen.kind });
+    await load(typeof core === 'string' ? fetch(core) : core);
+    screen = openScreen(canvas, look, (using, why) => say('drawn', { using, why }));
+    say('ready');
   },
   async open(o) {
     machine?.close(); machine = null; portion = LEAST;
@@ -199,7 +187,8 @@ function slice() {
   for (let q; (q = machine.ask());) serve(q);
   // Right away: a game may have started the sound already.
   for (let t; (t = machine.foreign);) { const data = machine.track(t); say('decode', { track: t, data }, [data.buffer]); }
-  if (machine.frame !== seen) {
+  // Nobody looks at a game that runs on behind another page.
+  if (machine.frame !== seen && !away) {
     seen = machine.frame; shown++;
     // Many games repaint the same picture over and over. Those cost nothing further.
     const px = machine.picture();
@@ -254,7 +243,7 @@ function poll(now) {
   const next = JSON.stringify([fault, ended, left, right, machine.typing]);
   if (next !== state) { state = next; say('state', { fault, ended, left, right, typing: machine.typing }); }
   if (url) say('url', { url });
-  say('stats', { fps: shown * 1000 / span, load: busy / span, wakes: wakes * 1000 / span, worst, work: done / span / WORK, clock, using: screen.using, cost: screen.costs?.[screen.using] });
+  say('stats', { fps: shown * 1000 / span, load: busy / span, wakes: wakes * 1000 / span, worst, work: done / span / WORK, clock, using: screen.using, cost: screen.cost });
   shown = 0; busy = 0; done = 0; wakes = 0; worst = 0;
   if (now - saved > 1500) { saved = now; keep(); }
   if (fault || ended) { paused = true; keep(); }

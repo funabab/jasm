@@ -3,21 +3,33 @@
 import { Jit } from './jit.js';
 
 let module; // compiled once; every game gets an instance and memory of its own
+// Safari before 18 ends the page when two instances of one module have memories of different kinds
+// (WebKit's jitCompileSIMDFunction), and it gives the faster kind to four at a time only. There
+// every instance is made from a module of its own, compiled from `bytes`. `URL.parse` came with 18.
+const ALONE = typeof URL.parse !== 'function' && /AppleWebKit\/6/.test(globalThis.navigator?.userAgent);
+let bytes;
 
 /** Compiles the module. `source` is a Response, a promise of one, bytes, or a module compiled elsewhere. */
 export async function load(source) {
-  if (module) return;
+  if (module || bytes) return;
   source = await (typeof source === 'function' ? source() : source);
+  if (ALONE && !(source instanceof WebAssembly.Module)) { source = source instanceof Response ? await source.arrayBuffer() : source; module = await WebAssembly.compile(source); bytes = source; return; }
   module = source instanceof WebAssembly.Module ? source
     : source instanceof ArrayBuffer || ArrayBuffer.isView(source) ? await WebAssembly.compile(source)
     : await WebAssembly.compileStreaming(source);
 }
-/** The module once it is loaded, for handing it to a worker. */
-export const loaded = () => module;
+/** The module once it is loaded, or what to make it from, for handing it to a worker. */
+export const loaded = () => bytes ?? module;
+/** The module for one more instance. */
+function another() {
+  const m = module ?? new WebAssembly.Module(bytes);
+  if (bytes) module = null;
+  return m;
+}
 
 class Memory {
   constructor() {
-    this.x = new WebAssembly.Instance(module, {}).exports;
+    this.x = new WebAssembly.Instance(another(), {}).exports;
     this.x.__wasm_call_ctors?.();
   }
   bytes(at, n) { return new Uint8Array(this.x.memory.buffer, at, n); }
@@ -126,7 +138,7 @@ export class Machine {
       try { w = new Worker(new URL('./opener.js', import.meta.url), { type: 'module' }); } catch { end(here); return; }
       w.onmessage = ({ data }) => end(data.machine ? () => Object.assign(Machine.restore(data.machine), { stale: false }) : here);
       w.onerror = (e) => { e.preventDefault?.(); end(here); };
-      w.postMessage({ module, game: o });
+      w.postMessage({ core: loaded(), game: o });
     });
   }
   /** Moves the machine into a new instance, leaving its empty pages behind. */

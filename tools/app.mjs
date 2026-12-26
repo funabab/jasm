@@ -6,6 +6,7 @@
 //        npm --prefix web run build && node tools/serve.mjs 8123 &   node tools/app.mjs [http://localhost:8123] [--shots DIR]
 // Needs playwright-core (npm i --prefix tools/rivals playwright-core) and Chrome.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { chromium } from './rivals/node_modules/playwright-core/index.mjs';
@@ -22,7 +23,9 @@ async function part(name, how, f) {
   try { await run(name, how, f); } finally { if (line.length) line.shift()(); else free++; }
 }
 async function run(name, how, f) {
-  const c = await b.newContext(how), p = await c.newPage(), said = [];
+  // Storage in a browser's own profile behaves in other ways than in a passing one: large values come from the disk.
+  const { disk, ...rest } = how, dir = disk && fs.mkdtempSync(path.join(os.tmpdir(), 'jasm-'));
+  const c = disk ? await chromium.launchPersistentContext(dir, { channel: 'chrome', headless: true, ...rest }) : await b.newContext(rest), p = await c.newPage(), said = [];
   c.setDefaultTimeout(15000);
   const ok = (what, v) => { v ? good++ : bad++; console.log(v ? 'ok  ' : 'FAIL', `${name}: ${what}`); };
   p.on('pageerror', (e) => said.push(e.message)); p.on('response', (r) => { if (r.status() >= 400 && r.url().startsWith(site)) said.push(`${r.status()} ${r.url()}`); });
@@ -49,7 +52,7 @@ async function run(name, how, f) {
   try { await f(p, ok, c); } catch (e) { ok(e.message.split('\n')[0], false); await p.shot('fault'); }
   ok('nothing was asked of anybody else' + (p.elsewhere.length ? ': ' + p.elsewhere.join(' ') : ''), !p.elsewhere.length);
   ok('no errors on the page' + (said.length ? ': ' + [...new Set(said)].join('; ').slice(0, 300) : ''), !said.length);
-  await c.close();
+  await c.close(); if (dir) fs.rmSync(dir, { recursive: true, force: true });
 }
 const base = new URL(site).pathname.replace(/\/$/, ''), query = (p) => { const u = new URL(p.url()); return u.pathname.slice(base.length) + u.search; };
 
@@ -152,7 +155,7 @@ await Promise.all([
       const { Player } = await import('/raw/js/player.js'), { Screens } = await import('/raw/js/screens.js'), core = await import('/raw/js/core.js');
       await core.load(() => fetch('/raw/bin/jasm.wasm'));
       const box = document.createElement('div'); document.body.append(box);
-      const g = new Player(box, { jar: new Uint8Array(jar).buffer, width: 240, height: 320, silent: true, can: 0, look: { look: 'pixels' } }), s = new Screens(box, g);
+      const g = new Player(box, { jar: new Uint8Array(jar).buffer, width: 240, height: 320, silent: true, can: 0, look: 'pixels' }), s = new Screens(box, g);
       await new Promise((go) => g.addEventListener('lively', go, { once: true }));
       const before = s.root.hidden; g.allow({ screens: true });
       for (let i = 0; i < 60 && s.root.hidden; i++) await new Promise((go) => setTimeout(go, 50));
@@ -308,12 +311,69 @@ await Promise.all([
     await p.shot('install'); await p.click('#drawer .install button'); ok('then Install asks its question', await p.evaluate(() => globalThis.asked === true));
     await p.evaluate(() => dispatchEvent(new Event('appinstalled'))); ok('and they say when it is done', /is installed/.test(await p.textContent('#drawer .install'))); await p.shot('installed');
   }),
+  ...[['upscalers', WIDE], ['upscalers on a phone', PHONE]].map(([name, how]) => part(name, how, async (p, ok) => {
+    // Safari runs a worker's own file a second time when a part it loads later imports from it, and that copy has no game.
+    const built = path.join(import.meta.dirname, '../web/dist/_astro'), names = fs.readdirSync(built).filter((f) => f.endsWith('.js'));
+    ok('nothing imports a worker’s own file', !names.some((f) => /from\s*["']\.\/(worker|opener|speaker|\w+-worker)-/.test(fs.readFileSync(path.join(built, f), 'utf8'))));
+    // What a place on the screen looks like, as a number.
+    const print = async (el) => createHash('sha256').update(await el.screenshot()).digest('hex');
+    const fresh = async (el, seen) => { for (let i = 0; i < 40; i++) { const n = await print(el); if (!seen.has(n)) { seen.add(n); return; } await p.waitForTimeout(100); } };
+    const drag = async (el, from, to) => { const r = await el.boundingBox(), y = r.y + r.height * .3; await p.mouse.move(r.x + r.width * from, y); await p.mouse.down(); await p.mouse.move(r.x + r.width * to, y, { steps: 5 }); await p.mouse.up(); };
+    await p.goto(site); const halves = p.locator('.picture .halves'), now = p.locator('.picture .chooser-now'), slider = p.locator('.picture .divider'), at = async () => +await slider.getAttribute('aria-valuenow');
+    await halves.scrollIntoViewIfNeeded(); await p.until(() => document.querySelector('.made canvas').width > 1000); await p.waitForTimeout(800); await p.shot('compared');
+    if (how === WIDE) {
+      await p.setViewportSize({ width: 1280, height: 640 });
+      ok('the picture and all that changes it fit a small laptop’s window', await p.evaluate(() => document.querySelector('.picture').offsetHeight <= innerHeight - document.querySelector('.bar, header').offsetHeight && ['.upscalers', '.part'].every((q) => document.querySelector(q).getBoundingClientRect().right <= document.querySelector('.halves').getBoundingClientRect().left)));
+      await p.setViewportSize(WIDE.viewport); await p.waitForTimeout(300);
+    }
+    const count = await p.locator('.picture [role=option]').count(), seen = new Set(), view = await p.locator('.whole i').getAttribute('style');
+    for (let i = 0; i < count; i++) { await fresh(halves, seen); await p.click('.picture .chooser > .key:nth-of-type(3)'); }
+    ok(`the landing page has seven, each its own picture (${seen.size})`, count === 7 && seen.size === 7);
+    ok('going through them leaves the line and the part shown', await at() === 50 && await p.locator('.whole i').getAttribute('style') === view && /^ScaleFX/.test(await now.textContent()));
+    await now.click(); await p.waitForTimeout(100); await p.shot('list'); await p.keyboard.press('x'); await p.keyboard.press('Enter');
+    ok('the list is worked with the keyboard', /^xBR/.test(await now.textContent()) && await p.locator('.picture .chooser-list').isHidden() && await now.evaluate((e) => e === document.activeElement));
+    await now.click(); await p.locator('.picture h3').click(); ok('and goes at a press beside it', await p.locator('.picture .chooser-list').isHidden());
+    await drag(halves, .7, .25); ok('the line goes where it is dragged', Math.abs(await at() - 25) < 2);
+    await slider.focus(); await p.keyboard.press('ArrowRight'); ok('and by the arrow keys', Math.abs(await at() - 27) < 2);
+    await p.click('[data-zoom="4"]'); await drag(p.locator('.whole'), .5, .8); await p.waitForTimeout(300); await p.shot('close');
+    ok('a zoom and the map show another part', await p.locator('.whole i').getAttribute('style') !== view && await p.locator('.halves > img').evaluate((e) => e.getBoundingClientRect().right >= e.parentElement.getBoundingClientRect().right - 1));
+    // A setting kept from when the site had a network of its own.
+    await p.evaluate(async () => { const store = await import('/raw/js/store.js'); await store.put('kv', 'settings', { look: 'detail', strength: 0.5, tier: 'high' }); });
+    await p.goto(site + '/play/?game=zuma&live=0'); await p.playing(); await p.waitForTimeout(500); await p.keyboard.press('Escape');
+    const mine = p.locator('#panel .chooser-now'), over = p.locator('#play .halves'), split = p.locator('#play .divider');
+    ok('the old setting becomes ScaleFX-Hybrid', /^ScaleFX-Hybrid1 of 8/.test(await mine.textContent()));
+    ok('the held game is compared with the original', await over.evaluate((e) => e.offsetHeight > 0 && e.offsetHeight === e.parentElement.offsetHeight) && await p.isVisible('#halved')); await p.waitForTimeout(500); await p.shot('settings');
+    await split.evaluate((e) => { e.style.opacity = 0; }); await split.focus(); await p.keyboard.press('Home'); const whole = await print(over); await p.keyboard.press('End'); const own = await print(over);
+    ok('the line has the original on its left', whole !== own); await split.evaluate((e) => { e.style.opacity = ''; });
+    const says = [];
+    for (let i = 0; i < 8; i++) { says.push(await p.textContent('#said')); if (/^The pixels/.test(says.at(-1))) ok('the original is not compared with itself', await over.isHidden() && await p.isHidden('#halved')); await p.click('#panel [data-f=look-after]'); await p.waitForTimeout(300); }
+    ok('the settings have eight, and all of them work here', new Set(says).size === 8 && !says.some((t) => /is shown/.test(t)));
+    await mine.click(); await p.waitForTimeout(100); await p.shot('settings-list'); await p.keyboard.press('Escape');
+    ok('Escape closes the list and not the settings', await p.locator('#panel .chooser-list').isHidden() && await p.isVisible('#panel'));
+    await mine.click(); await p.click('#panel [data-f=lookxbr]'); await p.waitForTimeout(200); ok('a choice from the list is used', /^xBR/.test(await mine.textContent()) && /xBR|Hyllian/.test(await p.textContent('#said')));
+    await p.click('#panel [data-f=tabSound]'); ok('the line goes with its settings', await over.isHidden());
+    await p.click('#panel [data-f=tabPicture]'); await p.keyboard.press('Escape'); await p.waitForTimeout(400); ok('and with the settings, and the game goes on', await over.isHidden() && !await p.evaluate(() => document.querySelector('#play').classList.contains('held')));
+  })),
+  part('storage', { ...WIDE, disk: true }, async (p, ok) => {
+    await p.goto(site + '/404.html');
+    ok('large values are read back, all of them', await p.evaluate(async () => {
+      const s = await import('/raw/js/store.js'), of = (n) => { const a = new Uint8Array(n); for (let i = 0; i < n; i += 65536) crypto.getRandomValues(a.subarray(i, i + 65536)); return a.buffer; }, sizes = [1e3, 7e4, 3e5, 1e6, 5e6];
+      await Promise.all(sizes.map((n) => s.put('states', 'big/' + n, of(n))));
+      const all = Promise.all([...sizes.map((n) => s.get('states', 'big/' + n).then((v) => v.byteLength === n)), s.under('states', 'big/').then((v) => v.length === sizes.length), s.all('states').then((v) => v.length === sizes.length), s.change('states', 'big/1000000', () => 1).then(() => s.get('states', 'big/1000000')).then((v) => v === 1)]);
+      return Promise.race([all.then((v) => v.every(Boolean)), new Promise((no) => setTimeout(no, 5000, false))]);
+    }));
+    // A game kept from the last visit, and a file left by the landing page for the player, both large.
+    await p.goto(site); await p.evaluate(() => { const s = document.querySelector('#play'); s.scrollIntoView(); }); ok('a game plays on the first visit', await p.until(() => document.querySelector('#play').dataset.state === 'playing'));
+    await p.evaluate(async () => { const s = await import('/raw/js/store.js'); await s.put('kv', 'dropped', [{ name: 'large.jar', bytes: new Uint8Array(5e6).buffer }]); sessionStorage.setItem('jasm.dropped', '1'); });
+    await p.goto(site + '/play/'); ok('the player opens with a large file handed over', await p.until(() => document.documentElement.classList.contains('ready')));
+    await p.goto(site); await p.locator('#play').scrollIntoViewIfNeeded(); ok('and a game plays on the next visit', await p.until(() => document.querySelector('#play').dataset.state === 'playing'));
+  }),
   part('offline', WIDE, async (p, ok, c) => {
     await p.goto(site + '/play/?game=zuma'); await p.playing();
     await p.evaluate(() => caches.open('another-site')); // others may live at the same origin
-    const kept = async () => { for (let i = 0; i < 60; i++) { if (await p.evaluate(async () => !!navigator.serviceWorker.controller && (await caches.keys()).filter((k) => k.startsWith('jasm-') && k !== 'jasm-large').length === 1)) return true; await p.waitForTimeout(250); } return false; };
+    const kept = async () => { for (let i = 0; i < 60; i++) { if (await p.evaluate(async () => !!navigator.serviceWorker.controller && (await caches.keys()).filter((k) => k.startsWith('jasm-')).length === 1)) return true; await p.waitForTimeout(250); } return false; };
     ok('the first visit keeps the player', await kept());
-    const names = await p.evaluate(async () => { const all = await caches.keys(); return [all, (await (await caches.open(all.find((k) => k.startsWith('jasm-') && k !== 'jasm-large'))).keys()).map((q) => q.url)]; });
+    const names = await p.evaluate(async () => { const all = await caches.keys(); return [all, (await (await caches.open(all.find((k) => k.startsWith('jasm-')))).keys()).map((q) => q.url)]; });
     ok('the emulator with it', names[1].some((u) => /jasm\.[\w-]+\.wasm$/.test(u)));
     ok('and leaves what other sites keep', names[0].includes('another-site'));
     await p.goto('about:blank');
