@@ -1,7 +1,8 @@
 /* The controls of the library and the game view that are not plain keys (styles/key.css): small
    pieces with cut corners, the keypad's ring, switches and sliders, out of the same squares. */
 :is(.moment, .tool, .soft, .thumb) { clip-path: var(--cut); }
-:is(.tool, .soft, .moment, .row):focus-visible { outline: 2px solid var(--focus); outline-offset: -5px; }
+:is(.tool, .soft, .moment):focus-visible { outline: 5px solid var(--focus); outline-offset: 1px; clip-path: var(--ringed); z-index: 1; }
+.row:focus-visible { outline: 2px solid var(--focus); outline-offset: -5px; }
 /* Pressed, with a finger, a key of the keyboard or a controller: red dots. */
 .key.on, .key.on:hover { background: repeating-conic-gradient(var(--red) 0 25%, #5e2c29 0 50%) 0 0 / 6px 6px; --text: #ffffff; translate: 0 3px; transform: none; }
 .key.on::after { content: none; }

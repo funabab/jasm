@@ -14,6 +14,19 @@ dialog { color: var(--ink); padding: 0; border: 0; }
 #q::placeholder { color: #6e6e6e; opacity: 1; }
 #q::-webkit-search-cancel-button { display: none; }
 #abc { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); margin: 0 -12px; }
+/* Letters to type with, for a controller; they take the place of the index of letters. */
+.typer { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px; margin-bottom: 22px; } .typer[hidden] { display: none; }
+.typer button { min-width: 0; min-height: 46px; padding: 0; border: 0; border-radius: 0; background: var(--surface); color: var(--ink); font: 600 17px/1 var(--display); display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
+.typer .wide { grid-column: span 3; }
+/* In a game they stand under what is written, and go when a finger or a keyboard takes over. */
+.ps .typer { flex: none; gap: 2px; margin: 0; padding: 4px; background: var(--ground); font-size: 1rem; } html:not(.by-pad) .ps .typer { display: none; }
+.ps .typer button { min-height: clamp(24px, 9cqh, 44px); font-size: 15px; gap: 5px; } .ps .typer.number { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+/* Where a mark has no room the key keeps its name. */
+@media (max-width: 600px) { #typer [data-k='\8'] .pms { display: none; } }
+@container (max-width: 520px) { .ps .typer:not(.number) [data-k='\8'] .pms { display: none; } }
+@container (max-width: 300px) { .ps .typer button .pms { display: none; } }
+.find.typed :is(#abc, #index h3:first-child) { display: none; } .find.typing .hits [aria-selected=true] { background: none; }
+.hits:focus-visible { outline: none; }
 #abc button { font: 700 19px/1 var(--display); color: var(--ink-2); }
 .hits [role=option] { display: flex; align-items: center; gap: 16px; min-height: 76px; padding: 6px 14px; margin: 0 -14px; cursor: pointer; }
 .hits [aria-selected=true] { background: var(--raised); clip-path: var(--cut); }
@@ -61,7 +74,7 @@ dialog { color: var(--ink); padding: 0; border: 0; }
 .choose { display: block; --low: 6px; }
 .choose select { display: block; width: 100%; min-height: 48px; padding: 0 46px 4px 16px; appearance: none; border: 0; background: none; color: inherit; font: inherit; font-size: 16px; font-weight: 600; outline: 0; cursor: pointer; }
 .choose option { background: #303030; color: #e6e6e6; }
-.choose:has(:focus-visible) { outline: 2px solid var(--text); outline-offset: -7px; }
+.choose:has(:focus-visible) { outline: 5px solid var(--focus); outline-offset: 1px; clip-path: var(--ringed); z-index: 1; }
 .choose i { position: absolute; right: 18px; top: 18px; width: 15px; height: 9px; pointer-events: none; background: linear-gradient(currentcolor 0 0) 0 0 / 3px 3px, linear-gradient(currentcolor 0 0) 100% 0 / 3px 3px, linear-gradient(currentcolor 0 0) 3px 3px / 3px 3px, linear-gradient(currentcolor 0 0) 9px 3px / 3px 3px, linear-gradient(currentcolor 0 0) 50% 6px / 3px 3px; background-repeat: no-repeat; }
 .sides { display: flex; align-items: center; gap: 10px; margin-top: 8px; } .sides[hidden] { display: none; }
 .sides input { flex: 1; min-width: 0; min-height: 48px; padding: 0 14px; border: 0; border-radius: 0; background: #1b1b1b; color: var(--ink); font: inherit; font-size: 16px; appearance: textfield; clip-path: var(--cut); }

@@ -143,7 +143,7 @@ h3 { font: 700 21px/1.25 var(--display); letter-spacing: -0.02em; }
 .take:hover:not(:disabled) { --face: #ffffff; --text: #101010; }
 .take svg { width: 21px; height: 27px; fill: currentcolor; }
 .take:is(.down, :active) { translate: 0 6px; --face: #ffffff; } .take.down::after { content: none; }
-.take:focus-visible { outline-offset: -8px; }
+
 
 /* ------------------------------------------------------------------ features: one ruled board */
 .features { position: relative; padding: clamp(100px, 14svh, 170px) 0 clamp(80px, 13svh, 150px); }

@@ -62,6 +62,10 @@
 .sill { display: flex; align-items: center; gap: 8px; height: var(--sill); padding: 0 2px; flex: none; }
 .soft { flex: 0 0 30%; height: calc(var(--sill) - 8px); min-width: 0; padding: 0 10px; justify-content: flex-start; color: var(--ink-2); }
 .soft[data-key=softr] { justify-content: flex-end; }
+/* On a narrow frame the controller's marks must leave room for the words. */
+.sill { container-type: inline-size; }
+@container (max-width: 460px) { .soft .pm + .pm { display: none; } .has-pad .soft { flex-basis: 40%; gap: 6px; padding: 0 6px; } }
+@container (max-width: 300px) { .has-pad .soft { flex-basis: 47%; gap: 4px; padding: 0 4px; } }
 .soft span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--text-sm); }
 .soft span:empty::before { content: ''; display: block; width: 18px; height: 3px; background: var(--line); }
 .sill-mark { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 8px; text-align: center; font-size: var(--text-xs); color: var(--ink-2); opacity: 0; transition: opacity var(--normal); line-height: 1.3; }

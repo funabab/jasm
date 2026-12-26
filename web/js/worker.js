@@ -16,7 +16,7 @@ const WORK = 20000, LEAST = 50, MOST = 1e6, SHARE = 0.1, ALL = 0.8;
 // A slice of work gives way to waiting messages after SLICE milliseconds. With nothing due the
 // worker sleeps, NAP at the longest, or BEAT while sound has to be fetched for the speaker.
 const SLICE = 12, NAP = 250, BEAT = 12;
-let machine, screen, port, clock = 0, speed = 1, paused = true, hidden = false, heard = false, last = 0, slept = 0, plan = 0, seen = -1, shown = 0, polled = 0, saved = 0, state = '', lively, loud = false, idle = false, tell = true;
+let machine, screen, port, clock = 0, speed = 1, paused = true, hidden = false, heard = false, last = 0, slept = 0, plan = 0, seen = -1, shown = 0, polled = 0, saved = 0, state = '', lively, begun, loud = false, idle = false, tell = true;
 let busy = 0, wakes = 0, worst = 0, done = 0, portion = LEAST, swift = false;
 // `away`: the page is out of sight. `background`: the game runs on all the same. `era` counts the
 // games opened, so that an answer for an earlier one is known. `files` is this game's drive.
@@ -42,7 +42,7 @@ const handlers = {
   },
   async open(o) {
     machine?.close(); machine = null; portion = LEAST;
-    seen = -1; saved = 0; state = ''; faced = 0; face = ''; pictures.clear(); written = echoed = 0; lively = false; loud = false; round = dawn = null;
+    seen = -1; saved = 0; state = ''; faced = 0; face = ''; pictures.clear(); written = echoed = 0; lively = begun = false; loud = false; round = dawn = null;
     if (o.state) {
       machine = Machine.restore(o.state);
       clock = o.state.clock;
@@ -194,7 +194,8 @@ function slice() {
     const px = machine.picture();
     if (px) {
       screen.frame(px, machine.width, machine.height);
-      // Tell once there is something to look at, since many games open on a black screen.
+      // Tell once when the game has drawn anything at all, and once when there is something to look at: many open on a black screen.
+      if (!begun) { const a = new Uint32Array(px.buffer, px.byteOffset, px.length >> 2); if (a.some((x) => x !== a[0])) { begun = true; say('begun'); } }
       if (!lively) { const a = new Uint32Array(px.buffer, px.byteOffset, px.length >> 2), hues = new Set(); for (let i = 0; i < a.length && hues.size < 6; i += 7) hues.add(a[i]); if (hues.size > 5) { lively = true; say('lively'); } }
     }
   }

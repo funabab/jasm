@@ -66,22 +66,3 @@ export const after = (el, ms) => new Promise((ok) => {
   const t = setTimeout(end, ms + 80)
   el.addEventListener('transitionend', end)
 })
-/**
- * The next piece to have the focus when a controller goes `dir` from `at`. In a [data-grid] that is the one
- * that lies there; past its edge, and everywhere else, the pieces come one after the other.
- */
-export function walk(all, at, dir) {
-  const by = dir === 'up' || dir === 'left' ? -1 : 1, across = dir === 'left' || dir === 'right', grid = at?.closest?.('[data-grid]')
-  if (grid) {
-    const mid = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] }, [x, y] = mid(at)
-    let best = null, far = Infinity
-    for (const el of all) {
-      if (el === at || !grid.contains(el)) continue
-      const [u, v] = mid(el), on = (across ? u - x : v - y) * by, off = Math.abs(across ? v - y : u - x)
-      if (on > 4 && !(across && off > 4) && on + off * 3 < far) { far = on + off * 3; best = el }
-    }
-    if (best || across) return best ?? at
-    all = all.filter((el) => el === at || !grid.contains(el))
-  }
-  return all[(all.indexOf(at) + by + all.length) % all.length]
-}

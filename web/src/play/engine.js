@@ -92,9 +92,40 @@ export async function addGames(games, sizes) {
   }
   return out
 }
-/** Games played here, newest first, with the picture of where they were left. */
-export async function recent() {
-  return (await store.under('games', 'seen/').catch(() => [])).map(([, g]) => g).filter((g) => g.source?.kind in sources.KINDS).sort((a, b) => b.last - a.last)
+/**
+ * Games played here, newest first, with the picture of where they were left. `games` is all there are now.
+ * A game that has left the list goes on, with its saves, as the entry that is the same file. One without
+ * such an entry cannot be opened and is not offered; its saves stay.
+ */
+export async function recent(games) {
+  const all = (await store.under('games', 'seen/').catch(() => [])).map(([, g]) => g).filter((g) => g.source?.kind in sources.KINDS)
+  const listed = new Map(games.filter((g) => g.source.kind === 'catalog').map((g) => [g.id, g])), out = new Map()
+  for (const g of all) {
+    let now = g
+    if (g.source.kind === 'catalog' && listed.size && !listed.has(g.id)) {
+      const jar = g.sum ? null : await store.get('jars', g.id).catch(() => null), sum = g.sum ?? (jar && await sources.sumOf(jar)), to = sum && [...listed.values()].find((x) => x.sum === sum)
+      now = to && await moved(g, to).catch(() => null)
+      if (!now) continue
+    }
+    if (!(out.get(now.id)?.last > now.last)) out.set(now.id, now)
+  }
+  return [...out.values()].sort((a, b) => b.last - a.last)
+}
+/** Gives what is kept of the game `from` to the entry `to`, and answers its record. What `to` has already stays, and so does the older copy then. */
+async function moved(from, to) {
+  for (const [table, front] of [['saves', ''], ['kv', 'settings/']]) {
+    const v = await store.get(table, front + from.id)
+    if (v === undefined || await store.get(table, front + to.id) !== undefined) continue
+    await store.put(table, front + to.id, v); await store.del(table, front + from.id)
+  }
+  for (const [k, s] of await store.under('states', from.id + '/')) { await store.put('states', to.id + k.slice(from.id.length), s); await store.del('states', k) }
+  const had = await store.get('games', 'seen/' + to.id), late = had?.last > from.last ? had : from
+  const { id, title, maker, size, sum, screen, file, slug, attrs, source } = to, now = { ...late, id, title, maker, size, sum, screen, file, slug, attrs, source, secs: (had?.secs ?? 0) + (from.secs ?? 0) }
+  await store.put('games', 'seen/' + id, now); await store.del('games', 'seen/' + from.id)
+  const jar = await store.get('jars', from.id) // the very same file, so it need not come again
+  if (jar && !await store.get('jars', to.id)) await keep.jars.write(to.id, jar, true)
+  await keep.jars.drop(from.id)
+  return now
 }
 
 /** The ids of the games of the list that are kept here. */

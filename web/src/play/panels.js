@@ -8,6 +8,8 @@ import * as L from './library.js'
 import { install } from './install.js'
 import { ask, tell } from './ask.js'
 import { fit } from './fitting.js'
+import { focus, steer, steered, reach } from './steer.js'
+import { Typer } from './typer.js'
 
 const norm = (s) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[’']/g, '')
 const makerOf = (g) => g.maker || 'Unknown maker', count = (n) => `${n.toLocaleString('en')} ${n === 1 ? 'game' : 'games'}`
@@ -18,9 +20,28 @@ export function panels({ said, jump, enter, leave, playing, rest }) {
 
   // ---------------------------------------------------------------- search
   const makers = () => { const c = new Map(); for (const g of L.everything) c.set(makerOf(g), (c.get(makerOf(g)) ?? 0) + 1); return [...c].map(([maker, n]) => ({ maker, n })).sort((a, b) => b.n - a.n || a.maker.localeCompare(b.maker)) }
+  let typer = null
   const find = {
     el: $('#find'), q: $('#q'), hits: $('#hits'), at: 0, found: [],
-    open(q) { open(this.el); this.q.value = q; this.q.focus(); this.run() },
+    /** With a controller there are letters to choose from, in place of a keyboard. */
+    open(q, pad) {
+      if (pad) typer ??= new Typer($('#typer'), (k) => { this.q.value = k === '\b' ? this.q.value.slice(0, -1) : this.q.value + k; this.run() })
+      $('#typer').hidden = !pad; this.el.classList.toggle('typed', !!pad)
+      open(this.el); this.q.value = q; this.run(); if (pad) this.keys(); else this.q.focus()
+    },
+    keys() { this.el.classList.add('typing'); typer.focus() },
+    pad(input, dir, again) {
+      if ($('#typer').hidden) { this.open(this.q.value, true); return }
+      const typing = this.el.classList.contains('typing')
+      if (typing && dir) {
+        if (!typer.pad(input, dir) && dir === 'down' && this.found.length) { this.el.classList.remove('typing'); this.hits.focus({ preventScroll: true }); this.mark(0) }
+      } else if (dir === 'up' && !this.at) { this.hits.parentElement.scrollTop = 0; this.keys() } else if (dir === 'up' || dir === 'down') this.mark(this.at + (dir === 'up' ? -1 : 1))
+      if (dir) return
+      if (typing || input === 'b2' || input === 'b3') { if (typer.pad(input, null, again) && !typing) this.keys() }
+      else if (!again && input === 'b0') this.choose(this.at)
+      else if (input === 'b4' || input === 'b5') this.mark(this.at + (input === 'b4' ? -8 : 8))
+      if (input === 'b1' && !again) this.el.close()
+    },
     run() {
       const typed = this.q.value.trim(), q = norm(typed), words = q.split(/\s+/).filter(Boolean)
       let near = false, games = [], by = []
@@ -62,7 +83,7 @@ export function panels({ said, jump, enter, leave, playing, rest }) {
       if (f.n) return L.shelf({ maker: f.maker, name: f.maker })
       const i = L.indexOf(f.id)
       if (i < 0) L.shelf(null, { id: f.id, section: 'All games' }); else jump(i)
-      $('#go').focus({ preventScroll: true })
+      focus($('#go'), { preventScroll: true })
     },
   }
   /** Names that are a few typing slips away from what was typed. */
@@ -112,13 +133,14 @@ export function panels({ said, jump, enter, leave, playing, rest }) {
     $('#drawer-title').textContent = { add: 'Add games', menu: 'Settings' }[kind]
     body.replaceChildren(...{ add: adding, menu }[kind]())
     open(dlg)
+    if (steered()) focus(reach(body)[0])
   }
   const toSource = (p) => { dlg.close(); L.shelf({ source: p.id, name: p.name }) }
   function adding() {
     const out = h('p.out', { role: 'status' }), bad = (t) => { out.textContent = t; out.className = 'out bad' }
     return [
       h('div.pair', null,
-        h('button.key.small.lit', { type: 'button', onclick: () => $('#files').click() }, h('span', null, 'Choose .jar files')),
+        h('button.key.small.lit', { type: 'button', onclick: () => { if (navigator.userActivation?.isActive === false) tell({ title: 'Choose files with the mouse or keyboard', text: 'This browser does not let a controller open its window for files.' }); else $('#files').click() } }, h('span', null, 'Choose .jar files')),
         E.folder.usable && h('button.key.small', { type: 'button', onclick: async () => { try { const f = await E.folder.pick(); if (!await trust([], [f])) return; const p = await E.addFolder(f); await L.gather(); toSource(p) } catch (e) { if (e.name !== 'AbortError') bad(e.message) } } }, h('span', null, 'Choose a folder'))),
       h('p.aside', null, 'Files are copied into this browser and go nowhere else. You can also drop them anywhere on the shelf.'),
       out,

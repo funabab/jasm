@@ -123,7 +123,8 @@ export class Player extends EventTarget {
     // The game asks for the camera, which only the page has.
     if (m.t === 'ask') { (this.camera ??= new Camera()).serve(m.q).then(([status, data]) => { if (m.q.id) this.post('told', { id: m.q.id, of: m.of, status, data }, data ? [data.buffer] : []); }); return; }
     if (m.t === 'state' || m.t === 'stats' || m.t === 'drawn') Object.assign(this.info, m);
-    if (m.t === 'opened') { this.width = m.width; this.height = m.height; }
+    if (m.t === 'opened') { this.width = m.width; this.height = m.height; this.up = true; }
+    if (m.t === 'begun' || m.t === 'screen') this.begun = true; // there is something of the game to be seen
     this.emit(m.t, m);
   }
   /** MP3, AAC and the like: the browser has decoders for them. */

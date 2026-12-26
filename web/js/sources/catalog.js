@@ -20,7 +20,8 @@ const LONG = 20000; // how long the server may send nothing
 /** The JAR's bytes. `on` hears how much of them has come, 0 to 1. */
 export async function open(s, g, on) {
   const url = /^https:/.test(g.file) ? g.file : s.base + g.file.split('/').map(encodeURIComponent).join('/');
-  if (!allowed(url) || !g.sum || !g.size) throw new Error('This game is not from a place this site trusts.');
+  if (!g.sum || !g.size) throw new Error('This game is no longer on the list.');
+  if (!allowed(url)) throw new Error('This game is not from a place this site trusts.');
   const stop = new AbortController();
   let timer; const alive = () => { clearTimeout(timer); timer = setTimeout(() => stop.abort(), LONG); };
   alive();

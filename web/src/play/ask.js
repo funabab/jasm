@@ -5,7 +5,8 @@
 //   await tell({ title, text })
 //   const v = await form({ title, body, acts, first })                               a step with parts of its own
 //   const code = await press({ title, text, clear: true })                    a key's code, 'clear' or null
-import { $, $$, h, reduced, walk } from './ui.js'
+import { $, $$, h, reduced } from './ui.js'
+import { steer, way } from './steer.js'
 import { hint } from './marks.js'
 import { dissolve } from '../../js/dither.js'
 
@@ -63,15 +64,13 @@ addEventListener('keydown', (e) => {
   if (e.metaKey || !e.code || e.repeat || /^(Meta|OS)/.test(e.code)) return
   e.preventDefault(); now.end(/^(Delete|Backspace)$/.test(e.code) ? 'clear' : e.code)
 }, true)
-/** A controller moves a list by one: it cannot open it. */
-export function turnList(list, by) { const i = list.selectedIndex + by; if (i < 0 || i >= list.length) return; list.selectedIndex = i; list.dispatchEvent(new Event('change')) }
 /** A controller's button; true when the dialog had it. */
-export function pad(input, down) {
+export function pad(input, down, again) {
   if (!now) return false
   if (!down) return true
-  if (input === 'b1') now.end(now.answer)
+  if (way(input)) steer(el, way(input))
+  else if (again) return true
+  else if (input === 'b1') now.end(now.answer)
   else if (input === 'b0') document.activeElement?.closest('#ask button')?.click()
-  else if (/^b1[45]$|^l-(left|right)$/.test(input) && document.activeElement?.matches('#ask select')) turnList(document.activeElement, /b14|left/.test(input) ? -1 : 1)
-  else if (/^b1[2-5]$|^l-/.test(input)) { const all = $$('button:not(:disabled), select, input', el).filter((x) => x.checkVisibility()), dir = { b12: 'up', b13: 'down', b14: 'left', b15: 'right' }[input] ?? input.slice(2); walk(all, document.activeElement, dir)?.focus() }
   return true
 }

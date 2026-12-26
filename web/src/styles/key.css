@@ -14,7 +14,7 @@
 .key:active:not(:disabled), .key.held { translate: 0 3px; }
 .key:active:not(:disabled)::after, .key.held::after { content: none; }
 .key.held { --face: var(--red); --text: #ffffff; }
-.key:focus-visible { outline: 2px solid var(--text); outline-offset: -7px; }
+.key:focus-visible { outline: 5px solid var(--focus); outline-offset: 1px; clip-path: var(--ringed); z-index: 1; }
 /* Under the pointer the light comes in dots, from where it came in (js/dither.js wipe); the face itself stays. */
 [data-wipe] { position: relative; overflow: hidden; isolation: isolate; }
 @media (hover: hover) { .key[data-wipe]:hover:not(:disabled) { --face: #3d3d3d; } .key.lit[data-wipe]:hover:not(:disabled) { --face: #b4b4b4; } }

@@ -9,9 +9,10 @@ import Key from './Key.astro';
       <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Game or maker" role="combobox" aria-expanded="true" aria-controls="hits" aria-label="Search by game or maker">
       <form method="dialog"><Key class="shut" type="submit" wipe><i class="pms" data-pad="b1" aria-hidden="true"></i><span>Close</span></Key></form>
     </header>
+    <div class="typer" id="typer" role="group" aria-label="Letters to type with" hidden></div>
     <section id="index"><h3>Letters</h3><div id="abc"></div><h3>Makers</h3></section>
     <p class="empty" id="none" role="status" hidden></p>
-    <ol id="hits" class="hits" role="listbox" aria-label="Games found"></ol>
+    <ol id="hits" class="hits" tabindex="-1" role="listbox" aria-label="Games found"></ol>
   </div>
 </dialog>
 

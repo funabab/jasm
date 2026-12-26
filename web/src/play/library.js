@@ -13,6 +13,7 @@ import { take } from './handover.js'
 import { keep } from './install.js'
 import { pad as answer, asking } from './ask.js'
 import { use } from './marks.js'
+import { steer, steering, focus, push, way } from './steer.js'
 
 icons($('#play'))
 for (const b of $$('[data-wipe]')) wipe(b)
@@ -350,7 +351,7 @@ async function leave(fromHistory) {
   // A game opened by its address has no library behind it in the history: this becomes one.
   if (!fromHistory) { if (pushed) history.back(); else history.replaceState(null, '', './') }
   pushed = false
-  recents = await E.recent(); if (recents.length) localStorage.setItem('jasm.back', '1')
+  recents = await E.recent(everything); if (recents.length) localStorage.setItem('jasm.back', '1')
   inside = false
   shelf(filter, { ...was, id: g.id })
   clearTimeout(resting); shine(false)
@@ -435,24 +436,25 @@ main.addEventListener('wheel', (e) => {
   rolled += e.deltaMode ? v * 30 : v; rolledAt = now
   if (Math.abs(rolled) >= 60) { go(target + Math.sign(rolled)); rolled = Math.sign(rolled) * Math.min(59, Math.abs(rolled) - 60) * .5 }
 }, { passive: true })
-// Controllers: the stick or pad moves along, A plays, B goes back, Y searches, shoulders jump a letter.
-const pads = new E.Pads((input, down, pad) => {
-  if (answer(input, down)) return
-  if (play.open()) { if (play.pad(input, down, pad, pads.held) === 'leave') leave(); return }
+// Controllers: the stick or pad moves along the shelf, A plays, B goes back, Y searches, shoulders jump a
+// letter. Up from the shelf are the maker and then the bar at the top; down leads back.
+const under = $('#sub'), above = $('.top', main)
+const pads = new E.Pads((input, down, pad, again) => {
+  if (down) steering()
+  if (answer(input, down, again)) return
+  if (play.open()) { if (play.pad(input, down, pad, pads.held, again) === 'leave') leave(); return }
   if (!down) return
-  const dir = { b12: 'up', b13: 'down', b14: 'left', b15: 'right', 'l-up': 'up', 'l-down': 'down', 'l-left': 'left', 'l-right': 'right' }[input], open = dlg.open ? dlg : find.el.open ? find.el : null
-  if (open) {
-    if (input === 'b1') return open.close()
-    if (open === find.el && (dir === 'down' || dir === 'up')) return find.mark(find.at + (dir === 'down' ? 1 : -1))
-    if (open === find.el && input === 'b0') return find.choose(find.at)
-    if (dir) { const all = $$('button, input', open).filter((x) => !x.disabled && x.offsetParent), i = all.indexOf(document.activeElement); all[(i + (dir === 'down' || dir === 'right' ? 1 : -1) + all.length) % all.length]?.focus() }
-    if (input === 'b0') document.activeElement?.click()
-    return
-  }
-  if (dir === 'left' || dir === 'right') go(target + (dir === 'left' ? -1 : 1))
-  if (input === 'b0') { const a = document.activeElement; if (a?.matches('button') && a !== $('#go')) a.click(); else enter() }
-  if (input === 'b1' && filter) shelf(null, { id: at(target)?.id, section: 'All games' })
-  if (input === 'b3') find.open('')
+  const dir = way(input), at_ = document.activeElement, up = above.contains(at_), maker = under.contains(at_)
+  if (find.el.open) return find.pad(input, dir, again)
+  if (dlg.open) { if (dir) steer(dlg, dir); else if (again) return; else if (input === 'b1') dlg.close(); else if (input === 'b0') push(dlg); return }
+  if (dir === 'up') { if (!up) focus(!maker && $('button', under) || $('nav [aria-current]', above) || $('.search', above)); return }
+  if (dir === 'down') { focus(up && $('button', under) || $('#go')); return }
+  if (dir && up) { steer(above, dir); return }
+  if (dir) { if (maker) focus($('#go')); go(target + (dir === 'left' ? -1 : 1)) }
+  if (again) return
+  if (input === 'b0') { if (up || maker) at_.click(); else enter() }
+  if (input === 'b1') { if (up || maker) focus($('#go')); else if (filter) shelf(null, { id: at(target)?.id, section: 'All games' }) }
+  if (input === 'b3') find.open('', true)
   if (input === 'b4' || input === 'b5') letter(input === 'b4' ? -1 : 1)
   if (input === 'b2') drawer('menu')
 }, (pad) => { if (use(pad)) { play.padChanged(); dispatchEvent(new Event('resize')) } })
@@ -462,7 +464,7 @@ addEventListener('resize', () => { if (!list.length) return; measure(); for (con
 await Promise.all([E.conf.start(), document.fonts.load('800 44px "Bricolage Grotesque"').catch(() => {})])
 const brought = await take() // from the landing page
 await gather(false)
-;[popular, recents] = await Promise.all([E.showcase(), params.has('fresh') ? [] : E.recent()])
+;[popular, recents] = await Promise.all([E.showcase(), params.has('fresh') ? [] : E.recent(everything)])
 if (!navigator.onLine) { const ids = await E.downloaded(); here = everything.filter((g) => ids.has(g.id) || g.source.kind === 'mine') }
 measure()
 await play.setup({ lively, rumble: (ms) => pads.rumble(ms), leave: () => leave(), said, moved: () => reframe(), pads: () => { pads.dead = E.conf.cfg.dead; const { cfg } = E.conf, eight = (s) => cfg.diagonals !== 'off' || /^\d$/.test(cfg.pad[s + '-up']); pads.diagonals = { l: eight('l'), r: eight('r') } } })

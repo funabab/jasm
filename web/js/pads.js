@@ -23,11 +23,11 @@ export function inputName(input, id) {
 }
 
 export class Pads {
-  /** `on(input, down, pad)` hears every change; `changed(pad)` which controller is in use, or none. `held`
+  /** `on(input, down, pad, again)` hears every change, and with `again` a direction that is held on, as a key repeats; `changed(pad)` which controller is in use, or none. `held`
    *  has every input that is down, with the time it went down, and is whole before the first change is told. */
   constructor(on, changed) {
     this.on = on; this.changed = changed; this.last = new Map(); this.sticks = new Map();
-    this.held = new Map(); this.dead = 0.35; this.diagonals = { l: true, r: true };
+    this.held = new Map(); this.due = new Map(); this.dead = 0.35; this.diagonals = { l: true, r: true };
     addEventListener('gamepadconnected', () => { this.watch(); this.list(); });
     addEventListener('gamepaddisconnected', (e) => { this.drop(e.gamepad.index); this.list(); });
     if (this.connected().length) { this.watch(); queueMicrotask(() => this.list()); }
@@ -55,7 +55,11 @@ export class Pads {
       this.last.set(p.index, now);
       if (now.size && this.pad?.index !== p.index) { this.pad = p; this.list(); }
       for (const x of was) if (!now.has(x)) { this.held.delete(x); news.push([x, false, p]); }
-      for (const x of now) if (!was.has(x)) { this.held.set(x, performance.now()); news.push([x, true, p]); }
+      const t = performance.now();
+      for (const x of now) {
+        if (!was.has(x)) { this.held.set(x, t); this.due.set(x, t + 420); news.push([x, true, p]); }
+        else if (/^b1[2-5]$|^[lr]-/.test(x) && t >= this.due.get(x)) { this.due.set(x, t + 110); news.push([x, true, p, true]); }
+      }
     }
     for (const n of news) this.on(...n);
   }

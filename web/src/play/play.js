@@ -2,19 +2,21 @@
 // a keypad faint in the room on its left, settings in the room on its right, and a bar that goes
 // when it is not wanted. None of them moves or resizes the game.
 import * as E from './engine.js'
-import { $, $$, h, icon, icons, kb, coarse, after, walk } from './ui.js'
+import { $, $$, h, icon, icons, kb, coarse, after } from './ui.js'
+import { steer, way, reach, push, focus } from './steer.js'
 import { dissolve } from '../../js/dither.js'
 import { LOOKS, named } from '../../js/looks.js'
-import { ask, tell, form, press as catchKey, asking, turnList } from './ask.js'
+import { ask, tell, form, press as catchKey, asking } from './ask.js'
 import { called, hint, rehint, mark, padId, padName, standard } from './marks.js'
 import { drawing } from './drawing.js'
 import { sizeList, shown } from './sizes.js'
 import { chooser, divider } from '../compare.js'
+import { Typer } from './typer.js'
 
 const { conf, store } = E, { KEYS, LABEL, codeName } = E.keys, cfg = conf.cfg
 const TITLE = document.title, root = $('#play'), holder = $('#holder'), panelEl = $('#panel')
-let hooks, player = null, game = null, jar = null, attrs = '', size = [240, 320], fitted = '240x320', started = 0, played = 0
-let isOpen = false, tab = 'Picture', padded = false, buzzing = 0, noteTimer, fitNote = '', suite = []
+let hooks, player = null, faces = null, typer = null, game = null, jar = null, attrs = '', size = [240, 320], fitted = '240x320', started = 0, played = 0
+let isOpen = false, tab = 'Game', padded = false, buzzing = 0, noteTimer, fitNote = '', suite = []
 const more = new Set() // the groups whose rarer settings are open
 const offline = import.meta.env.DEV && new URLSearchParams(location.search).has('offline')
 
@@ -47,7 +49,7 @@ function hold(el) {
   el.addEventListener('contextmenu', (e) => e.preventDefault())
 }
 /** The ring: a thumb can roll from one direction to the next, and between two for a diagonal. */
-function steer(ring) {
+function thumb(ring) {
   const on = new Map(), ALL = ['right', 'down', 'left', 'up']
   const point = (e) => {
     const r = ring.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2
@@ -87,7 +89,7 @@ export async function setup(given) {
   for (const b of $$('.ring button', root)) b.tabIndex = -1
   $('.ring .ok', root).append(hint())
   for (const b of $$('.sill .soft', root)) { b.tabIndex = -1; hold(b) }
-  steer($('.ring', root)); glide(digits)
+  thumb($('.ring', root)); glide(digits)
   icons(root)
   $('#leave').onclick = () => hooks.leave()
   $('#pause').onclick = () => { if (!panelEl.hidden) panel(false); else if (player && !player.over) player.pause(!player.paused) }
@@ -133,7 +135,7 @@ function near(e) {
   const far = Math.hypot(Math.max(l - e.clientX, 0, e.clientX - r), Math.max(t - e.clientY, 0, e.clientY - d))
   pad.classList.toggle('near', far < 120)
 }
-function full() { document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen({ navigationUI: 'hide' }).catch(() => {}) }
+function full() { document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen({ navigationUI: 'hide' }).catch(() => say('The browser allows full screen only after a key or a click.')) }
 function loud() { icon($('#loud'), cfg.volume ? 'loud' : 'muted'); $('#loud').setAttribute('aria-label', cfg.volume ? 'Mute' : 'Sound on'); $('#loud').title = (cfg.volume ? 'Mute' : 'Sound on') + ' (M)' }
 function keypad() { const on = cfg.keypad !== 'none'; $('#keyset').setAttribute('aria-pressed', on); $('#keyset').setAttribute('aria-label', on ? 'Hide the keypad' : 'Show the keypad'); layout() }
 
@@ -186,13 +188,17 @@ export async function start(g, forced, handed) {
     wait('starting')
     fitted = await E.size(g, jar, attrs)
     if (game !== g) return
-    const auto = await lastMoment(true)
+    let auto = await lastMoment(true)
+    // Left off on a screen of another size than the game has now: it begins anew, and the place stays among its moments.
+    const other = auto && auto.size && auto.size !== screen().join('x')
+    if (other) { await stay(); auto = undefined }
     // A first visit goes on from the moment the sign shows; later the visitor's own place comes first.
     // Without previews a game starts at its beginning.
     const way = auto || !hooks.lively() || await store.get('saves', g.id).catch(() => null) ? undefined : await E.way(g)
     if (game !== g) return
     await run(auto ? { ...auto, memory: await unzip(auto.data) } : undefined, undefined, way)
     if (auto) note('Back where you left off.', 'Start over', restart)
+    if (other) note('The screen has its right size now. Where you left off is kept.', 'See it', () => { tab = 'Saves'; panel(true) })
   } catch (e) {
     if (game === g) wait('failed', 0, e.offline || !navigator.onLine ? 'offline' : e.message)
   }
@@ -213,21 +219,25 @@ async function run(state, given, opening) {
     opening, screens: true, background: cfg.background, swift: cfg.swift, maker: +cfg.maker, frameMs: cfg.frameMs, look: cfg.look,
   })
   // The phone's own screens (forms, lists, menus) are part of the page.
-  new E.Screens(holder, p)
+  const its = faces = new E.Screens(holder, p)
+  p.addEventListener('screen', () => { if (its === faces) capital() })
   if (given) {
     p.drawn = !!p.lively
     p.allow({ screens: true })
     // From the sign: it ran without sound, and in the sign's look.
     p.listen(); p.look({ look: cfg.look }); p.tune({ background: cfg.background, swift: cfg.swift })
-    if (p.lively) seen(p)
+    if (p.begun) seen(p); else if (p.up) setTimeout(() => seen(p), 400)
   }
   E.volume(cfg.volume); loud(); awake(true)
   p.tune({ speed: cfg.speed })
   started = performance.now(); played = 0
   root.classList.remove('held'); icon($('#pause'), 'pause'); $('#pause').setAttribute('aria-label', 'Pause')
   p.addEventListener('save', (e) => { store.put('saves', game.id, e.detail.data); store.settle() })
-  p.addEventListener('opened', () => { layout(); setTimeout(() => seen(p), 2500) })
-  p.addEventListener('lively', () => E.shown(p).then(() => { p.drawn = true; seen(p) }), { once: true })
+  // The cover goes with the first thing the game draws, a screen of the phone's own included. A game that
+  // runs behind a picture of itself looks broken, so one that stays black is shown black.
+  p.addEventListener('opened', () => { layout(); setTimeout(() => seen(p), 400) })
+  p.addEventListener('begun', () => seen(p), { once: true }); p.addEventListener('screen', () => seen(p), { once: true })
+  p.addEventListener('lively', () => E.shown(p).then(() => { p.drawn = true }), { once: true })
   p.addEventListener('drawn', () => { if (p === player && !panelEl.hidden && tab === 'Picture') { $('#said').textContent = looked(); compare() } })
   p.addEventListener('stats', (e) => { if (p === player) stats(e.detail) })
   stats(null)
@@ -265,7 +275,7 @@ async function awake(on) {
   } catch { /* hidden, or a low battery */ }
 }
 /** Takes the cover off the game. */
-const seen = (p) => arrived.then(() => { if (p === player) wait(null) })
+const seen = (p) => arrived.then(() => { if (p !== player || p.seen) return; p.seen = true; wait(null) })
 /** Until the game has drawn its first frame worth seeing, or a few seconds for games that start dark. */
 const drawn = (p) => new Promise((ok) => {
   if (!p || p.drawn) { ok(); return }
@@ -325,7 +335,7 @@ let slowTimer
 function wait(state, part = 0, why, now) {
   const w = $('#wait'), line = $('#line')
   // The cover goes dot by dot, and the game shows through; it comes back at once.
-  if (!state !== w.classList.contains('gone')) { w.classList.toggle('gone', !state); dissolve(w, !!state, state || now ? 0 : 560) }
+  if (!state !== w.classList.contains('gone')) { w.classList.toggle('gone', !state); dissolve(w, !!state, state || now ? 0 : 280) }
   if (!state || state === 'failed' || state === 'leaving') { clearTimeout(slowTimer); slowTimer = null; w.classList.remove('slow') }
   if (!state) { say(`${game?.title} is ready`); return }
   const was = w.dataset.state
@@ -425,6 +435,8 @@ async function moment(auto) {
 }
 const autosave = () => moment(true).catch(() => {})
 async function clearAuto() { for (const [k, s] of await store.under('states', game.id + '/')) if (s.auto) await store.del('states', k) }
+/** Makes the place left off a moment like any other, so that the next one does not replace it. */
+async function stay() { for (const [k, s] of await store.under('states', game.id + '/')) if (s.auto) await store.put('states', k, { ...s, auto: false }) }
 async function lastMoment(auto) {
   const b = await E.buildId(), all = (await store.under('states', game.id + '/').catch(() => [])).filter(([, s]) => s.build === b && (!auto || s.auto))
   return all.pop()?.[1]
@@ -444,8 +456,8 @@ async function remember() {
   let thumb = was?.thumb ?? null
   const s = await Promise.race([player.ask('shot'), new Promise((ok) => setTimeout(ok, 500))])
   if (s && new Set(new Uint32Array(s.px.buffer).filter((_, i) => i % 37 === 0)).size > 12) thumb = await new Promise((ok) => E.frame(s).toBlob(ok, 'image/webp', .9))
-  const { id, title, maker, size: bytes, screen, cover, file, zip: z, slug, jad, attrs: a } = g, { handle, ...source } = g.source
-  await store.put('games', 'seen/' + g.id, { id, title, maker, size: bytes, screen, cover, file, zip: z, slug, source: handle ? { ...source, handle } : source, ...(g.handle && { handle: g.handle, paper: g.paper }), jad, attrs: a, last: Date.now(), secs: (was?.secs ?? 0) + secs, thumb })
+  const { id, title, maker, size: bytes, sum, screen, cover, file, zip: z, slug, jad, attrs: a } = g, { handle, ...source } = g.source
+  await store.put('games', 'seen/' + g.id, { id, title, maker, size: bytes, sum, screen, cover, file, zip: z, slug, source: handle ? { ...source, handle } : source, ...(g.handle && { handle: g.handle, paper: g.paper }), jad, attrs: a, last: Date.now(), secs: (was?.secs ?? 0) + secs, thumb })
   return thumb
 }
 
@@ -461,7 +473,7 @@ function panel(on) {
   if (player && !player.over) player.pause(on)
   if (on) note('')
   layout(); showBar(); compare()
-  if (on) panelEl.querySelector('[aria-selected=true]')?.focus(); else $('.glass', root).focus({ preventScroll: true, focusVisible: false })
+  if (on) focus($('[aria-selected=true]', panelEl)); else $('.glass', root).focus({ preventScroll: true, focusVisible: false })
 }
 /** These change the phone the game believes it runs on, or the program: it starts again. */
 const AGAIN = ['maker', 'screen', 'midlet']
@@ -534,16 +546,6 @@ function compare() {
   player?.look({ split: at })
 }
 const TABS = {
-  Picture: () => [
-    h('fieldset', null, h('legend', null, 'Upscaler'), chooser({ items: LOOKS.map((l) => [l.id, l.name, l.by]), value: cfg.look, label: 'Upscaler', mark: 'look', change: (v) => change('look', v) })),
-    h('p.aside', { id: 'said', role: 'status' }, looked()),
-    h('p.aside', { id: 'halved', hidden: true }, 'Left of the line is the original. Drag the line to compare.'),
-    pick('fit', [['fill', 'Fill'], ['whole', 'Whole pixels'], ['half', 'Small']], 'Size'),
-    h('p.aside', null, cfg.fit === 'half' ? 'Smaller than the room allows, with ground all round.' : fitNote),
-    alone(),
-    rarer('Picture',
-      toggle('stats', 'Show frame rate')),
-  ],
   Game: () => [
     suite.length > 1 && pick('midlet', suite.map(([n, what], i) => [i ? n : 0, what.split(',')[0].trim() || `Program ${n}`]), 'Program'),
     suite.length > 1 && h('p.aside', null, 'This file holds more than one. The game starts again.'),
@@ -552,7 +554,9 @@ const TABS = {
     h('p.aside', null, 'Whose keys the game expects. Try another if the arrows or soft keys do nothing. The game starts again.'),
     screens(),
     h('p.aside', null, 'Automatic is the size this game was made for.'),
-    h('button.key', { type: 'button', 'data-f': 'over', onclick: async () => { if (await ask({ title: 'Start over?', text: LOST, yes: 'Start over', grave: true })) { panel(false); restart() } } }, 'Start over'),
+    h('div.row2', null,
+      h('button.key', { type: 'button', 'data-f': 'over', onclick: async () => { if (await ask({ title: 'Start over?', text: LOST, yes: 'Start over', grave: true })) { panel(false); restart() } } }, 'Start over'),
+      h('button.key', { type: 'button', 'data-f': 'leave', onclick: () => hooks.leave() }, 'Leave game')),
     rarer('Game',
       pick('frameMs', [[0, 'Automatic'], [16, '60'], [33, '30'], [50, '20'], [66, '15']], 'Frames a second'),
       h('p.aside', null, 'Fewer for games that run too fast.'),
@@ -563,7 +567,7 @@ const TABS = {
   Saves: () => {
     const box = h('ul.moments'); moments(box)
     return [h('div.row2', null, h('button.key.lit', { type: 'button', 'data-f': 'keep', onclick: keep }, 'Save this moment')),
-      h('p.aside', null, 'The game keeps its own saves without this. B saves a moment, L goes back to the latest.'), box]
+      h('p.aside', null, `The game keeps its own saves without this.${padId() ? '' : ' B saves a moment, L goes back to the latest.'}`), box]
   },
   Controls: () => {
     const cell = (name) => {
@@ -596,6 +600,16 @@ const TABS = {
       !which && diagonals, reset, alone(),
     ]
   },
+  Picture: () => [
+    h('fieldset', null, h('legend', null, 'Upscaler'), chooser({ items: LOOKS.map((l) => [l.id, l.name, l.by]), value: cfg.look, label: 'Upscaler', mark: 'look', change: (v) => change('look', v) })),
+    h('p.aside', { id: 'said', role: 'status' }, looked()),
+    h('p.aside', { id: 'halved', hidden: true }, padId() ? 'Left of the line is the original. Drag the line, or push the right stick sideways, to compare.' : 'Left of the line is the original. Drag the line to compare.'),
+    pick('fit', [['fill', 'Fill'], ['whole', 'Whole pixels'], ['half', 'Small']], 'Size'),
+    h('p.aside', null, cfg.fit === 'half' ? 'Smaller than the room allows, with ground all round.' : fitNote),
+    alone(),
+    rarer('Picture',
+      toggle('stats', 'Show frame rate')),
+  ],
   Sound: () => {
     const out = h('output', null, Math.round(cfg.volume * 100) + '%')
     return [h('fieldset', null, h('legend', null, 'Volume ', out), h('input', { type: 'range', min: 0, max: 1, step: .05, value: cfg.volume, 'aria-label': 'Volume', 'data-f': 'volume', oninput: (e) => { conf.set('volume', +e.target.value); out.textContent = Math.round(cfg.volume * 100) + '%'; apply('volume') } })), alone()]
@@ -607,8 +621,8 @@ function fill() {
   panelEl.replaceChildren(
     h('div.tabs', { role: 'tablist', 'aria-label': 'Settings' }, Object.keys(TABS).map((t) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(t === tab), 'data-f': 'tab' + t, onclick: () => step(t) }, t))),
     h('div.tab', { role: 'tabpanel', 'aria-label': tab }, ...TABS[tab]().filter(Boolean)),
-    h('button.key.done', { type: 'button', onclick: () => panel(false) }, hint('b1'), 'Back to the game'))
-  if (f) panelEl.querySelector(`[data-f="${f}"]`)?.focus()
+    h('button.key.done', { type: 'button', 'data-f': 'done', onclick: () => panel(false) }, hint('b1'), 'Back to the game'))
+  if (f) focus($(`[data-f="${f}"]`, panelEl))
   panelEl.scrollTop = top
   compare()
 }
@@ -616,7 +630,7 @@ function step(t) {
   const names = Object.keys(TABS)
   tab = typeof t === 'number' ? names[(names.indexOf(tab) + t + names.length) % names.length] : t
   fill(); panelEl.scrollTop = 0
-  panelEl.querySelector('[aria-selected=true]').focus()
+  focus($('[aria-selected=true]', panelEl))
 }
 /** The keys that work a phone key now, by the names on them. */
 const inputs = (name) => Object.keys(cfg.keyboard).filter((c) => cfg.keyboard[c] === name).map(codeName)
@@ -719,6 +733,8 @@ export function key(e) {
     }
   }
   if (e.metaKey || e.altKey || (e.ctrlKey && e.code !== 'ControlLeft')) return true
+  const dir = /^Arrow(.+)$/.exec(e.code)?.[1].toLowerCase()
+  if (!panelEl.hidden && dir && !e.target.closest?.('input, select, [role=slider]')) { e.preventDefault(); move(dir); return true }
   if (!panelEl.hidden || e.target.closest?.('input')) return true
   // A focused button in the bar takes Enter and Space; everything else goes to the game.
   if (e.target.closest?.('.bar button, .wait button, .sill-mark button') && (e.code === 'Enter' || e.code === 'Space' || e.code === 'Tab')) return true
@@ -741,7 +757,7 @@ export function blur() { letGo(); for (const k of $$('.on', root)) k.classList.r
 // Which phone keys the controller holds down. They are worked out from all that is down at once, so
 // that two directions of a stick can be one digit. What went down before `since` was meant for a
 // menu, or for the library.
-let down = new Set(), since = 0, again
+let down = new Set(), since = 0
 function letGo() { for (const n of down) light(n, false); down = new Set(); since = performance.now(); player?.presser.clear() }
 function works(held) {
   const free = new Set([...held].filter(([i, t]) => t >= since && cfg.pad[i]).map(([i]) => i)), out = new Set()
@@ -757,6 +773,36 @@ function works(held) {
   }
   return out
 }
+/** A step through the settings, or up from their tabs through the bar above, or through what is asked before the game is there. */
+function move(dir) {
+  if (panelEl.hidden) { steer($('#wait'), dir); return }
+  const bar = $('.bar', root)
+  if (!bar.contains(document.activeElement)) { if (steer(panelEl, dir) || dir !== 'up') return }
+  else if (dir === 'down') { focus($('[aria-selected=true]', panelEl)); return }
+  // On its side a phone has the settings over a part of the bar.
+  const free = reach(bar).filter((b) => { const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)) })
+  if (bar.contains(document.activeElement)) steer(bar, dir, free); else focus(free.find((b) => b.id === 'tune') ?? free.at(-1))
+}
+const FIXED = 0x20000, NUMBERS = [2, 3, 5] // rules of a text, as in js/screens.js
+/** As on the phone, a capital starts the text and every sentence. An address has none. */
+function capital() { const f = faces?.now?.items?.[typer?.item]; if (f) typer.capital(!(f.rule & 0xffff) && /(^|[.!?]\s+)$/.test(f.text ?? '')) }
+/** Where a game has text to write, A shows letters under it. True when the button was meant for them. */
+function letters(input, on, again) {
+  const f = faces?.root.hidden ? null : faces?.now, at = f?.items?.[f.focus]
+  if (f && f.menu != null) return false
+  if (typer && (!typer.el.isConnected || at?.kind !== 'field' || typer.item !== f.focus)) { typer.el.remove(); typer = null }
+  if (!on || at?.kind !== 'field' || at.rule & FIXED) return false
+  if (!typer) {
+    if (input !== 'b0' || again) return false
+    letGo()
+    typer = new Typer(h('div.typer', { role: 'group', 'aria-label': 'Letters to type with' }), (k) => player?.type(k), { signs: true, number: NUMBERS.includes(at.rule & 0xffff) })
+    typer.item = f.focus; faces.root.append(typer.el); capital(); typer.focus()
+    faces.items[f.focus].root.scrollIntoView({ block: 'nearest' })
+  } else if (input === 'b1') { typer.el.remove(); typer = null }
+  else if (!typer.pad(input, way(input), again) && !way(input)) return false
+  since = performance.now()
+  return true
+}
 /** A button of a controller. `held` has all that are down, and since when. */
 export function pad(input, on, padObj, held, repeated) {
   if (!isOpen) return
@@ -766,26 +812,23 @@ export function pad(input, on, padObj, held, repeated) {
   const both = held.has('b8') && held.has('b9') && !Object.values(cfg.pad).includes('pause')
   if (on && !repeated && (input === 'b16' || both || (does === 'pause' && !(menu && moves)))) { panel(panelEl.hidden); return }
   if (menu) {
-    clearTimeout(again); since = performance.now()
+    since = performance.now()
     if (pic && !panelEl.hidden) pic.press(held.keys())
     if (!on) return
-    const scope = !panelEl.hidden ? panelEl : $('#wait')
-    const dir = { b12: 'up', b13: 'down', b14: 'left', b15: 'right' }[input] ?? /^l-(.+)$/.exec(input)?.[1], by = /up|left/.test(dir) ? -1 : 1, across = /left|right/.test(dir)
-    const list = $('.chooser-now[aria-expanded=true]', scope)
-    if (input === 'b1' && list) { list.click(); return }
+    if (way(input)) { move(way(input)); return }
+    if (/^r-(left|right)$/.test(input) && !halves.hidden && !panelEl.hidden) { const at = Math.min(1, Math.max(0, +$('.divider', halves).getAttribute('aria-valuenow') / 100 + (input === 'r-left' ? -.03 : .03))); line(at); player?.look({ split: at }); return }
+    if (repeated) return
+    const list = $('.chooser-now[aria-expanded=true]', panelEl), scope = panelEl.hidden ? $('#wait') : root
+    if (input === 'b1' && list && !panelEl.hidden) { list.click(); return }
     if (input === 'b1') { if (!panelEl.hidden) panel(false); else return 'leave' }
-    // A held direction repeats. On a slider, left and right move it.
-    const at = document.activeElement
-    if (across && at.type === 'range') { at[by > 0 ? 'stepUp' : 'stepDown'](); at.dispatchEvent(new Event('input')) }
-    else if (across && at.matches('select')) turnList(at, by)
-    else if (dir) walk($$('button, input, select, summary', scope).filter((x) => x.checkVisibility()), at, dir)?.focus()
-    if (dir) again = setTimeout(() => { if (held.has(input) && !asking()) pad(input, true, padObj, held, true) }, repeated ? 110 : 420)
-    if (input === 'b0') document.activeElement?.click()
-    if (input === 'b4' || input === 'b5') step(input === 'b4' ? -1 : 1)
+    if (input === 'b0') push(scope)
+    if ((input === 'b4' || input === 'b5') && !panelEl.hidden) step(input === 'b4' ? -1 : 1)
     // Any other button leads to its own row.
-    if (tab === 'Controls' && !moves && !panelEl.hidden) { if (!$(`[data-f="pad${input}"]`, panelEl) && axes.has(input) && board === 'pad') fill(); $(`[data-f="pad${/^r-/.test(input) ? 'r' : input}"]`, panelEl)?.focus() }
+    if (tab === 'Controls' && !moves && !panelEl.hidden) { if (!$(`[data-f="pad${input}"]`, panelEl) && axes.has(input) && board === 'pad') fill(); focus($(`[data-f="pad${/^r-/.test(input) ? 'r' : input}"]`, panelEl)) }
     return
   }
+  if (letters(input, on, repeated)) return
+  if (repeated) return
   if (on && !padded && coarse.matches) { padded = true; layout() }
   if (on && does === 'keep') { keep(); return }
   if (!player) return
