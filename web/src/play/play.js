@@ -159,6 +159,7 @@ export function prepare(g, poster, handed) {
 }
 /** Whether the game has nothing of the visitor's yet: no saves of its own and no place left off. */
 export async function fresh(g) {
+  await E.claim(g).catch(() => {})
   if (await store.get('saves', g.id).catch(() => null)) return false
   const b = await E.buildId()
   return !(await store.under('states', g.id + '/').catch(() => [])).some(([, s]) => s.auto && s.build === b)
@@ -175,6 +176,7 @@ export function reveal() {
 }
 /** Fetches and starts the game. This begins while the sign still grows, and waits for `reveal` with what is to be seen. */
 export async function start(g, forced, handed) {
+  await E.claim(g).catch(() => {})
   await conf.choose(g.id); loud(); keypad(); apply('pad')
   if (forced && forced !== 'playing') { wait(forced, .55, offline ? 'offline' : 'stopped'); return }
   // The game from the sign goes on where it was.
@@ -456,8 +458,7 @@ async function remember() {
   let thumb = was?.thumb ?? null
   const s = await Promise.race([player.ask('shot'), new Promise((ok) => setTimeout(ok, 500))])
   if (s && new Set(new Uint32Array(s.px.buffer).filter((_, i) => i % 37 === 0)).size > 12) thumb = await new Promise((ok) => E.frame(s).toBlob(ok, 'image/webp', .9))
-  const { id, title, maker, size: bytes, sum, screen, cover, file, zip: z, slug, jad, attrs: a } = g, { handle, ...source } = g.source
-  await store.put('games', 'seen/' + g.id, { id, title, maker, size: bytes, sum, screen, cover, file, zip: z, slug, source: handle ? { ...source, handle } : source, ...(g.handle && { handle: g.handle, paper: g.paper }), jad, attrs: a, last: Date.now(), secs: (was?.secs ?? 0) + secs, thumb })
+  await store.put('games', 'seen/' + g.id, { ...E.record(g), last: Date.now(), secs: (was?.secs ?? 0) + secs, thumb })
   return thumb
 }
 

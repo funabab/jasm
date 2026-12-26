@@ -59,7 +59,7 @@ Browsers need WebAssembly SIMD and OffscreenCanvas: Safari 16.4, Chrome 91, Fire
 | Same pictures and sound from two builds | `python3 tools/same.py OLD NEW GAME.jar...`, and `node tools/same.mjs OLD.wasm NEW.wasm GAME.jar...` for the browser build. `node tools/same.mjs X.wasm:plain X.wasm GAME.jar...` compares interpreted with translated play |
 | How many games of a folder play | `python3 tools/survey.py .blood/jasm DIR OUT.json --work 20000`, then `--report` |
 | Speed, start, load and compatibility against other emulators, in Chrome on this machine or on an Android phone | [tools/rivals](tools/rivals), as [docs/benchmarks.md](docs/benchmarks.md) says |
-| The keys that lead a game into play, and the moment worth a picture | `node tools/opening.mjs GAME.jar OUT.png --keys "3000:-5 ..."` lays its pictures out; `node tools/stills.mjs GAMES.json OUT.jsonl` finds the moments |
+| The keys that lead a game into play, and the moment worth a picture | `node tools/opening.mjs GAME.jar OUT.png --keys "3000:-5 ..."` lays its pictures out; `tools/library/ask.mjs` finds the moments |
 | The built site: landing page, library, game view, links, files of one's own, everything by controller alone, play without a connection, and that games come from nowhere but the list | `npm --prefix web run build`, then `node tools/app.mjs [--shots DIR] [--only NAME]` with `node tools/serve.mjs 8123` running and `.blood/screens.jar` made as above |
 | The upscalers: each against its author's own code, their speed, and what the player does on a device too slow for them | `node tools/upscalers.mjs [PICTURE.png...]` |
 | What games use that the class library lacks | `python3 tools/refs.py DIR...` |
@@ -83,7 +83,7 @@ The core does none of these itself. It asks the program around it, which answers
 
 The site holds no games. There are three places a game can come from:
 
-- **The list that comes with the site**, `web/catalog/archive.json`: 1,361 games in the Internet Archive.
+- **The list that comes with the site**, `web/catalog/archive.json`: 13,850 games in the Internet Archive.
 - **Files the visitor adds** from their own disk, in the library or by dropping them on the landing page. They stay in that browser, and what is in them is the visitor's own business.
 - **A folder on the visitor's disk**, read in place where the browser can do that.
 
@@ -96,7 +96,7 @@ Nobody can make the site load a JAR from an address, neither by typing one nor w
 
 A game itself runs in a worker, inside WebAssembly. In the browser it has no network at all and sees only the files that games here keep for themselves; an address it wants opened is shown as text. The camera needs the visitor's permission, and its pictures stay in the browser. `node tools/app.mjs` tries links, addresses, swapped files and the policy.
 
-To add games, run `tools/survey.py` and `tools/catalog.py`, which write the list with its fingerprints. An entry:
+An entry of the list:
 
 ```json
 { "title": "Snake", "file": "snake.jar", "size": 61440, "sum": "jA3NWRV9qPssU1jWMC8cCg", "maker": "Nokia", "screen": "240x320", "attrs": { "Level-Count": "9" } }
@@ -104,11 +104,15 @@ To add games, run `tools/survey.py` and `tools/catalog.py`, which write the list
 
 `file` is relative to the list's `base` or an address of its own, `attrs` is what the game's `.jad` file said that it needs. In a folder, the `.jad` beside a JAR is found by its name. To allow another server, add it to `hosts.js`. Addresses of the first version (`play/#/play/bounce-tales`) still work.
 
-`web/catalog/archive.json` was made by `tools/survey.py`, which plays each JAR unattended, and `tools/catalog.py`, which keeps those that reached moving pictures. `tools/sizes.mjs` then asks each game for its screen (`web/js/size.js`), and that goes into the list as `screen`. `tools/known.json` has what neither can tell, such as the one screen size a game runs on, or a size that was put right by looking.
+`sh tools/library/build.sh WORK` makes the list. It downloads the collections and puts the files of one game together: files with the same name are the same game, and so are files with other names that share most of their pictures and sounds, unless a number or a season tells them apart. `doubles.py` looks a second time, for names that differ only by a phone or a publisher, and `doubles.txt` has what a person decided. Then it plays the best files of each game by a script, at the screen the game itself asks for (`web/js/size.js`), and keeps one that reached moving pictures. `tools/known.json` has what no script can tell, such as the one screen size a game runs on, or a size that was put right by looking. A game with `"adult": true` stays in the list; the library shows its cover and asks for the visitor's age before it starts.
 
-No pictures of the games are kept here either. `web/js/finder.js` takes them in the visitor's browser: it runs the game unseen, as fast as the device can, up to the moment `still` in the list names (`a12500` is 12.5 seconds in, by the keys called `a` in `web/js/opening.js`), and keeps the picture in IndexedDB. The clock and the portions of work are the same everywhere, so the picture is too. `tools/stills.mjs` found the moments; where it says `""` the game shows nothing worth a picture.
+The page does not load the list whole. `web/src/list.js` cuts it into pages of 100 games when the site is built, and the library fetches those that scroll into view. The names are one more file, fetched when the visitor first searches: `web/src/play/search.js` looks for the words as typed and then, with MiniSearch, for near misses.
 
-A game is downloaded once. `web/js/keep.js` keeps the JARs and the pictures in IndexedDB, and whoever wants a game that is on its way (a picture, the preview, play) waits for the same download. Games may take 150 MB, which holds the whole list; Settings in the library offers 50 and 500 as well. Past the limit the games unused the longest go, and one that was played counts as used a month later than it was. Files the visitor added, saves and saved moments are never removed. `node tools/keep.mjs` checks it.
+`packs` in the list has the size and SHA-1 of every file of the Archive that games come from. `node tools/watch.mjs` compares them with the Archive's own notes, and the workflow does so every day: when a pack was uploaded again, its games leave the site and an issue says what was added and what is gone. They come back when somebody has looked and built the list anew.
+
+No pictures of the games are kept here either. `web/js/finder.js` takes them in the visitor's browser: it runs the game unseen, as fast as the device can, up to the moment `still` in the list names (`a12500` is 12.5 seconds in, by the keys called `a` in `web/js/opening.js`), and keeps the picture in IndexedDB. The clock and the portions of work are the same everywhere, so the picture is too. `tools/library/ask.mjs` found the moments; where it says `""` the game shows nothing worth a picture.
+
+A game is downloaded once. `web/js/keep.js` keeps the JARs and the pictures in IndexedDB, and whoever wants a game that is on its way (a picture, the preview, play) waits for the same download. Games may take 150 MB, some 600 of them at the usual size; Settings in the library offers 50 and 500 as well. Past the limit the games unused the longest go, and one that was played counts as used a month later than it was. Files the visitor added, saves and saved moments are never removed. `node tools/keep.mjs` checks it.
 
 `web/catalog/showcase.json` lists the well-known games the landing page picks from. Each comes with its `opening`: the keys that lead through its menus, pressed out of sight before the first picture, and those that show it off until the visitor presses one. `web/js/showcase.js` fetches, opens and falls back.
 

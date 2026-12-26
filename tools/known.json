@@ -63,7 +63,7 @@
  "6740edf17cd5de4beaac8fcf7a6b1193": {"name": "Knight Tales", "screen": "176x220", "why": "seen: the size it gives itself leaves gaps or cuts"},
  "0255abf7035752c641f4ee5cc913c859": {"name": "Heikki Sorsa BX", "screen": "176x208", "why": "seen: the size it gives itself leaves gaps or cuts"},
  "30987d8f03d6148371768376e2b5424a": {"name": "The Mummy", "screen": "176x208", "why": "seen: the size it gives itself leaves gaps or cuts"},
- "b235803565b5d21831d57434fbbe43e9": {"name": "Mars Patrol", "screen": "101x80", "why": "seen: too slow to start for tools/sizes.mjs"},
+ "b235803565b5d21831d57434fbbe43e9": {"name": "Mars Patrol", "screen": "101x80", "why": "seen: too slow to start for tools/library"},
  "791c26e9e0ae3670c98e0c05a950559a": {"name": "Snake -Like", "screen": "128x128", "why": "seen: the size it gives itself leaves gaps or cuts"},
  "0b4c37f8d019e42f7ea4e22aa606633a": {"name": "Top Gun", "screen": "128x160", "why": "seen: the size it gives itself leaves gaps or cuts"},
  "379d8c2ab03dd638a1b1ac4dc59c4709": {"name": "Bobby Bearing", "screen": "128x128", "why": "seen: the size it gives itself leaves gaps or cuts"},
@@ -91,8 +91,8 @@
  "15dadbc103e7d7c3d0f5847381493fe5": {"name": "Mib2L1", "screen": "101x80", "why": "seen: the size it gives itself leaves gaps or cuts"},
  "68f2a3f0f5efde66a977fd15ebc6db14": {"name": "Mib2L4", "screen": "101x80", "why": "seen: the size it gives itself leaves gaps or cuts"},
  "f33277976738feeccc967256259ff33f": {"name": "Way Home", "screen": "128x128", "why": "seen: the size it gives itself leaves gaps or cuts"},
- "b5a3d9aeaec8be7caec769aae56e4249": {"name": "Balloon Shooter", "screen": "101x80", "why": "seen: too slow to start for tools/sizes.mjs"},
- "bed80f1b0eed869655da4312266f4ef3": {"name": "Rail Rider", "screen": "101x80", "why": "seen: too slow to start for tools/sizes.mjs"},
- "deec2aaeec015b5c0e9155b348d9024d": {"name": "Marslander", "screen": "101x80", "why": "seen: too slow to start for tools/sizes.mjs"},
- "cfb9afeb97f857598eb933c9ceffa20d": {"name": "Mohrhuhn", "screen": "101x80", "why": "seen: too slow to start for tools/sizes.mjs"}
+ "b5a3d9aeaec8be7caec769aae56e4249": {"name": "Balloon Shooter", "screen": "101x80", "why": "seen: too slow to start for tools/library"},
+ "bed80f1b0eed869655da4312266f4ef3": {"name": "Rail Rider", "screen": "101x80", "why": "seen: too slow to start for tools/library"},
+ "deec2aaeec015b5c0e9155b348d9024d": {"name": "Marslander", "screen": "101x80", "why": "seen: too slow to start for tools/library"},
+ "cfb9afeb97f857598eb933c9ceffa20d": {"name": "Mohrhuhn", "screen": "101x80", "why": "seen: too slow to start for tools/library"}
 }

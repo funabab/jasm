@@ -1,7 +1,7 @@
 // Which screen a game was made for, asked of the game itself: it runs out of sight on two screens
 // no phone ever had, and what it draws at the same size on both is its own idea of a screen. File
 // names are not asked; they are often wrong. Used by the page (size-worker.js) for files the
-// visitor adds, and by tools/sizes.mjs for the list that comes with the site.
+// visitor adds, and by tools/library for the list that comes with the site.
 //
 //   sizeOf({ jar, attrs }) -> { sizes: [[w, h], ...], how }     the likeliest first
 //

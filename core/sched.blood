@@ -295,8 +295,11 @@ priv fn Vm.running(vm: Vm) -> (u32, u32) {
     let pc = vm.u(jasm.mem.R_PC)
     let w = vm.l(pc).to_u64()
     let im = (w >> 32).to_u32()
+    let op = w.to_u32() & 0xFFFF
     let o = vm.u(vm.u(jasm.mem.R_FP) + ((w.to_u32() >> 16) << 2))
-    let mp = match w.to_u32() & 0xFFFF {
+    // A call on null: the game gets its exception when the call is made.
+    if o == 0 && (op == jasm.op.CALLV || op == jasm.op.CALLI) { return (NONE, 0) }
+    let mp = match op {
         jasm.op.CALL | jasm.op.CALLN => im
         jasm.op.CALLV => vm.u(vm.u(o) + C_VTABLE + ((im & 0xFFFF) << 2))
         jasm.op.CALLI => if vm.find_virtual(vm.u(vm.u(o)), im) is .Some(m) { vm.methods[m.to_u64()].ptr } else { return (NONE, 0) }

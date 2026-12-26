@@ -31,13 +31,13 @@ async function run(name, how, f) {
   const c = disk ? await chromium.launchPersistentContext(dir, { channel: 'chrome', headless: true, ...rest }) : await (apple ? safari : b).newContext(rest), p = await c.newPage(), said = [];
   c.setDefaultTimeout(15000);
   const ok = (what, v) => { v ? good++ : bad++; console.log(v ? 'ok  ' : 'FAIL', `${name}: ${what}`); };
-  p.on('pageerror', (e) => said.push(e.message)); p.on('response', (r) => { if (r.status() >= 400 && r.url().startsWith(site)) said.push(`${r.status()} ${r.url()}`); });
+  p.on('pageerror', (e) => said.push(e.message)); p.on('response', (r) => { if (r.status() >= 400 && r.url().startsWith(site) && !p.mayMiss) said.push(`${r.status()} ${r.url()}`); });
   p.on('console', (m) => { if (/Content Security Policy/.test(m.text()) && !p.mayBlock) said.push(m.text()); });
   // Nothing is ever asked of anybody else.
   p.elsewhere = []; await c.route((u) => /^http/.test(u.protocol) && u.origin !== new URL(site).origin && u.hostname !== 'archive.org', (r) => { p.elsewhere.push(r.request().url()); r.abort(); });
-  p.archive = 0;
-  const lists = async (r) => { const a = await r.fetch(), d = await a.json(); for (const g of d.games ?? d) Object.assign(g, { size: route.length, sum }); return r.fulfill({ response: a, json: d }); };
-  await c.route(/\/(archive|showcase)\.[\w-]+\.json$/, (r) => (p.gone ? r.abort('internetdisconnected') : lists(r).catch(() => {}))); // a page may close while it asks
+  p.archive = 0; p.parts = new Set();
+  const lists = async (r) => { const a = await r.fetch(), d = await a.json(); p.parts.add(r.request().url()); for (const g of d) Object.assign(g, { size: route.length, sum }, p.adult && g.slug === p.adult && { adult: true }); return r.fulfill({ response: a, json: d }); };
+  await c.route(/\/(catalog\/\w+\/\d+|showcase\.[\w-]+)\.json$/, (r) => (p.gone ? r.abort('internetdisconnected') : lists(r).catch(() => {}))); // a page may close while it asks
   await c.route('https://archive.org/**', async (r) => {
     const u = decodeURIComponent(r.request().url()), headers = { 'access-control-allow-origin': '*' }; p.archive++;
     if (p.gone) return r.abort('internetdisconnected');
@@ -65,18 +65,25 @@ await Promise.all([
     await p.locator('#play').scrollIntoViewIfNeeded();
     ok('a game plays by itself', await p.until(() => document.querySelector('#play').dataset.state === 'playing'));
     await p.shot('game');
-    const cells = () => p.evaluate(() => [...document.querySelectorAll('.board .dots')].map((c) => {
-      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let word = false; for (let i = 0; i < d.length && !word; i += 4) word = d[i] > 190;
-      return word && [...c.parentElement.querySelectorAll('h3, p')].every((e) => getComputedStyle(e).opacity === '1' && getComputedStyle(e).visibility === 'visible' && !e.style.mask);
+    const cells = () => p.evaluate(() => [...document.querySelectorAll('.board [data-art]')].map((c) => {
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let drawn = false; for (let i = 0; i < d.length && !drawn; i += 4) drawn = d[i] > 170;
+      return drawn && [c, ...c.closest('article').querySelectorAll('h3, p')].every((e) => getComputedStyle(e).opacity === '1' && getComputedStyle(e).visibility === 'visible' && !e.style.mask);
     }));
-    await p.evaluate(() => document.querySelector('#play').scrollIntoView({ behavior: 'instant', block: 'end' })); await p.until(() => document.querySelector('.board .dots').width > 300); const early = await cells();
-    for (let i = 0; i < 4; i++) { await p.evaluate((n) => document.querySelectorAll('.board .dots')[n].parentElement.scrollIntoView({ behavior: 'instant', block: 'center' }), i); await p.waitForTimeout(150); }
+    await p.evaluate(() => document.querySelector('#play').scrollIntoView({ behavior: 'instant', block: 'end' })); await p.until(() => document.querySelector('.pad-place canvas')); const early = await cells();
+    const pic = () => p.evaluate(() => document.querySelector('.pad-place canvas').toDataURL()), make = () => p.textContent('[data-make][aria-pressed=true]');
+    await p.evaluate(() => document.querySelector('.by-pad').scrollIntoView({ behavior: 'instant', block: 'center' })); const was = await pic();
+    ok('the controller plays by itself', await p.until((was) => document.querySelector('.pad-place canvas').toDataURL() !== was, was));
+    const shapes = new Set(); for (const m of ['PlayStation', 'Xbox', 'Nintendo', 'Controller']) { await p.click(`[data-make=${m}]`); shapes.add(await p.evaluate(() => document.querySelector('.pad-place canvas').toDataURL())); } ok('it is drawn in four kinds', shapes.size === 4 && await make() === 'Generic');
+    const pad = (id, ...down) => p.evaluate(([id, down]) => { const all = id ? [{ id, index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: down.includes(i), value: +down.includes(i) })) }] : []; navigator.getGamepads = () => all; dispatchEvent(Object.assign(new Event(id ? 'gamepadconnected' : 'gamepaddisconnected'), { gamepad: { index: 0 } })); }, [id, down]);
+    await pad('Wireless Controller (Vendor: 054c)', 1); await p.waitForTimeout(250); const held = await pic(); await p.waitForTimeout(900); const holds = held === await pic() && await make() === 'PlayStation';
+    await pad('Wireless Controller (Vendor: 054c)', 3); await p.waitForTimeout(250); ok("the visitor's own controller takes its place", holds && held !== await pic()); await pad(null);
+    for (let i = 0; i < 6; i++) { await p.evaluate((n) => document.querySelectorAll('.board [data-art]')[n].scrollIntoView({ behavior: 'instant', block: 'center' }), i); await p.waitForTimeout(150); }
     let come = []; for (let i = 0; i < 20 && !(come.length && come.every(Boolean)); i++) { await p.waitForTimeout(200); come = await cells(); }
-    ok('the four features wait to be seen, then all come', !early.some(Boolean) && come.length === 4 && come.every(Boolean));
+    ok('the six features wait to be seen, then all come', !early.some(Boolean) && come.length === 6 && come.every(Boolean));
     for (const q of ['#features', '#speed', '#start', '.foot']) { await p.evaluate((x) => document.querySelector(x).scrollIntoView(), q); await p.waitForTimeout(500); }
     ok('its links lead to games that are there', await p.evaluate(async () => {
-      const { GAMES } = await import('/raw/src/landing/games.js'), sources = await import('/raw/js/sources/index.js');
-      const all = new Set((await sources.list({ id: 'archive', kind: 'catalog', url: '/raw/catalog/archive.json' })).map((g) => g.slug));
+      const { GAMES } = await import('/raw/src/landing/games.js'), { address } = await import('/raw/js/sources/names.js');
+      const all = new Set(address((await (await fetch('/raw/catalog/archive.json')).json()).games).map((g) => g.slug));
       return GAMES.length > 5 && GAMES.every((g) => all.has(new URL(g.href, location.href).searchParams.get('game')));
     }));
     const eaten = () => p.evaluate(() => parseInt(document.querySelector('.snake-score').textContent)), field = () => p.evaluate(() => document.querySelector('.snake').toDataURL()), foot = () => p.evaluate(() => scrollTo({ top: 1e6, behavior: 'instant' })), away = async () => { await p.evaluate(() => scrollTo({ top: 0, behavior: 'instant' })); await p.waitForTimeout(300); };
@@ -108,6 +115,40 @@ await Promise.all([
     await p.click('text=500 MB'); await p.waitForTimeout(300); await p.shot('settings');
     ok('and change the limit', await p.evaluate(async () => (await import('/raw/js/keep.js')).limit()) === 500);
     await p.click('text=Remove downloaded games'); await p.yes(); ok('and remove them', await p.until(() => /None yet/.test(document.querySelector('#drawer').textContent)));
+  }),
+  part('list', WIDE, async (p, ok, c) => {
+    await p.goto(site + '/play/?live=0'); await p.waitForSelector('html.ready #go'); await p.waitForTimeout(600);
+    const name = async () => (await p.textContent('#name')).trim(), index = JSON.parse(await p.textContent('#list')), pages = () => [...p.parts].filter((u) => /\/\d+\.json$/.test(u)).length, total = index.total;
+    ok(`at first almost nothing of the list is fetched (${pages()} of ${index.first.length} pages)`, pages() <= 2 && total > 1000);
+    await p.click('.top nav .word >> text=All games'); await p.waitForTimeout(700); const first = await name();
+    for (let i = 0; i < 12; i++) { await p.keyboard.press('PageDown'); await p.waitForTimeout(30); }
+    ok('letters lead far into it', await p.until((was) => { const t = document.querySelector('#name').textContent.trim(); return t && t !== was && /^[KLM]/i.test(t.replace(/^the /i, '')); }, first)); await p.waitForTimeout(500);
+    ok(`and only what is near where it stopped was fetched (${pages()} of ${index.first.length})`, pages() <= 26 && await p.evaluate(() => document.querySelectorAll('.board').length) >= 7);
+    const here = await name(); await p.reload(); await p.waitForSelector('html.ready #go'); ok('a reload stands at the same game', await name() === here);
+    // One by one over the end of a page: every game has its name, and none comes twice.
+    const l = index.per * 3 - 4; await p.evaluate((at) => sessionStorage.setItem('jasm.at', JSON.stringify({ nth: at, section: 'All games' })), l); await p.reload(); await p.waitForSelector('html.ready #go');
+    const got = []; for (let i = 0; i < 8; i++) { got.push(await name()); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(90); }
+    const want = await p.evaluate(async ([v, at]) => (await (await fetch(`/catalog/${v}/names.json`)).json()).titles.slice(at, at + 8), [index.version, l]);
+    ok('from page to page there is no seam', got.join('|') === want.join('|'));
+    for (const [typed, is] of [['zuma', /^Zuma$/], ['bouncetales', /^Bounce Tales/], ['assasins cred', /^Assassin/], ['colin mcrea', /^Colin McRae/i], ['prnce persia', /^Prince of Persia$/i]]) {
+      await p.keyboard.press('/'); await p.fill('#q', typed); await p.keyboard.press('Enter'); await p.waitForSelector('#find', { state: 'hidden' }); await p.until((r) => new RegExp(r, 'i').test(document.querySelector('#name').textContent.trim()), is.source); ok(`“${typed}” finds ${await name()}`, is.test(await name()));
+    }
+    await p.keyboard.press('/'); await p.fill('#q', 'qqqqqqqq'); ok('what is not there is said', await p.until(() => /No game is called/.test(document.querySelector('#none').textContent))); await p.fill('#q', 'asphlt'); await p.until(() => document.querySelectorAll('#hits li').length > 2); await p.waitForTimeout(400); await p.shot('close-names');
+    await p.fill('#q', 'gameloft'); await p.until(() => /Gameloft/.test(document.querySelector('#hits li')?.textContent)); await p.click('#hits li'); await p.waitForTimeout(600);
+    ok('a maker shows its games', /Gameloft/.test(await p.textContent('.top nav')) && /Gameloft/.test(await p.textContent('#sub'))); await p.shot('maker');
+    for (let i = 0; i < 9; i++) await p.keyboard.press('ArrowRight'); await p.waitForTimeout(700); ok('all of them its own', /Gameloft/.test(await p.textContent('#sub')) && !!await name());
+    const game = await name(); await p.keyboard.press('Escape'); await p.waitForTimeout(500); ok('and the way back stands at the same game', await name() === game && !/Gameloft/.test(await p.textContent('.top nav')));
+    // The list may be a newer one than the page, or out of reach.
+    const last = `**/catalog/*/${index.first.length - 3}.json`; p.mayMiss = true; await c.route(last, (r) => r.fulfill({ status: 404 })); await p.evaluate((nth) => sessionStorage.setItem('jasm.at', JSON.stringify({ nth, section: 'All games' })), (index.first.length - 3) * index.per + 50); await p.reload();
+    ok('a newer list is offered', await p.until(() => /newer list/.test(document.querySelector('#sub').textContent)));
+  }),
+  part('adult', WIDE, async (p, ok) => {
+    const slug = await (async () => { await p.goto(site + '/play/?live=0'); return JSON.parse(await p.textContent('#list')).first[4]; })(); p.adult = slug;
+    const asked = p.archive; await p.goto(site + '/play/?game=' + slug); await p.waitForSelector('#ask[open]'); await p.waitForTimeout(300); await p.shot('warning');
+    ok('a link to a game for adults warns first', /is for adults/.test(await p.textContent('#ask h2')) && /18/.test(await p.textContent('#ask')) && !await p.isVisible('#play.shown') && await p.evaluate(() => document.activeElement.textContent) === 'Back');
+    await p.keyboard.press('Escape'); await p.waitForTimeout(1500);
+    ok('Back leaves it in the library, with its mark and no preview', !await p.isVisible('#play.shown') && query(p) === '/play/' && /18\+/.test(await p.textContent('#sub')) && !await p.evaluate(() => document.querySelector('.board.focus').matches('.live') || !!document.querySelector('.board.focus .photo.on')) && p.archive - asked < 7); await p.shot('mark');
+    await p.click('#go'); await p.yes(); ok('who says so plays it', await p.playing() && query(p) === '/play/?game=' + slug);
   }),
   part('links', WIDE, async (p, ok, c) => {
     const n = await c.newPage(); n.until = p.until;
@@ -363,7 +404,7 @@ await Promise.all([
     await halves.scrollIntoViewIfNeeded(); await p.until(() => document.querySelector('.made canvas').width > 1000); await p.waitForTimeout(800); await p.shot('compared');
     if (how === WIDE) {
       await p.setViewportSize({ width: 1280, height: 640 });
-      ok('the picture and all that changes it fit a small laptop’s window', await p.evaluate(() => document.querySelector('.picture').offsetHeight <= innerHeight - document.querySelector('.bar, header').offsetHeight && ['.upscalers', '.part'].every((q) => document.querySelector(q).getBoundingClientRect().right <= document.querySelector('.halves').getBoundingClientRect().left)));
+      ok('the picture and all that changes it fit a small laptop’s window', await p.evaluate(() => document.querySelector('.picture').offsetHeight <= innerHeight - document.querySelector('.bar, header').offsetHeight && ['.upscalers', '.part'].every((q) => document.querySelector(q).getBoundingClientRect().left >= document.querySelector('.halves').getBoundingClientRect().right)));
       await p.setViewportSize(WIDE.viewport); await p.waitForTimeout(300);
     }
     const count = await p.locator('.picture [role=option]').count(), seen = new Set(), view = await p.locator('.whole i').getAttribute('style');
@@ -424,14 +465,14 @@ await Promise.all([
       const s = await import('/raw/js/store.js'), [[k, g]] = await s.under('games', 'seen/'), old = 'archive/Old/Gone.jar', all = await s.under('states', g.id + '/');
       for (const [n, v] of all) { await s.put('states', old + n.slice(g.id.length), v); await s.del('states', n); }
       await s.put('jars', old, await s.get('jars', g.id)); await s.put('saves', old, new Uint8Array([1, 2, 3]));
-      await s.put('games', 'seen/' + old, { ...g, id: old, title: 'Gone', file: 'Old/Gone.jar', sum: undefined, last: Date.now() }); await s.put('games', 'seen/archive/Old/Lost.jar', { ...g, id: 'archive/Old/Lost.jar', title: 'Lost', file: 'Old/Lost.jar', sum: undefined, last: Date.now() + 5 });
-      await s.del('games', k); await s.del('jars', g.id); sessionStorage.clear(); return g.id;
+      await s.put('games', 'seen/' + old, { ...g, id: old, title: 'Gone', file: 'Old/Gone.jar', last: Date.now() }); await s.put('games', 'seen/archive/Old/Lost.jar', { ...g, id: 'archive/Old/Lost.jar', title: 'Lost', file: 'Old/Lost.jar', sum: undefined, last: Date.now() + 5 });
+      await s.del('games', k); await s.del('jars', g.id); await s.del('saves', g.id); sessionStorage.clear(); return g.id;
     });
     await p.goto(site + '/play/?live=0'); await p.waitForSelector('html.ready #go'); const name = (await p.textContent('#name')).trim();
-    ok(`a game that left the list is offered as the entry that is the same file (${name})`, !/Gone|Lost/.test(name) && /Recent/.test(await p.textContent('.top nav')));
-    const kept = await p.evaluate(async () => { const s = await import('/raw/js/store.js'), seen = await s.under('games', 'seen/'), now = seen.find(([, g]) => g.title !== 'Lost')[1]; return { n: seen.length, old: (await Promise.all(['jars', 'saves', 'states'].map((t) => s.keys(t)))).flat().filter((k) => /Gone/.test(k)).length, save: (await s.get('saves', now.id))?.length, moments: (await s.under('states', now.id + '/')).length, jar: !!await s.get('jars', now.id), sum: now.sum }; });
-    ok(`with its save, its moments and its file (${JSON.stringify(kept)})`, kept.n === 2 && !kept.old && kept.save === 3 && kept.moments >= 1 && kept.jar && !!kept.sum);
-    const asked = p.archive; await p.click('#go'); ok('and it plays', await p.playing() && p.archive === asked);
+    ok(`a game that left the list is still among the recent ones (${name})`, name === 'Gone' && /Recent/.test(await p.textContent('.top nav')));
+    const asked = p.archive; await p.goto(site + '/play/?game=zuma&live=0'); ok('the entry that is the same file plays without another download', await p.playing() && p.archive === asked);
+    const kept = await p.evaluate(async () => { const s = await import('/raw/js/store.js'), seen = await s.under('games', 'seen/'), now = seen.find(([, g]) => g.title !== 'Lost')[1]; return { n: seen.length, old: (await Promise.all(['jars', 'saves', 'states'].map(async (t) => (await s.keys(t)).filter((k) => /Gone/.test(k)).map((k) => t + ' ' + k)))).flat(), save: (await s.get('saves', now.id))?.length, moments: (await s.under('states', now.id + '/')).length, jar: !!await s.get('jars', now.id), sum: now.sum }; });
+    ok(`and has its save, its moments and its file (${JSON.stringify(kept)})`, kept.n === 2 && !kept.old.length && kept.save > 0 && kept.moments >= 1 && kept.jar && !!kept.sum);
     await p.waitForTimeout(500); await p.keyboard.press('Escape'); await p.click('#panel [data-f=tabSaves]'); await p.click('.moments .moment >> nth=0'); await p.yes(); ok('from its moment too', await p.playing() && !await p.isVisible('#wait b'));
     // Left off at a size the list has corrected since.
     await p.leave(); await p.waitForTimeout(1200); const size = await p.evaluate(async () => { const s = await import('/raw/js/store.js'), all = (await s.under('states', '')).filter(([, x]) => x.auto); for (const [k, x] of all) await s.put('states', k, { ...x, size: '100x100' }); return all.length; });
@@ -455,7 +496,7 @@ await Promise.all([
     const first = await c.newPage(); await first.goto(site + '/play/?live=0'); await first.waitForSelector('html.ready #go'); // as an app that was just opened
     ok('which begins with the games that are here', (await first.textContent('#name')).trim() === 'Zuma' && /Downloaded/.test(await first.textContent('.top nav'))); if (shots) await first.screenshot({ path: shots + '/offline-library.png' }); await first.close();
     await p.goto('about:blank'); await p.goto(site + '/play/?game=metal-slug');
-    ok('a game that is not here says so', await p.until(() => /No connection/.test(document.querySelector('#wait-say').textContent)));
+    ok('a game that is not here says so', await p.until(() => /No connection/.test(document.querySelector('#wait-say').textContent + document.querySelector('#sub').textContent)));
   }),
 ]);
 await b.close(); await safari?.close();

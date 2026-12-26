@@ -31,7 +31,7 @@ h3 { font: 700 21px/1.25 var(--display); letter-spacing: -0.02em; }
 .hero { --ground: #171717; }
 .play { --ground: #1f1f1f; }
 .features { --ground: #262626; --line: #454545; }
-.board article:nth-child(1) { --cell: #303030; } .board article:nth-child(2) { --cell: #1d1d1d; } .board article:nth-child(3) { --cell: #343434; } .board article:nth-child(4) { --cell: #2c2c2c; } .board article:nth-child(5) { --cell: #202020; }
+.board article { --cell: #2c2c2c; } .board article:nth-child(1) { --cell: #303030; } .board article:nth-child(2) { --cell: #202020; } .board article:nth-child(4) { --cell: #343434; } .board article:nth-child(5) { --cell: #292929; } .board article:nth-child(6) { --cell: #1d1d1d; } .board article:nth-child(7) { --cell: #303030; } .board article:nth-child(8) { --cell: #232323; }
 .speed { --ground: #1f1f1f; }
 .end { --ground: #121212; }
 .foot { --ground: #191919; }
@@ -40,8 +40,8 @@ h3 { font: 700 21px/1.25 var(--display); letter-spacing: -0.02em; }
 .js main > section:not(.hero)::before { content: ''; position: absolute; z-index: -1; inset: 0 0 auto; height: 96px; background: var(--edge) 0 0 repeat-x; pointer-events: none; }
 
 /* ------------------------------------------------------------------ keys (styles/key.css) */
-.picture .key { --face: #4b4b4b; --lip: #1f1f1f; --lit: #5e5e5e; }
-.picture .key[aria-pressed='true'] { --face: #b4b4b4; --lip: #6c6c6c; --lit: #c4c4c4; }
+:is(.picture, .by-pad) .key { --face: #4b4b4b; --lip: #1f1f1f; --lit: #5e5e5e; }
+:is(.picture, .by-pad) .key[aria-pressed='true'] { --face: #b4b4b4; --lip: #6c6c6c; --lit: #c4c4c4; }
 
 /* ------------------------------------------------------------------ the bar at the top (nav.js)
    No box: it has the shade of the section under it, and what scrolls beneath goes in dots. */
@@ -148,14 +148,20 @@ h3 { font: 700 21px/1.25 var(--display); letter-spacing: -0.02em; }
 /* ------------------------------------------------------------------ features: one ruled board */
 .features { position: relative; padding: clamp(100px, 14svh, 170px) 0 clamp(80px, 13svh, 150px); }
 .features .lede { max-width: 44ch; }
-.board { display: grid; grid-template-columns: 1fr 1fr; margin-top: clamp(36px, 5.5svh, 64px); }
+.board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: clamp(36px, 5.5svh, 64px); }
 .board article { min-width: 0; background: var(--cell); color: var(--ink); }
 .cell-words { padding: 0 28px 32px; }
 .cell-words p { margin-top: 8px; color: var(--ink-2); max-width: 44ch; text-wrap: pretty; }
-.dots { display: block; width: 100%; height: 232px; }
+.drawn { height: 264px; display: grid; place-items: center; } .drawn canvas, .pad-place canvas { display: block; max-width: none; margin: 0; image-rendering: pixelated; }
+.also { margin-top: 36px; color: var(--ink-2); max-width: 86ch; text-wrap: pretty; } .also strong { color: var(--ink); font-weight: 600; }
+/* The controller of the settings, its words beside it or below. */
+.by-pad { grid-column: 1 / -1; display: grid; grid-template-columns: 388px minmax(0, 1fr); align-items: center; }
+.by-pad .cell-words { padding: 28px 24px; }
+.pad-place { width: min(678px, 100% - 40px); aspect-ratio: 113 / 73; margin: 34px auto; display: grid; place-items: center; }
+.makes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; max-width: 300px; margin-top: 20px; } .makes button { min-height: 44px; padding: 0 14px 4px; font-size: 15px; }
 /* A picture before and after an upscaler. All that changes it stands beside it, or on a narrow window
    right above and below, so that it stays in sight while it is changed. */
-.picture { grid-column: 1 / -1; display: grid; grid-template: 'words view' 1fr 'upscalers view' auto 'part view' auto / 388px minmax(0, 1fr); }
+.picture { grid-column: 1 / -1; display: grid; grid-template: 'view words' 1fr 'view upscalers' auto 'view part' auto / minmax(0, 1fr) 388px; }
 .picture .cell-words { grid-area: words; padding: 28px 24px 20px; }
 .upscalers { grid-area: upscalers; position: relative; z-index: 2; min-height: 48px; padding: 0 24px; }
 .view { grid-area: view; display: flex; flex-direction: column; min-width: 0; }
@@ -176,7 +182,9 @@ h3 { font: 700 21px/1.25 var(--display); letter-spacing: -0.02em; }
   .upscalers { padding: 10px 10px 0; } .halves { flex: none; aspect-ratio: 2; max-height: 60svh; }
   .part { display: flex; gap: 12px; padding: 20px; } .whole { width: 192px; } .zooms { grid-template-columns: 56px; gap: 4px; margin: 0; } .zooms button { min-height: 40px; }
   .picture .cell-words { padding: 20px 20px 20px 8px; }
+  .by-pad { grid-template-columns: minmax(0, 1fr); } .by-pad .pad-place { order: -1; margin: 28px auto 4px; } .by-pad .cell-words p { max-width: 56ch; }
 }
+@media (max-width: 1199px) { .board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* ------------------------------------------------------------------ benchmark */
 .speed { position: relative; padding: clamp(100px, 16svh, 180px) 0 clamp(80px, 13svh, 150px); }
@@ -244,18 +252,17 @@ tr:nth-child(1) { --bar: #9a9a9a; } tr:nth-child(2) { --bar: #8a8a8a; } tr:nth-c
   .game { --h: min(600px, 100svh - var(--bar) - 268px); --w: min(100vw - 2 * var(--pad), var(--h) * 0.9); justify-self: center; height: auto; }
   .cross, .pad { height: auto; align-self: start; justify-self: auto; translate: none; }
   .play:not(.padded) .pad { align-self: center; } .play:not(.padded) .pad .key:not([data-key='fire']) { display: none; } .pad [data-key='fire'] { grid-column: 2; }
-  .board { grid-template-columns: minmax(0, 1fr); }
   .picture { grid-template: 'upscalers' auto 'view' auto 'part' auto 'words' auto / minmax(0, 1fr); }
   .halves { aspect-ratio: 1; max-height: 70svh; } .part { padding-bottom: 0; }
-  .picture .cell-words { padding: 20px 20px 24px; }
+  .picture .cell-words { padding: 20px 20px 24px; } .by-pad .cell-words { padding: 20px 20px 28px; }
   .look-say { min-height: 4.5em; } .picture .cell-words p { max-width: none; }
   .cell-words { padding-inline: 20px; }
-  .dots { height: 176px; }
   .compatibility { grid-template-columns: minmax(0, 1fr); margin-top: 60px; padding-top: 52px; }
   h2 br { display: none; }
   .foot-top { padding-top: 48px; }
 }
 @media (max-width: 600px) {
+  .board { grid-template-columns: minmax(0, 1fr); } .drawn { height: auto; padding: 24px 16px 20px; } .pad-place { width: calc(100% - 24px); }
   body { font-size: 16px; }
   .lede, .hero p, .end p { font-size: 17px; }
   .hero p, .end p { margin: 18px 0 26px; }

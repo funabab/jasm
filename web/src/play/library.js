@@ -11,7 +11,7 @@ import { $, $$, h, icons, ago, reduced, after, sleep } from './ui.js'
 import * as play from './play.js'
 import { take } from './handover.js'
 import { keep } from './install.js'
-import { pad as answer, asking } from './ask.js'
+import { pad as answer, ask, asking } from './ask.js'
 import { use } from './marks.js'
 import { steer, steering, focus, push, way } from './steer.js'
 
@@ -28,58 +28,104 @@ const lively = () => prefs.live && params.get('live') !== '0' // ?live=0: as if 
 const said = (t) => { $('#said').textContent = ''; setTimeout(() => { $('#said').textContent = t }, 30) }
 
 // ---------------------------------------------------------------- the games
-export let everything = [], placed = [], popular = [], recents = []
+export let own = [], placed = [], popular = [], recents = []
 let here = [] // without a connection: the games that can be played all the same
-export const byId = (id) => everything.find((g) => g.id === id)
+/** Reads every place games come from. The site's list only comes page by page; what the visitor added is here as a whole. */
 export async function gather(all = true) {
   const list = (await E.places()).filter((p) => all || p.fixed)
-  // The lists the site comes with are read once; the others may have changed.
-  const had = (p) => p.fixed && p.kind !== 'mine' && placed.find((q) => q.place.id === p.id && !q.error)
-  placed = [...await Promise.all(list.map(async (p) => had(p) || { place: p, ...(await E.gamesOf(p)) }))]
-  const seen = new Set(), out = []
-  for (const { place, games } of placed) for (const g of games) if (!seen.has(g.id)) { seen.add(g.id); out.push(g) }
-  everything = E.sort(out)
+  placed = await Promise.all(list.map(async (p) => ({ place: p, ...(await E.gamesOf(p)) })))
+  own = E.sort(placed.filter((p) => p.games !== E.list).flatMap((p) => p.games))
 }
 
 // ---------------------------------------------------------------- the shelf
-// Recent games, the popular ten and every game by name stand on one shelf, one after the other,
-// and before them, without a connection, those that are in this browser; a
+// Recent games, the popular ten, the visitor's own and every game by name stand on one shelf, one
+// after the other, and before them, without a connection, those that are in this browser; a
 // filter (a maker, a source) puts its own games there instead. The shelf is a ring: left of the
 // first game is the last. `target` and `cam` count on for ever, `at` brings them back.
-let list = [], sections = [], filter = null, cam = 0, target = 0
-const n = () => list.length, mod = (i) => ((i % n()) + n()) % n(), at = (i) => list[mod(i)] ?? null
+// The games of a section are an array, or stand for the site's list: then those the visitor comes
+// near are fetched, and until they are here a game is `pending`.
+let count = 0, sections = [], filter = null, cam = 0, target = 0
+const n = () => count, mod = (i) => ((i % n()) + n()) % n()
+export const sectionOf = (i = target) => sections.find((s) => mod(i) >= s.from && mod(i) < s.to)
+const at = (i) => { const s = count && sectionOf(i); return s ? s.games.at(mod(i) - s.from) : null }
 const letters = (from, games) => { const out = []; games.forEach((g, k) => { const l = E.initial(g); if (out.at(-1)?.label !== l) out.push({ i: from + k, label: l }) }); return out }
-/** Fills the shelf. `focus` is `{ id, section }`: the game to stand at, in that section if it is there. */
+/**
+ * Fills the shelf. `want` is a filter: `{ name, games, own }`, and `maker` if that is what it is about. `focus` is
+ * `{ id, nth, section }`: the game to stand at, in that section if it is there.
+ */
 export function shelf(want = null, focus = {}) {
-  filter = want; list = []; sections = []
-  const add = (name, games, byLetter) => {
+  filter = want; sections = []; count = 0
+  const add = (name, games, marks) => {
     if (!games.length) return
-    const from = list.length; list.push(...games)
-    sections.push({ name, from, to: list.length, letters: byLetter, marks: byLetter ? letters(from, games) : games.map((g, k) => ({ i: from + k, label: g.title })) })
+    const from = count; count += games.length
+    sections.push({ name, games, from, to: count, letters: !!marks, marks: marks ? marks(from) : Array.from(games, (g, k) => ({ i: from + k, label: g.title })) })
   }
+  const byLetter = (games) => games.length > 40 && ((from) => letters(from, games))
   if (!filter) {
     add('Downloaded', here)
-    add('Recent', recents.slice(0, 12).map((r) => ({ ...(byId(r.id) ?? r), thumb: r.thumb, last: r.last })))
+    add('Recent', recents.slice(0, 12))
     add('Popular', popular)
-    add('All games', everything, true)
+    add('Added', own, byLetter(own))
+    add('All games', E.list, (from) => E.list.letters.map(([label, k]) => ({ i: from + k, label })))
   } else {
-    const games = filter.maker ? everything.filter((g) => (g.maker || 'Unknown maker') === filter.maker) : E.sort([...placed.find((p) => p.place.id === filter.source)?.games ?? []])
-    add(filter.name, games, games.length > 40)
+    if (filter.own?.length) add('Added', filter.own, byLetter(filter.own))
+    add(filter.name, filter.games, filter.marks ?? byLetter(filter.games))
   }
-  const inSection = sections.find((s) => s.name === focus.section), find = (s) => { const k = list.slice(s.from, s.to).findIndex((g) => g.id === focus.id); return k < 0 ? -1 : s.from + k }
-  let i = focus.id ? (inSection ? find(inSection) : -1) : -1
-  if (i < 0 && focus.id) for (const s of [...sections].reverse()) if (i < 0) i = find(s)
+  const find = (s) => { const k = Array.isArray(s.games) ? s.games.findIndex((g) => g.id === focus.id) : s.games.where(focus); return k < 0 ? -1 : s.from + k }
+  const known = focus.id || focus.nth !== undefined, inSection = known && sections.find((s) => s.name === focus.section)
+  let i = inSection ? find(inSection) : -1
+  if (i < 0 && known) for (const s of [...sections].reverse()) if (i < 0) i = find(s)
   if (i < 0) i = 0
   unsettle()
   for (const L of boards.values()) L.el.remove()
   boards.clear()
   cam = target = i
   map.set(sections, filter?.name)
-  name(); place(); settle()
+  name(); place(); need(); settle()
 }
-export const sectionOf = (i = target) => sections.find((s) => mod(i) >= s.from && mod(i) < s.to)
-export const current = () => ({ id: at(target)?.id, section: sectionOf()?.name })
-export const indexOf = (id, last = true) => { const k = last ? list.findLastIndex((g) => g.id === id) : list.findIndex((g) => g.id === id); return k }
+export const current = () => ({ id: at(target)?.id, nth: at(target)?.nth, section: sectionOf()?.name })
+/** Every game by name, at the game that is in focus now. One from another part of the shelf is looked up by its address first. */
+export async function all(g = at(target)) {
+  const nth = g?.nth ?? (g?.source?.kind === 'catalog' ? (await E.list.find(g.slug).catch(() => null))?.nth : undefined)
+  shelf(null, { id: g?.id, nth, section: 'All games' })
+}
+/** The games of one maker, those the visitor added first. */
+export async function made(maker, g) {
+  const name = maker || 'Unknown maker'
+  try {
+    const games = await E.list.of(maker ?? '')
+    shelf({ maker: true, name, games, own: own.filter((x) => (x.maker ?? '') === (maker ?? '')), marks: games.length > 40 && ((from) => letters(from, Array.from(games, (_, k) => games.at(k)))) }, g)
+  } catch (e) { missing(e) }
+}
+/** To a game of the list by its number there. */
+export function toGame(nth) { const s = !filter && sections.find((s) => s.games === E.list); if (s) jump(s.from + nth); else shelf(null, { nth, section: 'All games' }) }
+const indexOf = (id) => { for (const s of [...sections].reverse()) { const k = Array.isArray(s.games) ? s.games.findIndex((g) => g.id === id) : s.games.where({ id }); if (k >= 0) return s.from + k } return -1 }
+
+/** Fetches the games round the one in focus, and lets them take the places kept for them. */
+let needing = 0
+function need() {
+  clearTimeout(needing)
+  needing = setTimeout(async () => {
+    const s = sectionOf(); if (!s) return
+    // Of the whole list the next page comes well before it is reached; a maker's games stand on many pages.
+    const far = s.games === E.list ? 30 : 4, want = [0, -1, 1, 2, -2, 3, -3, -far, far].map((d) => target + d)
+    const all = want.map((i) => { const t = count && sectionOf(i); return t.games.load?.(mod(i) - t.from).then(() => arrive(), (e) => i === target && at(i)?.pending && missing(e)) })
+    await Promise.all(all)
+  }, 60)
+}
+function arrive() {
+  let any = false
+  for (const L of boards.values()) {
+    const g = L.g.pending && at(L.i); if (!g || g.pending) continue
+    any = true; fill(L, g); size(L)
+    if (L.i === target) { name(); settle() }
+  }
+  if (any) place()
+}
+function missing(e) {
+  if (e.old) trouble('There is a newer list of games.', 'Load it', () => location.reload())
+  else trouble(e.offline || !navigator.onLine ? 'No connection.' : 'The list of games could not be loaded.', 'Try again', () => { name(); need(); settle() })
+}
 
 // ---------------------------------------------------------------- the view
 const SIZE = [1, .6, .42, .3], GAIN = [.62, .62, .4, .26], CELL = 3
@@ -112,7 +158,9 @@ const lerp = (a, d) => { const u = Math.min(3, Math.abs(d)), i = Math.min(2, Mat
 const boards = new Map(), covers = new Map()
 function cover(g) {
   if (covers.has(g.id)) return covers.get(g.id)
-  const c = document.createElement('canvas'); painted(g, c, ...signSize(g))
+  const c = document.createElement('canvas')
+  if (!g.title) { c.width = 60; c.height = 80; const x = c.getContext('2d'); x.fillStyle = '#242424'; x.fillRect(0, 0, 60, 80); return c } // not even its name is here yet
+  painted(g, c, ...signSize(g)); if (g.pending) return c
   covers.set(g.id, c); if (covers.size > 40) covers.delete(covers.keys().next().value)
   return c
 }
@@ -124,13 +172,18 @@ function squares(src, into, width) {
 }
 function board(i) {
   if (boards.has(i)) return boards.get(i)
-  const g = at(i), L = { i, g, pic: null, level: -1, state: null }
+  const L = { i, pic: null, level: -1, state: null }
   L.cover = h('canvas'); L.photo = h('canvas.photo'); L.screen = h('div.screen'); L.grey = h('canvas.grey'); L.load = h('i.load')
   L.el = h('div.board', { onclick: () => { if (dragged) return; if (L.i === target) enter(); else go(L.i) } }, L.cover, L.photo, L.screen, L.grey, L.load)
-  size(L); shelfEl.append(L.el); boards.set(i, L)
-  if (g.thumb) show(L, g.thumb, true)
-  else E.known(g).then((blob) => { if (blob && boards.get(i) === L) show(L, blob, true) })
+  boards.set(i, L); fill(L, at(i)); size(L); shelfEl.append(L.el)
   return L
+}
+function fill(L, g) {
+  L.g = g; L.gw = L.gh = 0
+  // A game for adults keeps its cover: nobody is shown a picture of it unasked.
+  if (g.pending || g.adult) return
+  if (g.thumb) show(L, g.thumb, true)
+  else E.known(g).then((blob) => { if (blob && boards.get(L.i) === L) show(L, blob, true) })
 }
 /** Every shape of screen fits in the same box, so another shape moves nothing around it. */
 function size(L, gw, gh) {
@@ -211,7 +264,7 @@ export function go(t, quick) {
   if (Math.abs(t - cam) > 5) { cam = t - Math.sign(t - cam) * 3; for (const [i, L] of boards) if (Math.abs(i - cam) > 3) { L.el.remove(); boards.delete(i) } }
   if (quick) cam = t
   target = t; leftAt = null
-  unsettle(); name()
+  unsettle(); name(); need()
   if (!timer) timer = setTimeout(tick, 0)
 }
 /** To the game with this number on the shelf, round the ring the short way. */
@@ -229,27 +282,29 @@ function name() {
   const g = at(target); if (!g) return
   const el = $('#name'), sizes = view.tall ? [30, 25, 21] : view.flat ? [28, 23, 19] : [44, 36, 29], room = view.flat ? view.W * .4 : Math.min(view.W - 40, 860)
   // One line, always as high: a long name is set smaller, and only the very long ones are cut.
-  const s = sizes.find((v) => { ruler.font = `800 ${v}px ${getComputedStyle(el).fontFamily}`; return ruler.measureText(g.title).width * .97 <= room }) ?? sizes.at(-1)
-  el.textContent = g.title; el.style.fontSize = s + 'px'
+  const s = sizes.find((v) => { ruler.font = `800 ${v}px ${getComputedStyle(el).fontFamily}`; return ruler.measureText(g.title ?? '').width * .97 <= room }) ?? sizes.at(-1)
+  el.textContent = g.title ?? '\u00a0'; el.style.fontSize = s + 'px' // until its page is here it may have no name
   sub(g)
-  $('#go').setAttribute('aria-label', `Play ${g.title}`)
+  $('#go').setAttribute('aria-label', g.title ? `Play ${g.title}` : 'Play')
   const end = n() <= 6
   $('#prev').disabled = end && target === 0; $('#next').disabled = end && target === n() - 1
-  $('#prev').setAttribute('aria-label', `Previous game${at(target - 1) && !$('#prev').disabled ? ': ' + at(target - 1).title : ''}`)
-  $('#next').setAttribute('aria-label', `Next game${at(target + 1) && !$('#next').disabled ? ': ' + at(target + 1).title : ''}`)
+  $('#prev').setAttribute('aria-label', `Previous game${at(target - 1) && !$('#prev').disabled && at(target - 1).title ? ': ' + at(target - 1).title : ''}`)
+  $('#next').setAttribute('aria-label', `Next game${at(target + 1) && !$('#next').disabled && at(target + 1).title ? ': ' + at(target + 1).title : ''}`)
   map.to(mod(target))
   sessionStorage.setItem('jasm.at', JSON.stringify(current()))
 }
 function sub(g) {
   const maker = g.maker || 'Unknown maker'
   $('#sub').className = 'sub'
+  if (!g.title) return $('#sub').replaceChildren()
   $('#sub').replaceChildren(...[
-    filter?.maker ? h('span', null, maker) : h('button.maker', { type: 'button', 'aria-label': `All games by ${maker}`, onclick: () => shelf({ maker, name: maker }, { id: g.id }) }, maker),
+    filter?.maker ? h('span', null, maker) : h('button.maker', { type: 'button', 'aria-label': `All games by ${maker}`, onclick: () => made(g.maker, g) }, maker),
+    g.adult && h('span.adult', { title: 'For adults' }, '18+'),
     g.last && h('span', null, `Played ${ago(g.last)}`)].filter(Boolean))
 }
-function trouble(text) {
+function trouble(text, act = 'Try again', f = () => { name(); unsettle(); settle(); $('#go').focus() }) {
   $('#sub').className = 'sub bad'
-  $('#sub').replaceChildren(h('span', null, text), h('button.maker', { type: 'button', onclick: () => { name(); unsettle(); settle(); $('#go').focus() } }, 'Try again'))
+  $('#sub').replaceChildren(h('span', null, text), h('button.maker', { type: 'button', onclick: f }, act))
 }
 
 // ---------------------------------------------------------------- the light, the pictures and the running game
@@ -276,7 +331,7 @@ function settle() {
     const here = target, near = (view.tall ? [1, -1, 2] : [1, -1, 2, -2, 3]).map((d) => here + d)
     for (const [i, c] of asked) if (i !== here && !near.includes(i)) { c.abort(); asked.delete(i) }
     const picture = async (i) => {
-      const L = boards.get(i); if (!L || L.pic || asked.has(i)) return
+      const L = boards.get(i); if (!L || L.pic || L.g.pending || L.g.adult || asked.has(i)) return
       const c = new AbortController(); asked.set(i, c)
       await E.picture(L.g, c.signal).then((blob) => { if (blob && boards.get(i) === L) show(L, blob) }).catch(() => {}).finally(() => { if (asked.get(i) === c) asked.delete(i) })
     }
@@ -284,7 +339,7 @@ function settle() {
     const L = boards.get(target); if (!L || running || play.open()) return
     if (forced && forced !== 'playing') return state(L, forced, .55, params.has('offline') ? 'offline' : 'stopped')
     // Just back from a game, it keeps the picture of where it was left.
-    if (!lively() || L.g.id === leftAt) return
+    if (!lively() || L.g.pending || L.g.adult || L.g.id === leftAt) return
     running = E.live(L.g, L.screen, (s, part) => {
       if (boards.get(target) !== L) return
       if (s === 'playing' && running?.player) { size(L, running.player.width, running.player.height); place() }
@@ -318,9 +373,14 @@ function rest(come, L) {
   for (const M of boards.values()) if (M !== L) dissolve(M.el, come, come ? 420 : 260)
 }
 async function fly(L, css) { L.el.classList.add('flying'); void L.el.offsetWidth; L.el.style.transform = css; await after(L.el, reduced.matches ? 0 : 380); L.el.classList.remove('flying') }
+/** Before a game for adults. Its name is all that tells, so it is said with care. */
+const grown = (g) => ask({ title: `“${g.title}” is for adults`, text: ['It may show nudity or sexual content.', 'Go on only if you are 18 or older.'], yes: 'I am 18 or older', no: 'Back' })
 /** `again`: the browser's way forward leads to it, so its address is there already. */
 async function enter(again) {
   if (inside || enter.busy) return
+  // Its page of the list may still be on the way, and the warning needs an answer.
+  if (at(target)?.pending) { const t = target, s = sectionOf(); try { await s.games.load(mod(t) - s.from) } catch (e) { return missing(e) } arrive(); if (t !== target || inside) return }
+  if (at(target)?.adult && !await grown(at(target))) return
   if (cam !== target) { clearTimeout(timer); timer = 0; cam = target; place() }
   const L = boards.get(target), g = L?.g; if (!g) return
   enter.busy = true
@@ -351,12 +411,12 @@ async function leave(fromHistory) {
   // A game opened by its address has no library behind it in the history: this becomes one.
   if (!fromHistory) { if (pushed) history.back(); else history.replaceState(null, '', './') }
   pushed = false
-  recents = await E.recent(everything); if (recents.length) localStorage.setItem('jasm.back', '1')
+  recents = await E.recent(); if (recents.length) localStorage.setItem('jasm.back', '1')
   inside = false
-  shelf(filter, { ...was, id: g.id })
+  shelf(filter, { ...was, id: g.id, nth: g.nth })
   clearTimeout(resting); shine(false)
   const L = boards.get(target); leftAt = g.id
-  if (shot) await show(L, shot, true, true)
+  if (shot && !g.adult) await show(L, shot, true, true)
   const home = L.el.style.transform
   for (const el of [$('.top'), $('.now'), ...[...boards.values()].filter((M) => M !== L).map((M) => M.el)]) el.style.visibility = 'hidden'
   L.el.classList.add('chosen'); L.el.style.transform = over(L, to)
@@ -370,14 +430,16 @@ async function leave(fromHistory) {
   leave.busy = false
   settle()
 }
-addEventListener('popstate', () => {
+addEventListener('popstate', async () => {
   if (play.open()) return leave(true)
-  const i = history.state?.play ? indexOf(history.state.play) : -1
-  if (i >= 0) { jump(i); enter(true) }
+  const id = history.state?.play; if (!id) return
+  const i = indexOf(id), g = i < 0 && await E.named(new URLSearchParams(location.search).get('game'), own).catch(() => null)
+  if (i >= 0) jump(i); else if (g) shelf(null, { id: g.id, nth: g.nth }); else return
+  enter(true)
 })
 
 // ---------------------------------------------------------------- the bar, search and drawers
-const map = trail($('.top'), { jump, home: () => shelf(null, { id: at(target)?.id, section: 'All games' }) })
+const map = trail($('.top'), { jump, home: () => all() })
 const { find, drawer, dlg, open: openFiles } = panels({ said, jump, enter, playing: () => play.open(), rest: play.rest, leave })
 
 /** Files from outside the page: the preview waits until they are in, or turned away. */
@@ -391,7 +453,7 @@ addEventListener('keydown', (e) => {
   if (k === 'ArrowLeft' || k === 'ArrowRight') { e.preventDefault(); go(target + (k === 'ArrowLeft' ? -1 : 1)) }
   else if (k === 'PageUp' || k === 'PageDown') { e.preventDefault(); letter(k === 'PageUp' ? -1 : 1) }
   else if (k === 'Home') { e.preventDefault(); jump(sectionOf()?.from ?? 0) }
-  else if (k === 'Escape' && filter) { e.preventDefault(); shelf(null, { id: at(target)?.id, section: 'All games' }) }
+  else if (k === 'Escape' && filter) { e.preventDefault(); all() }
   else if (k === 'Enter' && (e.target === document.body || e.target === main)) { e.preventDefault(); enter() }
   else if (k === '/') { e.preventDefault(); find.open('') }
   else if (/^[\p{L}\p{N}]$/u.test(k)) { e.preventDefault(); find.open(k) }
@@ -416,7 +478,7 @@ addEventListener('pointermove', (e) => {
   const now = performance.now(); drag.v = (e.clientX - drag.lx) / Math.max(1, now - drag.t); drag.lx = e.clientX; drag.t = now
   let c = drag.cam - (e.clientX - drag.x) / view.X[1]
   if (n() <= 6) c = Math.max(-.3, Math.min(n() - .7, c))
-  cam = c; const t = Math.round(c); if (t !== target && (n() > 6 || at(t) && t >= 0 && t < n())) { target = t; name() }
+  cam = c; const t = Math.round(c); if (t !== target && (n() > 6 || at(t) && t >= 0 && t < n())) { target = t; name(); need() }
   place()
 })
 const drop = () => {
@@ -453,39 +515,40 @@ const pads = new E.Pads((input, down, pad, again) => {
   if (dir) { if (maker) focus($('#go')); go(target + (dir === 'left' ? -1 : 1)) }
   if (again) return
   if (input === 'b0') { if (up || maker) at_.click(); else enter() }
-  if (input === 'b1') { if (up || maker) focus($('#go')); else if (filter) shelf(null, { id: at(target)?.id, section: 'All games' }) }
+  if (input === 'b1') { if (up || maker) focus($('#go')); else if (filter) all() }
   if (input === 'b3') find.open('', true)
   if (input === 'b4' || input === 'b5') letter(input === 'b4' ? -1 : 1)
   if (input === 'b2') drawer('menu')
 }, (pad) => { if (use(pad)) { play.padChanged(); dispatchEvent(new Event('resize')) } })
-addEventListener('resize', () => { if (!list.length) return; measure(); for (const L of boards.values()) size(L); if (inside) reframe(); else { place(); name(); light_() } play.layout() })
+addEventListener('resize', () => { if (!count) return; measure(); for (const L of boards.values()) size(L); if (inside) reframe(); else { place(); name(); light_() } play.layout() })
 
 // ---------------------------------------------------------------- start
 await Promise.all([E.conf.start(), document.fonts.load('800 44px "Bricolage Grotesque"').catch(() => {})])
 const brought = await take() // from the landing page
 await gather(false)
-;[popular, recents] = await Promise.all([E.showcase(), params.has('fresh') ? [] : E.recent(everything)])
-if (!navigator.onLine) { const ids = await E.downloaded(); here = everything.filter((g) => ids.has(g.id) || g.source.kind === 'mine') }
+;[popular, recents] = await Promise.all([E.showcase(), params.has('fresh') ? [] : E.recent()])
+if (!navigator.onLine) here = E.sort([...await E.downloaded(), ...own])
 measure()
 await play.setup({ lively, rumble: (ms) => pads.rumble(ms), leave: () => leave(), said, moved: () => reframe(), pads: () => { pads.dead = E.conf.cfg.dead; const { cfg } = E.conf, eight = (s) => cfg.diagonals !== 'off' || /^\d$/.test(cfg.pad[s + '-up']); pads.diagonals = { l: eight('l'), r: eight('r') } } })
-for (const g of popular) g.slug = byId(g.id)?.slug
-// A link can name a game of the list and nothing else. One of the first version that brought its own source (`from`) opens the library.
-const address = params.get('game'), linked = address && !params.has('from') && (E.named(popular, address) ?? E.named(everything, address))
-const title = params.get('title'), titled = title && everything.find((g) => g.title === title), last = JSON.parse(sessionStorage.getItem('jasm.at') || 'null')
-shelf(null, linked ? { id: linked.id } : titled ? { id: titled.id, section: 'All games' } : !params.has('fresh') && last || {})
-if (linked) {
+// A link can name a game that is here or on the list and nothing else. One of the first version that brought its own source (`from`) opens the library.
+const address = params.get('game'), last = JSON.parse(sessionStorage.getItem('jasm.at') || 'null'); let linked, lost
+if (address && !params.has('from')) try { linked = [...popular, ...recents, ...here].find((g) => g.source.kind === 'catalog' && g.slug === address) ?? await E.named(address, own) } catch (e) { lost = e }
+// Back in the middle of the list, its page comes first, so that nothing changes once it is seen.
+if (!linked && last?.section === 'All games' && last.nth < E.list.length) await E.list.load(last.nth).catch(() => {})
+shelf(null, linked ? { id: linked.id, nth: linked.nth } : !params.has('fresh') && last || {})
+if (linked?.adult) { history.replaceState(null, '', './'); enter() } else if (linked) {
   // A game opened by its address: the library waits behind it.
   const L = boards.get(target), to = play.prepare(linked, cover(linked))
   inside = true; L.el.classList.add('chosen'); L.el.style.transform = over(L, to); main.classList.add('inside'); main.inert = true
   history.replaceState({ play: linked.id }, '', E.link(linked))
   play.start(linked, forced); play.reveal()
-} else if (address) history.replaceState(null, '', './')
+} else if (address) { history.replaceState(null, '', './'); if (lost) missing(lost) }
 document.documentElement.classList.add('ready')
 E.ready().catch(() => {})
 if (brought.length) open(brought)
 // Sources the visitor added may take a while: the shelf stands without them, then takes them in.
 gather(true).then(async () => {
-  if (everything.some((g) => !g.source.fixed) && !play.open() && !filter) shelf(null, current())
+  if (own.some((g) => !g.source.fixed) && !play.open() && !filter) shelf(null, current())
 })
 // The copy for days without a connection can wait until the first game has come.
 setTimeout(keep, 6000)

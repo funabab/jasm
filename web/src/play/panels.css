@@ -33,7 +33,7 @@ dialog { color: var(--ink); padding: 0; border: 0; }
 .hits > li > small { margin-left: auto; }
 .hits.makers [role=option] { min-height: 48px; }
 .hits b { font-weight: 600; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hits small { color: var(--ink-3); font-size: 15px; }
+.hits small { color: var(--ink-3); font-size: 15px; } .hits .adult { margin-left: 10px; font-size: 13px; }
 .hits [aria-selected=true] small { color: var(--ink-2); }
 .thumb { width: 48px; height: 62px; flex: none; display: grid; place-items: center; }
 .thumb > * { max-width: 100%; max-height: 100%; display: block; image-rendering: pixelated; }

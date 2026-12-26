@@ -309,6 +309,8 @@ pub fn hear_ends(mut vm: jasm.Vm) {
             if !again { nsound_tell(mut vm, o, 1) }
             continue
         }
+        // The sound clips of single makers have no state and nobody listening.
+        if !vm.is_named(o, "jasm/Player") { continue }
         if !again { vm.set_i(o + P_STATE, 300) }
         notify(mut vm, o, 2)
         if again { notify(mut vm, o, 0) }

@@ -1,6 +1,8 @@
-// The features board: a picture before and after an upscaler, and four displays of dots.
-import { reduced, dissolve, TICK } from '../../js/dither.js';
-import { FONT } from './font.js';
+// The features board: a picture before and after an upscaler, a controller, and six drawings.
+import { reduced, dissolve } from '../../js/dither.js';
+import { Pads, brand } from '../../js/pads.js';
+import { drawing } from '../play/drawing.js';
+import { ART, pen, W, H } from './drawings.js';
 import { LOOKS, named } from '../../js/looks.js';
 import { chooser, divider } from '../compare.js';
 
@@ -51,105 +53,62 @@ function comparison(cell) {
   new IntersectionObserver(([e], io) => { if (e.isIntersecting) { io.disconnect(); open().catch((e) => console.warn('The upscalers did not load:', e)); } }, { rootMargin: '600px' }).observe(stage);
 }
 
-// ---------------------------------------------------------------- the dots
-const ease = (t) => 1 - (1 - t) ** 3, clamp = (v) => Math.min(1, Math.max(0, v));
-// What each display does when it is pointed at, on the same dots its word is made of. t is in
-// seconds; `at(p)` says where a dot of the word is, `more(on)` lights further dots.
-const ACTS = {
-  // The controller's rumble: the word shakes, and the shaking runs out to both sides.
-  GAMEPAD: { time: 1.5, at: (p, t) => [p.x + (t < 0.85 ? [0, 1, 0, -1][Math.floor(t * 22) % 4] : 0), p.y],
-    more(on, t, w) {
-      for (let k = 0; k < 3; k++) {
-        const r = (t - k * 0.2) * 26, f = clamp(1.25 - t) * 0.5; // three waves
-        if (r < 0) continue;
-        for (let y = -3; y <= 9; y++) { const b = Math.round(r - Math.abs(y - 3) * 0.5); if (b > 0) { on(-2 - b, y, f); on(w + 1 + b, y, f); } }
-      }
-    } },
-  // A moment kept: the word falls to pieces, and every dot goes back to where it was.
-  SAVED: { time: 2.4, at: (p, t) => {
-    const out = ease(clamp((t - p.x * 0.012) / 0.9)), back = clamp((t - 1.35) / 0.7), f = out * (1 - back * back * (3 - 2 * back));
-    return [p.x + f * (5 + p.n * 16), p.y + f * (p.m - 0.4) * 13];
-  } },
-  // Files dropped in: one letter after the other falls onto the line and bounces once.
-  '.JAR': { time: 1.9, at: (p, t) => {
-    const u = clamp((t - p.l * 0.2) / 0.85), b = u < 0.55 ? 1 - (u / 0.55) ** 2 : 0.16 * Math.sin(((u - 0.55) / 0.45) * Math.PI);
-    return [p.x, p.y - b * 18];
-  } },
-  // The network goes, ring by ring. The word stays.
-  OFFLINE: { time: 2.2, at: (p) => [p.x, p.y],
-    more(on, t, w, cols, rows, x0, y0) {
-      const cx = w / 2, cy = 3, reach = 34 * (1 - clamp((t - 0.5) / 1.4));
-      for (let y = -y0; y < rows - y0; y++) for (let x = -x0; x < cols - x0; x++) {
-        const d = Math.hypot(x - cx, (y - cy) * 1.35);
-        if (d > 8 && d < reach && Math.floor(d - t * 9) % 5 === 0) on(x, y, 0.42);
-      }
-    } },
-};
-class Dots {
+// ---------------------------------------------------------------- the drawings
+/** The width of a drawing in CSS pixels: whole pixels of the display for each square, up to `most`. */
+function snug(canvas, cols, most) {
+  const fit = () => {
+    if (!canvas.isConnected) return seen.disconnect(); // another one has taken its place
+    const d = devicePixelRatio || 1, w = Math.min(most * cols, canvas.parentElement.clientWidth); if (w) canvas.style.width = `${(Math.max(1, Math.floor((w * d) / cols + 0.01)) * cols) / d}px`;
+  };
+  const seen = new ResizeObserver(fit); seen.observe(canvas.parentElement); fit();
+}
+const STEP = 83;
+/** A feature's drawing. It moves once when it is first seen, and again when it is pointed at or touched. */
+class Drawing {
   constructor(canvas) {
-    this.c = canvas; this.g = canvas.getContext('2d'); this.word = canvas.dataset.word; this.w = this.word.length * 6 - 1;
-    this.points = [];
-    [...this.word].forEach((ch, l) => FONT[ch].forEach((row, y) => [...row].forEach((v, x) => v === '1' &&
-      this.points.push({ x: l * 6 + x, y, l, red: ch === '.', n: Math.random(), m: Math.random() }))));
-    this.act = null; this.since = 0; this.shown = reduced.matches; this.pointer = null; this.frame = 0;
-    const cell = canvas.parentElement;
-    cell.addEventListener('pointerenter', () => this.start(ACTS[this.word]));
-    cell.addEventListener('pointerdown', () => this.start(ACTS[this.word]));
-    canvas.addEventListener('pointermove', (e) => { const r = canvas.getBoundingClientRect(); this.pointer = [(e.clientX - r.left) / this.pitch, (e.clientY - r.top) / this.pitch]; this.wake(); });
-    canvas.addEventListener('pointerleave', () => { this.pointer = null; this.wake(); });
-    new ResizeObserver(() => this.size()).observe(canvas);
+    const g = canvas.getContext('2d'); g.scale(3, 3);
+    this.c = canvas; this.g = g; this.pen = pen(g); this.art = ART[canvas.dataset.art]; this.timer = 0;
+    this.show(-1); snug(canvas, W, 3);
+    const cell = canvas.closest('article');
+    for (const e of ['pointerenter', 'pointerdown']) cell.addEventListener(e, () => this.play());
   }
-  size() {
-    const w = this.c.clientWidth, h = this.c.clientHeight, dpr = Math.min(3, devicePixelRatio || 1);
-    if (!w) return;
-    // The display's dots run to all four of the cell's lines; the word begins above the text.
-    // Five greys, from just off the cell's own shade to its text.
-    const css = getComputedStyle(this.c), read = (v) => parseInt(v.trim().slice(1, 3), 16), lo = read(css.getPropertyValue('--cell')), hi = read(css.getPropertyValue('--ink'));
-    this.greys = [0.12, 0.3, 0.5, 0.74, 0.94].map((f) => { const a = Math.round(lo + (hi - lo) * f); return `rgb(${a} ${a} ${a})`; });
-    this.pitch = w < 420 ? w / Math.max(46, this.w + 5) : w / Math.round(w / 10.2);
-    this.cols = Math.round(w / this.pitch); this.rows = Math.ceil(h / this.pitch);
-    this.x0 = Math.max(2, Math.round((w < 420 ? 20 : 28) / this.pitch)); this.y0 = Math.round((this.rows - 7) / 2);
-    this.c.width = Math.round(w * dpr); this.c.height = Math.round(h * dpr); this.g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.level = new Float32Array(this.cols * this.rows); this.red = new Uint8Array(this.cols * this.rows); this.near = new Float32Array(this.cols * this.rows);
-    this.draw(performance.now());
-  }
-  arrive() {
-    // The word sets itself, column by column, falling a little.
-    this.start({ time: 0.3 + this.w * 0.007, tick: 45, at: (p, t) => { const u = clamp((t - p.x * 0.007) / 0.26); return u <= 0 ? null : [p.x, p.y - (1 - ease(u)) * 9]; } }, true);
-    this.shown = true;
-  }
-  start(act, force) {
-    if (reduced.matches || !act || (!force && (this.act || !this.shown))) return;
-    this.act = act; this.since = performance.now(); this.wake();
-  }
-  // The display moves in steps, like everything made of dots here.
-  wake() { if (!this.frame) this.frame = setTimeout(() => { this.frame = 0; this.draw(performance.now()); }, this.act?.tick ?? TICK); }
-  draw(now) {
-    const { g, cols, rows, pitch, x0, y0, level, red, near } = this;
-    if (!level) return;
-    let more = false, t = (now - this.since) / 1000;
-    if (this.act && t > this.act.time) this.act = null;
-    level.fill(0); red.fill(0);
-    const on = (x, y, v = 1, r) => { x = Math.round(x) + x0; y = Math.round(y) + y0; if (x < 0 || y < 0 || x >= cols || y >= rows) return; const i = y * cols + x; if (v > level[i]) { level[i] = v; red[i] = r ? 1 : 0; } };
-    if (this.act) { more = true; this.act.more?.(on, Math.max(0, t), this.w, cols, rows, x0, y0); }
-    if (this.shown) for (const p of this.points) { const q = this.act ? this.act.at(p, Math.max(0, t)) : [p.x, p.y]; if (q) on(q[0], q[1], 1, p.red); }
-    g.clearRect(0, 0, this.c.clientWidth, this.c.clientHeight);
-    const P = this.pointer;
-    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
-      const i = y * cols + x;
-      // Dots light under the pointer in three strengths, and go out step by step behind it.
-      let goal = 0;
-      if (P) { const d = Math.hypot(x + 0.5 - P[0], y + 0.5 - P[1]); goal = d < 1.6 ? 0.66 : d < 3 ? 0.44 : d < 4.5 ? 0.22 : 0; }
-      if (near[i] !== goal) { near[i] = goal > near[i] ? goal : Math.max(goal, near[i] - 0.11); if (near[i] !== goal) more = true; }
-      const v = Math.max(level[i], near[i]), n = Math.ceil(v * 4 - 0.05), s = pitch * [0.2, 0.34, 0.5, 0.64, 0.8][n];
-      g.fillStyle = red[i] ? '#be5c56' : this.greys[n];
-      const px = (x + 0.5) * pitch - s / 2, py = (y + 0.5) * pitch - s / 2;
-      g.fillRect(px, py, s, s);
-    }
-    if (more) this.wake();
+  show(t) { this.g.clearRect(0, 0, W, H); this.art.draw(this.pen, t); }
+  play() {
+    if (this.timer || reduced.matches) return;
+    let t = 0;
+    const next = () => { const on = t < this.art.time; this.show(on ? t++ : -1); this.timer = on ? setTimeout(next, STEP) : 0; };
+    next();
   }
 }
-// The cells come one after the other in the order they are read, and in each the word, its title and
+// What the controller does by itself: steps of 83 ms, and the inputs that are down meanwhile.
+const PLAYED = [[8, 'l-right'], [2, 'l-right', 'b0'], [7, 'l-right'], [2, 'l-right', 'b0'], [3, 'l-right', 'l-up'], [5], [2, 'b2'], [2], [2, 'b2'], [3], [4, 'b15'], [2], [3, 'b13'], [2, 'b13', 'b1'], [4], [7, 'l-left', 'b7'], [2, 'l-left', 'b7', 'b0'], [4, 'l-left'], [4], [2, 'b3'], [3], [6, 'r-right'], [4, 'r-up'], [4], [3, 'b4'], [3, 'b5'], [6], [2, 'b9'], [8]];
+const LIKE = { PlayStation: 'DualShock', Xbox: 'Xbox', Nintendo: 'Pro Controller', Controller: '' }; // names that `brand` knows them by
+const REST = 6000;
+/** The controller of the settings. It plays by itself while it is in sight; one that the visitor holds
+ *  takes over, in its own shape, until nothing was pressed for a while. */
+function controller(cell) {
+  const place = cell.querySelector('.pad-place'), keys = [...cell.querySelectorAll('[data-make]')];
+  let pic, make, seen = false, timer = 0, at = 0, own = -Infinity;
+  const show = (m) => {
+    if (m === make) return;
+    make = m; pic = drawing(LIKE[m]); place.replaceChildren(pic.el); snug(pic.el, 113, 6);
+    for (const k of keys) k.setAttribute('aria-pressed', k.dataset.make === m);
+  };
+  const next = () => {
+    timer = 0;
+    if (!seen || reduced.matches) return;
+    const wait = own + REST - performance.now();
+    if (wait > 0) { timer = setTimeout(next, wait); return; }
+    const [n, ...on] = PLAYED[at++ % PLAYED.length];
+    pic.press(on); timer = setTimeout(next, n * STEP);
+  };
+  for (const k of keys) k.addEventListener('click', () => show(k.dataset.make));
+  show('PlayStation');
+  const pads = new Pads(() => { if (seen) { own = performance.now(); pic.press(pads.held.keys()); } }, (pad) => { if (pad) show(brand(pad.id)); else { own = -Infinity; pic.press([]); } });
+  new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (seen && !timer) next(); }).observe(place);
+}
+
+// The cells come one after the other in the order they are read, and in each the drawing, its title and
 // its text. What is seen later, on a phone or by a slow scroll, comes when it is seen.
 const CELL = 110, PART = 90;
 function arrivals(all) {
@@ -163,14 +122,17 @@ function arrivals(all) {
       setTimeout(come, Math.max(0, cell.from + after * PART - now));
     }
   }, { threshold: 0.5 });
-  for (const d of all) {
+  all.forEach((d, n) => {
     const cell = {}, add = (el, after, come) => { parts.set(el, { cell, after, come }); io.observe(el); };
-    add(d.c, 0, () => d.arrive());
-    // Words already on the screen stay there.
-    if (d.c.getBoundingClientRect().top > innerHeight) d.c.parentElement.querySelectorAll('h3, p').forEach((el, i) => { el.style.opacity = 0; add(el, i + 1, () => dissolve(el, true, 280)); });
-  }
+    // What is already on the screen stays there.
+    const later = d.c.getBoundingClientRect().top > innerHeight, start = () => setTimeout(() => d.play(), 350 + (n % 3) * 450);
+    if (later) d.c.style.opacity = 0;
+    add(d.c, 0, () => { if (later) dissolve(d.c, true, 280); start(); });
+    if (later) d.c.closest('article').querySelectorAll('h3, p').forEach((el, i) => { el.style.opacity = 0; add(el, i + 1, () => dissolve(el, true, 280)); });
+  });
 }
 export function start(board) {
   comparison(board.querySelector('.picture'));
-  arrivals([...board.querySelectorAll('.dots')].map((c) => new Dots(c)));
+  controller(board.querySelector('.by-pad'));
+  arrivals([...board.querySelectorAll('[data-art]')].map((c) => new Drawing(c)));
 }

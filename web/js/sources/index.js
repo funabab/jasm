@@ -2,26 +2,19 @@
 // put into a link: the list that comes with the site, files the visitor added, and a folder on the
 // visitor's own disk. A source is `{ id, kind, name, ... }`; the module for its kind has
 //
-//   list(source)             -> [{ file, title, maker?, size?, screen? }]
+//   list(source)             -> [{ file, title, maker?, size?, screen? }]; the site's list comes in pages instead (`List` in catalog.js)
 //   open(source, entry, on)  -> ArrayBuffer of the JAR; `on` hears how much of it has come, 0 to 1
 //
 // A game of the site's list is played only if it is the very file the list means (`genuine`).
 import * as catalog from './catalog.js';
 import * as folder from './folder.js';
 import * as mine from './mine.js';
+import { address } from './names.js';
 
 export const KINDS = { catalog, folder, mine };
 
 export async function list(source) {
-  const games = await KINDS[source.kind].list(source);
-  const used = new Set();
-  return games.map((g) => {
-    let slug = plain(g.title) || 'game';
-    if (used.has(slug) && g.maker) slug += '-' + plain(g.maker);
-    for (let n = 2, was = slug; used.has(slug); n++) slug = `${was}-${n}`;
-    used.add(slug);
-    return { ...g, id: `${source.id}/${g.file}`, slug, source };
-  });
+  return address(await KINDS[source.kind].list(source)).map((g) => ({ ...g, id: `${source.id}/${g.file}`, source }));
 }
 /** Whether a game is on the visitor's own disk, or here since they added it. */
 export const own = (g) => ['folder', 'mine'].includes(g.source.kind);
@@ -46,7 +39,6 @@ export async function attrs(game) {
   try { return await (await game.paper.getFile()).text(); } catch { return ''; }
 }
 
-const plain = (t) => t.normalize('NFKD').toLowerCase().replace(/[’'\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 /** A readable title from a file name: `Bounce_Tales_(240x320).jar` is `Bounce Tales`. The size in a name is often wrong, so it is not used. */
 export function fromFile(path) {
   const name = path.split('/').pop().replace(/\.jar$/i, '');

@@ -20,6 +20,7 @@ export class Files {
   /** `name` is the folder that holds the drives of one game, or of all games that share it. */
   constructor(name) {
     this.top = navigator.storage.getDirectory().then((d) => d.getDirectoryHandle('files', { create: true })).then((d) => d.getDirectoryHandle(name, { create: true }));
+    this.top.catch(() => {}); // refused in a private window of Safari: each ask says so to the game
     this.turn = Promise.resolve();
   }
   /** Answers one ask as `[status, bytes]`. Asks are served one at a time, in the order they came. */

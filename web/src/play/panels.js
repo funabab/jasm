@@ -11,7 +11,6 @@ import { fit } from './fitting.js'
 import { focus, steer, steered, reach } from './steer.js'
 import { Typer } from './typer.js'
 
-const norm = (s) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[’']/g, '')
 const makerOf = (g) => g.maker || 'Unknown maker', count = (n) => `${n.toLocaleString('en')} ${n === 1 ? 'game' : 'games'}`
 
 export function panels({ said, jump, enter, leave, playing, rest }) {
@@ -19,7 +18,6 @@ export function panels({ said, jump, enter, leave, playing, rest }) {
   for (const el of [$('#find'), $('#drawer')]) el.addEventListener('click', (e) => { if (e.target === el) el.close() })
 
   // ---------------------------------------------------------------- search
-  const makers = () => { const c = new Map(); for (const g of L.everything) c.set(makerOf(g), (c.get(makerOf(g)) ?? 0) + 1); return [...c].map(([maker, n]) => ({ maker, n })).sort((a, b) => b.n - a.n || a.maker.localeCompare(b.maker)) }
   let typer = null
   const find = {
     el: $('#find'), q: $('#q'), hits: $('#hits'), at: 0, found: [],
@@ -42,34 +40,28 @@ export function panels({ said, jump, enter, leave, playing, rest }) {
       else if (input === 'b4' || input === 'b5') this.mark(this.at + (input === 'b4' ? -8 : 8))
       if (input === 'b1' && !again) this.el.close()
     },
-    run() {
-      const typed = this.q.value.trim(), q = norm(typed), words = q.split(/\s+/).filter(Boolean)
-      let near = false, games = [], by = []
-      if (!words.length) by = makers().filter((m) => m.maker !== 'Unknown maker').slice(0, 24)
-      else {
-        // The name itself first, then names that have the words whole, then the rest; shorter names
-        // before longer ones, so that Snake II comes before Snake 2005.
-        games = L.everything.map((g) => {
-          const t = norm(g.title), m = norm(g.maker || ''), tw = t.split(/[^a-z0-9]+/).filter(Boolean)
-          if (!words.every((w) => t.includes(w) || m.includes(w))) return null
-          const whole = words.every((w) => tw.includes(w))
-          return [g, t === q ? 0 : whole && t.startsWith(q) ? 1 : whole ? 2 : t.startsWith(q) ? 3 : tw.some((p) => p.startsWith(words[0])) ? 4 : words.every((w) => t.includes(w)) ? 5 : 6, t.length]
-        }).filter(Boolean).sort((a, b) => a[1] - b[1] || a[2] - b[2]).slice(0, 80).map(([g]) => g)
-        by = q.length > 1 ? makers().filter((m) => norm(m.maker).split(/[^a-z0-9]+/).some((p, i) => p.startsWith(q) || (!i && norm(m.maker).startsWith(q)))).slice(0, 2) : []
-        if (!games.length && !by.length) { games = nearby(q); near = true }
-      }
+    /** Shows what is found. The names may still be on their way; what was typed last is what counts. */
+    run() { return this.done = this.seek() },
+    async seek() {
+      const typed = this.q.value.trim(), turn = this.turn = {}; let got
+      $('#index').hidden = !!typed
+      const late = setTimeout(() => { if (this.turn === turn) { this.say('Loading the names of all games…'); this.hits.replaceChildren() } }, 400)
+      try { got = await (await import('./search.js')).search(typed, L.own) }
+      catch (e) { if (this.turn === turn) { this.found = []; this.hits.replaceChildren(); this.say(e.old ? 'There is a newer list of games. Reload the page to search it.' : 'The names of the games could not be loaded. Check your connection, then type again.') } return }
+      finally { clearTimeout(late) }
+      if (this.turn !== turn) return
+      const { makers: by, games, near } = got
       this.found = [...by, ...games]; this.at = 0
-      $('#index').hidden = !!words.length
-      $('#none').hidden = !near
-      $('#none').replaceChildren(`No game is called “${typed}”. ${games.length ? 'These names are close to it.' : 'Try a part of the name, or its maker.'}`)
+      this.say(near ? `No game is called “${typed}”. ${games.length ? 'These names are close to it.' : 'Try a part of the name, or its maker.'}` : '')
       this.hits.replaceChildren(...this.found.map((f, k) => h('li', { id: 'hit' + k, role: 'option', 'aria-selected': String(k === 0), onclick: () => this.choose(k), onpointermove: () => { if (this.at !== k) this.mark(k, true) } },
-        f.maker && f.n ? [h('b', null, f.maker), h('small', null, count(f.n))] : [h('span.thumb', { dataset: { k } }), h('span.what', null, h('b', null, f.title), h('small', null, makerOf(f)))])))
-      this.hits.classList.toggle('makers', !words.length)
-      this.hits.setAttribute('aria-label', !words.length ? 'Makers' : near ? 'Close names' : `${this.found.length} found`)
+        f.maker && f.n ? [h('b', null, f.maker), h('small', null, count(f.n))] : [h('span.thumb', { dataset: { k } }), h('span.what', null, h('b', null, f.title), h('small', null, makerOf(f), f.adult && h('span.adult', null, '18+')))])))
+      this.hits.classList.toggle('makers', !typed)
+      this.hits.setAttribute('aria-label', !typed ? 'Makers' : near ? 'Close names' : `${this.found.length} found`)
       this.q.setAttribute('aria-activedescendant', this.found.length ? 'hit0' : '')
       this.hits.parentElement.scrollTop = 0
       for (const el of $$('.thumb', this.hits)) seer.observe(el)
     },
+    say(t) { $('#none').hidden = !t; $('#none').textContent = t },
     mark(k, still) {
       $('#hit' + this.at)?.setAttribute('aria-selected', 'false')
       this.at = Math.max(0, Math.min(this.found.length - 1, k))
@@ -80,50 +72,34 @@ export function panels({ said, jump, enter, leave, playing, rest }) {
     choose(k) {
       const f = this.found[k]; if (!f) return
       this.el.close()
-      if (f.n) return L.shelf({ maker: f.maker, name: f.maker })
-      const i = L.indexOf(f.id)
-      if (i < 0) L.shelf(null, { id: f.id, section: 'All games' }); else jump(i)
+      if (f.n) return L.made(f.maker)
+      if (f.nth !== undefined) L.toGame(f.nth); else L.shelf(null, { id: f.id, section: 'Added' })
       focus($('#go'), { preventScroll: true })
     },
-  }
-  /** Names that are a few typing slips away from what was typed. */
-  function nearby(q) {
-    const dist = (a, b) => {
-      let row = Array.from({ length: b.length + 1 }, (_, j) => j)
-      for (let i = 1; i <= a.length; i++) {
-        const next = [i]
-        for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
-        row = next
-      }
-      return row[b.length]
-    }
-    const most = Math.max(1, Math.round(q.length / 3))
-    return L.everything.map((g) => { const t = norm(g.title); return [g, Math.min(...[t.slice(0, q.length), ...t.split(/[^a-z0-9]+/).filter(Boolean)].map((p) => dist(q, p))), t.length] })
-      .filter(([, d]) => d <= most).sort((a, b) => a[1] - b[1] || a[2] - b[2]).slice(0, 8).map(([g]) => g)
   }
   const seer = new IntersectionObserver((seen) => {
     for (const s of seen) {
       if (!s.isIntersecting || s.target.firstChild) continue
       seer.unobserve(s.target)
-      const g = find.found[s.target.dataset.k]; if (!g?.id) continue
+      let g = find.found[s.target.dataset.k]; if (!g?.title) continue
+      if (g.nth !== undefined) { const is = E.list.at(g.nth); if (!is.pending) g = is } // its picture, if its page is here anyway
       const face = h('canvas'), sz = (g.screen || '240x320').split('x').map(Number), k = 60 / Math.max(...sz)
       painted(g, face, Math.round(sz[0] * k), Math.round(sz[1] * k)); s.target.append(face)
-      E.known(g).then((b) => { if (b) { const im = h('img', { alt: '', src: URL.createObjectURL(b) }); im.onload = () => { face.replaceWith(im); URL.revokeObjectURL(im.src) } } })
+      if (g.id && !g.adult) E.known(g).then((b) => { if (b) { const im = h('img', { alt: '', src: URL.createObjectURL(b) }); im.onload = () => { face.replaceWith(im); URL.revokeObjectURL(im.src) } } })
     }
   })
   find.q.addEventListener('input', () => find.run())
   find.q.addEventListener('keydown', (e) => {
     const to = { ArrowDown: 1, ArrowUp: -1 }[e.key]
     if (to) { e.preventDefault(); find.mark(find.at + to) }
-    if (e.key === 'Enter') { e.preventDefault(); find.choose(find.at) }
+    if (e.key === 'Enter') { e.preventDefault(); find.done.then(() => find.choose(find.at)) }
     // A search box clears itself on Escape; here Escape closes the search at once.
     if (e.key === 'Escape') { e.preventDefault(); find.el.close() }
   })
   const abc = $('#abc')
   find.el.addEventListener('beforetoggle', (e) => {
     if (e.newState !== 'open') return
-    const seen = new Set(), all = []; for (const g of L.everything) { const l = E.initial(g); if (!seen.has(l)) { seen.add(l); all.push([l, g.id]) } }
-    abc.replaceChildren(...all.map(([l, id]) => h('button', { type: 'button', 'aria-label': l === '#' ? 'Games that start with a number' : `Games that start with ${l}`, onclick: () => { find.el.close(); L.shelf(null, { id, section: 'All games' }) } }, l)))
+    abc.replaceChildren(...E.list.letters.map(([l, k]) => h('button', { type: 'button', 'aria-label': l === '#' ? 'Games that start with a number' : `Games that start with ${l}`, onclick: () => { find.el.close(); L.toGame(k) } }, l)))
   })
 
   // ---------------------------------------------------------------- adding games, settings
@@ -135,7 +111,7 @@ export function panels({ said, jump, enter, leave, playing, rest }) {
     open(dlg)
     if (steered()) focus(reach(body)[0])
   }
-  const toSource = (p) => { dlg.close(); L.shelf({ source: p.id, name: p.name }) }
+  const toSource = (p, focus) => { dlg.close(); if (p.kind === 'catalog') L.all({ nth: 0 }); else L.shelf({ name: p.name, games: E.sort([...L.placed.find((q) => q.place.id === p.id)?.games ?? []]) }, focus) }
   function adding() {
     const out = h('p.out', { role: 'status' }), bad = (t) => { out.textContent = t; out.className = 'out bad' }
     return [
@@ -204,7 +180,7 @@ export function panels({ said, jump, enter, leave, playing, rest }) {
     for (const d of dirs) await E.addFolder({ kind: 'folder', name: d.name, handle: d })
     const ids = games.length ? await E.addGames(games, sizes).catch(async () => { await tell({ title: 'The files could not be added', text: 'This browser may have no room left. Remove downloaded games in Settings, then try again.' }); return [] }) : []
     await L.gather()
-    if (ids.length) { L.shelf({ source: 'mine', name: 'Added files' }, { id: ids[0] }); said(`Added ${count(ids.length)}`) }
+    if (ids.length) { toSource(L.placed.find((p) => p.place.kind === 'mine').place, { id: ids[0] }); said(`Added ${count(ids.length)}`) }
     else if (dirs.length) toSource(L.placed.findLast((p) => p.place.kind === 'folder').place)
     return ids
   }

@@ -17,6 +17,8 @@ export default () => ({
         const b = fs.readFileSync(path.join(top, f)); print.update(f).update(b);
         if (/\.(html|js|css)$/.test(f)) for (const m of b.toString().matchAll(/[\w.-]+\.\w+/g)) if (named.has(m[0])) need.add(named.get(m[0]));
       }
+      // The names of all games, so that the search works too. The pages of the list are kept as they are fetched (sw.js).
+      for (const f of all) if (/^catalog\/\w+\/names\.json$/.test(f)) { need.add(f); print.update(f); }
       const weigh = (f) => fs.statSync(path.join(top, f)).size;
       const files = [...need].map((f) => f.replace(/index\.html$/, ''));
       for (const f of ['icon.svg', 'app.webmanifest']) files.push(f);

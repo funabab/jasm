@@ -4,7 +4,6 @@ import Library from '../components/Library.astro';
 import Sheets from '../components/Sheets.astro';
 import Game from '../components/Game.astro';
 import sans from '../fonts/dmsans.woff2?url';
-import archive from '../../catalog/archive.json?url';
 import showcase from '../../catalog/showcase.json?url';
 import first from '../play/first.js?raw';
 import '../play/library.css';
@@ -13,8 +12,8 @@ import '../play/panels.css';
 import '../play/play.css';
 import '../play/controls.css';
 import { createHash } from 'node:crypto';
-import list from '../../catalog/archive.json';
-const games = list.games.length.toLocaleString('en-US');
+import { index, total } from '../list.js';
+const games = total.toLocaleString('en-US');
 // The one script written into a page as text: the security policy lets it run by its fingerprint.
 const early = first.replace(/^\/\/.*\n/gm, '').replace(/\n\s*/g, '\n').trim();
 Astro.csp?.insertScriptHash(`sha256-${createHash('sha256').update(early).digest('base64')}`);
@@ -23,8 +22,8 @@ Astro.csp?.insertScriptHash(`sha256-${createHash('sha256').update(early).digest(
   <Fragment slot="head">
     <link rel="preload" as="font" type="font/woff2" href={sans} crossorigin />
     <link rel="preload" as="fetch" href={showcase} crossorigin />
-    <link rel="preload" as="fetch" href={archive} crossorigin />
   </Fragment>
+  <script is:inline type="application/json" id="list" set:html={JSON.stringify(index).replace(/</g, '\\u003c')} />
   <Library />
   <script is:inline set:html={early} />
   <Sheets />

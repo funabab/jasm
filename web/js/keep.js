@@ -9,24 +9,24 @@ import * as store from './store.js';
 import * as sources from './sources/index.js';
 
 const MB = 1048576, MONTH = 30 * 864e5;
-/** The limits the settings offer for games. The list the site comes with is 134 MB in all. */
+/** The limits the settings offer for games. A game is a tenth of a megabyte to one. */
 export const LIMITS = [50, 150, 500];
 const usual = 150;
 
-/** One kind of thing with a limit. Its values are in `table`; what is known of each, `{ size, used, played? }`, is in `games` under `mark`. */
+/** One kind of thing with a limit. Its values are in `table`; what is known of each, `{ size, used, played?, of? }`, is in `games` under `mark`. */
 class Shelf {
   constructor(table, front, mark, limit, stale) { Object.assign(this, { table, front, mark, limit, stale, timer: 0 }); }
-  async read(id, played) {
+  async read(id, played, of) {
     const v = await store.get(this.table, this.front + id).catch(() => undefined);
-    if (v !== undefined) this.touch(id, sizeOf(v), played).catch(() => {});
+    if (v !== undefined) this.touch(id, sizeOf(v), played, of).catch(() => {});
     return v;
   }
-  /** Notes that it was used. The time is not written again before `stale`, unless it was played. */
-  touch(id, size, played) {
+  /** Notes that it was used, and with `of` what it is. The time is not written again before `stale`, unless it was played. */
+  touch(id, size, played, of) {
     const now = Date.now();
-    return store.change('games', this.mark + id, (was) => (was && !played && now - was.used < this.stale ? undefined : { size, used: now, ...((played || was?.played) && { played: true }) }));
+    return store.change('games', this.mark + id, (was) => (was && !played && now - was.used < this.stale && (was.of || !of) ? undefined : { size, used: now, ...((of ?? was?.of) && { of: of ?? was.of }), ...((played || was?.played) && { played: true }) }));
   }
-  async write(id, v, played) {
+  async write(id, v, played, of) {
     try { await store.put(this.table, this.front + id, v); }
     catch (e) {
       // The disk is full, or the browser allows no more: half of it makes room.
@@ -34,7 +34,7 @@ class Shelf {
       await this.sweep(0.5);
       await store.put(this.table, this.front + id, v);
     }
-    await this.touch(id, sizeOf(v), played);
+    await this.touch(id, sizeOf(v), played, of);
     clearTimeout(this.timer); this.timer = setTimeout(() => this.sweep().catch(() => {}), 1500);
   }
   async drop(id) { await store.del(this.table, this.front + id); await store.del('games', this.mark + id); }
@@ -98,14 +98,15 @@ function send(p) {
  */
 export async function fetched(g, { played = false, on } = {}) {
   if (sources.own(g)) return sources.open(g);
-  const had = await jars.read(g.id, played);
+  const { handle: _h, cover: _c, thumb: _t, last: _l, secs: _s, nth: _n, ...of } = g; // without the list, it is known by this
+  const had = await jars.read(g.id, played, of);
   // What an older version kept was not checked, and a disk can go wrong: only the right file is used again.
   if (had && await sources.genuine(g, had)) return had;
   let p = coming.get(g.id);
   if (!p) {
     coming.set(g.id, p = { hear: new Set() });
     p.jar = new Promise((ok) => { p.go = ok; }).then(() => sources.open(g, (part) => { for (const f of p.hear) f(part); })).then((jar) => {
-      jars.write(g.id, jar).catch(() => {});
+      jars.write(g.id, jar, false, of).catch(() => {});
       return jar;
     }).finally(() => { coming.delete(g.id); busy--; if (waiting.length && busy < LINES) send(waiting.at(-1)); });
     waiting.push(p);

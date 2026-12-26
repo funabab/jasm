@@ -78,6 +78,7 @@ h1 { height: 50px; line-height: 50px; font-size: 44px; max-width: calc(100vw - 4
 .sub.bad { color: var(--red-text); }
 .maker { position: relative; min-height: 28px; font-weight: 500; font-size: 16px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; }
 .maker::after { content: ''; position: absolute; inset: -8px -6px; }
+.adult { font-size: 13px; font-weight: 600; color: var(--red-text); }
 .sub.bad .maker { color: var(--ink); font-weight: 600; }
 @media (hover: hover) { .maker:hover { color: #ffffff; } }
 .hand { display: flex; gap: 6px; margin-top: 20px; }

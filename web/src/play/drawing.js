@@ -1,9 +1,10 @@
 // The controller in the settings: 113 x 73 squares of 3 px, shaded in dots. A button that is pressed is
-// red, the one whose row has the focus has a ring. Three bodies: PlayStation, and Xbox and Nintendo,
-// whose left stick stands where PlayStation has its cross.
-import { brand } from '../../js/pads.js'
+// red, the one whose row has the focus has a ring. Three bodies: PlayStation, Xbox and Nintendo, whose left
+// stick stands where PlayStation has its cross, and for all others one with both sticks low and no
+// touchpad. The landing page shows it too (landing/board.js).
+import { brand, inputName } from '../../js/pads.js'
 import { h } from './ui.js'
-import { shape, called } from './marks.js'
+import { shape } from './marks.js'
 
 const W = 113, H = 73, MID = 56, DOT = 3
 const TONE = ['#1f1f1f', '#2f2f2f', '#3d3d3d', '#4c4c4c', '#5e5e5e'], DARK = '#1b1b1b', RIM = '#5e5e5e', INK = '#c8c8c8', RED = '#be5c56', DEEP = '#5e2c29', RING = '#e6e6e6'
@@ -15,8 +16,8 @@ const melt = (a, b, k) => { const q = max(k - abs(a - b), 0) / k; return min(a, 
 const body = (x, y) => { const u = MID - abs(x - MID); return melt(melt(box(x, y, MID, 29, 36, 15, 7), hypot(u - 23, y - 28) - 16.5, 4), grip(u, y, 20, 32, 11.5, 60, 14, 8.5), 5) }
 
 export function drawing(id) {
-  const sony = brand(id) === 'PlayStation', el = h('canvas.pad-drawing', { width: W * DOT, height: H * DOT, 'aria-hidden': 'true' }), g = el.getContext('2d')
-  const cross = sony ? [23, 28] : [40, 43], left = sony ? [40, 43] : [23, 28], right = [72, 43], face = [89, 28]
+  const make = brand(id), sony = make === 'PlayStation', level = sony || make === 'Controller', el = h('canvas.pad-drawing', { width: W * DOT, height: H * DOT, 'aria-hidden': 'true' }), g = el.getContext('2d')
+  const cross = level ? [23, 28] : [40, 43], left = level ? [40, 43] : [23, 28], right = [72, 43], face = [89, 28]
   g.scale(DOT, DOT)
   const put = (x, y, c) => { g.fillStyle = c; g.fillRect(x, y, 1, 1) }
   const shade = (x, y, v) => { const f = max(0, min(3.99, v)), i = floor(f); put(x, y, TONE[f - i > (BAYER[(y & 3) * 4 + (x & 3)] + .5) / 16 ? i + 1 : i]) }
@@ -61,7 +62,7 @@ export function drawing(id) {
       const hit = on.has(n)
       disc(x, y, 4.3, (i, j) => (hit ? hot(i, j) : put(i, j, DARK)))
       g.fillStyle = hit ? '#ffffff' : INK
-      shape(called(n))?.forEach((r, j) => [...r].forEach((v, i) => { if (v === 'x') g.fillRect(x + .5 + (i - 3.5) * 2 / 3, y + .5 + (j - 3.5) * 2 / 3, 2 / 3, 2 / 3) }))
+      shape(inputName(n, id))?.forEach((r, j) => [...r].forEach((v, i) => { if (v === 'x') g.fillRect(x + .5 + (i - 3.5) * 2 / 3, y + .5 + (j - 3.5) * 2 / 3, 2 / 3, 2 / 3) }))
       if (at.includes(n)) ring(x, y, 5.4)
     }
   }

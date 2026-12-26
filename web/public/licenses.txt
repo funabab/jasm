@@ -1,4 +1,5 @@
-The upscalers of this site are the work of others, written again or converted for WebGL 2:
+The upscalers of this site are the work of others, written again or converted for WebGL 2, and
+MiniSearch finds the names in the library:
 
 ScaleFX and ScaleFX-Hybrid
   Copyright (c) 2016 Sp00kyFox
@@ -15,6 +16,9 @@ OmniScale, from SameBoy
 ArtCNN
   Copyright (c) 2024 Joao Chrisostomo, Kacper Michajlow
   https://github.com/Artoriuz/ArtCNN
+MiniSearch
+  Copyright 2022 Luca Ongaro
+  https://github.com/lucaong/minisearch
 
 Each of them comes under these terms (the MIT, or Expat, licence):
 

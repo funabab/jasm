@@ -3,6 +3,8 @@
 import * as sources from '../../js/sources/index.js'
 import * as folder from '../../js/sources/folder.js'
 import * as mine from '../../js/sources/mine.js'
+import { List } from '../../js/sources/catalog.js'
+import { letter, plain } from '../../js/sources/names.js'
 import * as finder from '../../js/finder.js'
 import * as keep from '../../js/keep.js'
 import * as store from '../../js/store.js'
@@ -27,22 +29,24 @@ export const buildId = () => build ??= fetch(CORE).then((r) => r.arrayBuffer()).
 // ---------------------------------------------------------------- the games and where they come from
 const MINE = { kind: 'mine', id: 'mine', name: 'Added files', fixed: true }
 export const order = (g) => g.title.replace(/^the /i, '')
-export const initial = (g) => order(g)[0].toUpperCase().match(/[A-Z]/)?.[0] || '#'
+export const initial = (g) => letter(plain(g.title))
 const byName = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare
 export const sort = (games) => games.map((g) => [order(g), g]).sort((a, b) => byName(a[0], b[0])).map(([, g]) => g)
 
-/** The list the site comes with. */
-const FIXED = { kind: 'catalog', id: 'archive', name: 'Internet Archive', fixed: true, url: new URL('../../catalog/archive.json', import.meta.url).href }
+/** The list the site comes with. What it needs from the start is in the page (src/list.js). */
+const index = JSON.parse(document.getElementById('list').textContent), FIXED = { kind: 'catalog', id: 'archive', name: 'Internet Archive', fixed: true }
+export const list = new List(index, new URL('../catalog/', location.href), FIXED)
 /** Folders the visitor added. Older versions kept addresses here too; those are not read any more. */
 const added = async () => ((await store.get('kv', 'sources').catch(() => null)) ?? []).filter((p) => p.kind === 'folder')
 /** The places games come from: the site's list, added files, and the visitor's folders. */
 export const places = async () => [FIXED, MINE, ...await added()]
 /** Every game of one place; a place that cannot be read answers an empty list and why. */
 export async function gamesOf(place) {
+  if (place === FIXED) return { games: list }
   try { return { games: await sources.list(place) } } catch (e) { return { games: [], error: e.message, ask: e.ask } }
 }
-/** The ten well-known games that are known to reach real play. They are in the archive's list too, under the same `id`. */
-export const showcase = () => Showcase.list().catch(() => [])
+/** The ten well-known games that are known to reach real play. They are in the list too, under the same `id`; one that is not on it now is left out. */
+export const showcase = () => Showcase.list().then((all) => all.map((g, i) => ({ ...g, nth: index.popular[i][0], slug: index.popular[i][1] })).filter((g) => g.slug), () => [])
 export async function addFolder(place) {
   place.id = 's' + Date.now().toString(36)
   await store.put('kv', 'sources', [...await added(), place])
@@ -52,8 +56,8 @@ export async function dropFolder(id) { await store.put('kv', 'sources', (await a
 
 /** A game's address on this page: a name on the site's list, or what only this browser knows it by. */
 export const link = (g) => './?' + new URLSearchParams({ game: g.source.kind === 'catalog' ? g.slug : g.id })
-/** The game that an address names, among `games`. An address can only choose from what is here; it cannot bring anything. */
-export const named = (games, name) => games.find((g) => g.id === name) ?? games.find((g) => g.slug === name && g.source.kind === 'catalog')
+/** The game that an address names: one of the visitor's `own` games, or of the list. An address can only choose from what is here; it cannot bring anything. */
+export const named = async (name, own) => own.find((g) => g.id === name) ?? await list.find(name)
 
 /** Looks at files before anything is kept of them: which are no JAR at all, and which were never here. */
 export async function look(files) {
@@ -92,26 +96,22 @@ export async function addGames(games, sizes) {
   }
   return out
 }
-/**
- * Games played here, newest first, with the picture of where they were left. `games` is all there are now.
- * A game that has left the list goes on, with its saves, as the entry that is the same file. One without
- * such an entry cannot be opened and is not offered; its saves stay.
- */
-export async function recent(games) {
-  const all = (await store.under('games', 'seen/').catch(() => [])).map(([, g]) => g).filter((g) => g.source?.kind in sources.KINDS)
-  const listed = new Map(games.filter((g) => g.source.kind === 'catalog').map((g) => [g.id, g])), out = new Map()
-  for (const g of all) {
-    let now = g
-    if (g.source.kind === 'catalog' && listed.size && !listed.has(g.id)) {
-      const jar = g.sum ? null : await store.get('jars', g.id).catch(() => null), sum = g.sum ?? (jar && await sources.sumOf(jar)), to = sum && [...listed.values()].find((x) => x.sum === sum)
-      now = to && await moved(g, to).catch(() => null)
-      if (!now) continue
-    }
-    if (!(out.get(now.id)?.last > now.last)) out.set(now.id, now)
-  }
-  return [...out.values()].sort((a, b) => b.last - a.last)
+/** What is kept of a game beside its file, enough to open it again without the list. */
+export function record(g) {
+  const { id, title, maker, size, sum, screen, cover, file, slug, jad, attrs, still, adult } = g, { handle, ...source } = g.source
+  return { id, title, maker, size, sum, screen, cover, file, slug, source: handle ? { ...source, handle } : source, ...(g.handle && { handle: g.handle, paper: g.paper }), jad, attrs, ...(still !== undefined && { still }), ...(adult && { adult }) }
 }
-/** Gives what is kept of the game `from` to the entry `to`, and answers its record. What `to` has already stays, and so does the older copy then. */
+const played = async () => (await store.under('games', 'seen/').catch(() => [])).map(([, g]) => g).filter((g) => g.source?.kind in sources.KINDS)
+/** Games played here, newest first, with the picture of where they were left. One of which it is not known what file it was cannot be opened and is not offered; its saves stay. */
+export const recent = async () => (await played()).filter((g) => g.source.kind !== 'catalog' || g.sum).sort((a, b) => b.last - a.last)
+/** The list may have a game under another name or from another place than when it was played here. If it is the very same file, it goes on with its saves. */
+export async function claim(g) {
+  if (g.source.kind !== 'catalog' || await store.get('games', 'seen/' + g.id)) return
+  const from = (await played()).find((x) => x.source.kind === 'catalog' && x.sum === g.sum && x.id !== g.id)
+  // One that is on the list itself goes its own way. Without a connection there is no telling.
+  if (from && await list.find(from.slug).then((x) => x?.id !== from.id, () => false)) await moved(from, g)
+}
+/** Gives what is kept of the game `from` to the entry `to`, What `to` has already stays, and so does the older copy then. */
 async function moved(from, to) {
   for (const [table, front] of [['saves', ''], ['kv', 'settings/']]) {
     const v = await store.get(table, front + from.id)
@@ -120,16 +120,18 @@ async function moved(from, to) {
   }
   for (const [k, s] of await store.under('states', from.id + '/')) { await store.put('states', to.id + k.slice(from.id.length), s); await store.del('states', k) }
   const had = await store.get('games', 'seen/' + to.id), late = had?.last > from.last ? had : from
-  const { id, title, maker, size, sum, screen, file, slug, attrs, source } = to, now = { ...late, id, title, maker, size, sum, screen, file, slug, attrs, source, secs: (had?.secs ?? 0) + (from.secs ?? 0) }
-  await store.put('games', 'seen/' + id, now); await store.del('games', 'seen/' + from.id)
+  const now = { ...late, ...record(to), secs: (had?.secs ?? 0) + (from.secs ?? 0) }
+  await store.put('games', 'seen/' + to.id, now); await store.del('games', 'seen/' + from.id)
   const jar = await store.get('jars', from.id) // the very same file, so it need not come again
-  if (jar && !await store.get('jars', to.id)) await keep.jars.write(to.id, jar, true)
+  if (jar && !await store.get('jars', to.id)) await keep.jars.write(to.id, jar, true, record(to))
   await keep.jars.drop(from.id)
-  return now
 }
 
-/** The ids of the games of the list that are kept here. */
-export const downloaded = () => keep.jars.list().then((all) => new Set(all.map(([id]) => id)), () => new Set())
+/** The games of the list that are kept here, as far as it is known what they are. */
+export async function downloaded() {
+  const [all, before] = await Promise.all([keep.jars.list().catch(() => []), played()]), was = new Map(before.map((g) => [g.id, g]))
+  return all.map(([id, m]) => m.of ?? was.get(id)).filter((g) => g?.sum)
+}
 
 // ---------------------------------------------------------------- one game
 /**
