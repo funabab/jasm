@@ -66,6 +66,7 @@ A check that fails says what to do about it. GitHub runs `ci` for every pull req
 | A real host: files and the camera in headless Chrome | `python3 tools/selftest.py --probe .blood/probe.jar`, then `node tools/webhost.mjs .blood/probe.jar` |
 | The phone's own screens (forms, lists, alerts, menus), shown by a host and drawn by the core | `python3 tools/selftest.py --screens .blood/screens.jar`, then `node tools/screens.mjs .blood/screens.jar [OUT.png]` |
 | AMR and SMAF decoding, against OpenCORE and ffmpeg (`brew install opencore-amr ffmpeg`) | `python3 tools/sounds_test.py [FILE.amr FILE.mmf ...]` |
+| Damaged games: none may crash the emulator or keep it busy for good | `node tools/fuzz.mjs [--seconds N] [GAME.jar...]`; `--case NUMBER --keep FILE.jar` makes one of the damaged files again |
 | Same pictures and sound from two builds | `python3 tools/same.py OLD NEW GAME.jar...`, and `node tools/same.mjs OLD.wasm NEW.wasm GAME.jar...` for the browser build. `node tools/same.mjs X.wasm:plain X.wasm GAME.jar...` compares interpreted with translated play |
 | How many games of a folder play | `python3 tools/survey.py .blood/jasm DIR OUT.json --work 20000`, then `--report` |
 | Speed, start, load and compatibility against other emulators, in Chrome on this machine or on an Android phone | [tools/rivals](tools/rivals), as [docs/benchmarks.md](docs/benchmarks.md) says |

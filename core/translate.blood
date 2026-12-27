@@ -9,6 +9,9 @@ namespace jasm
 priv const DELTA: [u8; 202] = b"effffffffggfffggffffgfgfgfffffggggffffggggffffdededddddcdcdddddccccddddccccddddbababbbbdcfffgggedcdcdcdcdcdcdcdcdcdceeeedddddddcdcdcefefddeeffdedeeebddbbddddddcccccccceeeddeeeeeeeeeeeeeeefeeeeeeddeeddee"
 priv const LENGTH: [u8; 202] = b"1111111111111111232332222211111111111111111111111111112222211111111111111111111111111111111111111111111111111111111111111111111111113111111111111111111113333333333333333211111111333333355323113311143355"
 
+/// Words each opcode takes off the stack. Fields, calls and `multianewarray` vary.
+priv const NEED: [u8; 202] = b"0000000000000000000000000000000000000000000000222222221212111112222111122221111343433331212323422424242424242424242412122323232424240111222111222111422441111112222222200011121210000000000011111111001100"
+
 @derive(Copy)
 priv struct Slot { konst: bool, v: i32 }
 
@@ -43,19 +46,24 @@ priv fn u16b(d: [u8], i: u64) -> u32 { std.bytes.load_u16_be(d, i).to_u32() }
 @overflow(wrap)
 pub fn s32(d: [u8], i: u64) -> i32 { std.bytes.load_u32_be(d, i).to_i32() }
 
-/// Length of the instruction at `i` of the method body `b`.
+/// Length of the instruction at `i` of the method body `b`. In damaged code it may reach past the
+/// end; 0 when the end comes before it can be told.
 @overflow(wrap)
 pub fn length_at(b: [u8], i: u64) -> u64 {
     let o = b[i]
     if o == 170 {
         let p = (i + 4) & 0xFFFFFFFC
-        return p + 12 + (s32(b, p + 8) - s32(b, p + 4) + 1).to_u64() * 4 - i
+        if p + 12 > b.len() { return 0 }
+        let n = s32(b, p + 8).to_i64() - s32(b, p + 4).to_i64() + 1
+        return if n < 0 || n > b.len().to_i64() { 0 } else { p + 12 + n.to_u64() * 4 - i }
     }
     if o == 171 {
         let p = (i + 4) & 0xFFFFFFFC
-        return p + 8 + s32(b, p + 4).to_u64() * 8 - i
+        if p + 8 > b.len() { return 0 }
+        let n = s32(b, p + 4).to_i64()
+        return if n < 0 || n > b.len().to_i64() { 0 } else { p + 8 + n.to_u64() * 8 - i }
     }
-    if o == 196 { return if b[i + 1] == 132 { 6 } else { 4 } }
+    if o == 196 { return if i + 1 >= b.len() { 0 } else if b[i + 1] == 132 { 6 } else { 4 } }
     if o > 201 { return 1 }
     (LENGTH[o.to_u64()] - '0').to_u64()
 }
@@ -324,18 +332,19 @@ pub fn Vm.mentions(vm: Vm, c: u32, t: str) -> bool {
     let d: [u8] = me.data
     let want: [u8] = t
     for e in me.pool {
-        if e.tag != 1 || e.b.to_u64() != want.len() { continue }
         let at = e.a.to_u64()
+        if e.tag != 1 || e.b.to_u64() != want.len() || at + want.len() > d.len() { continue }
         let same = true
         for i in 0..want.len() { if d[at + i] != want[i] { same = false } }
         if same { return true }
     }
     false
 }
-/// Name and descriptor symbols behind a member reference.
+/// Name and descriptor symbols behind a member reference, both empty when there is none.
 @overflow(wrap)
 priv fn Vm.pool_member(mut vm: Vm, d: [u8], pool: [Const], i: u32) -> (u32, u32) {
-    let nt = pool[pool[i.to_u64()].b.to_u64()]
+    let at = if i.to_u64() < pool.len() { pool[i.to_u64()].b.to_u64() } else { 0 }
+    let nt = if at < pool.len() { pool[at] } else { pool[0] }
     let n = vm.pool_utf(d, pool, nt.a)
     (n, vm.pool_utf(d, pool, nt.b))
 }
@@ -523,8 +532,7 @@ priv fn Vm.tr_ldc(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], i: u32) {
             t.push_const(c.b.to_i32())
         }
         8 => {
-            let u = pool[c.a.to_u64()]
-            let s = vm.string_const(d[u.a.to_u64()..u.a.to_u64() + u.b.to_u64()])
+            let s = vm.string_const(pool_bytes(d, pool, c.a))
             t.push_const(s.to_i32())
         }
         _ => {
@@ -538,9 +546,23 @@ priv fn Vm.tr_ldc(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], i: u32) {
     }
 }
 
-/// Finds the stack depth before every reachable instruction, and where blocks start.
+/// The variable an instruction uses, and one past it for a wide one; 0 without one.
 @overflow(wrap)
-priv fn Vm.tr_depths(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8], catches: [Catch]) {
+priv fn local_end(b: [u8], i: u64) -> u32 {
+    let wide = b[i] == 196
+    let o = if wide { b[i + 1] } else { b[i] }
+    if o >= 26 && o <= 45 { return ((o - 26) & 3).to_u32() + 1 + ((o - 26) / 4 & 1).to_u32() }
+    if o >= 59 && o <= 78 { return ((o - 59) & 3).to_u32() + 1 + ((o - 59) / 4 & 1).to_u32() }
+    if !(o >= 21 && o <= 25 || o >= 54 && o <= 58 || o == 132 || o == 169) { return 0 }
+    let n = if wide { u16b(b, i + 2) } else { b[i + 1].to_u32() }
+    n + (if o == 22 || o == 24 || o == 55 || o == 57 { 2 } else { 1 })
+}
+
+/// Finds the stack depth before every reachable instruction, and where blocks start. Answers false
+/// for code that cannot be right: it leaves the method, uses variables or constants there are none
+/// of, or takes more from the stack than is on it. All that follows relies on this.
+@overflow(wrap)
+priv fn Vm.tr_depths(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8], catches: [Catch], room: i32) -> bool {
     for _ in 0..b.len() + 1 {
         t.depth.push(-1)
         t.leader.push(false)
@@ -549,11 +571,10 @@ priv fn Vm.tr_depths(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8], cat
     let work: Vec<u32> = [0]
     t.depth[0] = 0
     for c in catches {
-        if c.target.to_u64() < b.len() {
-            t.depth[c.target.to_u64()] = 1
-            t.leader[c.target.to_u64()] = true
-            work.push(c.target)
-        }
+        if c.target.to_u64() >= b.len() || c.from.to_u64() > b.len() || c.to.to_u64() > b.len() { return false }
+        t.depth[c.target.to_u64()] = 1
+        t.leader[c.target.to_u64()] = true
+        work.push(c.target)
     }
     while work.len() > 0 {
         let i = work[work.len() - 1].to_u64()
@@ -562,27 +583,41 @@ priv fn Vm.tr_depths(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8], cat
         while i < b.len() {
             let o = b[i]
             let len = length_at(b, i)
+            if len == 0 || i + len > b.len() || local_end(b, i) > t.lock { return false }
             let targets: Vec<u32> = []
             let ends = false
             let after = n
+            let need: i32 = if o <= 201 { (NEED[o.to_u64()] - '0').to_i32() } else { 0 }
             if o >= 178 && o <= 181 {
                 let (_, desc) = vm.pool_member(d, pool, u16b(b, i + 1))
+                if vm.name(desc).len() == 0 { return false }
                 let dc = std.text.byte(vm.name(desc), 0)
                 let w: i32 = if dc == 'J' || dc == 'D' { 2 } else { 1 }
+                need = match o { 178 => 0, 179 => w, 180 => 1, _ => w + 1 }
                 after = match o { 178 => n + w, 179 => n - w, 180 => n - 1 + w, _ => n - 1 - w }
             } else if o >= 182 && o <= 185 {
                 let (_, desc) = vm.pool_member(d, pool, u16b(b, i + 1))
-                after = n - arg_words(vm.name(desc)).to_i32() + ret_words(vm.name(desc)).to_i32()
-                if o != 184 { after -= 1 }
+                if vm.name(desc).len() == 0 { return false }
+                need = arg_words(vm.name(desc)).to_i32() + (if o == 184 { 0 } else { 1 })
+                after = n - need + ret_words(vm.name(desc)).to_i32()
             } else if o == 197 {
-                after = n - b[i + 3].to_i32() + 1
+                need = b[i + 3].to_i32()
+                if need == 0 { return false }
+                after = n - need + 1
             } else if o == 196 {
                 let inner = b[i + 1]
+                if local_end(b, i) == 0 || inner < 21 || inner >= 26 && inner < 54 || inner >= 59 && inner < 132 { return false }
+                need = (NEED[inner.to_u64()] - '0').to_i32()
                 after = n + DELTA[inner.to_u64()].to_i32() - 101
                 if inner == 169 { ends = true }
             } else if o <= 201 {
                 after = n + DELTA[o.to_u64()].to_i32() - 101
             }
+            if o >= 18 && o <= 20 {
+                let k = if o == 18 { b[i + 1].to_u64() } else { u16b(b, i + 1).to_u64() }
+                if k >= pool.len() || (pool[k].tag == 5 || pool[k].tag == 6) != (o == 20) { return false }
+            }
+            if n < need || after > room { return false }
             if o >= 153 && o <= 166 || o == 198 || o == 199 {
                 targets.push((i.to_i32() + s16(b, i + 1)).to_u32())
             } else if o == 167 || o == 200 {
@@ -590,11 +625,12 @@ priv fn Vm.tr_depths(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8], cat
                 ends = true
             } else if o == 168 || o == 201 {
                 let to = (i.to_i32() + (if o == 201 { s32(b, i + 1) } else { s16(b, i + 1) })).to_u64()
-                if to < b.len() && t.depth[to] < 0 {
+                if to >= b.len() { return false }
+                if t.depth[to] < 0 {
                     t.depth[to] = n + 1
                     work.push(to.to_u32())
                 }
-                if to < b.len() { t.leader[to] = true }
+                t.leader[to] = true
                 t.leader[i + len] = true
             } else if o == 170 {
                 let p = (i + 4) & 0xFFFFFFFC
@@ -614,22 +650,43 @@ priv fn Vm.tr_depths(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8], cat
                 ends = true
             }
             for to in targets {
-                if to.to_u64() < b.len() {
-                    t.leader[to.to_u64()] = true
-                    if t.depth[to.to_u64()] < 0 {
-                        t.depth[to.to_u64()] = after
-                        work.push(to)
-                    }
+                if to.to_u64() >= b.len() { return false }
+                t.leader[to.to_u64()] = true
+                if t.depth[to.to_u64()] < 0 {
+                    t.depth[to.to_u64()] = after
+                    work.push(to)
                 }
             }
             i += len
-            if ends || i >= b.len() { break }
+            if ends { break }
+            if i >= b.len() { return false }
             if targets.len() > 0 { t.leader[i] = true }
             if t.depth[i] >= 0 { break }
             t.depth[i] = after
             n = after
         }
     }
+    true
+}
+
+/// Makes `m` a method that only says what is wrong with it.
+@overflow(wrap)
+priv fn Vm.compile_bad(mut vm: Vm, k: u64, what: str) {
+    let s = vm.sym("${what} ${vm.class_name(vm.methods[k].cls)}.${vm.name(vm.methods[k].name)}${vm.name(vm.methods[k].desc)}")
+    vm.compile_stub(k, jasm.op.imm(jasm.op.BAD, 1, s))
+}
+/// One instruction and the return after it.
+@overflow(wrap)
+priv fn Vm.compile_stub(mut vm: Vm, k: u64, w: u64) {
+    let ptr = vm.methods[k].ptr
+    // A result may be wider than the arguments and is written over them.
+    let nargs = std.num.max(vm.methods[k].nargs, vm.methods[k].ret)
+    let code = vm.perm_alloc(16)
+    vm.put_code(code, w)
+    vm.put_code(code + 8, jasm.op.ins(jasm.op.RET, 0, 0, nargs))
+    vm.set_u(ptr + M_LOCALS, nargs * 4)
+    vm.set_u(ptr + M_FRAME, (nargs + 16) * 4)
+    vm.finish_method(k, code, 2)
 }
 
 /// Makes `m` runnable: a stub for a native, register code for everything else.
@@ -642,21 +699,8 @@ pub fn Vm.compile(mut vm: Vm, m: u32) {
     let cls = vm.methods[k].cls
     let nargs = vm.methods[k].nargs
     if flags & (ACC_NATIVE | ACC_ABSTRACT) != 0 || vm.methods[k].code_len == 0 {
-        // A result may be wider than the arguments and is written over them.
-        nargs = std.num.max(nargs, vm.methods[k].ret)
-        let code = vm.perm_alloc(16)
         let id = vm.methods[k].native
-        if id != NONE {
-            vm.put_code(code, jasm.op.imm(jasm.op.NATIVE, 0, id))
-        } else {
-            let what = "abstract ${vm.class_name(cls)}.${vm.name(vm.methods[k].name)}${vm.name(vm.methods[k].desc)}"
-            let s = vm.sym(what)
-            vm.put_code(code, jasm.op.imm(jasm.op.BAD, 1, s))
-        }
-        vm.put_code(code + 8, jasm.op.ins(jasm.op.RET, 0, 0, nargs))
-        vm.set_u(ptr + M_LOCALS, nargs * 4)
-        vm.set_u(ptr + M_FRAME, (nargs + 16) * 4)
-        vm.finish_method(k, code, 2)
+        if id != NONE { vm.compile_stub(k, jasm.op.imm(jasm.op.NATIVE, 0, id)) } else { vm.compile_bad(k, "abstract") }
         return
     }
     let pool = std.mem.replace(mut vm.classes[cls.to_u64()].pool, [])
@@ -672,7 +716,14 @@ pub fn Vm.compile(mut vm: Vm, m: u32) {
     }
     let at = vm.methods[k].code_at.to_u64()
     let body: [u8] = data.view_of()[at..at + vm.methods[k].code_len.to_u64()]
-    vm.tr_depths(mut t, data, pool, body, catches)
+    // Registers have to fit an instruction's 16 bits, the few extra ones after the stack as well.
+    if t.temp > 65000 || !vm.tr_depths(mut t, data, pool, body, catches, vm.methods[k].max_stack.to_i32()) {
+        vm.classes[cls.to_u64()].pool = move pool
+        vm.classes[cls.to_u64()].data = move data
+        vm.methods[k].flags &= 0xFFFFFFFF ^ ACC_SYNC // it takes no lock, so none is to be let go
+        vm.compile_bad(k, "damaged code in")
+        return
+    }
     if sync == 1 {
         if flags & ACC_STATIC != 0 {
             let o = vm.mirror(cls)
@@ -683,15 +734,24 @@ pub fn Vm.compile(mut vm: Vm, m: u32) {
         t.emit(jasm.op.ins(jasm.op.ENTER, locals, 0, 0))
     }
     vm.tr_body(mut t, data, pool, body)
-    let n = t.code.len().to_u32()
-    let code = vm.perm_alloc(n * 8)
     // Unreached offsets map to whatever comes next.
-    let next = n
+    let next = t.code.len().to_u32()
     let i = t.map.len()
     while i > 0 {
         i -= 1
         if t.map[i] == NONE { t.map[i] = next } else { next = t.map[i] }
     }
+    // A jump into the middle of the last instruction would leave the method.
+    let n = t.code.len().to_u32()
+    let out = false
+    for f in t.fixes { if t.map[f.target.to_u64()] == n { out = true } }
+    for (_, target) in t.tables { if t.map[target.to_u64()] == n { out = true } }
+    for c in catches { if t.map[c.target.to_u64()] == n { out = true } }
+    if out {
+        vm.emit_bad(mut t, "damaged code")
+        n += 1
+    }
+    let code = vm.perm_alloc(n * 8)
     for f in t.fixes {
         let to = t.map[f.target.to_u64()]
         let w = t.code[f.at.to_u64()]
@@ -756,7 +816,7 @@ priv fn Vm.tr_body(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8]) {
     let i: u64 = 0
     let live = true
     while i < b.len() {
-        let len = length_at(b, i)
+        let len = std.num.max(length_at(b, i), 1)
         if t.depth[i] < 0 {
             live = false
             i += len

@@ -146,15 +146,15 @@ pub fn Vm.quit(mut vm: Vm) {
 /// `a\\b//c` and `/a/b/c` as `a/b/c`.
 @overflow(wrap)
 pub fn tidy_path(name: [u8]) -> str {
-    let out: str = ""
+    let out: Vec<u8> = []
     let slash = true
     for i in 0..name.len() {
         let c = if name[i] == 92 { 47u8 } else { name[i] }
         if c == 47 && slash { continue }
         slash = c == 47
-        out.push_byte(c)
+        out.push(c)
     }
-    out
+    std.text.from_utf8_lossy(out)
 }
 /// A file from the JAR. As on the phones and in J2ME-Loader a backslash is a slash, several
 /// slashes are one and a leading one is dropped. Names are tried as given and then without

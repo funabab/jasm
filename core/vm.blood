@@ -335,8 +335,13 @@ pub fn Vm.find_class(mut vm: Vm, s: u32) -> Option<u32> {
     if !own { if vm.api.lookup_str(name) is .Some(at) { return vm.load_api(s, at) } }
     if vm.jar.find("${name}.class") is .Some(e) {
         if vm.jar.read(e) is .Some(d) {
+            // Missing until it is there: a damaged class may name itself as its ancestor.
+            vm.missing.insert(s)
             let made = vm.load_class(s, move d)
-            if made is .Some(_) { return made }
+            if made is .Some(_) {
+                let _ = vm.missing.remove(s)
+                return made
+            }
         }
     }
     vm.missing.insert(s)
@@ -426,15 +431,20 @@ test "the older Micro3D packages are read as version 3" {
     assert older("com/other/graphics/j3d/Figure") == "com/other/graphics/j3d/Figure"
 }
 
+/// The text at `i` of the constants, nothing when there is none.
+@overflow(wrap)
+pub fn pool_bytes(d: [u8], pool: [Const], i: u32) -> [u8] {
+    if i.to_u64() >= pool.len() { return d[0..0] }
+    let c = pool[i.to_u64()]
+    let at = c.a.to_u64()
+    let end = at + c.b.to_u64()
+    if c.tag != 1 || end > d.len() { d[0..0] } else { d[at..end] }
+}
 @overflow(wrap)
 pub fn Vm.pool_utf(mut vm: Vm, d: [u8], pool: [Const], i: u32) -> u32 {
     if i.to_u64() >= pool.len() { return vm.sym("") }
     let c = pool[i.to_u64()]
-    if c.tag == 7 || c.tag == 8 { return vm.pool_utf(d, pool, c.a) }
-    let at = c.a.to_u64()
-    let end = at + c.b.to_u64()
-    if c.tag != 1 || end > d.len() { return vm.sym("") }
-    let s = std.text.from_utf8_lossy(d[at..end])
+    let s = std.text.from_utf8_lossy(pool_bytes(d, pool, if c.tag == 7 || c.tag == 8 { c.a } else { i }))
     if jasm.plain.has(s, "com/siemens/mp/") {
         if vm.ui.learned == 0 { vm.ui.phone = SIEMENS }
         return vm.sym(alias(s))
@@ -494,7 +504,7 @@ priv fn Vm.load_class(mut vm: Vm, s: u32, move d: Vec<u8>) -> Option<u32> {
         for _ in 0..n_a {
             let an = r.u2(d)
             let len = r.u4(d)
-            let next = r.at + len
+            let next = r.at + std.num.min(len, r.left(d))
             let what = vm.pool_utf(d, pool, an)
             if vm.name(what) == "ConstantValue" { konst = r.u2(d) }
             r.at = next
@@ -515,13 +525,14 @@ priv fn Vm.load_class(mut vm: Vm, s: u32, move d: Vec<u8>) -> Option<u32> {
         for _ in 0..n_a {
             let an = r.u2(d)
             let len = r.u4(d)
-            let next = r.at + len
+            let next = r.at + std.num.min(len, r.left(d))
             let what = vm.pool_utf(d, pool, an)
             if vm.name(what) == "Code" {
                 m.max_stack = r.u2(d)
                 m.max_locals = r.u2(d)
                 m.code_len = r.u4(d)
                 m.code_at = r.at
+                if m.code_len > r.left(d) { m.code_len = r.left(d) }
                 r.at += m.code_len
                 let n_x = r.u2(d)
                 for _ in 0..n_x {

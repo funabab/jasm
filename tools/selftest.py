@@ -118,6 +118,7 @@ with zipfile.ZipFile(jar, 'w', zipfile.ZIP_DEFLATED) as z:
     for n in sorted(os.listdir(os.path.join(tmp, 'out'))):
         if not n.startswith(('Probe', 'Bench', 'Reply', 'Screens', 'Letters')): z.write(os.path.join(tmp, 'out', n), n)
     z.writestr('data/hello.txt', 'hello from the jar')
+    z.writestr('data/caf\u00e9.txt', 'hello from the jar')
     z.writestr('side.bin', bytes(range(16)))
 ok, bad, done = [], [], True
 # Once with a host that can do everything a game may ask of it (cli/host.blood), once with one that can do nothing.

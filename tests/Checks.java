@@ -128,6 +128,8 @@ public class Checks extends MIDlet implements Runnable {
         check("resource.plain", "hello from the jar".equals(text(getClass().getResourceAsStream("/data/hello.txt"))));
         check("resource.backslash", "hello from the jar".equals(text(getClass().getResourceAsStream("\\data\\hello.txt"))));
         check("resource.slashes", "hello from the jar".equals(text(getClass().getResourceAsStream("//data//hello.txt"))));
+        check("resource.accent", "hello from the jar".equals(text(getClass().getResourceAsStream("/data/caf\u00e9.txt"))));
+        check("resource.missing.accent", getClass().getResourceAsStream("/\u0438\u0433\u0440\u0430.png") == null);
         check("resource.missing", getClass().getResourceAsStream("/nothing.here") == null);
     }
 

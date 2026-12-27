@@ -143,7 +143,14 @@ priv fn Vm.unwind(mut vm: Vm, exc: u32) -> bool {
         pc = vm.u(fp + locals)
         // An initialiser returns to the instruction that triggered it, not past it.
         if vm.classes[vm.methods[k].cls.to_u64()].clinit == m { pc += 8 }
-        fp = vm.u(fp + locals + 4)
+        // Callers lie below what they call; anything else is a damaged stack, which might go in a circle.
+        let up = vm.u(fp + locals + 4)
+        if up >= fp && pc != vm.stub_exit && pc != vm.stub_end {
+            vm.fault = "lost frame"
+            vm.pending = exc
+            return false
+        }
+        fp = up
     }
     false
 }
@@ -265,6 +272,7 @@ pub fn Vm.call_virtual(mut vm: Vm, o: u32, sel: u32, args: [u32]) -> u32 {
 @overflow(wrap)
 priv fn Vm.missing_type(vm: Vm, what: str) -> str {
     if what.starts_with("abstract") { "java/lang/AbstractMethodError" }
+    else if what.starts_with("damaged") { "java/lang/LinkageError" }
     else if what.starts_with("class") { "java/lang/NoClassDefFoundError" }
     else { "java/lang/IncompatibleClassChangeError" }
 }
@@ -427,7 +435,13 @@ pub fn Vm.drive(mut vm: Vm, mut left: u32) -> Stop {
                 if vm.owes() { return Stop.Budget }
             }
             .Compile => {
-                vm.compile(vm.u(a + M_INDEX))
+                let m = vm.u(a + M_INDEX)
+                // Once a game's memory is damaged, what it calls may be no method; it would be asked for again for ever.
+                if m.to_u64() >= vm.methods.len() || vm.methods[m.to_u64()].ptr != a {
+                    vm.throw_new("java/lang/LinkageError", "damaged code")
+                    continue
+                }
+                vm.compile(m)
                 vm.set_u(jasm.mem.R_PC, pc - 8)
             }
             .Alloc => {
@@ -493,7 +507,7 @@ pub fn Vm.drive(mut vm: Vm, mut left: u32) -> Stop {
             .Leave => {}
             .Link => {
                 let what: str = if a.to_u64() < vm.syms.len() { vm.name(a).to_owned() } else { "bad code" }
-                vm.say("missing ${what}")
+                vm.say(if what.starts_with("damaged") { what.clone() } else { "missing ${what}" })
                 vm.throw_new(vm.missing_type(what), what)
             }
             .Exit => return Stop.Exit
@@ -580,14 +594,13 @@ pub fn Vm.const_fields(mut vm: Vm, c: u32) {
     let k = c.to_u64()
     for i in 0..vm.classes[k].fields.len() {
         let konst = vm.classes[k].fields[i].konst
-        if konst == 0 || vm.classes[k].pool.len() == 0 { continue }
+        if konst == 0 || konst.to_u64() >= vm.classes[k].pool.len() { continue }
         let off = vm.classes[k].fields[i].off
         let v = vm.classes[k].pool[konst.to_u64()]
         match v.tag {
             5 | 6 => vm.set_l(off, (v.a.to_u64() | (v.b.to_u64() << 32)).to_i64())
             8 => {
-                let u = vm.classes[k].pool[v.a.to_u64()]
-                let bytes = vm.classes[k].data.view_of()[u.a.to_u64()..(u.a + u.b).to_u64()].to_vec()
+                let bytes = pool_bytes(vm.classes[k].data, vm.classes[k].pool, v.a).to_vec()
                 let s = vm.string_const(bytes)
                 vm.set_u(off, s)
             }
@@ -674,22 +687,33 @@ priv fn Vm.ready(mut vm: Vm, i: u64) -> bool {
 
 /// Tells of an exception that nothing in the game caught.
 @overflow(wrap)
-pub fn Vm.report(mut vm: Vm, e: u32) { vm.say("uncaught ${vm.describe(e)}${vm.text(vm.u(e + HDR + 4))}") }
+pub fn Vm.report(mut vm: Vm, e: u32) {
+    let what = vm.describe(e)
+    vm.say("uncaught ${what}${vm.text(vm.u(e + HDR + 4))}")
+    if vm.fault.len() == 0 && jasm.plain.has(what, "damaged code") { vm.fault = "part of its code is damaged" }
+}
+/// A game that fell over before it showed anything, with nothing left that could: the player is told
+/// why instead of looking at an empty screen.
+@overflow(wrap)
+priv fn Vm.stillborn(vm: Vm) -> bool {
+    if vm.fault.len() > 0 || vm.ui.current != 0 || vm.ui.queue.len() > 0 { return false }
+    for t in vm.threads { if t.state != Run.Dead && t.state != Run.Parked { return false } }
+    true
+}
 @overflow(wrap)
 priv fn Vm.finish_thread(mut vm: Vm, i: u64) {
-    if vm.pending != 0 {
-        let e = vm.pending
-        vm.pending = 0
-        vm.report(e)
-    }
+    let e = vm.pending
+    vm.pending = 0
+    if e != 0 { vm.report(e) }
     let o = vm.threads[i].obj
     if vm.host.is_ui(i.to_u32()) {
         vm.threads[i].state = Run.Parked
-        return
+    } else {
+        vm.threads[i].state = Run.Dead
+        vm.stacks.push(vm.threads[i].stack)
+        if o != 0 { vm.wake_all(o) }
     }
-    vm.threads[i].state = Run.Dead
-    vm.stacks.push(vm.threads[i].stack)
-    if o != 0 { vm.wake_all(o) }
+    if e != 0 && vm.stillborn() { vm.fault = vm.describe(e) }
 }
 /// Moves every waiter on `o` to its monitor queue.
 @overflow(wrap)

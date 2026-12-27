@@ -28,7 +28,7 @@ test('a file of this site that is something else does not count as come', async 
   for (const f of [answer(['{}']), answer(['<h1>Sign in</h1>']), answer(['[1]'], 404), async () => { throw new TypeError('Failed to fetch'); }]) assert.equal(await kind(f, get), 'part');
 });
 test('a file that cannot run is told from a game that stopped', () => {
-  for (const t of ['This file is not a JAR.', "the game's main class A is missing", 'RedRoute is not a MIDlet']) assert.equal(faultKind(t), 'damaged', t);
+  for (const t of ['This file is not a JAR.', "the game's main class A is missing", 'RedRoute is not a MIDlet', 'part of its code is damaged']) assert.equal(faultKind(t), 'damaged', t);
   assert.equal(faultKind('java.lang.NullPointerException'), 'game');
 });
 test('every kind has its words, and none of them blames another', () => {

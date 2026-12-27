@@ -122,6 +122,10 @@ pub fn Reader.u4(mut r: Reader, d: [u8]) -> u32 {
     (hi << 16) | r.u2(d)
 }
 
+/// How many bytes are left.
+@overflow(wrap)
+pub fn Reader.left(r: Reader, d: [u8]) -> u32 { if r.at.to_u64() < d.len() { d.len().to_u32() - r.at } else { 0 } }
+
 @overflow(wrap)
 pub fn parse_pool(d: [u8], mut r: Reader) -> Vec<Const> {
     let n = r.u2(d)

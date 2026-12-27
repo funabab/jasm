@@ -72,12 +72,12 @@ const items = (f) => Object.fromEntries(f.items.filter((i) => i.label).map((i) =
   g.key(-6); g.m.can = 0; g.run(100); ok('unplugged', g.m.faced === 0 && Buffer.compare(plain, g.shot()) !== 0);
   g.m.can = 32; g.run(100); ok('plugged in', g.face?.menu === 0 && Buffer.compare(plain, g.shot()) === 0);
 }
-// A letter typed as soon as a form is there, before the core has drawn it: it counts once the host has said where the focus is.
-{
+// A letter typed as soon as a form is there, before the core has drawn it.
+for (const told of [true, false]) {
   const g = open(32), first = g.face.id; g.m.act({ id: first, what: 3, item: 0, value: 1 });
   let now = 1.7e12 + 500; for (let i = 0; i < 1000 && g.face.kind !== 'form'; i++) now += Math.max(0, g.m.advance(now, 50));
   const f = g.face; ok('form.undrawn', f.kind === 'form' && f.focus === -1, f);
-  g.m.act({ id: f.id, what: 0, item: 1, value: 0 }); g.type('T').run(300); ok('form.undrawn.typed', g.face.items[1].text === 'T', g.face.items[1]);
+  if (told) g.m.act({ id: f.id, what: 0, item: 1, value: 0 }); g.type('T').run(300); ok('form.undrawn.typed', g.face.items[1].text === 'T', g.face.items[1]);
 }
 // The core, with the keys of a phone.
 {

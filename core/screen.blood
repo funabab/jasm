@@ -414,19 +414,25 @@ priv fn draw_custom(mut vm: Vm, mut s: Sheet, it: u32, x: i32, y: i32, w: i32, i
     h
 }
 
+/// Gives a form's focus to the first item that takes one, when no item has it.
 @overflow(wrap)
-priv fn draw_form(mut vm: Vm, mut s: Sheet, d: u32, top: i32, bottom: i32) {
+priv fn Vm.settle_focus(mut vm: Vm, d: u32) {
     let v = vm.u(d + jasm.nat.F_ITEMS)
     let n = jasm.nat.vec_count(vm, v)
-    if vm.i(d + jasm.nat.F_FOCUS) < 0 || vm.i(d + jasm.nat.F_FOCUS) >= n.to_i32() {
-        vm.set_i(d + jasm.nat.F_FOCUS, -1)
-        for i in 0..n {
-            if takes_focus(mut vm, jasm.nat.vec_item(vm, v, i)) {
-                vm.set_u(d + jasm.nat.F_FOCUS, i)
-                break
-            }
+    if vm.i(d + jasm.nat.F_FOCUS) >= 0 && vm.i(d + jasm.nat.F_FOCUS) < n.to_i32() { return }
+    vm.set_i(d + jasm.nat.F_FOCUS, -1)
+    for i in 0..n {
+        if takes_focus(mut vm, jasm.nat.vec_item(vm, v, i)) {
+            vm.set_u(d + jasm.nat.F_FOCUS, i)
+            break
         }
     }
+}
+@overflow(wrap)
+priv fn draw_form(mut vm: Vm, mut s: Sheet, d: u32, top: i32, bottom: i32) {
+    vm.settle_focus(d)
+    let v = vm.u(d + jasm.nat.F_ITEMS)
+    let n = jasm.nat.vec_count(vm, v)
     let focus = vm.i(d + jasm.nat.F_FOCUS)
     let w = s.w - 16
     let y: i32 = 0
@@ -746,7 +752,11 @@ pub fn Vm.screen_type(mut vm: Vm, c: u32) {
     vm.ui.follow = true
     if vm.is_named(d, "javax/microedition/lcdui/TextBox") {
         jasm.nat.text_type(mut vm, d, c)
-    } else if vm.wants_text() {
+        return vm.redraw()
+    }
+    // A letter may come before the form was drawn for the first time.
+    if vm.is_named(d, "javax/microedition/lcdui/Form") { vm.settle_focus(d) }
+    if vm.wants_text() {
         let it = jasm.nat.vec_item(vm, vm.u(d + jasm.nat.F_ITEMS), vm.u(d + jasm.nat.F_FOCUS))
         jasm.nat.text_type(mut vm, it, c)
         vm.post(Kind.ItemState, 0, 0, it, 0)

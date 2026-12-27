@@ -47,4 +47,4 @@ export async function json(url, is) {
 /** What the visitor reads when the browser lacks what the emulator needs. */
 export const TOO_OLD = 'It needs Safari 16.4, Chrome 91 or Firefox 105, or a later one.';
 /** What a game says when it cannot begin (core/), and whether that is the file's fault. */
-export const faultKind = (text) => (/is not a JAR|main class .* is missing|is not a MIDlet/.test(text) ? 'damaged' : 'game');
+export const faultKind = (text) => (/is not a JAR|main class .* is missing|is not a MIDlet|code is damaged/.test(text) ? 'damaged' : 'game');

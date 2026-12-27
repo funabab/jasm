@@ -117,6 +117,7 @@ const CHECKS = [
   ['java', 'ci', () => run('python3', ['tools/selftest.py', '--browser']), 'the class library in the emulator does not do what tests/Checks.java expects', 'build'],
   ['screens', 'ci', async () => node('tools/screens.mjs', await jar('screens')), 'node tools/screens.mjs .blood/screens.jar', 'java'],
   ['letters', 'ci', async () => node('tools/letters.mjs', await jar('letters')), 'node tools/letters.mjs .blood/letters.jar', 'screens'],
+  ['damage', 'full', () => node('tools/fuzz.mjs', '--count', '1200'), 'node tools/fuzz.mjs --case NUMBER --keep FILE.jar makes the damaged file again; tools/fuzz.mjs says more', 'letters'],
   ['browser', 'ci', () => (level === 'ci' ? browser('--only', WORKS) : browser('--not', LAST)), 'node tools/app.mjs --only NAME, with a server as its first lines say; --shots DIR shows what it saw', 'letters'],
   ['timing', 'full', () => browser('--only', LAST).catch(async (e) => { const all = e.message.split('\n').filter((l) => l.startsWith('FAIL')).join('; '); return `${await browser('--only', LAST)} the second time; the first time: ${all}`; }), 'it failed twice: run it alone, node tools/verify.mjs full --only timing, while the computer does nothing else', 'browser'],
   ['storage', 'ci', async () => node('tools/keep.mjs', await site()), 'node tools/keep.mjs', 'timing'],
