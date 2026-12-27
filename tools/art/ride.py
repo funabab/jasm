@@ -6,10 +6,13 @@
 Writes OUT/ride.webp, every piece under the other, OUT/boards.webp, the games' pictures at the size
 of a billboard, and OUT/ride.js, where each piece lies."""
 
-import json, os, sys
+import json
+import os
+import sys
+
 import numpy as np
-from PIL import Image
 from dots import big, cover, curve, raw
+from PIL import Image
 
 IN = sys.argv[1]
 OUT = sys.argv[2] if len(sys.argv) > 2 else os.path.dirname(os.path.abspath(__file__)) + "/../../web/src/landing/art"

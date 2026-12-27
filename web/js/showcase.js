@@ -95,9 +95,9 @@ export class Showcase extends EventTarget {
     }, 60);
     let late;
     const jar = await Promise.race([
-      open(g, (part) => {
+      open(g, (share) => {
         clearTimeout(late);
-        if (!signal.aborted) this.tell('fetching', { part });
+        if (!signal.aborted) this.tell('fetching', { part: share });
       }),
       new Promise((_, no) => {
         if (!g.own) late = setTimeout(() => no(new Trouble('away', 'Nothing came.')), SILENT);

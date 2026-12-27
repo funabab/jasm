@@ -4,6 +4,7 @@
 // to pieces and starts again. Out of sight it stops and goes back to its beginning; in a hidden tab
 // it only stops. Under reduced motion it moves only when it is steered.
 import { reduced } from '../../js/dither.js';
+import { read, write, lasting } from '../../js/stored.js';
 import { FONT } from './font.js';
 const TICK = 95;
 const START = 5;
@@ -31,18 +32,14 @@ export function start(foot) {
   let turns = [];
   let grow = 0;
   let ate = 0;
-  let n = 0;
   let timer = 0;
   let seen = false;
   let mode = 'auto';
   let aim = null;
   let bits = [];
-  let best = 0;
+  let best = read(lasting, 'snake-best', Number.isFinite) ?? 0;
   let down = 0;
   let flash = 0;
-  try {
-    best = +localStorage.getItem('snake-best') || 0;
-  } catch {}
   const at = (x, y) => y * cols + x;
   const wrap = (v, m) => ((v % m) + m) % m;
 
@@ -143,7 +140,6 @@ export function start(foot) {
   }
   function step() {
     timer = 0;
-    n++;
     for (let i = 0; i < food.length; i++) if (food[i] > 0) food[i]--;
     if (flash) flash--;
     if (down) {
@@ -169,9 +165,7 @@ export function start(foot) {
           if (ate % 4 === 0 && snake.length < MOST) grow++;
           if (mode === 'keys' && ate > best) {
             best = ate;
-            try {
-              localStorage.setItem('snake-best', best);
-            } catch {}
+            write(lasting, 'snake-best', best);
           }
           if (!food.includes(0)) {
             flash = 8;

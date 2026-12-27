@@ -27,6 +27,8 @@ if (level === 'hook') {
   // Not where there is no repository (a downloaded copy), nor over somebody's own hooks.
   const had = spawnSync('git', ['config', 'core.hooksPath'], { cwd: top, encoding: 'utf8' });
   if (fs.existsSync(at('.git')) && !had.stdout?.trim()) git('config', 'core.hooksPath', 'tools/hooks');
+  // Who wrote a line is not whoever laid it out: `git blame` passes over the commits that only formatted.
+  if (fs.existsSync(at('.git'))) git('config', 'blame.ignoreRevsFile', '.git-blame-ignore-revs');
   process.exit(0);
 }
 if (!LEVELS.includes(level)) {
@@ -90,6 +92,14 @@ async function syntax() {
     }
   });
 }
+/** The programs that `npm install` brought into this folder. */
+const tool = (name, ...a) => {
+  const f = at('node_modules', name, 'bin', name);
+  if (!fs.existsSync(f)) throw new Error(`${name} is missing: run npm install in the folder of the repository`);
+  return node(f, ...a);
+};
+const format = () => tool('oxfmt', '--check');
+const lint = () => tool('oxlint', '--format', 'unix');
 function repository() {
   wrong(
     like(/\.(jar|jad|class|rom)$/i).filter((f) => f !== 'web/demo/red-route.jar'),
@@ -233,6 +243,14 @@ async function browser(...which) {
 /** name, level, what it does, what to do when it fails; those with `after` wait for that one. */
 const CHECKS = [
   ['syntax', 'quick', syntax, 'mend the file it names'],
+  ['format', 'quick', format, 'npm run format'],
+  ['lint', 'quick', lint, 'mend the cause; what a rule is for stands in .oxlintrc.jsonc'],
+  [
+    'python',
+    'quick',
+    () => node('tools/ruff.mjs'),
+    'npm run format mends the layout and the imports, the rest is by hand',
+  ],
   [
     'unit',
     'quick',
@@ -347,7 +365,7 @@ for (const [name, , check, help] of now) {
       try {
         const said = await check();
         console.log(
-          `ok    ${name}, ${took()}${typeof said === 'string' && said.length < 600 && !said.trim().includes('\n') ? `: ${said.trim()}` : ''}`,
+          `ok    ${name}, ${took()}${typeof said === 'string' && said.trim() && said.length < 600 && !said.trim().includes('\n') ? `: ${said.trim()}` : ''}`,
         );
         return true;
       } catch (e) {

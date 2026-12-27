@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Compares the core's picture decoders with Pillow on generated files. usage: image_test.py PATH/TO/jasm"""
 
-import subprocess, sys, tempfile, os
-from PIL import Image, ImageDraw, ImageChops
+import os
 import random
+import subprocess
+import sys
+import tempfile
+
+from PIL import Image, ImageChops, ImageDraw
 
 random.seed(4)
 w, h = 157, 101
@@ -12,7 +16,7 @@ for y in range(h):
     for x in range(w):
         im.putpixel((x, y), (x * 255 // w, y * 255 // h, (x + y) * 255 // (w + h)))
 dr = ImageDraw.Draw(im)
-for i in range(12):
+for _i in range(12):
     x, y = random.randrange(w), random.randrange(h)
     dr.ellipse((x, y, x + 30, y + 20), fill=tuple(random.randrange(256) for _ in range(3)))
 t = tempfile.mkdtemp()

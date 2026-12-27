@@ -92,7 +92,7 @@ for (const [id, e] of Object.entries(emulators)) {
     await p.waitForTimeout(500);
     const waits = [];
     for (let i = 0; i < 30; i++) {
-      const n = await p.evaluate(() => {
+      await p.evaluate(() => {
         noted.keys.length = noted.flips.length = 0;
       });
       await p.keyboard.down(e.keys.five);

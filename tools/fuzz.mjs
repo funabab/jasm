@@ -269,7 +269,7 @@ if (!isMainThread) {
         if (keep && one) fs.writeFileSync(keep, jar);
         const t = performance.now();
         let timer;
-        let said = await new Promise((r) => {
+        const said = await new Promise((r) => {
           const w0 = w;
           timer = setTimeout(() => r(`HANG while ${STEP[step[0]]}`), SLOW);
           w0.once('message', r);

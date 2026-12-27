@@ -8,7 +8,10 @@ them under the names the standard's own source gives them. Needs `nm`, and only 
 when the layout below changes.
 """
 
-import os, struct, subprocess, sys
+import os
+import struct
+import subprocess
+import sys
 
 lib = sys.argv[1] if len(sys.argv) > 1 else "/opt/homebrew/opt/opencore-amr/lib/libopencore-amrnb.dylib"
 data = open(lib, "rb").read()

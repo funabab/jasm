@@ -400,7 +400,7 @@ export class Screens {
             b.classList.toggle('at', k === f.row);
             if (i.type !== 3) {
               attr(b, 'role', i.type === 1 ? 'radio' : 'checkbox');
-              attr(b, 'aria-checked', !!r.on ? 'true' : 'false');
+              attr(b, 'aria-checked', r.on ? 'true' : 'false');
             }
           });
           it.spot = () => list.children[f.row];
@@ -441,7 +441,7 @@ export class Screens {
       e.onchange = () => {
         const v = i.mode === 2 ? `1970-01-01T${e.value}` : i.mode === 1 ? `${e.value}T00:00` : e.value;
         const t = Date.parse(v);
-        if (t === t) act(DATE, n, t);
+        if (!Number.isNaN(t)) act(DATE, n, t);
       };
       it.fill = (f) => {
         labels(f);

@@ -78,10 +78,10 @@ export function start(section) {
   function named(g) {
     title.textContent = g?.title ?? '\u00a0';
   }
-  function tell(what, part, more) {
+  function tell(what, part, detail) {
     veil.what.textContent = what;
     drop.forEach((c, i) => c.classList.toggle('on', part != null && i < Math.max(1, part * drop.length)));
-    veil.more.textContent = more ?? '';
+    veil.more.textContent = detail ?? '';
   }
 
   const offer = hand($('.over'), () => take());
@@ -258,7 +258,7 @@ export function start(section) {
     let span = 0;
     let t = 0;
     let k = 0;
-    let last = 0;
+    let before = 0;
     let timer = 0;
     const lit = new Map();
     const show = (code, on) => {
@@ -268,8 +268,8 @@ export function start(section) {
     };
     function step() {
       const now = performance.now();
-      if (visible && !document.hidden) t += Math.min(120, now - last);
-      last = now;
+      if (visible && !document.hidden) t += Math.min(120, now - before);
+      before = now;
       if (t >= span) {
         t -= span;
         k = 0;
@@ -298,7 +298,7 @@ export function start(section) {
         due = presses(o.again);
         span = o.span;
         t = k = 0;
-        last = performance.now();
+        before = performance.now();
         step();
       },
       stop() {

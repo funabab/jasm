@@ -28,18 +28,18 @@ function comparison(cell) {
   const crisp = (v) => Math.round(v * devicePixelRatio) / devicePixelRatio;
   const wide = () => Math.max(stage.clientWidth, stage.clientHeight * 1.5) * zoom; // of the whole picture
   function place() {
-    const W = stage.clientWidth;
-    const H = stage.clientHeight;
+    const stageW = stage.clientWidth;
+    const stageH = stage.clientHeight;
     const w = wide();
     const h = w / 1.5;
-    const half = [W / w / 2, H / h / 2];
+    const half = [stageW / w / 2, stageH / h / 2];
     x = Math.min(1 - half[0], Math.max(half[0], x));
     y = Math.min(1 - half[1], Math.max(half[1], y));
     for (const el of [own, large])
       Object.assign(el.style, {
         width: `${w}px`,
         height: `${h}px`,
-        transform: `translate(${crisp(W / 2 - x * w)}px, ${crisp(H / 2 - y * h)}px)`,
+        transform: `translate(${crisp(stageW / 2 - x * w)}px, ${crisp(stageH / 2 - y * h)}px)`,
       });
     made.style.clipPath = `inset(0 0 0 ${split * 100}%)`;
     Object.assign(frame.style, {
@@ -129,7 +129,7 @@ function comparison(cell) {
     ([e], io) => {
       if (e.isIntersecting) {
         io.disconnect();
-        open().catch((e) => console.warn('The upscalers did not load:', e));
+        open().catch((why) => console.warn('The upscalers did not load:', why));
       }
     },
     { rootMargin: '600px' },
@@ -297,11 +297,11 @@ function arrivals(all) {
     };
     // What is already on the screen stays there.
     const later = d.c.getBoundingClientRect().top > innerHeight;
-    const start = () => setTimeout(() => d.play(), 350 + (n % 3) * 450);
+    const begin = () => setTimeout(() => d.play(), 350 + (n % 3) * 450);
     if (later) d.c.style.opacity = 0;
     add(d.c, 0, () => {
       if (later) dissolve(d.c, true, 280);
-      start();
+      begin();
     });
     if (later)
       d.c

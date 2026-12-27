@@ -12,7 +12,17 @@ from it, so a survey can be stopped and resumed, or done a slice at a time. `--r
 prints the summary of what OUT.json (or its .part) holds.
 """
 
-import argparse, collections, concurrent.futures as cf, hashlib, json, os, re, subprocess, sys, tempfile, threading
+import argparse
+import collections
+import concurrent.futures as cf
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import threading
 
 TURNS = [
     ["-5", "-6", "53", "-5", "-7", "-2"],

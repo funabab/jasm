@@ -1,6 +1,13 @@
 """What the descriptor beside a JAR says that the JAR itself does not, for every pick.  jads.py WORK        Those asked about before (asked.json) are left out."""
 
-import sys, os, re, io, json, zipfile, collections, multiprocessing as mp
+import collections
+import io
+import json
+import multiprocessing as mp
+import os
+import re
+import sys
+import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import packs

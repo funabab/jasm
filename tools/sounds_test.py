@@ -10,7 +10,16 @@ speech-like sound coded at all eight AMR rates, a tune and a recording. Needs Op
 install opencore-amr), ffmpeg and the command-line build.
 """
 
-import argparse, array, ctypes, math, os, random, struct, subprocess, sys, tempfile
+import argparse
+import array
+import ctypes
+import math
+import os
+import random
+import struct
+import subprocess
+import sys
+import tempfile
 
 SIZES = [12, 13, 15, 17, 19, 20, 26, 31, 5, 0, 0, 0, 0, 0, 0, 0]
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -107,7 +116,10 @@ def samples(folder):
             0,
         ]
     )
-    chunk = lambda name, d: name + struct.pack(">I", len(d)) + d
+
+    def chunk(name, d):
+        return name + struct.pack(">I", len(d)) + d
+
     for name, body in (
         ("tune", chunk(b"MTR\x01", bytes([0, 0, 2, 2, 0, 0]) + chunk(b"Mtsq", tune))),
         (

@@ -152,7 +152,6 @@ async function run(name, how, f) {
     p.gone ? r.abort('internetdisconnected') : lists(r).catch(() => {}),
   ); // a page may close while it asks
   await c.route('https://archive.org/**', async (r) => {
-    const u = decodeURIComponent(r.request().url());
     const headers = { 'access-control-allow-origin': '*' };
     p.archive++;
     if (p.gone) return r.abort('internetdisconnected');
@@ -754,15 +753,15 @@ await Promise.all([
         const zip = (...names) => {
           // no more than a directory of names
           const all = names
-              .map((n) => {
-                const b = new Uint8Array(46 + n.length);
-                new DataView(b.buffer).setUint32(0, 0x02014b50, true);
-                new DataView(b.buffer).setUint16(28, n.length, true);
-                b.set(new TextEncoder().encode(n), 46);
-                return [...b];
-              })
-              .flat(),
-            end = new DataView(new ArrayBuffer(22));
+            .map((n) => {
+              const b = new Uint8Array(46 + n.length);
+              new DataView(b.buffer).setUint32(0, 0x02014b50, true);
+              new DataView(b.buffer).setUint16(28, n.length, true);
+              b.set(new TextEncoder().encode(n), 46);
+              return [...b];
+            })
+            .flat();
+          const end = new DataView(new ArrayBuffer(22));
           end.setUint32(0, 0x06054b50, true);
           end.setUint16(10, names.length, true);
           return new Uint8Array([...all, ...new Uint8Array(end.buffer)]).buffer;
@@ -1005,7 +1004,6 @@ await Promise.all([
       'the library has its own title again',
       (await p.until(() => /Play J2ME games/.test(document.title))) && query(p) === '/play/',
     );
-    const library = await p.title();
     await p.click('#go');
     await p.playing();
     ok('and a game opened there gets the title of its page', (await p.title()) === title);
@@ -1694,7 +1692,6 @@ await Promise.all([
       });
       const UP = 12;
       const DOWN = 13;
-      const LEFT = 14;
       const RIGHT = 15;
       const A = 0;
       const B = 1;
@@ -2426,7 +2423,7 @@ await Promise.all([
     ok('and loading again plays the game', await p.playing());
   }),
   // The browser keeps nothing, or has no room left: games play, and the visitor is told once.
-  part('keeps nothing', { ...WIDE, serviceWorkers: 'block' }, async (p, ok, c) => {
+  part('keeps nothing', { ...WIDE, serviceWorkers: 'block' }, async (p, ok) => {
     p.mayFail = true;
     const note = (re) =>
       p
@@ -3023,9 +3020,7 @@ await Promise.all([
         await p.evaluate(async () => {
           const s = await import('/raw/js/store.js');
           const was = IDBObjectStore.prototype.put;
-          let n = 0;
           IDBObjectStore.prototype.put = function (v, k) {
-            n++;
             return was.call(this, new Blob(['x']), k);
           };
           try {
@@ -3049,7 +3044,7 @@ await Promise.all([
     await p.keyboard.press('Escape');
     await p.left();
     await p.waitForTimeout(900);
-    const id = await p.evaluate(async () => {
+    await p.evaluate(async () => {
       const s = await import('/raw/js/store.js');
       const [[k, g]] = await s.under('games', 'seen/');
       const old = 'archive/Old/Gone.jar';

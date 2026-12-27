@@ -124,9 +124,11 @@ const at = (f, label) => f.items.findIndex((i) => i.label === label);
   );
   const [id, w, h] = f.items[0].rows[0].image;
   const px = g.m.image(id, w * h * 4);
-  ok('image', w === 16 && h === 16 && px.length === 1024 && px[2] === 0 && px[1] === 0x80 && px[0] === 0x40, [
-    ...px.slice(0, 4),
-  ]);
+  ok(
+    'image',
+    w === 16 && h === 16 && px.length === 1024 && px[2] === 0 && px[1] === 0x80 && px[0] === 0x40,
+    px.slice(0, 4),
+  );
   const before = g.m.faced;
   g.run(500);
   ok('still', g.m.faced === before);

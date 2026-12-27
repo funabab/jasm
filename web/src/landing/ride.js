@@ -92,7 +92,6 @@ export async function start(el) {
   let tint;
   let image;
   let out;
-  let sky;
   let light;
   let way = 120;
   let pace = 1;
@@ -104,7 +103,6 @@ export async function start(el) {
   let pointer = null;
   let boards = [];
   let now = -1;
-  let n = 0;
   const colour = new Map(); // billboard number -> how far it is in colour, 0..16
   function fit() {
     const dpr = devicePixelRatio || 1;
@@ -287,7 +285,6 @@ export async function start(el) {
     const dt = Math.min(0.12, (at - (last || at)) / 1000);
     last = at;
     t += dt;
-    n++;
     pace += ((over || link.matches(':hover, :focus-visible') ? 0 : 1) - pace) * 0.12;
     if (pace < 0.02) pace = 0;
     way += dt * SPEED * pace;

@@ -45,8 +45,8 @@ export let popular = [];
 export let recents = [];
 let here = []; // without a connection: the games that can be played all the same
 /** Reads every place games come from. The site's list only comes page by page; what the visitor added is here as a whole. */
-export async function gather(all = true) {
-  const list = (await E.places()).filter((p) => all || p.fixed);
+export async function gather(whole = true) {
+  const list = (await E.places()).filter((p) => whole || p.fixed);
   placed = await Promise.all(list.map(async (p) => ({ place: p, ...(await E.gamesOf(p)) })));
   own = E.sort(placed.filter((p) => p.games !== E.list).flatMap((p) => p.games));
 }
@@ -82,16 +82,16 @@ const letters = (from, games) => {
  * Fills the shelf. `want` is a filter: `{ name, games, own }`, and `maker` if that is what it is about. `focus` is
  * `{ id, nth, section }`: the game to stand at, in that section if it is there.
  */
-export function shelf(want = null, focus = {}) {
+export function shelf(want = null, onto = {}) {
   filter = want;
   sections = [];
   count = 0;
-  const add = (name, games, marks) => {
+  const add = (title, games, marks) => {
     if (!games.length) return;
     const from = count;
     count += games.length;
     sections.push({
-      name,
+      name: title,
       games,
       from,
       to: count,
@@ -111,11 +111,11 @@ export function shelf(want = null, focus = {}) {
     add(filter.name, filter.games, filter.marks ?? byLetter(filter.games));
   }
   const find = (s) => {
-    const k = Array.isArray(s.games) ? s.games.findIndex((g) => g.id === focus.id) : s.games.where(focus);
+    const k = Array.isArray(s.games) ? s.games.findIndex((g) => g.id === onto.id) : s.games.where(onto);
     return k < 0 ? -1 : s.from + k;
   };
-  const known = focus.id || focus.nth !== undefined;
-  const inSection = known && sections.find((s) => s.name === focus.section);
+  const known = onto.id || onto.nth !== undefined;
+  const inSection = known && sections.find((s) => s.name === onto.section);
   let i = inSection ? find(inSection) : -1;
   if (i < 0 && known) for (const s of [...sections].reverse()) if (i < 0) i = find(s);
   if (i < 0) i = 0;
@@ -138,13 +138,13 @@ export async function all(g = at(target)) {
 }
 /** The games of one maker, those the visitor added first. */
 export async function made(maker, g) {
-  const name = maker || 'Unknown maker';
+  const title = maker || 'Unknown maker';
   try {
     const games = await E.list.of(maker ?? '');
     shelf(
       {
         maker: true,
-        name,
+        name: title,
         games,
         own: own.filter((x) => (x.maker ?? '') === (maker ?? '')),
         marks:
@@ -163,7 +163,7 @@ export async function made(maker, g) {
 }
 /** To a game of the list by its number there. */
 export function toGame(nth) {
-  const s = !filter && sections.find((s) => s.games === E.list);
+  const s = !filter && sections.find((one) => one.games === E.list);
   if (s) jump(s.from + nth);
   else shelf(null, { nth, section: 'All games' });
 }
@@ -185,7 +185,7 @@ function need() {
     // Of the whole list the next page comes well before it is reached; a maker's games stand on many pages.
     const far = s.games === E.list ? 30 : 4;
     const want = [0, -1, 1, 2, -2, 3, -3, -far, far].map((d) => target + d);
-    const all = want.map((i) => {
+    const boards = want.map((i) => {
       const t = count && sectionOf(i);
       return t.games.load?.(mod(i) - t.from).then(
         () => arrive(),
@@ -196,7 +196,7 @@ function need() {
       const g = at(target);
       if (g?.pending && !g.title) $('#sub').textContent = 'Loading the list of games…';
     }, 1500);
-    await Promise.all(all);
+    await Promise.all(boards);
     clearTimeout(slow);
   }, 60);
 }
@@ -258,8 +258,8 @@ function measure() {
   } else {
     box = Math.min(H * 0.58, H - top - now - 52, 820);
     // The game and its words are one block in the middle of what the bar leaves.
-    const rest = H - top - box - 28 - now;
-    y = top + rest / 2 + box / 2;
+    const spare = H - top - box - 28 - now;
+    y = top + spare / 2 + box / 2;
     $('.now').style.top = Math.round(y + box / 2 + 28) + 'px';
   }
   if (tall || flat) $('.now').style.top = '';
@@ -443,18 +443,18 @@ function place() {
     const d = i - cam;
     const u = Math.abs(d);
     const s = lerp(SIZE, d);
-    const x = view.x + L.x - mid;
-    L.el.style.transform = `translate(${Math.round(x - (L.w * s) / 2)}px,${Math.round(view.y - (L.h * s) / 2)}px) scale(${s})`;
+    const left = view.x + L.x - mid;
+    L.el.style.transform = `translate(${Math.round(left - (L.w * s) / 2)}px,${Math.round(view.y - (L.h * s) / 2)}px) scale(${s})`;
     L.el.style.zIndex = u < 0.5 ? 11 : 9 - Math.round(u);
-    const focus = u < 0.5;
+    const front = u < 0.5;
     if (still && u) greyed(L, Math.min(3, Math.round(u)));
     else if (L.level < 0) greyed(L, Math.max(1, Math.min(3, Math.round(u))));
     // In focus the grey goes and the colours come, dot by dot; the other way round behind it.
-    if (focus !== L.focus) {
+    if (front !== L.focus) {
       const first = L.focus === undefined;
-      L.focus = focus;
-      L.el.classList.toggle('focus', focus);
-      dissolve(L.grey, !focus, first ? 0 : 260);
+      L.focus = front;
+      L.el.classList.toggle('focus', front);
+      dissolve(L.grey, !front, first ? 0 : 260);
     }
   }
 }
@@ -588,7 +588,7 @@ let opening = false;
 let resting;
 let running;
 let slow;
-let asked = new Map();
+const asked = new Map();
 let leftAt = null;
 function unsettle() {
   clearTimeout(resting);
@@ -608,10 +608,10 @@ function settle() {
     } // nothing is fetched behind a question, or while a file is on its way in
     // First the picture of the game in focus, whose JAR the preview needs as well; only then its
     // neighbours', which would take their share of the line.
-    const here = target;
-    const near = (view.tall ? [1, -1, 2] : [1, -1, 2, -2, 3]).map((d) => here + d);
+    const stood = target;
+    const near = (view.tall ? [1, -1, 2] : [1, -1, 2, -2, 3]).map((d) => stood + d);
     for (const [i, c] of asked)
-      if (i !== here && !near.includes(i)) {
+      if (i !== stood && !near.includes(i)) {
         c.abort();
         asked.delete(i);
       }
@@ -629,8 +629,8 @@ function settle() {
           if (asked.get(i) === c) asked.delete(i);
         });
     };
-    picture(here).then(() => {
-      if (target === here && !inside) near.map(picture);
+    picture(stood).then(() => {
+      if (target === stood && !inside) near.map(picture);
     });
     const L = boards.get(target);
     if (!L || running || play.open()) return;
@@ -783,10 +783,10 @@ async function enter(again) {
 /** The game that plays is another file now, for its language: it takes the old one's place on the shelf. Answers its cover. */
 function turned(old, now) {
   const is = (g) => g?.source?.kind === 'catalog' && g.slug === old.slug;
-  for (const all of new Set([popular, recents, ...sections.map((s) => s.games)]))
-    if (Array.isArray(all))
-      all.forEach((g, i) => {
-        if (is(g)) all[i] = now;
+  for (const list of new Set([popular, recents, ...sections.map((s) => s.games)]))
+    if (Array.isArray(list))
+      list.forEach((g, i) => {
+        if (is(g)) list[i] = now;
       });
   for (const L of boards.values())
     if (is(L.g)) {
@@ -868,7 +868,29 @@ const {
   drawer,
   dlg,
   open: openFiles,
-} = panels({ said, jump, enter, playing: () => play.open(), rest: play.rest, leave });
+} = panels({
+  library: {
+    all,
+    made,
+    toGame,
+    shelf,
+    gather,
+    current,
+    prefs,
+    keepPrefs,
+    get own() {
+      return own;
+    },
+    get placed() {
+      return placed;
+    },
+  },
+  said,
+  enter,
+  playing: () => play.open(),
+  rest: play.rest,
+  leave,
+});
 
 /** Files from outside the page: the preview waits until they are in, or turned away. */
 async function open(files) {

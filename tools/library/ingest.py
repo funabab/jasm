@@ -1,6 +1,16 @@
 """Reads every JAR in the zips once and writes what tells games apart to jars.db.  ingest.py WORK  (zips already read are skipped, and read again when the Archive has others)"""
 
-import sys, os, re, io, json, zipfile, hashlib, sqlite3, struct, multiprocessing as mp, time
+import hashlib
+import io
+import json
+import multiprocessing as mp
+import os
+import re
+import sqlite3
+import struct
+import sys
+import time
+import zipfile
 
 Z, DB = (sys.argv[1] + x for x in ("/zips", "/jars.db"))
 MEDIA = re.compile(r"\.(png|gif|jpe?g|mid|midi|mmf|wav|amr|mp3|m3g|mbac|mtra|bmp|spf|bin|dat|pak|txt|lng|lang)$", re.I)

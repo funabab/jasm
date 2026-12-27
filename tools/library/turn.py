@@ -3,7 +3,16 @@ Plays the way into each file of the list, reads what is written on the pictures 
 [sha, {"cw": n, "ccw": n, "up": n, "views": [...]}] in WORK/turn.jsonl: how many words of games stand upright each way, and the pictures
 that say so. Reading errs, so a person looks at those in WORK/turned and says in known.json what is so. Needs macOS."""
 
-import sys, os, re, json, time, subprocess, threading, concurrent.futures as cf, base64, tempfile
+import base64
+import concurrent.futures as cf
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import time
 
 WORK = os.path.abspath(sys.argv[1])
 JOBS = int(sys.argv[2])
@@ -39,7 +48,10 @@ if __name__ == "__main__":
         for g in json.load(open(WORK + "/groups.json"))
         for j in g["jars"]
     }
-    h = lambda s: base64.urlsafe_b64decode(s + "==").hex()
+
+    def h(s):
+        return base64.urlsafe_b64decode(s + "==").hex()
+
     turn = {}
     for x in json.load(open(H + "/../../web/catalog/archive.json"))["games"]:
         for e in [x, *x.get("in", {}).values()]:

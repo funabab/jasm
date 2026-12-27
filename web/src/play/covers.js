@@ -3,8 +3,6 @@
 import { FACES, measure } from './fonts.js';
 import { shape } from '../../js/turn.js';
 let c;
-let W;
-let H;
 let R;
 const round = Math.round;
 const abs = Math.abs;
@@ -22,11 +20,10 @@ export function hash(s) {
 function seed(v) {
   R = () => (v = (Math.imul(v, 1664525) + 1013904223) >>> 0) / 4294967296;
 }
-const rand = (a, b) => a + floor(R() * (b - a + 1));
-const pick = (a) => a[rand(0, a.length - 1)];
+const rand = (a, most) => a + floor(R() * (most - a + 1));
 function sheet(canvas, w, h) {
-  W = canvas.width = w;
-  H = canvas.height = h;
+  canvas.width = w;
+  canvas.height = h;
   c = canvas.getContext('2d');
   c.imageSmoothingEnabled = false;
 }
@@ -37,7 +34,6 @@ function b(x, y, w, h, k) {
 }
 export const RAMP = [23, 36, 52, 72, 98, 128, 160, 194, 228];
 export const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-const lum = (r, g, bl) => (0.2126 * r + 0.7152 * g + 0.0722 * bl) / 255;
 function p(x, y, k) {
   b(x, y, 1, 1, k);
 }
@@ -53,13 +49,6 @@ function oval(x, y, w, h, k) {
     const d = round(w * Math.sqrt(1 - (n / (h + 0.2)) ** 2));
     b(x - d, y + n, 2 * d + 1, 1, k);
   }
-}
-function glyph(x, y, rows, colors) {
-  rows.forEach((r, i) =>
-    Array.from(r).forEach((a, j) => {
-      if (a != '.') p(x + j, y + i, colors[a]);
-    }),
-  );
 }
 function star(x, y, k, v) {
   b(x - 1, y, 3, 1, v);
@@ -119,7 +108,7 @@ function runs(title) {
       if (out.length) out.at(-1).end = true;
       continue;
     }
-    const brk = /[:\-]$/.test(raw) && raw.length > 1;
+    const brk = /[:-]$/.test(raw) && raw.length > 1;
     const t = brk ? raw.slice(0, -1) : raw;
     const small = isSmall(t);
     const last = out.at(-1);
@@ -152,13 +141,13 @@ function settings(title) {
     return [w.slice(0, best), w.slice(best)];
   };
   const plain = [{ small: false, words: title.split(' ').filter((t) => t && t !== '-') }];
-  for (const [set, lo] of [
+  for (const [parts, lo] of [
     [rs, longest],
     [plain, 1],
   ])
     for (let limit = lo; limit <= total + 6; limit++) {
       const lines = [];
-      for (const r of set) {
+      for (const r of parts) {
         if (r.small) {
           lines.push({ text: r.words.join(' '), small: true });
           continue;
@@ -173,9 +162,9 @@ function settings(title) {
         if (line) lines.push({ text: line, small: false });
       }
       // Setting small words as big is a last resort, for when the proper setting would be tiny.
-      if (set === plain && rs.some((r) => r.small)) lines.plain = true;
+      if (parts === plain && rs.some((r) => r.small)) lines.plain = true;
       if (!out.some((o) => JSON.stringify(o) === JSON.stringify(lines))) out.push(lines);
-      if (lines.filter((l) => !l.small).length === 1) break;
+      if (lines.filter((line) => !line.small).length === 1) break;
     }
   if (bigWords.length === 1 && longest >= 8) {
     const lines = [];
@@ -186,7 +175,7 @@ function settings(title) {
         lines.push({ text: x, small: false }, { text: y, small: false });
       }
     }
-    out.push(lines.map((l) => ({ ...l, cut: true })));
+    out.push(lines.map((line) => ({ ...line, cut: true })));
   }
   return out;
 }
@@ -209,16 +198,16 @@ export function set(title, W, H, like) {
           const rows = beside ? lines.slice(0, -1) : lines;
           let height = 0;
           let width = 0;
-          rows.forEach((l, i) => {
-            const k = l.small ? s : S;
-            height += face.h * k + (i ? (l.small || rows[i - 1].small ? gapSmall : gapBig) : 0);
-            let lw = measure(face, l.text) * k;
+          rows.forEach((line, i) => {
+            const k = line.small ? s : S;
+            height += face.h * k + (i ? (line.small || rows[i - 1].small ? gapSmall : gapBig) : 0);
+            let lw = measure(face, line.text) * k;
             if (beside && i === rows.length - 1) lw += S * 2 + measure(face, last.text) * s;
             width = max(width, lw);
           });
           if (width > W || height > H) continue;
           const ink = rows.reduce(
-            (a, l) => a + measure(face, l.text) * (l.small ? s : S) * face.h * (l.small ? s : S),
+            (a, line) => a + measure(face, line.text) * (line.small ? s : S) * face.h * (line.small ? s : S),
             0,
           );
           const score =
@@ -277,22 +266,22 @@ function paintSet(st, box, style, colors) {
   const rows = beside ? lines.slice(0, -1) : lines;
   let y = round(box.y + (box.h - height) / 2);
   const top = y;
-  rows.forEach((l, i) => {
-    const k = l.small ? s : S;
-    if (i) y += l.small || rows[i - 1].small ? gapSmall : gapBig;
-    let lw = measure(face, l.text) * k;
+  rows.forEach((line, i) => {
+    const k = line.small ? s : S;
+    if (i) y += line.small || rows[i - 1].small ? gapSmall : gapBig;
+    let lw = measure(face, line.text) * k;
     const tail = beside && i === rows.length - 1 ? lines.at(-1) : null;
     if (tail) lw += S * 2 + measure(face, tail.text) * s;
     const x = round(box.x + (box.w - lw) / 2);
-    const fill = l.small ? colors.small : i % 2 && colors.alt ? colors.alt : style.fill;
-    letters(l.text, x, y, k, face, {
+    const fill = line.small ? colors.small : i % 2 && colors.alt ? colors.alt : style.fill;
+    letters(line.text, x, y, k, face, {
       ...style,
       fill,
-      depth: l.small ? min(1, style.depth) : style.depth,
-      lean: l.small ? 0 : style.lean,
-      split: l.small ? null : style.split,
+      depth: line.small ? min(1, style.depth) : style.depth,
+      lean: line.small ? 0 : style.lean,
+      split: line.small ? null : style.split,
     });
-    if (l.small) {
+    if (line.small) {
       // Rules either side of a small line.
       const lx = x - 4;
       const rx = x + lw + 3;
@@ -307,7 +296,7 @@ function paintSet(st, box, style, colors) {
       }
     }
     if (tail)
-      letters(tail.text, x + measure(face, l.text) * k + S * 2, y, s, face, {
+      letters(tail.text, x + measure(face, line.text) * k + S * 2, y, s, face, {
         ...style,
         fill: colors.small,
         depth: min(1, style.depth),
@@ -625,8 +614,8 @@ export const clean = (t) =>
 export function signSize(g) {
   const [a, d] = shape(g.turn, ...(g.screen || '240x320').split('x').map(Number));
   const r = a / d;
-  let w = Math.sqrt(32400 * r);
-  let h = Math.sqrt(32400 / r);
+  const w = Math.sqrt(32400 * r);
+  const h = Math.sqrt(32400 / r);
   const k = min(1, 200 / h, 224 / w);
   return [round(w * k), round(h * k)];
 }

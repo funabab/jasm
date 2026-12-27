@@ -8,7 +8,17 @@ may be deleted after that step: what is needed later comes from the Archive piec
 WORK/zips.json then has size and SHA-1 of every pack, for `packs` in the list. The loose files of the
 first list go into a zip of their own, so that the next step reads everything alike."""
 
-import sys, json, sqlite3, subprocess, urllib.parse, hashlib, os, re, zipfile, concurrent.futures as cf, time
+import concurrent.futures as cf
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import time
+import urllib.parse
+import zipfile
 
 WORK = sys.argv[1]
 Z = WORK + "/zips/"
@@ -17,7 +27,7 @@ J = []
 
 
 def notes(i):
-    for t in range(5):
+    for _t in range(5):
         m = json.loads(
             subprocess.run(["curl", "-sL", "-m", "60", "https://archive.org/metadata/" + i], capture_output=True).stdout
             or "{}"
@@ -47,7 +57,12 @@ C = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../web/catalog/
 GAMES = [
     g for g in json.load(open(os.path.dirname(os.path.abspath(__file__)) + "/looked.json"))["games"] if "file" in g
 ] + json.load(open(C + "showcase.json"))
-inside = lambda u: re.sub(r"^https://archive\.org/(download|cors)/", "", urllib.parse.unquote(u))
+
+
+def inside(u):
+    return re.sub(r"^https://archive\.org/(download|cors)/", "", urllib.parse.unquote(u))
+
+
 names = [inside(g["file"]) for g in GAMES if g["file"].startswith("https:")]
 loose = [n for n in names if not re.match(r".+?\.zip/", n)]
 if os.path.exists(
@@ -101,7 +116,7 @@ def go(j):
         if os.path.getsize(p) == j["size"] and md5(p) == j["md5"]:
             return "have " + j["name"]
         os.remove(p)  # the Archive has another one now
-    for t in range(8):
+    for _t in range(8):
         subprocess.run(
             [
                 "curl",

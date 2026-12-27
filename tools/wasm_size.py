@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Largest functions of a wasm file built with --symbols, and code per namespace."""
 
-import sys, collections
+import collections
+import sys
 
 d = open(sys.argv[1], "rb").read()
 

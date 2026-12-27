@@ -4,7 +4,9 @@ doubles.txt has what a person decided: `A = B` are one game, `A # B` are two, `A
 `A ~ru B` says the language too, where no script can tell.
 `A @Maker > B` calls that maker's game B: two makers gave two games one name."""
 
-import re, os, json, collections
+import collections
+import os
+import re
 
 STOP = {
     "the",
@@ -137,7 +139,10 @@ def join(P, links, maker):
             at[t].add(i)
             near[plain(t)].add(i)
     who = [{m for j in g["jars"] if (m := maker(j["vendor"]))} for g in P]
-    apart = lambda i, j: frozenset((plain(P[i]["title"]), plain(P[j]["title"]))) in R["#"]
+
+    def apart(i, j):
+        return frozenset((plain(P[i]["title"]), plain(P[j]["title"]))) in R["#"]
+
     share = {}
     for s, l, y, a, b in links:
         for i in at[a]:
@@ -167,8 +172,11 @@ def join(P, links, maker):
     for i, g in enumerate(P):
         called[g["title"]].add(i)
         called[plain(g["title"])].add(i)
+
     # As it is written, then but for capitals and signs; a name an entry goes by, then one that a file of it says.
-    meant = lambda t: called.get(t) or called.get(plain(t)) or at.get(t) or near.get(plain(t)) or ()
+    def meant(t):
+        return called.get(t) or called.get(plain(t)) or at.get(t) or near.get(plain(t)) or ()
+
     lost = [f"{a} {o} {b}" for o in "=~" for a, b, _ in R[o] if not meant(a) or not meant(b)]
     if lost:
         print(len(lost), "decisions of doubles.txt about a name that no file has:", lost)
@@ -241,7 +249,10 @@ def name(g, votes):
     # One word that others write as several, then a lost "and", then what is cut written in full, then without the phone's or the publisher's name.
     k = key(t)
     n = votes[t]
-    apart = lambda x: " " in x and all(len(w) > 2 or w in STOP for w in words(x)) and not x.islower()
+
+    def apart(x):
+        return " " in x and all(len(w) > 2 or w in STOP for w in words(x)) and not x.islower()
+
     if " " not in t and (re.search(r"[a-z][A-Z]", t) or not re.search("[A-Z]", t[1:])):
         t = next(
             (

@@ -14,20 +14,27 @@ const ruff = new Workspace(
   {
     'line-length': 120,
     'target-version': 'py312',
-    // Left out: long lines (the formatter sees to those), the name `l`, and zip() without `strict`.
-    lint: { select: ['E', 'F', 'B', 'I', 'UP', 'S602', 'S605'], ignore: ['E501', 'E741', 'B905'] },
+    lint: {
+      select: ['E', 'F', 'B', 'I', 'UP', 'S602', 'S605'],
+      // Left out: imports after `sys.path` was set, long lines (the formatter sees to those), the name `l`,
+      // loop variables nobody uses, zip() without `strict`, and '%d' % x.
+      ignore: ['E402', 'E501', 'E741', 'B007', 'B905', 'UP031'],
+    },
   },
   PositionEncoding.Utf16,
 );
+/** What it may mend by itself: how imports stand, and those nobody uses. Its other repairs may change what a script does. */
+const SAFE = /^(I|E401|F401)/;
 const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '*.py'], { cwd: top, encoding: 'utf8' });
 
-/** The text with every fix Ruff offers and is sure of, the last one first so that places stay right. */
+/** The text with the safe fixes made, the last one first so that places stay right. */
 function mended(text) {
   const starts = [0];
   for (const m of text.matchAll(/\n/g)) starts.push(m.index + 1);
   const at = ({ row, column }) => starts[row - 1] + column - 1;
   const edits = ruff
     .check(text)
+    .filter((d) => SAFE.test(d.code))
     .flatMap((d) => d.fix?.edits ?? [])
     .map((e) => ({ from: at(e.location), to: at(e.end_location), with: e.content ?? '' }))
     .sort((a, b) => b.from - a.from || b.to - a.to);

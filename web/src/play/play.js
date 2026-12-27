@@ -3,12 +3,12 @@
 // when it is not wanted. None of them moves or resizes the game.
 import * as E from './engine.js';
 import * as words from '../game.js';
-import { $, $$, h, icon, icons, kb, coarse, after } from './ui.js';
+import { $, $$, h, icon, icons, coarse } from './ui.js';
 import { steer, way, reach, push, focus, box } from './steer.js';
 import { dissolve } from '../../js/dither.js';
 import { shape, within } from '../../js/turn.js';
 import { LOOKS, named } from '../../js/looks.js';
-import { ask, tell, form, press as catchKey, asking } from './ask.js';
+import { ask, tell, form, press as catchKey } from './ask.js';
 import { called, hint, rehint, mark, padId, padName, standard } from './marks.js';
 import { drawing } from './drawing.js';
 import { sizeList, shown } from './sizes.js';
@@ -113,10 +113,10 @@ function thumb(ring) {
     const [x, y] = within(e, ring).map((v) => v - 0.5);
     if (Math.hypot(x, y) < 0.17) return ['fire'];
     const t = Math.atan2(y, x) / (Math.PI / 2);
-    const near = Math.round(t);
-    const off = t - near;
-    const dirs = [ALL[(near + 4) % 4]];
-    if (cfg.diagonals !== 'off' && Math.abs(off) > 0.3) dirs.push(ALL[(near + Math.sign(off) + 4) % 4]);
+    const stop = Math.round(t);
+    const off = t - stop;
+    const dirs = [ALL[(stop + 4) % 4]];
+    if (cfg.diagonals !== 'off' && Math.abs(off) > 0.3) dirs.push(ALL[(stop + Math.sign(off) + 4) % 4]);
     if (dirs.length < 2 || cfg.diagonals !== 'numbers') return dirs;
     return [
       { 'up-left': '1', 'up-right': '3', 'down-left': '7', 'down-right': '9' }[
@@ -149,34 +149,34 @@ function thumb(ring) {
   ring.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 /** The digits: sliding onto the next key presses it. */
-function glide(pad) {
+function glide(keysEl) {
   const on = new Map();
-  const put = (id, key) => {
+  const put = (id, to) => {
     const was = on.get(id);
-    if (was === key) return;
+    if (was === to) return;
     if (was) press(was, 'glide' + id, false);
-    if (key) press(key, 'glide' + id, true);
-    on.set(id, key);
+    if (to) press(to, 'glide' + id, true);
+    on.set(id, to);
   };
   const at = (e) => document.elementFromPoint(e.clientX, e.clientY)?.closest('.digits [data-key]')?.dataset.key;
-  pad.addEventListener('pointerdown', (e) => {
+  keysEl.addEventListener('pointerdown', (e) => {
     if (e.button) return;
     e.preventDefault();
-    pad.setPointerCapture(e.pointerId);
+    keysEl.setPointerCapture(e.pointerId);
     put(e.pointerId, at(e));
   });
-  pad.addEventListener('pointermove', (e) => {
+  keysEl.addEventListener('pointermove', (e) => {
     if (on.has(e.pointerId)) {
       const k = at(e);
       if (k) put(e.pointerId, k);
     }
   });
   for (const t of ['pointerup', 'pointercancel'])
-    pad.addEventListener(t, (e) => {
+    keysEl.addEventListener(t, (e) => {
       put(e.pointerId, undefined);
       on.delete(e.pointerId);
     });
-  pad.addEventListener('contextmenu', (e) => e.preventDefault());
+  keysEl.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 
 // ---------------------------------------------------------------- setting up
@@ -317,7 +317,7 @@ function hideBar() {
 function near(e) {
   if (e.pointerType !== 'mouse' || root.classList.contains('phone')) return;
   if (e.clientY < 96) showBar();
-  const pad = $('#keypad');
+  const padEl = $('#keypad');
   const a = $('.ring', root).getBoundingClientRect();
   const b = $('.digits', root).getBoundingClientRect();
   const l = Math.min(a.left, b.left);
@@ -325,13 +325,13 @@ function near(e) {
   const t = Math.min(a.top, b.top);
   const d = Math.max(a.bottom, b.bottom);
   const far = Math.hypot(Math.max(l - e.clientX, 0, e.clientX - r), Math.max(t - e.clientY, 0, e.clientY - d));
-  pad.classList.toggle('near', far < 120);
+  padEl.classList.toggle('near', far < 120);
 }
 /** The picture's size as it is shown, turned upright. */
 const picture = () => player?.shape ?? shape(bent(), ...size);
 const wide = () => {
-  const [w, h] = picture();
-  return w > h;
+  const [w, high] = picture();
+  return w > high;
 };
 /**
  * Full screen. A wide picture has the phone's whole length: the display is turned where the browser lets
@@ -744,15 +744,15 @@ export async function close() {
   visit++;
   panel(false);
   typing.clear();
-  let thumb = null;
+  let small = null;
   if (player && !player.over) {
-    thumb = await remember();
+    small = await remember();
     await autosave();
   }
   await upright();
   // The last picture stays in the glass until the sign has taken it over.
-  if (thumb && player)
-    await createImageBitmap(thumb)
+  if (small && player)
+    await createImageBitmap(small)
       .then((b) => {
         const c = $('#poster');
         c.width = b.width;
@@ -766,7 +766,7 @@ export async function close() {
   await player?.close();
   player = null;
   for (const k of $$('.on', root)) k.classList.remove('on');
-  return thumb;
+  return small;
 }
 export async function hide() {
   // The sign now stands under the glass with the same picture: the glass goes at once, the rest in dots.
@@ -864,9 +864,9 @@ function wait(state, part = 0, why, now) {
 }
 /** A short line on the sill, between the soft keys, with one thing to do. */
 let noteStays = false;
-function note(text, action, fn, stay) {
+function note(text, action, fn, lasts) {
   clearTimeout(noteTimer);
-  noteStays = !!stay;
+  noteStays = !!lasts;
   const m = $('.sill-mark', root);
   m.replaceChildren(
     ...(text
@@ -891,7 +891,7 @@ function note(text, action, fn, stay) {
       : []),
   );
   m.classList.toggle('on', !!text);
-  if (text && !stay) noteTimer = setTimeout(() => note(''), 12000);
+  if (text && !lasts) noteTimer = setTimeout(() => note(''), 12000);
 }
 /** What the soft keys do, written on them. Of a game turned upright they have changed places. */
 let does = [];
@@ -979,30 +979,30 @@ export function layout() {
     if (beside < rw && beside / gw > 0.85 * Math.min(rw / gw, rh / gh)) rw = beside;
   }
   const r = devicePixelRatio;
-  const fill = Math.max(0.25, Math.min(rw / gw, rh / gh));
-  const whole = Math.max(1, Math.floor(fill * r)) / r;
-  const k = cfg.fit === 'whole' ? whole : cfg.fit === 'half' ? fill * 0.6 : fill;
+  const filled = Math.max(0.25, Math.min(rw / gw, rh / gh));
+  const whole = Math.max(1, Math.floor(filled * r)) / r;
+  const k = cfg.fit === 'whole' ? whole : cfg.fit === 'half' ? filled * 0.6 : filled;
   const w = Math.round(gw * k * r) / r;
   const hh = Math.round(gh * k * r) / r;
   root.style.setProperty('--gw', w + 'px');
   root.style.setProperty('--gh', hh + 'px');
   if (phone && !tall) {
     // What the picture leaves is shared by the two columns, and their keys grow with it.
-    const more = (across - left - right - w) / 2;
-    left += more;
-    right += more;
+    const margin = (across - left - right - w) / 2;
+    left += margin;
+    right += margin;
     const keys = Math.min(left, right) - 10;
-    const rest = high - 100;
-    for (const [k, v] of [
+    const below = high - 100;
+    for (const [name, v] of [
       ['--left', left],
       ['--right', right],
       ['--side', left],
-      ['--ring', Math.min(176, keys, rest)],
+      ['--ring', Math.min(176, keys, below)],
       ['--cell', Math.min(58, (keys - 16) / 3)],
-      ['--row', Math.min(44, (rest - 27) / 4)],
-      ['--gap', Math.min(11, Math.max(6, (rest - 160) / 8))],
+      ['--row', Math.min(44, (below - 27) / 4)],
+      ['--gap', Math.min(11, Math.max(6, (below - 160) / 8))],
     ])
-      root.style.setProperty(k, v + 'px');
+      root.style.setProperty(name, v + 'px');
   } else if (phone) root.style.setProperty('--side', (W - w) / 2 - rim + 'px');
   else {
     // The room beside the game, the same on both sides; the keypad scales to it.
@@ -1017,9 +1017,9 @@ export function layout() {
   root.dataset.share = (hh / H).toFixed(3);
   hooks?.moved?.();
   fitNote =
-    Math.abs(whole - fill) < 0.01
+    Math.abs(whole - filled) < 0.01
       ? 'At this size the game already has whole pixels.'
-      : `Whole pixels give every game pixel the same number of screen pixels. Here that makes the game ${Math.round(gh * whole)} px high instead of ${Math.round(gh * fill)}.`;
+      : `Whole pixels give every game pixel the same number of screen pixels. Here that makes the game ${Math.round(gh * whole)} px high instead of ${Math.round(gh * filled)}.`;
 }
 
 // ---------------------------------------------------------------- moments
@@ -1053,19 +1053,19 @@ async function moment(auto) {
   const ms = auto ? 4000 : 10000;
   const [shot, s, b] = await Promise.all([p.ask('shot', ms), p.ask('snapshot', ms), E.buildId()]);
   if (!shot || !s) throw new Error('the game does not answer');
-  const thumb = await new Promise((ok) => E.frame(shot).toBlob(ok, 'image/webp', 0.85));
-  const { memory, ...rest } = s;
-  const key = `${g.id}/${Date.now()}`;
-  await E.keep.precious('states', key, {
+  const small = await new Promise((ok) => E.frame(shot).toBlob(ok, 'image/webp', 0.85));
+  const { memory, ...state } = s;
+  const id = `${g.id}/${Date.now()}`;
+  await E.keep.precious('states', id, {
     when: Date.now(),
-    thumb,
+    thumb: small,
     build: b,
     auto,
-    ...rest,
+    ...state,
     size: `${p.width}x${p.height}`,
     data: await zip(memory),
   });
-  if (auto) await clearAuto(g, key); // only now, so that there always is one
+  if (auto) await clearAuto(g, id); // only now, so that there always is one
   store.settle();
 }
 const autosave = () => moment(true).catch(() => {});
@@ -1127,20 +1127,20 @@ async function remember() {
   const secs = (performance.now() - started) / 1000 - played;
   played += secs;
   const was = await store.get('games', 'seen/' + g.id).catch(() => null);
-  let thumb = was?.thumb ?? null;
+  let small = was?.thumb ?? null;
   const s = await p.ask('shot', 500);
   if (s && new Set(new Uint32Array(s.px.buffer).filter((_, i) => i % 37 === 0)).size > 12)
-    thumb = await new Promise((ok) => E.frame(s).toBlob(ok, 'image/webp', 0.9));
+    small = await new Promise((ok) => E.frame(s).toBlob(ok, 'image/webp', 0.9));
   // Without room for it the game is not among the recent ones, and that is all.
   await E.keep
     .precious('games', 'seen/' + g.id, {
       ...E.record({ ...g, turn: bent() }),
       last: Date.now(),
       secs: (+was?.secs || 0) + secs,
-      thumb,
+      thumb: small,
     })
     .catch(() => {});
-  return thumb;
+  return small;
 }
 
 // ---------------------------------------------------------------- settings
@@ -1219,7 +1219,7 @@ function apply(k) {
       });
   }
 }
-const pick = (key, options, label) =>
+const pick = (setting, options, label) =>
   h(
     'fieldset',
     null,
@@ -1232,30 +1232,30 @@ const pick = (key, options, label) =>
           'button.key',
           {
             type: 'button',
-            'aria-pressed': String(String(cfg[key]) === String(v)),
-            'data-f': key + v,
-            onclick: () => change(key, typeof conf.DEFAULTS[key] === 'number' ? +v : v),
+            'aria-pressed': String(String(cfg[setting]) === String(v)),
+            'data-f': setting + v,
+            onclick: () => change(setting, typeof conf.DEFAULTS[setting] === 'number' ? +v : v),
           },
           l,
         ),
       ),
     ),
   );
-const toggle = (key, name) =>
+const toggle = (setting, name) =>
   h(
     'button.toggle',
     {
       type: 'button',
       role: 'switch',
-      'aria-checked': String(!!cfg[key]),
-      'data-f': key,
-      onclick: () => change(key, !cfg[key]),
+      'aria-checked': String(!!cfg[setting]),
+      'data-f': setting,
+      onclick: () => change(setting, !cfg[setting]),
     },
     name,
     h('i'),
   );
-const slide = (key, name, min, max, stepBy, show) => {
-  const out = h('output', null, show(cfg[key]));
+const slide = (setting, name, min, max, stepBy, show) => {
+  const out = h('output', null, show(cfg[setting]));
   return h(
     'fieldset',
     null,
@@ -1265,13 +1265,13 @@ const slide = (key, name, min, max, stepBy, show) => {
       min,
       max,
       step: stepBy,
-      value: cfg[key],
+      value: cfg[setting],
       'aria-label': name,
-      'data-f': key,
+      'data-f': setting,
       oninput: (e) => {
-        conf.set(key, +e.target.value);
-        out.textContent = show(cfg[key]);
-        apply(key);
+        conf.set(setting, +e.target.value);
+        out.textContent = show(cfg[setting]);
+        apply(setting);
       },
     }),
   );
@@ -1359,7 +1359,7 @@ function tongues() {
   ];
 }
 /** Changes to another language: the same file told another one, or another file, which is fetched before this one is left. */
-async function speak(o, key) {
+async function speak(o, button) {
   const g = game;
   const next = E.inLanguage(o);
   const same = next.id === g.id;
@@ -1377,9 +1377,9 @@ async function speak(o, key) {
     return;
   if (!same)
     try {
-      key.disabled = true;
+      button.disabled = true;
       await E.jar(next, (part) => {
-        key.textContent = `Fetching, ${Math.round(part * 100)}%`;
+        button.textContent = `Fetching, ${Math.round(part * 100)}%`;
       });
     } catch (e) {
       if (game === g) {
@@ -1465,8 +1465,8 @@ function compare() {
     cfg.look !== 'pixels' &&
     player.info.using !== 'pixels' &&
     !$('.ps:not([hidden])', holder);
-  const note = $('#halved');
-  if (note) note.hidden = !on;
+  const tag = $('#halved');
+  if (tag) tag.hidden = !on;
   if (on !== halves.hidden) return;
   halves.hidden = !on;
   let at = 0;
@@ -1575,8 +1575,8 @@ const TABS = {
     ),
   ],
   Saves: () => {
-    const box = h('ul.moments');
-    moments(box);
+    const list = h('ul.moments');
+    moments(list);
     return [
       h('div.row2', null, h('button.key.lit', { type: 'button', 'data-f': 'keep', onclick: keep }, 'Save this moment')),
       h(
@@ -1584,7 +1584,7 @@ const TABS = {
         null,
         `The game keeps its own saves without this.${padId() ? '' : ' B saves a moment, L goes back to the latest.'}`,
       ),
-      box,
+      list,
     ];
   },
   Controls: () => {
@@ -1909,9 +1909,9 @@ function rows() {
       'b10',
       /^Touch/.test(called('b17')) && 'b17',
     ].filter(Boolean);
-  const pad = navigator.getGamepads().find((p) => p?.id === padId());
-  const more = Object.keys(cfg.pad).filter((i) => /^a\d/.test(i));
-  return ['l', ...(pad?.buttons ?? []).map((_, i) => 'b' + i), ...new Set([...more, ...axes])];
+  const device = navigator.getGamepads().find((p) => p?.id === padId());
+  const mapped = Object.keys(cfg.pad).filter((i) => /^a\d/.test(i));
+  return ['l', ...(device?.buttons ?? []).map((_, i) => 'b' + i), ...new Set([...mapped, ...axes])];
 }
 const job = (of) => {
   if (!GROUPS[of]) return cfg.pad[of] ?? 'none';
@@ -1939,18 +1939,18 @@ async function assign(of) {
   const is = job(of);
   const name = titled(of);
   const parts = GROUPS[of];
-  const key = (v) =>
+  const keyFor = (v) =>
     v &&
     h(
       'button.key' + (v === is ? '.lit' : ''),
-      { type: 'button', 'data-job': v, 'aria-pressed': String(v === is), onclick: () => step.end(v) },
+      { type: 'button', 'data-job': v, 'aria-pressed': String(v === is), onclick: () => dialog.end(v) },
       h('span', null, v === 'softl' ? 'Left soft' : v === 'softr' ? 'Right soft' : (SHORT[v] ?? v)),
     );
   const block = (...keys) =>
     h(
       'div',
       null,
-      keys.map((k) => key(k) || h('i')),
+      keys.map((k) => keyFor(k) || h('i')),
     );
   const body = h(
     'div.jobs',
@@ -1963,7 +1963,7 @@ async function assign(of) {
           block('pause', 'keep', 'none'),
         ],
   );
-  const step = form({
+  const dialog = form({
     title: [
       mark(of),
       h('span.sr', null, `${name}: `),
@@ -1974,7 +1974,7 @@ async function assign(of) {
     acts: [['Cancel', null]],
     first: $('.lit', body) ?? $('button', body),
   });
-  const to = await step;
+  const to = await dialog;
   if (!to || to === is) return;
   const next = { ...cfg.pad };
   for (const [i, input] of (parts ?? [of]).entries()) {
@@ -2006,20 +2006,20 @@ const ORDER = [
 ];
 function buttons() {
   const all = [...ORDER, ...Object.keys(cfg.pad).filter((i) => !ORDER.includes(i))];
-  const works = (name) => [
+  const inputsOf = (name) => [
     ...all.filter((i) => cfg.pad[i] === name && (standard() || i[0] !== 'r')),
     ...['r', 'l'].filter((s) => standard() && CORNERS[name] && job(s) === 'digits').map((s) => `${s}-${CORNERS[name]}`),
   ];
-  for (const b of $$('.digits [data-key], .ring .ok', root)) rehint($('.pms', b), works(b.dataset.key)[0] ?? '');
+  for (const b of $$('.digits [data-key], .ring .ok', root)) rehint($('.pms', b), inputsOf(b.dataset.key)[0] ?? '');
   for (const b of $$('.sill .soft', root))
     rehint(
       $('.pms', b),
-      works(b.dataset.key)
+      inputsOf(b.dataset.key)
         .filter((i) => i[0] === 'b')
         .slice(0, 2)
         .join(' '),
     );
-  rehint($('.tools > .pms', root), works('pause')[0] ?? '');
+  rehint($('.tools > .pms', root), inputsOf('pause')[0] ?? '');
 }
 /** Another controller, or none any more. */
 export function padChanged() {
@@ -2031,13 +2031,13 @@ export function padChanged() {
   layout();
   if (!panelEl.hidden && tab === 'Controls') fill();
 }
-async function moments(box) {
+async function moments(list) {
   const all = (await store.under('states', game.id + '/').catch(() => [])).reverse();
   if (!all.length) {
-    box.replaceChildren(h('li.none', null, 'No moments yet.'));
+    list.replaceChildren(h('li.none', null, 'No moments yet.'));
     return;
   }
-  box.replaceChildren(
+  list.replaceChildren(
     ...all.map(([k, s]) =>
       h(
         'li',
@@ -2268,10 +2268,10 @@ export function pad(input, on, padObj, held, repeated) {
   if (!isOpen) return;
   if (/^a/.test(input) && !standard()) axes.add(input);
   const menu = !panelEl.hidden || !!root.querySelector('.wait:not(.gone) button');
-  const does = cfg.pad[input];
+  const work = cfg.pad[input];
   const moves = /^(b[0145]|b1[2-5]|l-.*)$/.test(input); // what a menu is worked with keeps its meaning there
   const both = held.has('b8') && held.has('b9') && !Object.values(cfg.pad).includes('pause');
-  if (on && !repeated && (input === 'b16' || both || (does === 'pause' && !(menu && moves)))) {
+  if (on && !repeated && (input === 'b16' || both || (work === 'pause' && !(menu && moves)))) {
     panel(panelEl.hidden);
     return;
   }
@@ -2323,7 +2323,7 @@ export function pad(input, on, padObj, held, repeated) {
     padded = true;
     layout();
   }
-  if (on && does === 'keep') {
+  if (on && work === 'keep') {
     keep();
     return;
   }

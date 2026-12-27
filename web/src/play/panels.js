@@ -4,11 +4,10 @@ import { painted } from './covers.js';
 import { dissolve } from '../../js/dither.js';
 import * as E from './engine.js';
 import { $, $$, h, kb, reduced } from './ui.js';
-import * as L from './library.js';
 import { install } from './install.js';
 import { ask, tell } from './ask.js';
 import { fit } from './fitting.js';
-import { focus, steer, steered, reach } from './steer.js';
+import { focus, steered, reach } from './steer.js';
 import { Typer } from './typer.js';
 import { fault } from './faults.js';
 
@@ -22,7 +21,7 @@ const unkept = (e, more = '') =>
 const makerOf = (g) => g.maker || 'Unknown maker';
 const count = (n) => `${n.toLocaleString('en')} ${n === 1 ? 'game' : 'games'}`;
 
-export function panels({ said, jump, enter, leave, playing, rest }) {
+export function panels({ library: L, said, enter, leave, playing, rest }) {
   const open = (el) => {
     if (!el.open) {
       el.showModal();
@@ -276,10 +275,10 @@ export function panels({ said, jump, enter, leave, playing, rest }) {
         return false;
       },
     );
-  const toSource = (p, focus) => {
+  const toSource = (p, onto) => {
     dlg.close();
     if (p.kind === 'catalog') L.all({ nth: 0 });
-    else L.shelf({ name: p.name, games: E.sort([...(L.placed.find((q) => q.place.id === p.id)?.games ?? [])]) }, focus);
+    else L.shelf({ name: p.name, games: E.sort([...(L.placed.find((q) => q.place.id === p.id)?.games ?? [])]) }, onto);
   };
   function adding() {
     const out = h('p.out', { role: 'status' });

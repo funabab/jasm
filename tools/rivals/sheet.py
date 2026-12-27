@@ -3,7 +3,9 @@
 emulator, to be judged by eye. usage: sheet.py OUTDIR GAMES.txt SHEETS-PREFIX ID... [--rows 10]
 Each cell has the pictures after two thirds and all of the time. Needs Pillow."""
 
-import os, sys
+import os
+import sys
+
 from PIL import Image, ImageDraw
 
 args = sys.argv[1:]

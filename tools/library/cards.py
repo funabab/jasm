@@ -2,7 +2,17 @@
 Plays each game to the moment play.py found for it, has the picture drawn (cards.mjs, card.html) and packs it into 128 colours.
 What is there already is not made again. Pictures no game of the list has any more are left: `node tools/assets.mjs release pictures` leaves them out."""
 
-import sys, os, json, base64, subprocess, threading, select, time, tempfile, shutil, concurrent.futures as cf
+import base64
+import concurrent.futures as cf
+import json
+import os
+import select
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
 
 WORK = os.path.abspath(sys.argv[1])
 JOBS = int(sys.argv[2])
@@ -11,9 +21,9 @@ H = os.path.dirname(os.path.abspath(__file__))
 OUT = H + "/../../web/pictures"
 SHOTS = WORK + "/shots"
 sys.path[:0] = [H]
+import numpy as np
 import packs
 from PIL import Image
-import numpy as np
 
 COLOURS = 128
 os.nice(5)

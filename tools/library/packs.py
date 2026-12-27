@@ -1,6 +1,15 @@
 """Opens a pack of WORK/zips, or where it is not there any more the Archive's own, of which only the parts asked for are read."""
 
-import os, io, time, zipfile, threading, http.client, urllib.request, urllib.parse, hashlib, collections
+import collections
+import hashlib
+import http.client
+import io
+import os
+import threading
+import time
+import urllib.parse
+import urllib.request
+import zipfile
 
 
 class Remote(io.RawIOBase):
@@ -34,7 +43,7 @@ class Remote(io.RawIOBase):
                     s.line.close()
                     s.line = None
                 if t > 4:
-                    raise OSError(str(e))
+                    raise OSError(str(e)) from e
                 time.sleep(2**t)
         raise OSError("sent around in circles")
 

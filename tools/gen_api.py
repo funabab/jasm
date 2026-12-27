@@ -11,7 +11,11 @@ nothing: for classes a game must find even where the thing itself is absent, as 
 Bluetooth switched off. A handler written with `!` after its name is called in every build; it
 has to refuse by itself (`vm.can`)."""
 
-import glob, os, re, sys, zlib
+import glob
+import os
+import re
+import sys
+import zlib
 
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "core")
 FLAGS = {"public": 1, "private": 2, "protected": 4, "static": 8, "final": 16, "sync": 32, "abstract": 1024}

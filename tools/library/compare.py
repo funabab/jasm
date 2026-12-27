@@ -2,7 +2,9 @@
 What is decided from it goes into doubles.txt by hand.
     compare.py WORK FILE        FILE has a pair a line: One name | Another name"""
 
-import json, sqlite3, sys
+import json
+import sqlite3
+import sys
 
 WORK, FILE = sys.argv[1:3]
 at = {j["sha"]: g for g in json.load(open(WORK + "/groups.json")) for j in g["jars"]}
@@ -10,7 +12,7 @@ by = {}
 for g in json.load(open(WORK + "/picks.json")):
     for t in {g["title"].lower(), *(x.lower() for x in g.get("also", ()))}:
         by.setdefault(t, []).append(g)
-db = sqlite3.connect("file:%s/jars.db?mode=ro" % WORK, uri=True)
+db = sqlite3.connect(f"file:{WORK}/jars.db?mode=ro", uri=True)
 
 
 def info(t):

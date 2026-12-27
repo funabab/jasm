@@ -4,7 +4,7 @@ import * as sources from '../../js/sources/index.js';
 import * as folder from '../../js/sources/folder.js';
 import * as mine from '../../js/sources/mine.js';
 import { List, isIndex, edition, languages, tongue } from '../../js/sources/catalog.js';
-import { letter, plain } from '../../js/sources/names.js';
+import { fromFile, letter, plain } from '../../js/sources/names.js';
 import * as finder from '../../js/finder.js';
 import * as keep from '../../js/keep.js';
 import * as store from '../../js/store.js';
@@ -126,7 +126,7 @@ export const named = async ({ slug, id }, own) => (slug ? list.find(slug) : own.
 export async function look(files) {
   const bad = [];
   const fresh = [];
-  for (const f of files.filter((f) => /\.jar$/i.test(f.name))) {
+  for (const f of files.filter((one) => /\.jar$/i.test(one.name))) {
     const b = await f.arrayBuffer();
     const [p, k] = new Uint8Array(b, 0, Math.min(2, b.byteLength));
     if (p !== 0x50 || k !== 0x4b) bad.push(f);
@@ -143,7 +143,7 @@ export async function read(files) {
   const out = [];
   for (const f of jars) {
     const jar = await f.arrayBuffer();
-    let facts = sources.fromFile(f.name);
+    let facts = fromFile(f.name);
     let empty = true;
     try {
       const p = probe(jar);
@@ -176,7 +176,7 @@ export async function addGames(games, sizes) {
 }
 /** What is kept of a game beside its file, enough to open it again without the list. */
 export function record(g) {
-  const { id, title, maker, size, sum, screen, turn, cover, file, slug, jad, attrs, still, adult } = g;
+  const { id, title, maker, size, sum, screen, turn, cover, file, slug, jad, attrs: paper, still, adult } = g;
   const { handle, ...source } = g.source;
   return {
     id,
@@ -192,7 +192,7 @@ export function record(g) {
     source: handle ? { ...source, handle } : source,
     ...(g.handle && { handle: g.handle, paper: g.paper }),
     jad,
-    attrs,
+    attrs: paper,
     ...(still !== undefined && { still }),
     ...(adult && { adult }),
   };

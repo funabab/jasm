@@ -1,6 +1,6 @@
 // A folder on this computer, read in place through the File System Access API. The browser keeps
 // the permission; after a restart it may ask again, which takes a click.
-import { fromFile } from './index.js';
+import { fromFile } from './names.js';
 import { Trouble } from '../trouble.js';
 
 /** Gives each game the .jad beside it: the same path but for the ending. */

@@ -7,7 +7,7 @@ export const plain = (t) =>
   t
     .normalize('NFKD')
     .toLowerCase()
-    .replace(/[’'\u0300-\u036f]/g, '')
+    .replace(/[’']|[\u0300-\u036f]/g, '')
     .replace(/[^\p{L}\p{N}]+/gu, '-')
     .replace(/^-|-$/g, '');
 /** What the list is sorted by: names that start with a letter come last, `the` does not count, and 9 comes before 10. */
@@ -30,4 +30,20 @@ export function address(games) {
     used.add(slug);
     return { ...g, slug };
   });
+}
+
+/** A readable title from a file name: `Bounce_Tales_(240x320).jar` is `Bounce Tales`. The size in a name is often wrong, so it is not used. */
+export function fromFile(path) {
+  const name = path
+    .split('/')
+    .pop()
+    .replace(/\.jar$/i, '');
+  const title = name
+    .replace(/[([]?\d{3}\s?[xX*_]\s?\d{3}[)\]]?.*$/, '')
+    .replace(/[_+]+/g, ' ')
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/\s+/g, ' ')
+    .replace(/[\s([-]+$/, '')
+    .trim();
+  return { title: title || name };
 }

@@ -222,17 +222,17 @@ class Scene {
     this.frame = 0;
     if (!this.seen || !this.ready || document.hidden) return;
     const top = this.host.getBoundingClientRect().top;
-    const still = reduced.matches;
+    const calm = reduced.matches;
     const dt = Math.min(100, now - (this.last || now));
     // Thirty pictures a second are enough for water and wind.
-    if (this.last && dt < 30 && !still) {
+    if (this.last && dt < 30 && !calm) {
       this.wakeUp();
       return;
     }
     // Everything in it moves in twelve steps a second; only scrolling is followed at once.
     const tick = Math.floor(now / 83);
     const at = Math.round(top);
-    if (!still && tick === this.tick && at === this.at) {
+    if (!calm && tick === this.tick && at === this.at) {
       this.wakeUp();
       return;
     }
@@ -242,8 +242,8 @@ class Scene {
     this.last = now;
     if (!this.start) this.start = now;
     const { gl, u } = this;
-    const born = still ? 1 : this.start ? Math.min(1, (now - this.start) / 1000) : 0;
-    if (still) this.held = this.goal;
+    const born = calm ? 1 : this.start ? Math.min(1, (now - this.start) / 1000) : 0;
+    if (calm) this.held = this.goal;
     else if (ticks)
       this.held = Math.abs(this.goal - this.held) < 0.02 ? this.goal : this.held + (this.goal - this.held) * 0.34;
     if (ticks) {
@@ -251,15 +251,15 @@ class Scene {
       for (let i = 0; i < 8; i++) this.wake[i * 3 + 2] *= i === this.turn ? 0.96 : 0.7;
     }
     this.ring[2] = Math.min(1, (now - this.ringAt) / 1300);
-    gl.uniform1f(u.t, still ? 0 : (tick * 83) / 1000);
+    gl.uniform1f(u.t, calm ? 0 : (tick * 83) / 1000);
     gl.uniform1f(u.born, 1 - (1 - born) ** 2.4);
-    gl.uniform1f(u.lift, still ? 0 : (Math.max(0, -top) / this.k) * 0.3);
-    gl.uniform2f(u.lean, still ? 0 : -this.px, 0);
+    gl.uniform1f(u.lift, calm ? 0 : (Math.max(0, -top) / this.k) * 0.3);
+    gl.uniform2f(u.lean, calm ? 0 : -this.px, 0);
     gl.uniform1f(u.held, this.held);
     gl.uniform3fv(u['wake'], this.wake);
     gl.uniform3f(u.ring, ...this.ring);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    if (!still) this.wakeUp();
+    if (!calm) this.wakeUp();
   }
 }
 export function start(el) {

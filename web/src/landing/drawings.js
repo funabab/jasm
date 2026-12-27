@@ -361,7 +361,7 @@ const car = (() => {
       }
     for (const [v, ...c] of Q) {
       const P = c.map(place);
-      const [a, b, , d] = P.map((q) => q[3]);
+      const [a, b, , d] = P.map((corner) => corner[3]);
       const e = b.map((k, i) => k - a[i]);
       const f = (hypot(...d.map((k, i) => k - a[i])) ? d : P[2][3]).map((k, i) => k - a[i]);
       let n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];

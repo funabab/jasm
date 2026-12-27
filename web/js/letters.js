@@ -322,7 +322,7 @@ export class Letters {
     // What takes the letter away again, and leaves the game where it takes another.
     for (const k of ERASERS) {
       yield;
-      const [had, has, again] = yield* this.#compare(
+      const [had, holds, again] = yield* this.#compare(
         [...this.#other(set(0), 0), ...this.#other(of(this.big)(0), 0)],
         [
           this.#tap(TWO, this.lead + 1),
@@ -333,7 +333,7 @@ export class Letters {
           ...take,
         ],
       );
-      if (had && !has && again) {
+      if (had && !holds && again) {
         this.eraser = k;
         break;
       }
@@ -350,7 +350,7 @@ export class Letters {
     if (k >= 0) return [TWO + k, lead + 1 + KEYS[k].indexOf(String.fromCharCode(up))];
     if (/[2-9]/.test(ch)) {
       const r = this.runs?.[+ch - 2].find(
-        (r) => r.small !== this.big && (r.before === code(ch) || r.after === code(ch)),
+        (way) => way.small !== this.big && (way.before === code(ch) || way.after === code(ch)),
       );
       return r ? [code(ch), r.before === code(ch) ? lead : lead + 1 + r.long] : null;
     }

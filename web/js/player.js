@@ -342,13 +342,13 @@ export class Player extends EventTarget {
     this.emit(m.t, m);
   }
   /** Shows a picture the worker finished, where it cannot do so itself. */
-  put(picture) {
+  put(drawn) {
     const c = this.canvas;
-    if (c.width !== picture.width || c.height !== picture.height) {
-      c.width = picture.width;
-      c.height = picture.height;
+    if (c.width !== drawn.width || c.height !== drawn.height) {
+      c.width = drawn.width;
+      c.height = drawn.height;
     }
-    this.glass.transferFromImageBitmap(picture);
+    this.glass.transferFromImageBitmap(drawn);
     this.worker.postMessage({ t: 'got' });
   }
   /** MP3, AAC and the like: the browser has decoders for them. */

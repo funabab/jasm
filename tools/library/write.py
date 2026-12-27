@@ -3,7 +3,17 @@ A game is on it when one of its JARs plays. One entry for a game: by an English 
 the best file of every language that one does not speak, {"it": {"title", "file", ...}}. `speaks` are the languages a
 file can really be had in (speak.py), because it goes by the phone's or, with `asks`, asks for one; English alone is not said."""
 
-import math, multiprocessing as mp, sys, os, re, json, base64, collections, hashlib, urllib.parse, zipfile, io
+import base64
+import collections
+import io
+import json
+import math
+import multiprocessing as mp
+import os
+import re
+import sys
+import urllib.parse
+import zipfile
 
 P, PL, JD, ZJ = (sys.argv[1] + x for x in ("/picks.json", "/plays.jsonl", "/jars", "/zips.json"))
 H = os.path.dirname(os.path.abspath(__file__))
@@ -13,7 +23,9 @@ SAID = json.load(open(sys.argv[1] + "/attrs.json"))
 SHOW = {
     base64.urlsafe_b64decode(g["sum"] + "==").hex(): g for g in json.load(open(H + "/../../web/catalog/showcase.json"))
 }
-import survey, doubles, packs
+import doubles
+import packs
+import survey
 
 plays = {}
 old = json.load(open(H + "/looked.json"))
@@ -220,7 +232,10 @@ for s, g in was.items():
 for r in plays.values():  # a screen a person found, also for a file that was played before that
     if x := survey.KNOWN.get(r["md5"], {}).get("screen"):
         r["screen"] = x
-area = lambda s: math.prod(map(int, s.split("x")))
+
+
+def area(s):
+    return math.prod(map(int, s.split("x")))
 
 
 def fit(screen, j, L=None):
@@ -405,9 +420,14 @@ for r, (names, s) in zip(rows, ask):
         notes.append(r["title"])
 # One spelling for a maker: the one most of its games have.
 spelt = collections.defaultdict(collections.Counter)
-same_maker = lambda m: re.sub(
-    r"(studio|game|mobile|app|solution|interactive|software|entertainment)s$", r"\1", re.sub(r"\W", "", m.lower())
-)
+
+
+def same_maker(m):
+    return re.sub(
+        r"(studio|game|mobile|app|solution|interactive|software|entertainment)s$", r"\1", re.sub(r"\W", "", m.lower())
+    )
+
+
 for r in rows:
     if r.get("maker"):
         spelt[same_maker(r["maker"])][r["maker"]] += 1
@@ -422,7 +442,12 @@ ONE = {
     for a, b, _ in RULES["="]
     if doubles.plain(a) != doubles.plain(b)
 }
-flat = lambda t: re.sub(r"\W|\bthe\b", "", re.sub(r"\band\b|&", "n", t.lower().replace("'", "")))
+
+
+def flat(t):
+    return re.sub(r"\W|\bthe\b", "", re.sub(r"\band\b|&", "n", t.lower().replace("'", "")))
+
+
 for r in rows:
     k = doubles.plain(r["title"])
     r["title"] = RULES[">"].get(k, r["title"])
@@ -447,7 +472,7 @@ rows = [r for r in rows if "drop" not in r]
 rows.sort(key=lambda g: g["title"].lower())
 Z = json.load(open(ZJ))
 used = collections.Counter()
-packs = {}
+from_packs = {}
 for g in [x for r in rows for x in (r, *r.get("in", {}).values())]:
     u = urllib.parse.unquote(g["file"] if g["file"].startswith("https:") else old["base"] + g["file"])
     u = re.sub(r"^https://archive\.org/(download|cors)/", "", u)
@@ -455,14 +480,13 @@ for g in [x for r in rows for x in (r, *r.get("in", {}).values())]:
     used[m[1] if m else u] += 1
 for p in used:
     z = next((z for z in Z if z["item"] + "/" + z["name"] == p), None)
-    packs[p] = dict(size=z["size"], sha1=z["sha1"]) if z else None
+    from_packs[p] = dict(size=z["size"], sha1=z["sha1"]) if z else None
 with open(OUT, "w") as f:
     f.write(
-        '{\n "name": %s,\n "base": %s,\n "packs": {\n  %s\n },\n "games": [\n  '
-        % (
+        '{{\n "name": {},\n "base": {},\n "packs": {{\n  {}\n }},\n "games": [\n  '.format(
             json.dumps(old["name"]),
             json.dumps(old["base"]),
-            ",\n  ".join(json.dumps(k) + ": " + json.dumps(v) for k, v in sorted(packs.items())),
+            ",\n  ".join(json.dumps(k) + ": " + json.dumps(v) for k, v in sorted(from_packs.items())),
         )
         + ",\n  ".join(json.dumps(r, ensure_ascii=False) for r in rows)
         + "\n ]\n}\n"
@@ -480,7 +504,7 @@ print(
     notes[:40],
 )
 print(used.most_common(50))
-print("packs without a checksum", [p for p, v in packs.items() if not v])
+print("packs without a checksum", [p for p, v in from_packs.items() if not v])
 tongues = collections.Counter(l for r in rows for l in r.get("in", {}))
 print("games with another edition for a language", sum("in" in r for r in rows), tongues.most_common())
 print(

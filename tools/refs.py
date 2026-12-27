@@ -8,10 +8,21 @@ each class, method and field it names against core/gen_api.blood. What is left o
 by the number of distinct games that name it, which is the order to implement things in.
 """
 
-import collections, hashlib, io, os, re, struct, sys, zipfile
+import collections
+import hashlib
+import os
+import re
+import struct
+import sys
+import zipfile
+import zlib
 
 here = os.path.dirname(os.path.abspath(__file__))
-api = re.search(r'r#"(.*?)"#', open(os.path.join(here, "..", "core", "gen_api.blood")).read(), re.S)[1]
+table = open(os.path.join(here, "..", "core", "gen_api.blood")).read()
+api = "\n".join(  # the table and those of the capabilities, packed by gen_api.py
+    zlib.decompress(bytes.fromhex(b.replace("\\x", "")), -15).decode()
+    for b in re.findall(r'priv const API\w*: \[u8; \d+\] = b"([^"]*)"', table)
+)
 sup, ifs, members = {}, {}, collections.defaultdict(set)
 for line in api.split("\n"):
     w = line.split(" ")
@@ -112,7 +123,10 @@ def scan(path):
         if not r:
             continue
         p, this, parent, mine = r
-        name = lambda i: alias(p[p[i][1]][1]) if i and p[i] else ""
+
+        def name(i, p=p):
+            return alias(p[p[i][1]][1]) if i and p[i] else ""
+
         own[name(this)] = (name(parent), mine)
         pools.append((p, name))
     for p, name in pools:

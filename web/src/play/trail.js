@@ -72,7 +72,7 @@ export function trail(bar, { jump, home }) {
         el.setAttribute('aria-valuemax', s.marks.length - 1);
         el.onkeydown = (e) => {
           const k = markOf(w, index);
-          const to = {
+          const next = {
             ArrowLeft: k - 1,
             ArrowDown: k - 1,
             ArrowRight: k + 1,
@@ -80,10 +80,10 @@ export function trail(bar, { jump, home }) {
             Home: 0,
             End: s.marks.length - 1,
           }[e.key];
-          if (to == null) return;
+          if (next == null) return;
           e.preventDefault();
           e.stopPropagation();
-          jump(s.marks[Math.max(0, Math.min(s.marks.length - 1, to))].i);
+          jump(s.marks[Math.max(0, Math.min(s.marks.length - 1, next))].i);
         };
       } else el.setAttribute('aria-hidden', 'true');
       el.onpointerdown = (e) => {
@@ -161,9 +161,9 @@ export function trail(bar, { jump, home }) {
     if (!w?.at.length) return 0;
     const k = markOf(w, index);
     const from = w.marks[k].i;
-    const to = w.marks[k + 1]?.i ?? w.to;
+    const end = w.marks[k + 1]?.i ?? w.to;
     return k + 1 < w.at.length
-      ? w.at[k] + (w.at[k + 1] - w.at[k]) * Math.min(1, (index - from) / Math.max(1, to - from))
+      ? w.at[k] + (w.at[k + 1] - w.at[k]) * Math.min(1, (index - from) / Math.max(1, end - from))
       : w.at[k];
   }
   function near(w, e) {

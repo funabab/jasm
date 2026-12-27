@@ -20,7 +20,13 @@ and `--letters` with tests/Letters.java, which tools/letters.mjs plays.
 Needs a JDK (JAVA_HOME, or the newest one `/usr/libexec/java_home` knows).
 """
 
-import os, re, shutil, subprocess, sys, tempfile, zipfile
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 args = sys.argv[1:]
@@ -248,7 +254,10 @@ for host in () if only else ("31", "0"):
     if host != "0":
         # The run ends with the test camera's stripes over the canvas at (8, 4), 16 by 12.
         last = open(raw, "rb").read()[-64 * 64 * 4 :]
-        at = lambda x, y: tuple(last[(y * 64 + x) * 4 :][:4])
+
+        def at(x, y, last=last):
+            return tuple(last[(y * 64 + x) * 4 :][:4])
+
         good = (
             len(last) == 64 * 64 * 4
             and at(8, 4) == (0, 0, 200, 255)

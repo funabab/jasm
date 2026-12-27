@@ -1,6 +1,11 @@
 """Builds web/demo/red-route.jar: build.py ART_DIR. The API to compile against is made from core/api."""
 
-import os, re, subprocess, sys, tempfile, zipfile
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import zipfile
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 art = sys.argv[1]

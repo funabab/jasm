@@ -1,6 +1,6 @@
 // Letters to choose from with a controller, in place of a keyboard: in the search, and where a game
 // has text to write.
-import { $, $$, h } from './ui.js';
+import { $$, h } from './ui.js';
 import { hint } from './marks.js';
 import { focus, steer, push } from './steer.js';
 

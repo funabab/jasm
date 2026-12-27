@@ -264,8 +264,8 @@ function judge(o, [A, B], guess, most) {
 export function shots(o, sizes, { most = 1500, at } = {}) {
   const films = sizes.map(([w, h]) => {
     const film = [];
-    run(o, [w, h], 'a', most, (m, at) => film.push([at, m.pixels()])).close();
-    return film.map(([at, px]) => ({ at, px, rate: rate(px, w) }));
+    run(o, [w, h], 'a', most, (m, when) => film.push([when, m.pixels()])).close();
+    return film.map(([when, px]) => ({ at: when, px, rate: rate(px, w) }));
   });
   const n = Math.min(...films.map((f) => f.length));
   let best = Math.max(0, n - 1);

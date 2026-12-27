@@ -6,10 +6,13 @@ Writes OUT/day.webp, the layers' tones under each other, which web/src/landing/s
 turns into dots while they move, and OUT/day.png, the finished picture for browsers without WebGL.
 Prints where each layer lies (`[row in the sheet, row in the scene, height]`): the table in scene.js."""
 
-import json, os, sys
+import json
+import os
+import sys
+
 import numpy as np
-from PIL import Image
 from dots import big, cover, curve, raw
+from PIL import Image
 
 IN = sys.argv[1] + "/shore/"
 OUT = sys.argv[2] if len(sys.argv) > 2 else os.path.dirname(os.path.abspath(__file__)) + "/../../web/src/landing/art"

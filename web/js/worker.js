@@ -84,7 +84,7 @@ function anew() {
 // has, and how many texts of the player's have gone into the game.
 let faced = 0;
 let face = '';
-let pictures = new Map();
+const pictures = new Map();
 let written = 0;
 let echoed = 0;
 // Typing into a game's own name entry, see letters.js. `letters` is there once the game's files are known
@@ -173,7 +173,7 @@ const handlers = {
         await new Promise((ok) => setTimeout(ok));
       }
       clock = DAWN + o.opening.until;
-      machine.vibrate; // reading it is taking it: nobody is to feel what happened out of sight
+      void machine.vibrate; // reading it is taking it: nobody is to feel what happened out of sight
       show(o.opening);
     }
     machine.frameMs = o.frameMs ?? 0;
@@ -400,15 +400,15 @@ function sight(gone, running) {
 function serve(q) {
   const m = machine;
   const of = era;
-  const done = ([status, data]) => {
+  const answered = ([status, data]) => {
     if (q.id && m === machine && of === era) {
       m.answer(q.id, status, data);
       if (!paused && !hidden) next(-1);
     }
   };
-  if (q.what >= 20 && q.what < 30 && files) files.serve(q).then(done).catch(broke);
+  if (q.what >= 20 && q.what < 30 && files) files.serve(q).then(answered).catch(broke);
   else if (q.what >= 30 && q.what < 40) say('ask', { of, q: { ...q, data: null } });
-  else done([-1]);
+  else answered([-1]);
 }
 
 function keep() {
@@ -499,9 +499,9 @@ function slice() {
   }
   for (let q; (q = machine.ask());) serve(q);
   // Right away: a game may have started the sound already.
-  for (let t; (t = machine.foreign);) {
-    const data = machine.track(t);
-    say('decode', { track: t, data }, [data.buffer]);
+  for (let call; (call = machine.foreign);) {
+    const data = machine.track(call);
+    say('decode', { track: call, data }, [data.buffer]);
   }
   // Nobody looks at a game that runs on behind another page.
   if (machine.frame !== seen && !away) {
@@ -562,7 +562,7 @@ function spell() {
   if (asking?.learns()) return;
   for (let ch; (ch = typed.shift());) clock = letters.type(machine, clock, ch);
   machine.audio();
-  machine.vibrate;
+  void machine.vibrate;
   last = performance.now();
   pressed = last;
   tries = 0;
@@ -644,9 +644,9 @@ function poll(now) {
   const ended = machine.ended;
   const [left, right] = machine.softKeys;
   const url = machine.url;
-  const next = JSON.stringify([fault, ended, left, right, machine.typing]);
-  if (next !== state) {
-    state = next;
+  const current = JSON.stringify([fault, ended, left, right, machine.typing]);
+  if (current !== state) {
+    state = current;
     say('state', {
       fault,
       ended,

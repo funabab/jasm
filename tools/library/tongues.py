@@ -2,10 +2,21 @@
 Reads what it needs out of the packs one by one (packs.py), and writes what each is written in to WORK/tongues.jsonl and the files worth trying into picks.json.
     tongues.py WORK [SECONDS]        goes on where it stopped"""
 
-import sys, os, re, io, json, zipfile, struct, unicodedata, time, collections, concurrent.futures as cf
+import collections
+import concurrent.futures as cf
+import io
+import json
+import os
+import re
+import struct
+import sys
+import time
+import unicodedata
+import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import packs, pick
+import packs
+import pick
 
 # Words that sentences need and that games say, without their accents. One that two languages have counts for neither.
 WORDS = {
@@ -301,12 +312,12 @@ if __name__ == "__main__":
     out = open(F, "a")
     n = [0, 0]
     tried = set()
+
     # pick.py takes a file for English by a few words that every game has: one that says little of it is looked at too.
-    thin = lambda j: (
-        j["sha"] in pick.KNOWN
-        and pick.KNOWN[j["sha"]][0]["en"]
-        < (60 if re.search(r"(?i)gameloft|electronic ?arts|ea mobile", j["vendor"] or "") else 25)
-    )
+    def thin(j):
+        return j["sha"] in pick.KNOWN and pick.KNOWN[j["sha"]][0]["en"] < (
+            60 if re.search(r"(?i)gameloft|electronic ?arts|ea mobile", j["vendor"] or "") else 25
+        )
 
     def jobs():
         """What is still to be read, pack by pack."""

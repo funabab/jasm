@@ -5,11 +5,12 @@ JASM plays J2ME phone games in a browser tab. The emulator is written in Blood a
 ## Before you say it is done
 
 1. `npm install` once, here and in `web/`. It also switches on the check before every commit.
+   `npm run format` lays out what you wrote. Do it before you commit, and never lay out by hand.
 2. `node tools/verify.mjs quick` takes seconds. Every commit runs it; do not go around it with `--no-verify`.
 3. `node tools/verify.mjs full` takes minutes: it builds the site and plays it in Chrome. Run it before you push and before you report a change as finished: GitHub does not repeat it. Its line `timing` needs a computer that does nothing else.
 4. A bug gets a test that fails before the fix and passes after it.
 5. GitHub runs `node tools/verify.mjs ci` for a pull request: whether everything works, in about two minutes, since its minutes cost money. What is about looks, animation, layout or time stays in `full`. A new browser part joins `WORKS` in `tools/verify.mjs` only if it is short and guards something a visitor would lose.
-6. When a check fails, mend the cause. Change a limit, a test or a rule only when the owner agreed to it, and say so in the commit.
+6. When a check fails, mend the cause. That goes for the linter too (`.oxlintrc.jsonc`): no `oxlint-disable`, and look at what `--fix` did, for it may change what the code does. Change a limit, a test or a rule only when the owner agreed to it, and say so in the commit.
 
 ## Where things are
 
@@ -32,7 +33,7 @@ JASM plays J2ME phone games in a browser tab. The emulator is written in Blood a
 - Let a link or a typed address load a JAR, or add a server outside `web/js/hosts.js`.
 - Write `web/catalog/archive.json` by hand. The whole library has to come out of `sh tools/library/build.sh WORK` again. What a person decided goes into `tools/known.json` or `tools/library/doubles.txt`.
 - Change the address of a game. `tests/web/list.test.mjs` holds them; people will have shared them.
-- Read `localStorage`, `sessionStorage` or IndexedDB without checking what comes back. `web/js/stored.js` does it for the first two. What a browser kept may be damaged or years old, and the player has to open all the same.
+- Read `localStorage`, `sessionStorage` or IndexedDB without checking what comes back. `web/js/stored.js` does it for the first two, and the linter holds you to it. What a browser kept may be damaged or years old, and the player has to open all the same.
 - Delete or overwrite saves, saved moments or files a visitor added. There is no other copy. Write the new one first, then remove the old.
 - Take the screen size of a game from its file name. The game is asked (`web/js/size.js`).
 - Let the emulator reach a megabyte, or add a package that visitors download. MiniSearch is the only one.

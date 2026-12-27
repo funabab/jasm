@@ -1,0 +1,108 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["eslint", "typescript", "unicorn", "oxc", "import", "promise"],
+  "categories": { "correctness": "error" },
+  "options": { "reportUnusedDisableDirectives": "error" },
+  "env": { "browser": true, "worker": true, "node": true, "es2024": true },
+  "ignorePatterns": ["web/js/artcnn-weights.js", "web/catalog/", "web/dist/", "core/", "wasm/"],
+  "rules": {
+    "eslint/one-var": ["error", "never"],
+    "eslint/prefer-const": ["error", { "destructuring": "all" }],
+    "eslint/no-var": "error",
+    "eslint/no-undef": "error",
+    "eslint/eqeqeq": ["error", "always", { "null": "ignore" }],
+    "eslint/no-shadow": ["error", { "allow": ["_"] }],
+    "eslint/no-unused-vars": [
+      "error",
+      { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_", "caughtErrors": "none", "ignoreRestSiblings": true },
+    ],
+    "eslint/no-unused-expressions": ["error", { "allowShortCircuit": true, "allowTernary": true }],
+    "eslint/no-empty": "error",
+    "eslint/no-self-compare": "error",
+    "eslint/no-lonely-if": "error",
+    "eslint/no-throw-literal": "error",
+    "eslint/no-useless-return": "error",
+    "eslint/no-new-func": "error",
+    "eslint/no-alert": "error",
+    "import/no-cycle": "error",
+    "import/no-self-import": "error",
+    "promise/no-callback-in-promise": "off",
+    // Its repair is not the same: /^x/ takes undefined, undefined.startsWith throws.
+    "unicorn/prefer-string-starts-ends-with": "off",
+  },
+  "overrides": [
+    {
+      // The rules of AGENTS.md: the browser host knows nothing of the pages.
+      "files": ["web/js/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          { "patterns": [{ "group": ["**/src/**"], "message": "web/js/ never imports from web/src/ (AGENTS.md)." }] },
+        ],
+      },
+    },
+    {
+      "files": ["web/**"],
+      "rules": {
+        "eslint/no-restricted-globals": [
+          "error",
+          {
+            "name": "localStorage",
+            "message": "Read and write it with web/js/stored.js, which checks what comes back.",
+          },
+          {
+            "name": "sessionStorage",
+            "message": "Read and write it with web/js/stored.js, which checks what comes back.",
+          },
+          { "name": "indexedDB", "message": "web/js/store.js does it." },
+        ],
+      },
+    },
+    {
+      // The two that are meant to, and the one that runs before any module does.
+      "files": ["web/js/stored.js", "web/js/store.js", "web/src/play/first.js"],
+      "rules": { "eslint/no-restricted-globals": "off" },
+    },
+    { "files": ["**/*.astro"], "globals": { "Astro": "readonly" } },
+    {
+      "files": ["web/js/speaker.js"],
+      "globals": { "AudioWorkletProcessor": "readonly", "registerProcessor": "readonly", "sampleRate": "readonly" },
+    },
+    { "files": ["web/src/sw.js"], "env": { "serviceworker": true } },
+    {
+      // Every opcode and register has its name here, used or not: tests/web/abi.test.mjs compares them with the core's.
+      "files": ["web/js/jit.js"],
+      "rules": { "eslint/no-unused-vars": ["error", { "varsIgnorePattern": "^[A-Z][A-Z0-9]+$" }] },
+    },
+    {
+      // They hand functions to a page, where a name of their own surroundings may be taken again.
+      "files": ["tools/**", "tests/**"],
+      "rules": { "eslint/no-shadow": "off" },
+    },
+    // What a page has, for the functions these run in it.
+    {
+      "files": ["tools/app.mjs"],
+      "globals": {
+        "bared": "readonly",
+        "began": "readonly",
+        "hold": "readonly",
+        "launched": "readonly",
+        "opened": "readonly",
+        "players": "readonly",
+        "reads": "writable",
+        "stick": "readonly",
+        "test": "readonly",
+      },
+    },
+    {
+      "files": ["tools/keep.mjs"],
+      "globals": { "age": "readonly", "game": "readonly", "has": "readonly", "keep": "readonly", "store": "readonly" },
+    },
+    { "files": ["tools/upscalers.mjs"], "globals": { "behaves": "readonly", "cost": "readonly", "same": "readonly" } },
+    { "files": ["tools/rivals/reply.mjs"], "globals": { "noted": "readonly" } },
+    {
+      "files": ["tools/rivals/phone.mjs"],
+      "rules": { "eslint/no-new-func": "off" },
+    },
+  ],
+}

@@ -1,14 +1,21 @@
 """Renders the pictures and the tune of Red Route, the demo game: art.py OUT_DIR
 Everything is made here from shapes, in the pre-rendered style phone games had around 2008."""
 
-import math, os, struct, sys
+import math
+import os
+import struct
+import sys
+
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 OUT = sys.argv[1]
 os.makedirs(OUT, exist_ok=True)
 rng = np.random.default_rng(7)
-V = lambda *a: np.array(a, float)
+
+
+def V(*a):
+    return np.array(a, float)
 
 
 # A little ray marcher over a list of (distance, colour, glow, shine).
@@ -313,7 +320,10 @@ def sky(w=480, h=150):
         a, b = u.astype(int), v.astype(int)
         p, q = u - a, (v - b)[:, None]
         p, q = p * p * (3 - 2 * p), q * q * (3 - 2 * q)
-        G = lambda i, j: g[i][:, j % fx]
+
+        def G(i, j):
+            return g[i][:, j % fx]
+
         return (G(b, a) * (1 - p) + G(b, a + 1) * p) * (1 - q) + (G(b + 1, a) * (1 - p) + G(b + 1, a + 1) * p) * q
 
     n = noise(6, 9, 1) * 0.5 + noise(14, 20, 2) * 0.3 + noise(40, 44, 3) * 0.2
@@ -377,7 +387,10 @@ def midi():
     """A loop in A minor: bass, arpeggio, drums, and a lead that comes in halfway."""
     q = 96
     ev = {0: [], 1: [], 2: [], 9: []}
-    note = lambda ch, t, d, n, v: ev[ch].extend([(t, 0x90 | ch, n, v), (t + d, 0x80 | ch, n, 0)])
+
+    def note(ch, t, d, n, v):
+        return ev[ch].extend([(t, 0x90 | ch, n, v), (t + d, 0x80 | ch, n, 0)])
+
     chords = [(45, (0, 3, 7, 12)), (41, (0, 4, 7, 12)), (48, (0, 4, 7, 12)), (43, (0, 4, 7, 11))] * 4
     lead = [
         (0, 76, 2),

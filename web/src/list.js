@@ -28,7 +28,7 @@ export const games = address(
   .map(([, g]) => ({ ...g, card: card(g) }));
 
 export const total = games.length;
-const lines = games.map(({ card, ...g }) => g); // what the player gets of them
+const lines = games.map(({ card: _card, ...g }) => g); // what the player gets of them
 const version = createHash('sha256')
   .update(JSON.stringify([PER, all.base, lines]))
   .digest('hex')

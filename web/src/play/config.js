@@ -83,8 +83,8 @@ export async function choose(game) {
   } // else another game was chosen while these were on their way
 }
 /** Another file of the same game begins with the taste this one has of its own, unless it has settings already. */
-export async function follow(from, to) {
-  const had = await store.get('kv', 'settings/' + from);
+export async function follow(old, to) {
+  const had = await store.get('kv', 'settings/' + old);
   if (had?.alone && !(await store.get('kv', 'settings/' + to)))
     await store.put('kv', 'settings/' + to, Object.fromEntries(Object.entries(had).filter(([k]) => !OWN.has(k))));
 }

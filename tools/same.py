@@ -8,7 +8,14 @@ frame taken, the sound track and the log are compared; any difference is listed.
 off by one step of its 16 bits in under a thousandth of the samples counts as the same and is
 noted (`--exact` forbids that). Exit status 1 when something differs. Give the same binary twice to check that a game is deterministic at all."""
 
-import array, concurrent.futures as cf, hashlib, os, re, subprocess, sys, tempfile
+import array
+import concurrent.futures as cf
+import hashlib
+import os
+import re
+import subprocess
+import sys
+import tempfile
 
 args = sys.argv[1:]
 exact = "--exact" in args

@@ -2,7 +2,9 @@
 """Lays the raw frames written by `jasm --frames` out as one PNG, with no libraries needed.
 usage: sheet.py IN.raw OUT.png [WxH] [cols] [shrink]   (shrink 2 halves each side)"""
 
-import struct, sys, zlib
+import struct
+import sys
+import zlib
 
 src, dst = sys.argv[1:3]
 w, h = map(int, (sys.argv[3] if len(sys.argv) > 3 else "240x320").split("x"))

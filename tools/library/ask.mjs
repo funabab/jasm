@@ -44,7 +44,9 @@ function still(jar, width, height, attrs) {
     }
     try {
       m?.close();
-    } catch {}
+    } catch {
+      // it is gone already
+    }
     if (seen.some((x) => x[0] >= 0.88)) break; // no other way would be taken over this one
   }
   const top = Math.max(0, ...seen.map((s) => s[0]));
@@ -95,7 +97,9 @@ function shot(jar, width, height, attrs, { keys, until }, to) {
   } finally {
     try {
       m.close();
-    } catch {}
+    } catch {
+      // it is gone already
+    }
   }
 }
 /**
@@ -127,7 +131,9 @@ function speak(jar, width, height, attrs, langs) {
     }
     try {
       m?.close();
-    } catch {}
+    } catch {
+      // it is gone already
+    }
     return seen;
   };
   const apart = (a, b) => {
@@ -178,7 +184,9 @@ function views(jar, width, height, attrs, way, at, to) {
   } finally {
     try {
       m.close();
-    } catch {}
+    } catch {
+      // it is gone already
+    }
   }
   return { views: out };
 }

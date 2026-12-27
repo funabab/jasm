@@ -1,8 +1,14 @@
 """Puts every JAR of jars.db with the others of the same game, and names the game.  group.py WORK
 Same name -> same game. Another name -> same game when they share most of their pictures and sounds and no number tells them apart."""
 
-import sys, re, json, sqlite3, collections, base64, unicodedata
+import base64
+import collections
+import json
 import os
+import re
+import sqlite3
+import sys
+import unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import doubles
@@ -294,7 +300,10 @@ def like(a, b):
         return 0
     if sa in sb or sb in sa:
         return 1
-    ini = lambda W: "".join(w[0] for w in W)
+
+    def ini(W):
+        return "".join(w[0] for w in W)
+
     if len(A) > 1 and ini(A) in B or len(B) > 1 and ini(B) in A:
         return 0.8
     S, U = set(A), set(B)
@@ -319,7 +328,12 @@ def joins(s, l, a, b):
 
 # What a person said are two games (doubles.txt) stays two, whatever they share: a bundle has the pictures of all in it.
 TWO = RULES["#"]
-apart = lambda a, b: frozenset((doubles.plain(T[a]), doubles.plain(T[b]))) in TWO
+
+
+def apart(a, b):
+    return frozenset((doubles.plain(T[a]), doubles.plain(T[b]))) in TWO
+
+
 links = []
 for (a, b), s in best.items():
     l = like(T[a], T[b])
@@ -377,7 +391,7 @@ def said(j):
     t = camel(tidy(j["m"].get("midlet-name", "")))
     if good(t):
         yield t
-    for item, z, name in j["at"]:
+    for item, _z, name in j["at"]:
         n = name.split("/")[-1]
         t = m24(n) if item == "mobiles24j2me" else tidy(camel(sizes(re.sub(r"(\.\d)?\.jar$", "", n, flags=re.I))))
         if good(t):
@@ -415,7 +429,6 @@ def split(js):
             i = par[i]
         return i
 
-    name = max((x for j in js for x in j["names"]), key=lambda x: x[1])[0]
     base = min((T[j["key"]] for j in js), key=lambda t: len("".join(words(t))))
     more = [next(filter(None, (beyond(t, base, j) for t in said(j))), ()) for j in js]
     if not any(more):

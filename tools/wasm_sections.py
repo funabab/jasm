@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Section sizes of a wasm file, with raw, gzip and brotli totals. usage: wasm_sections.py FILE..."""
 
-import gzip, subprocess, sys
+import gzip
+import subprocess
+import sys
 
 NAMES = {
     0: "custom",
@@ -21,7 +23,7 @@ NAMES = {
 for path in sys.argv[1:]:
     d = open(path, "rb").read()
 
-    def leb(i):
+    def leb(i, d=d):
         r = s = 0
         while True:
             b = d[i]

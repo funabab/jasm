@@ -9,7 +9,8 @@ import { Presser, KEYS, CODE, KEYBOARD, PAD } from '../../web/js/keys.js';
 import { presses, TAP } from '../../web/js/opening.js';
 import { localeOf } from '../../web/js/locale.js';
 import { LOOKS, known, FIRST } from '../../web/js/looks.js';
-import { fromFile, genuine, sumOf } from '../../web/js/sources/index.js';
+import { genuine, sumOf } from '../../web/js/sources/index.js';
+import { fromFile } from '../../web/js/sources/names.js';
 
 test('games are asked for in the Internet Archive and nowhere else', () => {
   assert.ok(allowed('https://archive.org/download/x/y.zip/a.jar'));

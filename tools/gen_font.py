@@ -7,11 +7,12 @@ Format: glyphs sorted by code point, each `u16 code, u16 advance, u16 length` an
 contours: a contour count, and per contour a point count followed by (dx, dy) zigzag varints
 where dx carries the on-curve flag in its lowest bit. Units are 1/512 em."""
 
-import os, sys, zlib
+import os
+import sys
+import zlib
+
 from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
-from fontTools.pens.recordingPen import DecomposingRecordingPen
-from fontTools.pens.ttGlyphPen import TTGlyphPen
 
 UPEM = 512
 f = instancer.instantiateVariableFont(TTFont(sys.argv[1]), {"wdth": 92, "wght": 450})

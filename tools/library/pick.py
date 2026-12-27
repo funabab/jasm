@@ -1,6 +1,13 @@
 """For every game the JARs worth trying, best first, taken out of the zips.  pick.py WORK"""
 
-import base64, sys, os, re, io, json, zipfile, multiprocessing as mp
+import base64
+import io
+import json
+import multiprocessing as mp
+import os
+import re
+import sys
+import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import packs
@@ -82,7 +89,7 @@ def lang(d):
 
 
 def dims(j):
-    for item, z, n in j["at"]:
+    for _item, _z, n in j["at"]:
         m = re.search(r"(\d{2,3})[xX](\d{2,3})", n.replace("128x160_y_240x320", ""))  # that pack has both
         if m and int(m[1]) >= 95:
             return int(m[1]), int(m[2]), 1
@@ -94,7 +101,10 @@ def score(j):
     s = 0
     w, h, said = dims(j)
     touch = (j.get("touch") or "").lower() == "true"
-    wide = lambda W, H: abs(w - W) <= 6 and h >= H * 0.75
+
+    def wide(W, H):
+        return abs(w - W) <= 6 and h >= H * 0.75
+
     if said:
         s += (
             4
@@ -144,7 +154,12 @@ def score(j):
 
 # Files of the first list and of the landing page: they were looked at, so they always take part.
 C = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../web/catalog/")
-hexed = lambda gs: {base64.urlsafe_b64decode(g["sum"] + "==").hex() for g in gs}
+
+
+def hexed(gs):
+    return {base64.urlsafe_b64decode(g["sum"] + "==").hex() for g in gs}
+
+
 SHOW = hexed(json.load(open(C + "showcase.json")))
 WAS = hexed(json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "looked.json")))["games"]) | SHOW
 KNOWN = dict(json.loads(l) for l in open(JD + "/../lang.jsonl")) if os.path.exists(JD + "/../lang.jsonl") else {}
@@ -164,8 +179,11 @@ def game(g):
         (j for j in g["jars"] if any(n.isascii() for _, _, n in j["at"]) and j["classes"]), key=lambda j: -score(j)
     )
     out = []
+
     # Two to try, and a third when both say they are small and another does not.
-    big = lambda j: dims(j)[0] >= 230 or dims(j)[0] < 95
+    def big(j):
+        return dims(j)[0] >= 230 or dims(j)[0] < 95
+
     js = js[:2] + ([] if any(map(big, js[:2])) else [j for j in js[2:] if big(j)][:1])
     js += [j for j in g["jars"] if j["sha"] in WAS and j not in js and any(a[2].isascii() for a in j["at"])]
     for j in js:

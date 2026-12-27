@@ -1,7 +1,18 @@
 """Tries the JARs of every game until one plays.  play.py WORK JOBS [SECONDS]        WORK/jasm is the command line player, `blood build jasm.cli.main -o WORK/jasm`
 Asks each for its screen, plays it by scripted keys at that size (tools/survey.py), and finds the moment for its picture. What is known of a JAR is not asked again."""
 
-import base64, sys, os, json, subprocess, threading, select, time, hashlib, tempfile, types, concurrent.futures as cf
+import base64
+import concurrent.futures as cf
+import hashlib
+import json
+import os
+import select
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import types
 
 WORK = os.path.abspath(sys.argv[1])
 P, JD, OUT = (WORK + x for x in ("/picks.json", "/jars", "/plays.jsonl"))
@@ -10,7 +21,11 @@ END = time.time() + float(sys.argv[3]) if len(sys.argv) > 3 else 9e18
 SAID = json.load(open(WORK + "/attrs.json")) if os.path.exists(WORK + "/attrs.json") else {}  # by jads.py
 H = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [H + "/..", H]
-import survey, packs, resource, signal
+import resource
+import signal
+
+import packs
+import survey
 
 # A limit of processor time in place of the clock's.
 real = subprocess.run
@@ -233,7 +248,10 @@ def others(g):
             break
 
 
-import re, tongues, pick
+import re
+
+import pick
+import tongues
 
 GROUP = {j["sha"]: g["jars"] for g in json.load(open(WORK + "/groups.json")) for j in g["jars"]}
 SAY = dict(json.loads(l) for l in open(WORK + "/tongues.jsonl")) if os.path.exists(WORK + "/tongues.jsonl") else {}
@@ -246,7 +264,12 @@ WISH = re.compile(
     re.I,
 )
 LETTERS = os.environ.get("LETTERS", "")
-loft = lambda g: any("gameloft" in (j["vendor"] or "").lower() for j in g["jars"])
+
+
+def loft(g):
+    return any("gameloft" in (j["vendor"] or "").lower() for j in g["jars"])
+
+
 G.sort(
     key=lambda g: (
         0 if WISH.search(g["title"]) else 1 if loft(g) else 2 if g["title"][:1].upper() in LETTERS or not LETTERS else 3

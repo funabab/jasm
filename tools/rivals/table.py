@@ -6,7 +6,8 @@ usage: table.py bench  ROUND.json ROUND.json ...   the best of the rounds, for e
        table.py reply  REPLY.json                  (reply.mjs)
 """
 
-import json, sys
+import json
+import sys
 
 NAMES = {
     "jasm": "Jasm",
@@ -59,7 +60,7 @@ if what == "bench":
         return round(max(ok)) if ok else None
 
     for t in TESTS:
-        table(rows, ids, t, lambda i: rate(i, t), max)
+        table(rows, ids, t, lambda i, t=t: rate(i, t), max)
 else:
     f = files[0]
     value = (lambda i, k: f[i]["middle"].get(k)) if what == "visit" else (lambda i, k: f[i].get(k))
@@ -82,7 +83,7 @@ else:
             rows,
             ids,
             name,
-            lambda i: (
+            lambda i, k=k, unit=unit, places=places: (
                 None
                 if value(i, k) is None
                 else (round(value(i, k) / unit, places) if places else round(value(i, k) / unit))

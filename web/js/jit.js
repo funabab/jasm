@@ -489,26 +489,26 @@ export class Jit {
     // The first places in the table, one for each type of method, find, and if need be translate,
     // the method whose record is at R_A.
     for (let ret = 0; ret < 3; ret++) {
-      const none = ret === 0 ? 0 : ret === 1 ? [0, 0] : [0, 0n];
+      const nothing = ret === 0 ? 0 : ret === 1 ? [0, 0] : [0, 0n];
       this.table.set(
         ret,
-        wrap(ret, (fp, left, ...words) => {
+        wrap(ret, (fp, left, ...args) => {
           this.look();
           const mp = this.u[R_A >> 2];
           const f = this.method(mp, false);
           const at = fp >> 2;
           const n = Math.min(this.u[(mp + M_SHAPE) >> 2] & 0xff, WORDS);
-          for (let i = 0; i < n; i++) this.u[at + i] = words[i];
+          for (let i = 0; i < n; i++) this.u[at + i] = args[i];
           if (!f) {
             this.u[R_PC >> 2] = this.code(mp);
             this.u[R_FP >> 2] = fp;
             this.u[R_LEFT >> 2] = left;
-            return none;
+            return nothing;
           }
           left = f.run(fp, left);
           this.look();
           return !left
-            ? none
+            ? nothing
             : ret === 0
               ? left
               : [
@@ -678,7 +678,7 @@ export class Jit {
     const m = n + doors.length;
     leb(b, m);
     for (const f of list) b.push(ret(f));
-    for (const _ of doors) b.push(T_RUN);
+    b.push(...doors.map(() => T_RUN));
     section(o, 3, b);
     b.length = 0;
     leb(b, m);
@@ -2474,7 +2474,6 @@ class Func {
       case CALLV:
       case CALLI:
         this.call(q);
-        return;
     }
   }
   /** Has the core run native `id` of the running method. */

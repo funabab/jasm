@@ -24,5 +24,13 @@ export function write(where, key, v) {
     return false;
   }
 }
+/** Takes something out again. */
+export function forget(where, key) {
+  try {
+    where().removeItem(key);
+  } catch {
+    // what a browser refuses to keep is not there
+  }
+}
 export const lasting = () => localStorage;
 export const passing = () => sessionStorage; // for good, and for this tab

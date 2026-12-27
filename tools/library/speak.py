@@ -4,14 +4,23 @@ some ask for one themselves, and many do neither, because what else they have is
 every language (ask.mjs), to see whether its pictures change; and it is looked through for the names of languages, as a
 game that asks has them. Writes [sha, {"follows": [...], "asks": [...]}] to WORK/speak.jsonl, and goes on where it stopped."""
 
-import sys, os, re, json, time, zipfile, subprocess, threading, concurrent.futures as cf
+import concurrent.futures as cf
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+import zipfile
 
 WORK = os.path.abspath(sys.argv[1])
 JOBS = int(sys.argv[2])
 END = time.time() + float(sys.argv[3]) if len(sys.argv) > 3 else 9e18
 H = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [H + "/..", H]
-import survey, packs
+import packs
+import survey
 
 # As their own speakers write them, with and without the accents that a phone's font may lack.
 NAMES = dict(

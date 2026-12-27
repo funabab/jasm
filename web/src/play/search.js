@@ -90,26 +90,26 @@ export async function search(typed, own) {
   if (!w.length) return { makers: makers.slice(0, 24), games: [], near: false };
   // The name itself first, then names that have the words whole, then the rest; shorter names
   // before longer ones, so that Snake II comes before Snake 2005.
-  const exact = (w, q) =>
+  const exact = (asked, query) =>
     all
       .map((g, id) => {
         const [t, m, o] = plain[id];
-        if (!w.every((x) => t.includes(x) || m.includes(x) || o.includes(x))) return null;
+        if (!asked.every((x) => t.includes(x) || m.includes(x) || o.includes(x))) return null;
         const tw = t.split(/[^\p{L}\p{N}]+/u);
-        const whole = w.every((x) => tw.includes(x));
+        const whole = asked.every((x) => tw.includes(x));
         return [
           id,
-          t === q
+          t === query
             ? 0
-            : whole && t.startsWith(q)
+            : whole && t.startsWith(query)
               ? 1
               : whole
                 ? 2
-                : t.startsWith(q)
+                : t.startsWith(query)
                   ? 3
-                  : tw.some((p) => p.startsWith(w[0]))
+                  : tw.some((p) => p.startsWith(asked[0]))
                     ? 4
-                    : w.every((x) => t.includes(x))
+                    : asked.every((x) => t.includes(x))
                       ? 5
                       : 6,
           t.length,
