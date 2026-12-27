@@ -28,12 +28,13 @@ let good = 0, bad = 0;
 const WIDE = { viewport: { width: 1440, height: 900 } }, PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
 
 /** One part of the check, in a browser of its own; six run side by side, four when the computer is busy with something else. With more, games and timers fall behind and checks fail for that alone. */
-let free = slow ? 2 : os.loadavg()[0] > cores ? 4 : 6; const line = [];
+const took = []; let free = slow ? 2 : os.loadavg()[0] > cores ? 4 : 6; const line = [];
 async function part(name, how, f) {
   if (only && !only.includes(name) || not?.includes(name)) return;
   if (drawn && /^upscalers/.test(name)) { console.log('left out', name + ': no graphics chip here'); return; }
   if (free) free--; else await new Promise((go) => line.push(go));
-  try { await run(name, how, f); } finally { if (line.length) line.shift()(); else free++; }
+  const from = performance.now();
+  try { await run(name, how, f); } finally { took.push([name, Math.round((performance.now() - from) / 1000)]); if (line.length) line.shift()(); else free++; }
 }
 async function run(name, how, f) {
   // Storage in a browser's own profile behaves in other ways than in a passing one: large values come from the disk.
@@ -786,4 +787,5 @@ await Promise.all([
   }),
 ]);
 await b.close(); await safari?.close();
+console.log('seconds:', took.sort((a, b) => b[1] - a[1]).map(([n, s]) => `${n} ${s}`).join(', '));
 console.log(`${good} passed, ${bad} failed`); process.exit(bad ? 1 : 0);

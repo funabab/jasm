@@ -1,20 +1,21 @@
-# Whether a change is all right: the same command as on one's own computer, `node tools/verify.mjs full`.
-# For every pull request, and before the site is built for publishing (site.yml calls it). It may only read.
+# Whether everything still works, for every pull request: `node tools/verify.mjs ci`. It may only read.
+# How the site looks and moves, and what measures time, is checked before pushing, on one's own computer,
+# with `node tools/verify.mjs full`: here it takes minutes that cost money, on a computer too slow to tell.
 name: Check
 on:
   pull_request:
-  # What site.yml does not look at; there it runs by itself.
-  push:
-    branches: [main]
-    paths: ['tests/**', 'tools/**', 'package.json', 'package-lock.json', '.github/workflows/check.yml']
-  workflow_call:
+    paths-ignore: ['**/*.md']
   workflow_dispatch:
+# A newer push makes the check of the one before it pointless.
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 8
     env:
       ASTRO_TELEMETRY_DISABLED: 1
     steps:
@@ -32,4 +33,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }} # only needed while the repository is private
       # Chrome and a JDK come with the machine.
-      - run: JAVA_HOME="${JAVA_HOME:-$JAVA_HOME_17_X64}" node tools/verify.mjs full
+      - run: JAVA_HOME="${JAVA_HOME:-$JAVA_HOME_17_X64}" node tools/verify.mjs ci

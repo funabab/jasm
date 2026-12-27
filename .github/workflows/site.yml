@@ -1,4 +1,4 @@
-# Builds the site from every push to main, and puts it on GitHub Pages once that is switched on.
+# Builds the site from every push to main and puts it on GitHub Pages, once that is switched on. Until then it does nothing, unless it is started by hand.
 # The emulator is not built here: web/assets.json names the release it comes from. When the emulator's source has changed since its release, this stops and says so.
 #
 # To switch it on, once: make the repository public; Settings > Pages > Source: GitHub Actions;
@@ -21,7 +21,7 @@ jobs:
   # Games of a pack that changed leave the list until somebody has looked at it; an issue says what is new in it.
   # The issue also remembers what is hidden already, so that the site is only built again when that changes.
   watch:
-    if: github.event_name != 'schedule' || vars.PUBLISH == 'yes'
+    if: vars.PUBLISH == 'yes' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -57,13 +57,9 @@ jobs:
         with:
           name: hidden
           path: web/catalog/hidden.json
-  # The daily run changes nothing but the list, by what the Archive says, so only pushes are checked.
-  check:
-    if: github.event_name != 'schedule'
-    uses: ./.github/workflows/check.yml
   build:
-    needs: [watch, check]
-    if: ${{ !cancelled() && needs.watch.result == 'success' && needs.watch.outputs.build == 'true' && (needs.check.result == 'success' || needs.check.result == 'skipped' && github.event_name == 'schedule') }}
+    needs: watch
+    if: needs.watch.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -88,6 +84,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
       - run: npm ci --prefix web
       - run: npm run build --prefix web
+      # The pull request has shown that games play (check.yml). This looks at what is about to be published.
+      - run: node tools/verify.mjs ci --only syntax,unit,list,repository,design,emulator,budgets,pages
       # _headers is for hosts that read it; GitHub Pages would show it as a page.
       - run: rm web/dist/_headers
       - uses: actions/upload-pages-artifact@v5

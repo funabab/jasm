@@ -6,9 +6,10 @@ JASM plays J2ME phone games in a browser tab. The emulator is written in Blood a
 
 1. `npm install` once, here and in `web/`. It also switches on the check before every commit.
 2. `node tools/verify.mjs quick` takes seconds. Every commit runs it; do not go around it with `--no-verify`.
-3. `node tools/verify.mjs full` takes minutes: it builds the site and plays it in Chrome. Run it before you report a change as finished. Its line `timing` needs a computer that does nothing else.
+3. `node tools/verify.mjs full` takes minutes: it builds the site and plays it in Chrome. Run it before you push and before you report a change as finished: GitHub does not repeat it. Its line `timing` needs a computer that does nothing else.
 4. A bug gets a test that fails before the fix and passes after it.
-5. When a check fails, mend the cause. Change a limit, a test or a rule only when the owner agreed to it, and say so in the commit.
+5. GitHub runs `node tools/verify.mjs ci` for a pull request: whether everything works, in about two minutes, since its minutes cost money. What is about looks, animation, layout or time stays in `full`. A new browser part joins `WORKS` in `tools/verify.mjs` only if it is short and guards something a visitor would lose.
+6. When a check fails, mend the cause. Change a limit, a test or a rule only when the owner agreed to it, and say so in the commit.
 
 ## Where things are
 

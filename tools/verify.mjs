@@ -2,18 +2,19 @@
 // says what to run or to do about it.
 //
 //   node tools/verify.mjs quick      seconds: before every commit (tools/hooks/pre-commit does it)
-//   node tools/verify.mjs full       minutes: also builds the site and plays it in Chrome; before saying that something is done, and on GitHub for every pull request
+//   node tools/verify.mjs ci         a minute or two: also builds the site and sees that games play; what GitHub runs for every pull request
+//   node tools/verify.mjs full       minutes: also how everything looks, moves and is reached, in Chrome; here, before saying that something is done and before pushing
 //   node tools/verify.mjs release    also Safari's engine and, where Blood is installed, the emulator from its source; before a release
 //   node tools/verify.mjs LEVEL --only NAME,NAME
 //   node tools/verify.mjs hook       switches on the check before every commit
 //
-// Needs `npm install` here and in web/, and for `full` Chrome, Python and a JDK.
+// Needs `npm install` here and in web/, and from `ci` on Chrome, Python and a JDK.
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
-const top = path.join(import.meta.dirname, '..'), at = (...p) => path.join(top, ...p), LEVELS = ['quick', 'full', 'release'];
+const top = path.join(import.meta.dirname, '..'), at = (...p) => path.join(top, ...p), LEVELS = ['quick', 'ci', 'full', 'release'];
 const args = process.argv.slice(2), i = args.indexOf('--only'), only = i >= 0 ? args.splice(i, 2)[1].split(',') : null, level = args[0] ?? 'quick';
 const git = (...a) => execFileSync('git', a, { cwd: top, encoding: 'utf8', maxBuffer: 1 << 26 });
 
@@ -57,7 +58,7 @@ function design() {
   // docs/design.md: corners are cut from dots, never rounded.
   wrong(like(/^web\/src\/.*\.(css|astro)$/).flatMap((f) => read(f).split('\n').flatMap((l, n) => (/border-(\w+-)*radius\s*:(?!\s*0)/.test(l) ? [`${f}:${n + 1}`] : []))), 'border-radius is not used (docs/design.md)');
 }
-// ---------------------------------------------------------------- full
+// ---------------------------------------------------------------- ci and full
 const dist = (...p) => at('web/dist', ...p), KB = (n) => `${Math.round(n / 1000).toLocaleString('en')} KB`;
 async function budgets() {
   const all = fs.readdirSync(dist('_astro')), size = (f) => fs.statSync(dist(f)).size, zip = (f) => zlib.gzipSync(fs.readFileSync(dist(f)), { level: 9 }).length, one = (re) => `_astro/${all.find((f) => re.test(f)) ?? wrong([String(re)], 'the build lacks')}`;
@@ -92,6 +93,9 @@ const site = () => server ??= (async () => {
   return `http://localhost:${port}`;
 })();
 const LAST = 'sound,controller,dropped,typing,typing by controller,in a hurry'; // these measure time, so nothing else runs beside them
+// What GitHub plays: whether the player works, and nothing about how it looks, moves or how long it takes.
+// Its minutes cost money, so a part comes in here only if it is short and guards what a visitor would lose.
+const WORKS = 'pages,files,storage,moved,offline,adult,damaged,only the list,site down,app';
 async function browser(...which) {
   const out = await node('tools/app.mjs', await site(), ...which).catch((e) => { throw new Error(e.message.split('\n').filter((l) => !l.startsWith('ok ')).join('\n')); });
   if (level === 'release' && /left out/.test(out)) throw new Error('WebKit is missing: npx playwright-core install webkit');
@@ -106,16 +110,16 @@ const CHECKS = [
   ['list', 'quick', () => node('tools/library/check.mjs'), 'the list is written by tools/library/build.sh, never by hand; decisions go into tools/known.json and tools/library/doubles.txt'],
   ['repository', 'quick', repository, 'take the files out of the commit'],
   ['design', 'quick', design, 'docs/design.md says how it is done instead'],
-  ['emulator', 'full', () => node('tools/assets.mjs', 'check'), 'the site only builds with a released emulator: commit and push the source, then node tools/assets.mjs release core'],
-  ['build', 'full', () => run('npm', ['run', 'build', '--prefix', 'web']), 'npm run build --prefix web'],
-  ['budgets', 'full', budgets, 'make it smaller, or agree on another limit with the owner', 'build'],
-  ['pages', 'full', built, 'see tools/verify.mjs, built', 'build'],
-  ['java', 'full', () => run('python3', ['tools/selftest.py', '--browser']), 'the class library in the emulator does not do what tests/Checks.java expects', 'build'],
-  ['screens', 'full', async () => node('tools/screens.mjs', await jar('screens')), 'node tools/screens.mjs .blood/screens.jar', 'java'],
-  ['letters', 'full', async () => node('tools/letters.mjs', await jar('letters')), 'node tools/letters.mjs .blood/letters.jar', 'screens'],
-  ['browser', 'full', () => browser('--not', LAST), 'node tools/app.mjs --only NAME, with a server as its first lines say; --shots DIR shows what it saw', 'letters'],
+  ['emulator', 'ci', () => node('tools/assets.mjs', 'check'), 'the site only builds with a released emulator: commit and push the source, then node tools/assets.mjs release core'],
+  ['build', 'ci', () => run('npm', ['run', 'build', '--prefix', 'web']), 'npm run build --prefix web'],
+  ['budgets', 'ci', budgets, 'make it smaller, or agree on another limit with the owner', 'build'],
+  ['pages', 'ci', built, 'see tools/verify.mjs, built', 'build'],
+  ['java', 'ci', () => run('python3', ['tools/selftest.py', '--browser']), 'the class library in the emulator does not do what tests/Checks.java expects', 'build'],
+  ['screens', 'ci', async () => node('tools/screens.mjs', await jar('screens')), 'node tools/screens.mjs .blood/screens.jar', 'java'],
+  ['letters', 'ci', async () => node('tools/letters.mjs', await jar('letters')), 'node tools/letters.mjs .blood/letters.jar', 'screens'],
+  ['browser', 'ci', () => (level === 'ci' ? browser('--only', WORKS) : browser('--not', LAST)), 'node tools/app.mjs --only NAME, with a server as its first lines say; --shots DIR shows what it saw', 'letters'],
   ['timing', 'full', () => browser('--only', LAST).catch(async (e) => { const all = e.message.split('\n').filter((l) => l.startsWith('FAIL')).join('; '); return `${await browser('--only', LAST)} the second time; the first time: ${all}`; }), 'it failed twice: run it alone, node tools/verify.mjs full --only timing, while the computer does nothing else', 'browser'],
-  ['storage', 'full', async () => node('tools/keep.mjs', await site()), 'node tools/keep.mjs', 'timing'],
+  ['storage', 'ci', async () => node('tools/keep.mjs', await site()), 'node tools/keep.mjs', 'timing'],
   ['core', 'release', async () => { if (spawnSync('blood', ['--version']).error) return 'left out: Blood is not installed'; await run('blood', ['test']); await run('blood', ['build', 'jasm.cli.main', '-o', '.blood/jasm']); await run('python3', ['tools/selftest.py']); }, 'blood test; python3 tools/selftest.py', 'storage'],
 ];
 const now = CHECKS.filter(([name, l]) => (only ? only.includes(name) : LEVELS.indexOf(l) <= LEVELS.indexOf(level))), ends = new Map(); let bad = 0;

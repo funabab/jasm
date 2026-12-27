@@ -20,7 +20,7 @@ This needs no Blood. The emulator is not in the repository but in its releases, 
 
 The site is made with [Astro](https://astro.build/) and is static: upload `web/dist/` to any host with HTTPS, which the File System API and offline use need. Build it with its address, `SITE_URL=https://example.org npm --prefix web run build`, so that it gets canonical links, a sitemap and the picture for shared links. The address may have a folder (`https://example.org/jasm`); the build then works there and only there.
 
-[.github/workflows/site.yml](.github/workflows/site.yml) does this for `https://funabab.github.io/jasm`: every push to `main` builds the site, and puts it on GitHub Pages once the repository's variable `PUBLISH` is `yes`. GitHub Pages sends no headers of ours, so there the two below are missing.
+[.github/workflows/site.yml](.github/workflows/site.yml) does this for `https://funabab.github.io/jasm`: once the repository's variable `PUBLISH` is `yes`, every push to `main` builds the site and puts it on GitHub Pages. GitHub Pages sends no headers of ours, so there the two below are missing.
 
 The player can be installed as an app. [sw.js](web/src/sw.js) keeps its page and all it uses, the emulator too, 2 MB in all, so games that were downloaded play without a connection.
 
@@ -52,11 +52,12 @@ Browsers need WebAssembly SIMD and OffscreenCanvas: Safari 16.4, Chrome 91, Fire
 ```sh
 npm install                      # once: playwright-core, and the check before every commit
 node tools/verify.mjs quick      # seconds: syntax, unit tests, the list of games, the repository
-node tools/verify.mjs full       # minutes: also builds the site and plays it in Chrome; needs Python and a JDK
+node tools/verify.mjs ci         # a minute or two: also builds the site and sees that games play; needs Chrome, Python and a JDK
+node tools/verify.mjs full       # minutes: also how everything looks, moves and is reached in Chrome; before pushing
 node tools/verify.mjs release    # also Safari's engine, and the emulator from its source where Blood is installed
 ```
 
-A check that fails says what to do about it. GitHub runs `full` for every pull request and before the site is published ([check.yml](.github/workflows/check.yml)). [AGENTS.md](AGENTS.md) has the rules for changing things, for people and for agents. The parts one by one, and the tools that need games or a phone:
+A check that fails says what to do about it. GitHub runs `ci` for every pull request ([check.yml](.github/workflows/check.yml)). [AGENTS.md](AGENTS.md) has the rules for changing things, for people and for agents. The parts one by one, and the tools that need games or a phone:
 
 | What | Command |
 | --- | --- |
