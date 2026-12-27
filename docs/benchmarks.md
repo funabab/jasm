@@ -147,7 +147,7 @@ J2ME-Loader was not part of this, because it cannot be driven the same way.
 sh tools/wasm.sh
 node tools/serve.mjs 8123 &
 (cd j2me-web && python3 server.py 8131) &         # a clone of its repository
-npm i --prefix tools/rivals playwright-core
+npm install
 python3 tools/selftest.py --bench .blood/bench.jar
 python3 tools/selftest.py --reply .blood/reply.jar
 node tools/rivals/measure.mjs GAME.jar visit.json --runs 3 --secs 10

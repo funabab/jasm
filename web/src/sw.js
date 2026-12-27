@@ -14,7 +14,9 @@ addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || origin !== location.origin) return;
   e.respondWith((async () => {
     // The page of any game is the player, which goes by the address: the library's stands in for one that does not come.
-    const kept = await caches.open(KEPT), had = await kept.match(pathname) ?? (e.request.mode === 'navigate' && e.request.url.startsWith(PLAYER) ? await kept.match(PLAYER) : undefined), fixed = FIXED.some((p) => pathname.startsWith(p));
+    // Where the browser gives no access to what is kept, everything comes from the network.
+    const kept = await caches.open(KEPT).catch(() => null); if (!kept) return fetch(e.request);
+    const had = await kept.match(pathname) ?? (e.request.mode === 'navigate' && e.request.url.startsWith(PLAYER) ? await kept.match(PLAYER) : undefined), fixed = FIXED.some((p) => pathname.startsWith(p));
     if (had && fixed) return had;
     const come = fetch(e.request);
     // The pages of the list somebody has come by stay for days without a connection, where the browser lets them.

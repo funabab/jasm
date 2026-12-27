@@ -52,7 +52,11 @@ export class Screens {
     this.settled = n === this.sent;
     if (face.id !== this.id || face.kind !== this.kind) { this.build(face); this.id = face.id; this.kind = face.kind; }
     // A form that was never drawn has no focus yet; it goes to the first item that takes one, as in the core.
-    if (face.kind === 'form' && face.focus < 0) face.focus = face.items.findIndex((i) => ['field', 'choice', 'date'].includes(i.kind) || i.live || i.commands?.length);
+    // The core is told at once: until it draws the form, it would drop a letter typed into it.
+    if (face.kind === 'form' && face.focus < 0) {
+      face.focus = face.items.findIndex((i) => ['field', 'choice', 'date'].includes(i.kind) || i.live || i.commands?.length);
+      if (face.focus >= 0) this.act(FOCUS, face.focus);
+    }
     this.root.hidden = false;
     this.root.style.setProperty('--gw', this.player.shape[0]);
     this.fill(face);

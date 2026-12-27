@@ -5,7 +5,8 @@
 //   await x.shots(sizes, at)  [{ size, at, px }], the same moment of the game at each size, RGBA; px may be null
 //   x.end()               lets go of it, at any time
 import * as store from './store.js';
-import { load, loaded, probe } from './core.js';
+import { loaded, probe } from './core.js';
+import { ready as emulator } from './wasm.js';
 
 const LIMIT = 10000; // ms; a game that says nothing by then is given the usual guess
 const guess = (jar) => { let s = ''; try { s = probe(jar).screen; } catch { /* not a game after all */ } return { how: 'unsure', sizes: [...new Set([s, '240x320', '176x208', '128x128'].filter(Boolean))].map((x) => x.split('x').map(Number)) }; };
@@ -20,7 +21,7 @@ export function examine(jar, attrs = '', had) {
     const id = ++n, t = setTimeout(end, LIMIT);
     waits.set(id, (v) => { clearTimeout(t); ok(v); }); w.postMessage({ id, ...q });
   });
-  const ready = load(() => fetch(new URL('../bin/jasm.wasm', import.meta.url))).then(() => {
+  const ready = emulator().then(() => {
     if (over) return;
     w = new Worker(new URL('./size-worker.js', import.meta.url), { type: 'module' });
     w.onmessage = ({ data }) => { const f = waits.get(data.id); waits.delete(data.id); f?.(data.ok ?? null); };
@@ -41,6 +42,6 @@ export function sizeFor(g, jar, attrs) {
     const x = examine(jar, attrs), { sizes } = await x.size, s = sizes[0].join('x');
     x.end(); store.put('kv', key, s).catch(() => {});
     return s;
-  })());
+  })().catch((e) => { asked.delete(key); throw e; }));
   return asked.get(key);
 }

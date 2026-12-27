@@ -10,6 +10,7 @@ import * as catalog from './catalog.js';
 import * as folder from './folder.js';
 import * as mine from './mine.js';
 import { address } from './names.js';
+import { Trouble } from '../trouble.js';
 
 export const KINDS = { catalog, folder, mine };
 
@@ -20,7 +21,7 @@ export async function list(source) {
 export const own = (g) => ['folder', 'mine'].includes(g.source.kind);
 export async function open(game, on) {
   const jar = await KINDS[game.source.kind].open(game.source, game, on);
-  if (!await genuine(game, jar)) throw new Error('What came is not the file this list means, so it was not opened.');
+  if (!await genuine(game, jar)) throw new Trouble('other', 'What came is not the file this list means, so it was not opened.');
   return jar;
 }
 /** A JAR's fingerprint: the first half of its SHA-256, in the letters of base64url. */
@@ -29,7 +30,7 @@ export async function sumOf(jar) {
   return btoa(String.fromCharCode(...d)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 /** Whether these bytes are the game the list means. The visitor's own files are the visitor's business. */
-export const genuine = async (game, jar) => own(game) || (!!game.sum && await sumOf(jar) === game.sum);
+export const genuine = async (game, jar) => own(game) || jar instanceof ArrayBuffer && (!!game.sum && await sumOf(jar) === game.sum);
 
 /** What the game's .jad file says, as text: empty when it has none or it cannot be had. */
 export async function attrs(game) {

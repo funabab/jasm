@@ -57,7 +57,7 @@ export function start(el) {
     timer = 0; if (!seen || document.hidden || reduced.matches) return;
     step++; const goal = over ? 1 : 0.25; push += (goal - push) * (goal > push ? 0.4 : 0.09); draw(); wake();
   }
-  function wake() { if (!timer && seen && !document.hidden && !reduced.matches) timer = setTimeout(tick, TICK); }
+  function wake() { if (!timer && picture && seen && !document.hidden && !reduced.matches) timer = setTimeout(tick, TICK); }
 
   el.addEventListener('pointerenter', () => { over = true; }); el.addEventListener('pointerleave', () => { over = false; });
   addEventListener('scroll', () => { push = Math.min(1.4, push + Math.abs(scrollY - last) / 500); last = scrollY; }, { passive: true });

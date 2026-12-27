@@ -1,6 +1,7 @@
 // A folder on this computer, read in place through the File System Access API. The browser keeps
 // the permission; after a restart it may ask again, which takes a click.
 import { fromFile } from './index.js';
+import { Trouble } from '../trouble.js';
 
 /** Gives each game the .jad beside it: the same path but for the ending. */
 function paired(games, jads) {
@@ -29,9 +30,14 @@ export async function list(s) {
       else if (/\.jad$/i.test(name)) jads.push({ file: path + name, handle: h });
     }
   }
-  await walk(s.handle, '', 0);
-  await Promise.all(out.map(async (g) => { g.size = (await g.handle.getFile()).size; }));
+  try { await walk(s.handle, '', 0); } catch (e) { throw new Error(`"${s.name}" could not be read. It may have been moved, renamed or deleted.`, { cause: e }); }
+  // One file that cannot be read does not take the others with it.
+  await Promise.all(out.map(async (g) => { g.size = await g.handle.getFile().then((f) => f.size, () => -1); }));
+  out.splice(0, out.length, ...out.filter((g) => g.size >= 0));
   if (!out.length) throw new Error(`"${s.name}" holds no JAR files.`);
   return paired(out, jads);
 }
-export async function open(s, g) { return (await g.handle.getFile()).arrayBuffer(); }
+export async function open(s, g) {
+  try { return await (await g.handle.getFile()).arrayBuffer(); }
+  catch (e) { throw new Trouble('lost', e?.name === 'NotAllowedError' ? `The browser needs your permission to read "${s.name}" again. Give it under Add games.` : `The file is no longer in the folder "${s.name}", or cannot be read.`, e); }
+}

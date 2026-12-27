@@ -7,7 +7,7 @@ Plays J2ME games in a browser tab. A port of [J2ME-Loader](https://github.com/ni
 ## Run it
 
 ```sh
-npm --prefix web ci           # once: Astro, which builds the site (Node 22.23 or later)
+npm --prefix web ci           # once: Astro, which builds the site (Node 24 or later)
 npm --prefix web run build    # the site, into web/dist/
 node tools/serve.mjs 8080     # then open http://localhost:8080/
 ```
@@ -20,7 +20,7 @@ This needs no Blood. The emulator is not in the repository but in its releases, 
 
 The site is made with [Astro](https://astro.build/) and is static: upload `web/dist/` to any host with HTTPS, which the File System API and offline use need. Build it with its address, `SITE_URL=https://example.org npm --prefix web run build`, so that it gets canonical links, a sitemap and the picture for shared links. The address may have a folder (`https://example.org/jasm`); the build then works there and only there.
 
-[.github/workflows/site.yml](.github/workflows/site.yml) does this for `https://funabab.github.io/jasm`: every push to `main` builds the site, and puts it on GitHub Pages once the repository's variable `PUBLISH` is `yes`. GitHub Pages sends no headers of ours, so there the two below are missing.
+[.github/workflows/site.yml](.github/workflows/site.yml) does this for `https://funabab.github.io/jasm`: once the repository's variable `PUBLISH` is `yes`, every push to `main` builds the site and puts it on GitHub Pages. GitHub Pages sends no headers of ours, so there the two below are missing.
 
 The player can be installed as an app. [sw.js](web/src/sw.js) keeps its page and all it uses, the emulator too, 2 MB in all, so games that were downloaded play without a connection.
 
@@ -49,9 +49,19 @@ Browsers need WebAssembly SIMD and OffscreenCanvas: Safari 16.4, Chrome 91, Fire
 
 ## Check a change
 
+```sh
+npm install                      # once: playwright-core, and the check before every commit
+node tools/verify.mjs quick      # seconds: syntax, unit tests, the list of games, the repository
+node tools/verify.mjs ci         # a minute or two: also builds the site and sees that games play; needs Chrome, Python and a JDK
+node tools/verify.mjs full       # minutes: also how everything looks, moves and is reached in Chrome; before pushing
+node tools/verify.mjs release    # also Safari's engine, and the emulator from its source where Blood is installed
+```
+
+A check that fails says what to do about it. GitHub runs `ci` for every pull request ([check.yml](.github/workflows/check.yml)). [AGENTS.md](AGENTS.md) has the rules for changing things, for people and for agents. The parts one by one, and the tools that need games or a phone:
+
 | What | Command |
 | --- | --- |
-| Unit tests | `blood test` |
+| Unit tests | `npm test` for the website ([tests/web](tests/web)), `blood test` for the emulator |
 | The class library, from a MIDlet run in the emulator (needs a JDK to compile it). It is played four times: with a test host that has a network, files, a camera and Bluetooth, with a host that has none, and with none in the browser build, interpreted and then with all its code translated, when `web/bin/jasm.wasm` and Node are there | `python3 tools/selftest.py` |
 | A real host: files and the camera in headless Chrome | `python3 tools/selftest.py --probe .blood/probe.jar`, then `node tools/webhost.mjs .blood/probe.jar` |
 | The phone's own screens (forms, lists, alerts, menus), shown by a host and drawn by the core | `python3 tools/selftest.py --screens .blood/screens.jar`, then `node tools/screens.mjs .blood/screens.jar [OUT.png]` |
@@ -76,7 +86,7 @@ The core does none of these itself. It asks the program around it, which answers
 ## Where things are
 
 - `core/`: the emulator. Java bytecode is translated to register code, and runs in a 64 MB block of guest memory with its own garbage collector and green threads. Only the pages a game touches are used: natively the system sees to that, and the web player opens a game in a helper worker and keeps the pages that hold something (`Machine.open` in `web/js/core.js`). The Java and MIDP classes are declared in `core/api/*.api`, which `tools/gen_api.py` turns into `core/gen_api.blood`.
-- `wasm/abi.blood`: the 23 functions a host calls; five of them are only for a host that translates code. `native/mac.m` is the shortest full example of a host, and `native/ports.m` is its network, files and camera.
+- `wasm/abi.blood`: the 26 functions a host calls; five of them are only for a host that translates code. `native/mac.m` is the shortest full example of a host, and `native/ports.m` is its network, files and camera.
 - `web/js/`: the browser host. One worker per game, sound in an AudioWorklet, the picture in WebGL. `looks.js` lists the eight upscalers, `upscalers.js` and `artcnn.js` hold their shaders, and `screen.js` runs the one that was chosen, or a lighter one on a device that cannot keep up. `jit.js` translates the loops and methods a game spends its time in from register code to WebAssembly while it runs; the core points them out, and interprets everything else. Play is the same to the last pixel either way.
 - `web/src/`: the site. `pages/` has the landing page (`index.astro`) and the player (`play.astro`), which every game of the list also has a page of its own of (`play/[game].astro`), `components/` their parts, `styles/tokens.css` every shared colour, typeface and corner. `landing/` and `play/` hold their scripts: `play/library.js` is the shelf, `play/play.js` the game view, `play/engine.js` what both ask of `web/js/`. [docs/design.md](docs/design.md) is the design system: the rules, the pieces and how the pictures were made. Visitors read the name as JASM.
 

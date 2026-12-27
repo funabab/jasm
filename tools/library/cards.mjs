@@ -14,7 +14,7 @@ if (what === 'list') {
     if (!had.has(name + '.png')) console.log(JSON.stringify({ card: name, title, maker, screen, turn, sum, still: adult ? '' : still, attrs, ...(!adult && popular.get(sum)) }));
   }
 } else {
-  const { chromium } = await import('../rivals/node_modules/playwright-core/index.mjs');
+  const { chromium } = await import('playwright-core');
   const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
   const lines = readline.createInterface({ input: process.stdin })[Symbol.asyncIterator]();
   await Promise.all(Array.from({ length: 2 }, async () => { // a browser each: pages of one share a thread

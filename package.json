@@ -1,0 +1,16 @@
+{
+  "name": "jasm",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "prepare": "node tools/verify.mjs hook",
+    "test": "node --test 'tests/web/*.test.mjs'",
+    "verify": "node tools/verify.mjs quick",
+    "verify:full": "node tools/verify.mjs full",
+    "verify:release": "node tools/verify.mjs release"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

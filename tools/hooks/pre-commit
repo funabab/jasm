@@ -1,0 +1,3 @@
+#!/bin/sh
+# Runs before every commit; `npm install` in the folder of the repository switches it on.
+exec node "$(git rev-parse --show-toplevel)/tools/verify.mjs" quick

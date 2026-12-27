@@ -159,8 +159,9 @@ export class Machine {
   }
   /** Makes this machine what `s` says, in the memory it has; null when that is too small. For one that is thrown away again and again (letters.js). */
   refill(s) {
+    if (!isPacked(s.memory)) return null;
     const pages = new Uint32Array(s.memory.buffer, s.memory.byteOffset, 2)[1], all = new Uint8Array(this.x.memory.buffer);
-    if (!isPacked(s.memory) || pages * PAGE > all.length) return null;
+    if (pages * PAGE > all.length) return null;
     // Only pages that hold something are cleared: writing to one makes the browser count it.
     const words = new Uint32Array(all.buffer), per = PAGE / 4;
     for (let p = all.length / PAGE - 1; p >= 0; p--) { let i = p * per; const end = i + per; while (i < end && words[i] === 0) i++; if (i < end) words.fill(0, i, end); }

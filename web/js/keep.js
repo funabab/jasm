@@ -70,17 +70,24 @@ const worth = (m) => m.used + (m.played ? MONTH : 0);
 const sizeOf = (v) => v?.byteLength ?? v?.size ?? v?.png?.size ?? 0;
 /** What the visitor chose, but never more than a quarter of what the browser gives the site. */
 async function allowed() {
-  const [mb, room] = await Promise.all([store.get('kv', 'keep').catch(() => 0), navigator.storage?.estimate?.().catch(() => null)]);
-  return Math.min((mb || usual) * MB, room?.quota ? room.quota / 4 : Infinity);
+  const [mb, room] = await Promise.all([limit().catch(() => usual), navigator.storage?.estimate?.().catch(() => null)]);
+  return Math.min(mb * MB, room?.quota ? room.quota / 4 : Infinity);
 }
 export const jars = new Shelf('jars', '', 'jar/', allowed, 6e4);
 /** What finder.js found out about games: mostly their pictures. */
 export const pictures = new Shelf('games', 'find/', 'pic/', async () => 40 * MB, 864e5);
 
-export const limit = async () => (await store.get('kv', 'keep')) || usual;
+export const limit = async () => { const mb = await store.get('kv', 'keep'); return mb > 0 ? +mb : usual; };
 export async function setLimit(mb) { await store.put('kv', 'keep', mb); await jars.sweep(); }
 /** How many games are kept and their bytes. */
 export async function held() { const all = await jars.list(); return { games: all.length, bytes: all.reduce((n, [, m]) => n + m.size, 0) }; }
+/** Puts something there is no other copy of, a save or a moment. When the browser has no room left, downloaded games make some. */
+export async function precious(table, key, v) {
+  try { await store.put(table, key, v); } catch (e) {
+    if (e?.name !== 'QuotaExceededError') throw e;
+    await jars.sweep(0.5); await store.put(table, key, v);
+  }
+}
 export async function clear() { for (const [id] of await jars.list()) await jars.drop(id); }
 
 // The Internet Archive takes two seconds to unpack a game however small, so several are on their way

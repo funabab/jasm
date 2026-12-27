@@ -6,6 +6,8 @@ import { dissolve } from '../../js/dither.js';
 import { hand } from './hand.js';
 import { glow } from './glow.js';
 import { squares, PALE } from '../runner.js';
+import { read, write, lasting } from '../../js/stored.js';
+import { TOO_OLD } from '../../js/trouble.js';
 
 // The mark (runner.js) in dots, four to a square: it fills as the game arrives, from the end of its
 // trail to its face, with a loose front, and blinks while the game starts.
@@ -74,10 +76,10 @@ export function start(section) {
 
   // The preview is silent; whoever plays hears the game. It is asked for right in the click or key
   // press, without which browsers give no sound. Closing ends the game that was heard.
-  const LOUD = 0.7, noise = $('.sound'); let heard = null, quiet = localStorage.getItem('play-quiet') === '1';
+  const LOUD = 0.7, noise = $('.sound'); let heard = null, quiet = read(lasting, 'play-quiet', Number.isInteger) === 1;
   noise.setAttribute('aria-pressed', !quiet);
   function hear() { if (!s?.player || heard === s.player) return; heard = s.player; volume(quiet ? 0 : LOUD); heard.listen(); }
-  noise.addEventListener('click', () => { quiet = !quiet; localStorage.setItem('play-quiet', quiet ? '1' : '0'); noise.setAttribute('aria-pressed', !quiet); volume(quiet ? 0 : LOUD); });
+  noise.addEventListener('click', () => { quiet = !quiet; write(lasting, 'play-quiet', +quiet); noise.setAttribute('aria-pressed', !quiet); volume(quiet ? 0 : LOUD); });
 
   // Focus: whoever plays has the game for themselves. It fills the window, the page around it goes
   // dark in dots, does not scroll and cannot be reached. Close, Escape or the browser's way back
@@ -160,7 +162,7 @@ export function start(section) {
       draw(next);
     });
   }
-  function draw({ name, game: g, part = 0, error }) {
+  function draw({ name, game: g, part = 0, kind }) {
     if (g && g !== game) { game = g; shape(g); named(g); }
     if (name === 'fetching') { set('fetching'); tell(g.title, part, `${kb(part * g.size)} of ${kb(g.size)}`); }
     else if (name === 'starting') { set('starting'); tell(g.title, 1, 'Starting'); } // all is here: full, and it blinks
@@ -174,7 +176,7 @@ export function start(section) {
     } else if (name === 'broken') {
       set('broken');
       named(null);
-      tell('This browser can’t run the player.', null, error ?? '');
+      tell(...(kind === 'old' ? ['This browser can’t run the player.', null, TOO_OLD] : navigator.onLine ? ['The player did not load.', null, 'Load the page again.'] : ['No connection.', null, 'Connect, then load the page again.']));
     }
   }
 
@@ -187,7 +189,7 @@ export function start(section) {
         fetching: () => draw({ name: 'fetching', game: g, part: 0.42 }),
         starting: () => draw({ name: 'starting', game: g, part: 0.8 }),
         failed: () => draw({ name: 'failed', game: g }),
-        broken: () => draw({ name: 'broken', game: g, error: 'WebAssembly is switched off.' }),
+        broken: () => draw({ name: 'broken', game: g, kind: 'old' }),
       })[forced]?.();
     });
     return;

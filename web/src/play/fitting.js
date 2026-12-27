@@ -8,6 +8,8 @@ import { examine } from '../../js/sizing.js'
 
 const HANDS = 2
 const px = (s) => s.join('x')
+/** What was found out. When nothing can be, the usual size stands there and the visitor may change it: the file is added all the same. */
+const known = (x) => x.size.catch((e) => { console.warn(e); return { how: 'unsure', sizes: [[240, 320]] } })
 
 /** Answers a Map from each game to its size as `240x320`, or null when the visitor called it off. `games`: [{ title, jar, attrs }] */
 export async function fit(games) {
@@ -22,7 +24,7 @@ export async function fit(games) {
     for (let g; !off && (g = line.shift());) {
       const x = examine(g.jar, g.attrs)
       busy.add(x)
-      const r = await x.size
+      const r = await known(x)
       busy.delete(x); x.end()
       if (off) return
       out.set(g, px(r.sizes[0])); count()
@@ -44,7 +46,7 @@ async function one(g, x, nth = '', many) {
   let size = null, picks = [], gone = false, turn = 0
   const step = form({ title: g.title, body, acts: [[many ? 'Skip' : 'Cancel', null], [many ? 'Use this size' : 'Add game', () => size, 'lit']], wait: true })
   step.then(() => { gone = true; x.end() })
-  x.size.then(async ({ how, sizes }) => {
+  known(x).then(async ({ how, sizes }) => {
     const all = (how === 'unsure' ? sizes.slice(0, 3) : sizes.slice(0, 1)).map(px)
     size = all[0]
     const films = await x.shots(all.map((s) => s.split('x').map(Number)))

@@ -9,23 +9,25 @@
 //   playing   there is a picture, and it plays by itself until a key is pressed (event `taken`)
 //   failed    it could not be had. The next one is tried by itself, and Red Route, which is part
 //             of the site, comes last, so that this ends in `playing` whenever the emulator runs.
-//   broken    not even that: `error` says why
+//   broken    not even that: `error` says why, `kind` as in trouble.js
 // While one plays, the next visit's game is fetched, so that it starts at once.
 import * as store from './store.js';
 import * as keep from './keep.js';
 import { Player } from './player.js';
+import { Trouble, part, json } from './trouble.js';
 
 const SOURCE = { kind: 'catalog', id: 'archive', name: 'Internet Archive', base: 'https://archive.org/download/1000_J2ME_Games_Pack/1000JavaGames.zip/', fixed: true };
 const OWN = { title: 'Red Route', maker: 'JASM', size: 82558, screen: '240x320', own: true };
 const TRIES = 2; // games tried before Red Route
-const get = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(`${r.status}`); return r; };
-const open = (g, on) => (g.own ? get(new URL('../demo/red-route.jar', import.meta.url)).then((r) => r.arrayBuffer()) : keep.fetched(g, { on }));
+const SILENT = 8000; // how long the Archive may send nothing before Red Route is shown instead
+const isGames = (v) => Array.isArray(v) && v.every((g) => g?.title && g.file && g.screen);
+const open = (g, on) => (g.own ? part(new URL('../demo/red-route.jar', import.meta.url)).then((r) => r.arrayBuffer()) : keep.fetched(g, { on }));
 
 export class Showcase extends EventTarget {
   /** `options` go to the Player: `look`, `silent` (true unless given). */
   constructor(holder, options = {}) { super(); this.holder = holder; this.options = { silent: true, ...options }; this.player = this.game = null; this.phase = ''; this.turn = null; }
   /** All the games there are to pick from, under the names the library's list gives them, so that a game got here is there too. */
-  static list() { return Showcase.games ??= get(new URL('../catalog/showcase.json', import.meta.url)).then((r) => r.json()).then((all) => all.map((g) => ({ ...g, id: 'archive/' + g.file, source: SOURCE }))); }
+  static list() { return Showcase.games ??= json(new URL('../catalog/showcase.json', import.meta.url), isGames).then((all) => all.map((g) => ({ ...g, id: 'archive/' + g.file, source: SOURCE }))).catch((e) => { Showcase.games = null; throw e; }); }
   tell(name, detail) { this.phase = name; this.dispatchEvent(new CustomEvent('phase', { detail: { name, game: this.game, ...detail } })); }
 
   /** Opens `game`, or one at random. Opening another one ends the last. */
@@ -38,20 +40,26 @@ export class Showcase extends EventTarget {
     const next = rest.findIndex((g) => g.title === last.next); // the one fetched on the last visit
     if (next > 0) rest.unshift(...rest.splice(next, 1));
     const line = [...(game ? [game] : []), ...(navigator.onLine || next >= 0 ? rest.filter((g) => g !== game).slice(0, TRIES - (game ? 1 : 0)) : []), OWN];
+    let away = false;
     for (const g of line) {
+      if (away && g !== OWN) continue; // the next one would come from the same place
       this.game = g;
       try { await this.try(g, signal); this.after(games, g, signal); return; }
       catch (e) {
         if (signal.aborted) return;
-        this.player?.close(); this.player = null;
-        this.tell(g === OWN ? 'broken' : 'failed', { error: e.message });
+        this.player?.close(); this.player = null; away = e.kind === 'away' || e.kind === 'offline';
+        this.tell(g === OWN ? 'broken' : 'failed', { error: e.message, kind: e.kind });
       }
     }
   }
   async try(g, signal) {
     // A game that is here already comes at once and is not said to be fetched.
     const wait = setTimeout(() => { if (!signal.aborted) this.tell('fetching', { part: 0 }); }, 60);
-    const jar = await open(g, (part) => { if (!signal.aborted) this.tell('fetching', { part }); }).finally(() => clearTimeout(wait));
+    let late;
+    const jar = await Promise.race([
+      open(g, (part) => { clearTimeout(late); if (!signal.aborted) this.tell('fetching', { part }); }),
+      new Promise((_, no) => { if (!g.own) late = setTimeout(() => no(new Trouble('away', 'Nothing came.')), SILENT); }),
+    ]).finally(() => { clearTimeout(wait); clearTimeout(late); });
     signal.throwIfAborted();
     this.tell('starting', { part: 0 });
     const [width, height] = g.screen.split('x').map(Number), attrs = Object.entries(g.attrs ?? {}).map(([k, v]) => `${k}: ${v}\n`).join('');
@@ -64,7 +72,7 @@ export class Showcase extends EventTarget {
       p.addEventListener('taken', () => this.dispatchEvent(new CustomEvent('taken')));
       p.addEventListener('state', ({ detail: s }) => {
         if (!s.fault && !s.ended) return;
-        clearTimeout(end); no(new Error(s.fault || 'The game ended.'));
+        clearTimeout(end); no(new Trouble(s.kind, s.fault || 'The game ended.'));
         if (this.phase === 'playing' && !signal.aborted) this.open(); // left by its own menu: another one
       });
     });

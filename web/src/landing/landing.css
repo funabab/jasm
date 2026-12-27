@@ -214,7 +214,7 @@ tr:nth-child(1) { --bar: #9a9a9a; } tr:nth-child(2) { --bar: #8a8a8a; } tr:nth-c
   @keyframes run { from { --run: -96px; } to { --run: calc(100cqi + 16px); } }
 }
 .method { margin-top: 28px; }
-.method summary { width: fit-content; cursor: pointer; border-radius: 6px; }
+.method summary { width: fit-content; cursor: pointer; }
 .method p { max-width: 70ch; margin-top: 10px; }
 .compatibility { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.75fr); gap: clamp(32px, 6vw, 80px); margin-top: 88px; padding-top: 72px; border-top: 1px solid var(--line); }
 .compatibility h3 { font: 800 clamp(32px, 3.2vw, 46px) / 1.02 var(--display); letter-spacing: -0.04em; text-wrap: balance; }

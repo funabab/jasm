@@ -4,10 +4,12 @@ import { Camera, hasCamera } from './camera.js';
 import { loaded } from './core.js';
 import { localeOf } from './locale.js';
 import { keyed, shape, spot, within } from './turn.js';
+import { CORE } from './wasm.js';
 
 const DIGIT = { up: '2', down: '8', left: '4', right: '6', fire: '5' };
-// The files a game's worker and the speaker need; written out so that a bundler finds them.
-const CORE = new URL('../bin/jasm.wasm', import.meta.url).href, SPEAKER = new URL('./speaker.js', import.meta.url).href;
+// The file the speaker needs; written out so that a bundler finds it.
+const SPEAKER = new URL('./speaker.js', import.meta.url).href;
+const HUNG = 12, OPENS = 40; // seconds without a sign of life: while it plays, and while it opens, which takes a slow phone a while
 const players = new Set(); // every game on the page, to tell them when the speaker goes and comes
 // Safari takes each piece of sound from the game's worker to the speaker by way of the page. While the
 // page is busy none arrives, and opening the settings alone keeps it busy for 70 ms, so the speaker
@@ -18,14 +20,18 @@ const SAFARI = typeof GestureEvent !== 'undefined', LEAST = SAFARI ? 5300 : 2600
 // there the worker draws on a canvas of its own and hands each finished picture to the page.
 let audio; // one context for the page: browsers cap them, and it must start from a key or click
 
+// A computer may have no way to make sound, or no more of it to give. Games then play without.
+const MUTE = { ctx: { state: 'closed', currentTime: 0, addEventListener() {}, decodeAudioData: () => Promise.reject(new Error('no sound')) }, gain: { gain: { setTargetAtTime() {} } }, wake() {}, loud() {}, free: true, mute: true };
 export function sound() {
   if (!audio) {
-    const ctx = new AudioContext({ sampleRate: 44100, latencyHint: 'interactive' }), gain = ctx.createGain();
+    let ctx; try { ctx = new AudioContext({ sampleRate: 44100, latencyHint: 'interactive' }); if (!ctx.audioWorklet) throw new Error('no worklet'); } catch (e) { console.warn('No sound:', e); return audio = MUTE; }
+    const gain = ctx.createGain();
     gain.connect(ctx.destination);
     // Sound that is on costs a phone a fifth of a processor, heard or not. So it goes off when
     // nothing has played for a while, and a game that has something to play again says so.
     const idle = () => { audio.idle = true; ctx.suspend(); for (const p of players) p.post('sound', { idle: true }); };
     audio = { ctx, gain, idle: false, since: 0, node: ctx.audioWorklet.addModule(SPEAKER).then(() => { const n = new AudioWorkletNode(ctx, 'speaker', { outputChannelCount: [2], processorOptions: { least: LEAST } }); n.connect(gain); n.port.onmessage = idle; return n; }) };
+    audio.node.catch((e) => console.warn('No sound:', e));
     // A phone takes the speaker away for a call, an alarm or another app (Safari says
     // `interrupted`); it comes back on the next touch, or by itself on returning to the page.
     const wake = () => { if (ctx.state !== 'running' && !audio.idle && !document.hidden) ctx.resume().catch(() => {}); };
@@ -41,7 +47,7 @@ export function sound() {
       if (on) audio.free = true;
       for (const f of hears) f();
       if (audio.idle) return;
-      if (on && performance.now() - audio.since > 500) audio.node.then((n) => n.port.postMessage('flush'));
+      if (on && performance.now() - audio.since > 500) audio.node.then((n) => n.port.postMessage('flush'), () => {});
       for (const p of players) p.post('sound', { on });
     });
     audio.wake = wake;
@@ -92,9 +98,10 @@ export class Player extends EventTarget {
     });
     this.worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
     this.worker.onmessage = ({ data }) => this.hear(data);
-    this.worker.onerror = (e) => this.emit('state', { fault: `The emulator stopped: ${e.message}` });
+    // Without a message its script did not come.
+    this.worker.onerror = (e) => { e.preventDefault?.(); this.fail(e.message ? 'crash' : 'part', e.message ?? 'worker.js did not come'); };
     // Drawing happens in the worker. Browsers without that (before Safari 16.4) cannot run the emulator either.
-    if (!canvas.transferControlToOffscreen) { setTimeout(() => this.emit('state', { fault: 'This browser is too old to run the emulator (it needs Safari 16.4, Chrome 91 or Firefox 105).' })); return; }
+    if (!canvas.transferControlToOffscreen) { setTimeout(() => this.fail('old')); return; }
     if (SAFARI) this.glass = canvas.getContext('bitmaprenderer');
     const off = this.glass ? null : canvas.transferControlToOffscreen();
     this.worker.postMessage({ t: 'init', canvas: off, core: loaded() ?? CORE, look: game.look }, off ? [off] : []);
@@ -117,7 +124,21 @@ export class Player extends EventTarget {
     document.addEventListener('visibilitychange', this.sight);
     if (document.hidden) this.sight();
     players.add(this);
+    this.watch();
   }
+  /** It is over, and nothing of the worker is waited for any more. */
+  fail(kind, fault = kind) { if (this.failed) return; this.failed = true; this.drop(); this.emit('state', { fault, kind }); }
+  /** Asks the worker every second whether it is there. A game that goes round in circles for good would otherwise stand on the page as if it played. The seconds are counted, not measured: a computer that slept proves nothing. */
+  watch() {
+    let asked = false; this.missed = 0;
+    this.pulse = setInterval(() => {
+      if (document.hidden || this.failed) return;
+      if (asked && ++this.missed >= (this.up ? HUNG : OPENS)) { this.worker.terminate(); this.fail('hung'); }
+      if (!asked) { asked = true; this.ask('ping', 1e9).then(() => { asked = false; this.missed = 0; }); }
+    }, 1000);
+  }
+  /** Nobody answers any more: those who wait get nothing. */
+  drop() { clearInterval(this.pulse); for (const ok of this.asks.values()) ok(undefined); this.asks.clear(); }
   /** A canvas for the game, watched for its size and for touches. */
   surface() {
     const c = this.canvas = document.createElement('canvas');
@@ -129,12 +150,22 @@ export class Player extends EventTarget {
   emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
   post(t, o = {}, move = []) { if (this.held) this.held.push([{ t, ...o }, move]); else this.worker.postMessage({ t, ...o }, move); }
   async listen() {
-    const { node } = sound(), n = await node, ch = new MessageChannel();
+    const { node } = sound(), n = await node?.catch(() => null); if (!n) return;
+    const ch = new MessageChannel();
     n.port.postMessage('flush');
     n.port.postMessage({ port: ch.port1 }, [ch.port1]);
     this.post('sound', { port: ch.port2, on: audio.ctx.state === 'running' || audio.idle, idle: audio.idle }, [ch.port2]);
   }
-  ask(t) { const id = ++this.n; return new Promise((ok) => { this.asks.set(id, ok); this.post(t, { id }); }); }
+  /** What the worker answers; undefined when it cannot, or not within `ms`. */
+  ask(t, ms = 10000) {
+    if (this.failed || this.shut) return Promise.resolve(undefined);
+    if (this.missed > 2) ms = Math.min(ms, 500); // it has been silent for a while: whoever leaves is not kept waiting
+    const id = ++this.n;
+    return new Promise((ok) => {
+      const late = setTimeout(() => { this.asks.delete(id); ok(undefined); }, ms);
+      this.asks.set(id, (v) => { clearTimeout(late); ok(v); }); this.post(t, { id });
+    });
+  }
   hear(m) {
     if (m.t === 'answer') { this.asks.get(m.id)?.(m.value); this.asks.delete(m.id); return; }
     if (m.t === 'decode') { this.decode(m); return; }
@@ -209,7 +240,8 @@ export class Player extends EventTarget {
     this.fit?.disconnect();
     this.presser.clear();
     this.camera?.close();
-    await Promise.race([this.ask('close'), new Promise((ok) => setTimeout(ok, 800))]);
+    await this.ask('close', 800);
+    this.shut = true; this.drop();
     this.worker.terminate();
     this.canvas.remove();
   }

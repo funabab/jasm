@@ -6,10 +6,9 @@
 // at a moment the clock reaches by itself), so the presses it notes, replayed by the player as an
 // opening, bring the game to the very same picture.
 import { load, Machine } from './core.js'
-import { way, rate, DAWN } from './opening.js'
+import { way, rate, DAWN, WORK, TURNS, STEP, TAP } from './opening.js'
 import { shape, spin } from './turn.js'
 
-const WORK = 100000, TURNS = 12, STEP = 5, TAP = 90 // as in opening.js
 const LOOK = 100 // ms of the phone's time between looks at the screen
 const STILL = 1000 // standing still this long without a key: it waits for one
 const MOVING = 2000 // moving over a large part of the screen this long without a key: play, or an intro
