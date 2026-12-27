@@ -111,7 +111,7 @@ export async function start(el) {
     way += dt * SPEED * pace; draw(); choose();
     timer = setTimeout(step, Math.max(8, TICK - (performance.now() - at)));
   }
-  function wake() { if (timer || !seen) return; last = 0; if (reduced.matches) { for (let i = 0; i < 9; i++) { draw(); choose(); } draw(); return; } step(); }
+  function wake() { if (timer || !seen || !cols) return; last = 0; if (reduced.matches) { for (let i = 0; i < 9; i++) { draw(); choose(); } draw(); return; } step(); }
   host.addEventListener('pointermove', (e) => { if (e.pointerType !== 'mouse' || e.target.closest('a')) { pointer = null; return; } const r = canvas.getBoundingClientRect(); pointer = [(e.clientX - r.left) / k, (e.clientY - r.top) / k]; if (reduced.matches) { choose(); draw(); } });
   host.addEventListener('pointerleave', () => { pointer = null; });
   host.addEventListener('click', (e) => { if (e.target.closest('a')) return; const r = canvas.getBoundingClientRect(), x = (e.clientX - r.left) / k, y = (e.clientY - r.top) / k - top, b = boards.find((q) => inBoard(q, x, y)); if (b) location.href = GAMES[b.game].href; });

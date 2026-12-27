@@ -570,6 +570,11 @@ await Promise.all([
     ok('a game that never comes can be left', await p.until(() => document.querySelector('#play').hidden));
     await p.goto(site); await p.locator('#play').scrollIntoViewIfNeeded(); ok('the landing page shows a game that is here when the Archive is silent', await p.waitForFunction(() => document.querySelector('#play').dataset.state === 'playing' && /Red Route|Zuma/.test(document.querySelector('#play').innerText), null, { timeout: WAIT + 10000 }).then(() => true, () => false));
   }),
+  // The letters come late on a slow connection. What is drawn round them has to wait, and is there in the end.
+  part('late letters', { ...WIDE, serviceWorkers: 'block' }, async (p, ok, c) => {
+    await c.route(/\.woff2$/, async (r) => { await new Promise((go) => setTimeout(go, 1500)); await r.continue().catch(() => {}); });
+    await p.goto(site); ok('the streaks at the headline are drawn once its letters are there', await p.until(() => { const s = document.querySelector('.streaks'); return s.width && s.getContext('2d').getImageData(0, 0, s.width, s.height).data.some(Boolean); }));
+  }),
   // A part of the site itself does not come, or a network that wants a sign-in answers with its own page.
   part('site down', { ...WIDE, serviceWorkers: 'block' }, async (p, ok, c) => {
     p.mayMiss = p.mayFail = true; const page = (r) => r.fulfill({ contentType: 'text/html', body: '<h1>Sign in to this network</h1>' }), gone = (r) => r.abort('connectionfailed'), index = /catalog\/\w+\/index\.json$/, wasm = /jasm\.[\w-]+\.wasm$/, names = /catalog\/\w+\/names\.json$/;
