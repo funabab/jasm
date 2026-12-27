@@ -20,6 +20,8 @@ let b = await chromium.launch({ channel: 'chrome', headless: true });
 const card = await (async () => { const p = await b.newPage(), n = await p.evaluate(() => { const g = document.createElement('canvas').getContext('webgl2'), x = g?.getExtension('WEBGL_debug_renderer_info'); return g ? g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER) : 'none'; }); await p.close(); return n; })(), drawn = /swiftshader|llvmpipe|software|^none$/i.test(card);
 if (drawn) { await b.close(); b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--disable-3d-apis'] }); }
 const cores = os.availableParallelism(), slow = cores < 6, WAIT = slow ? 45000 : 15000;
+/** Looks again and again until something is so; for what a page needs a moment to do, which on a small computer is longer. */
+const soon = async (so) => { for (const end = Date.now() + WAIT; ; await new Promise((r) => setTimeout(r, 100))) { try { if (await so()) return true; } catch (e) { if (Date.now() > end) throw e; } if (Date.now() > end) return false; } };
 console.log(`${cores} processors, ${card}`);
 const safari = await webkit.launch().catch(() => null); // its engine; without it, one part is left out
 let good = 0, bad = 0;
@@ -104,11 +106,11 @@ await Promise.all([
       const all = new Set(address((await (await fetch('/raw/catalog/archive.json')).json()).games).map((g) => g.slug));
       return GAMES.length > 5 && GAMES.every((g) => all.has(/^play\/([^/]+)\/$/.exec(g.href)?.[1]));
     }));
-    const eaten = () => p.evaluate(() => parseInt(document.querySelector('.snake-score').textContent)), field = () => p.evaluate(() => document.querySelector('.snake').toDataURL()), foot = () => p.evaluate(() => scrollTo({ top: 1e6, behavior: 'instant' })), away = async () => { await p.evaluate(() => scrollTo({ top: 0, behavior: 'instant' })); await p.waitForTimeout(300); };
+    const field = () => p.evaluate(() => document.querySelector('.snake').toDataURL()), foot = () => p.evaluate(() => scrollTo({ top: 1e6, behavior: 'instant' })), away = async () => { await p.evaluate(() => scrollTo({ top: 0, behavior: 'instant' })); return p.until(() => parseInt(document.querySelector('.snake-score').textContent) === 0 && document.activeElement === document.body); };
     const eats = () => p.until(() => parseInt(document.querySelector('.snake-score').textContent) > 2);
-    await foot(); const ran = await eats(); await p.focus('.snake'); await p.keyboard.press('ArrowUp'); await p.waitForTimeout(300); await away(); const one = await field(), none = await eaten(); await p.waitForTimeout(500);
-    ok('the snake stops out of sight and is back at its beginning', ran && none === 0 && await field() === one && await p.evaluate(() => document.activeElement === document.body));
-    await foot(); ok('seen again it starts anew', await eats() && await field() !== one); await away(); ok('and every dot is back', await field() === one);
+    await foot(); const ran = await eats(); await p.focus('.snake'); await p.keyboard.press('ArrowUp'); await p.waitForTimeout(300); const back = await away(), one = await field(); await p.waitForTimeout(500); const still = await field() === one;
+    ok(`the snake stops out of sight and is back at its beginning (ran ${ran}, back ${back}, still ${still})`, ran && back && still);
+    await foot(); ok('seen again it starts anew', await eats() && await field() !== one); ok('and every dot is back', await away() && await field() === one);
     await p.click('.hero .cta'); await p.waitForSelector('#go');
     ok('Open game library opens the library', query(p) === '/play/');
   }),
@@ -126,7 +128,7 @@ await Promise.all([
     ok('leaving puts the library back', query(p) === '/play/' && await p.textContent('#name') === name && await p.isVisible('#go'));
     await p.goForward(); ok('the way forward opens the game again', await p.playing() && query(p) === at);
     await p.goBack(); ok('the way back leaves it', await p.until(() => document.querySelector('#play').hidden && document.querySelector('#go').checkVisibility()) && query(p) === '/play/');
-    await p.keyboard.press('ArrowRight'); await p.waitForTimeout(600); ok('an arrow moves along', await p.textContent('#name') !== name);
+    await p.keyboard.press('ArrowRight'); await p.waitForTimeout(600); ok('an arrow moves along', await soon(async () => await p.textContent('#name') !== name));
     await p.keyboard.type('zuma'); await p.waitForTimeout(300); await p.keyboard.press('Enter'); await p.waitForTimeout(600);
     ok('typing searches', await p.textContent('#name') === 'Zuma');
     await p.click('.menu'); ok('Settings tell what is kept', await p.until(() => /games? takes? /.test(document.querySelector('#drawer').textContent)));
@@ -171,8 +173,8 @@ await Promise.all([
     await p.locator('[data-f=turnnone]').click(); await p.waitForTimeout(400);
     ok('turned off by hand it is as it was drawn', await p.evaluate(() => { const g = document.querySelector('.glass'); return g.offsetWidth < g.offsetHeight; }));
     await p.locator('[data-f=done]').click(); await p.waitForTimeout(300); ok('with the keys of the phone', await key('ArrowUp') + await key('q') === '[-1][-6]');
-    await p.tap('#full'); await p.waitForTimeout(400); ok('back out of full screen', !await p.evaluate(() => document.documentElement.classList.contains('spun')));
-    await p.reload(); await p.playing(); await p.waitForTimeout(500); ok('the choice is kept', await p.evaluate(() => { const g = document.querySelector('.glass'); return g.offsetWidth < g.offsetHeight; }));
+    await p.tap('#full'); await p.waitForTimeout(400); ok('back out of full screen', await soon(async () => !await p.evaluate(() => document.documentElement.classList.contains('spun'))));
+    await p.reload(); await p.playing(); await p.waitForTimeout(500); ok('the choice is kept', await soon(async () => await p.evaluate(() => { const g = document.querySelector('.glass'); return g.offsetWidth < g.offsetHeight; })));
     // A file of one's own, about which nobody knows anything.
     await p.goto(site + '/play/'); await p.setInputFiles('#files', forms); await p.yes(); await p.sized(); await p.until(() => /^mine/.test(JSON.parse(sessionStorage['jasm.at'] ?? '{}').id)); await p.click('#go'); await p.playing(); await p.waitForTimeout(500);
     await p.tap('#tune'); await p.waitForTimeout(400); await p.locator('[data-f=turncw]').click(); await p.waitForTimeout(300);
@@ -210,7 +212,7 @@ await Promise.all([
     }) === 'de de es-ES pt-PT fr-FR de-DE en-GB');
     await p.goto(site + '/play/driver-la-undercover/'); await p.playing(); await tune(); await p.waitForSelector(row);
     p.gone = true; await turn('ru'); ok('a copy that cannot be fetched leaves the game as it is', await p.until(() => /did not come/.test(document.querySelector('#ask h2')?.textContent)));
-    await p.click('#ask .key.lit'); await p.waitForTimeout(300); ok('with the panel as before', await is() === 'English' && await p.isVisible('#panel') && !await p.evaluate(() => /driver/.test(localStorage.getItem('jasm.languages'))));
+    await p.click('#ask .key.lit'); await p.waitForTimeout(300); ok('with the panel as before', await soon(async () => await is() === 'English' && await p.isVisible('#panel') && !await p.evaluate(() => /driver/.test(localStorage.getItem('jasm.languages')))));
   }),
   // Without the worker that keeps pages of the list for days without a connection: here some are to be missing.
   part('list', { ...WIDE, serviceWorkers: 'block' }, async (p, ok, c) => {
@@ -236,8 +238,8 @@ await Promise.all([
     await p.keyboard.press('/'); await p.fill('#q', 'qqqqqqqq'); ok('what is not there is said', await p.until(() => /No game is called/.test(document.querySelector('#none').textContent))); await p.fill('#q', 'asphlt'); await p.until(() => document.querySelectorAll('#hits li').length > 2); await p.waitForTimeout(400); await p.shot('close-names');
     await p.fill('#q', 'gameloft'); await p.until(() => /Gameloft/.test(document.querySelector('#hits li')?.textContent)); await p.click('#hits li'); await p.waitForTimeout(600);
     ok('a maker shows its games', /Gameloft/.test(await p.textContent('.top nav')) && /Gameloft/.test(await p.textContent('#sub'))); await p.shot('maker');
-    for (let i = 0; i < 9; i++) await p.keyboard.press('ArrowRight'); await p.waitForTimeout(700); ok('all of them its own', /Gameloft/.test(await p.textContent('#sub')) && !!await name());
-    const game = await name(); await p.keyboard.press('Escape'); await p.waitForTimeout(500); ok('and the way back stands at the same game', await name() === game && !/Gameloft/.test(await p.textContent('.top nav')));
+    for (let i = 0; i < 9; i++) await p.keyboard.press('ArrowRight'); await p.waitForTimeout(700); ok('all of them its own', await soon(async () => /Gameloft/.test(await p.textContent('#sub')) && !!await name()));
+    const game = await name(); await p.keyboard.press('Escape'); await p.waitForTimeout(500); ok('and the way back stands at the same game', await soon(async () => await name() === game && !/Gameloft/.test(await p.textContent('.top nav'))));
     // The list may be a newer one than the page, or out of reach.
     const last = `**/catalog/*/${index.first.length - 3}.json`; p.mayMiss = true; await c.route(last, (r) => r.fulfill({ status: 404 })); await Promise.all([p.waitForEvent('load'), p.evaluate((nth) => { sessionStorage.setItem('jasm.at', JSON.stringify({ nth, section: 'All games' })); location.reload(); }, (index.first.length - 3) * index.per + 50)]);
     await p.waitForSelector('html.ready #sub', { state: 'attached' }); ok('a newer list is offered', await p.until(() => /newer list/.test(document.querySelector('#sub').textContent)));
@@ -317,7 +319,7 @@ await Promise.all([
     ok('then comes the size of its screen, and Escape there keeps it out too', !await p.isVisible('#ask') && await kept() === 0);
     await p.setInputFiles('#files', forms); await p.yes(); await p.waitForSelector('#ask .fit-size', { timeout: WAIT + 5000 });
     await p.selectOption('#ask select', 'other'); await p.fill('#ask .sides input >> nth=0', '200'); await p.fill('#ask .sides input >> nth=1', '260'); await p.keyboard.press('Tab');
-    await p.selectOption('#ask select', '176x208'); await p.waitForTimeout(700); ok('another size is shown and used', /176 × 208/.test(await p.evaluate(() => document.querySelector('#ask select').selectedOptions[0].textContent))); await p.sized();
+    await p.selectOption('#ask select', '176x208'); await p.waitForTimeout(700); ok('another size is shown and used', await soon(async () => /176 × 208/.test(await p.evaluate(() => document.querySelector('#ask select').selectedOptions[0].textContent)))); await p.sized();
     ok('an added file is on the shelf', await p.until(() => document.querySelector('.board') && /^mine/.test(JSON.parse(sessionStorage['jasm.at'] ?? '{}').id)));
     ok('and is what the file runs at', await p.evaluate(async () => (await (await import('/raw/js/store.js')).under('games', 'file/')).map(([, g]) => g.screen).join()) === '176x208');
     await p.evaluate(() => { const w = document.querySelector('#wait'), o = new MutationObserver(() => { if (w.classList.contains('gone')) { globalThis.bared = performance.now(); o.disconnect(); } }); o.observe(w, { attributes: true }); });
@@ -336,7 +338,7 @@ await Promise.all([
     const row = p.locator('#drawer .rows li', { hasText: 'Old phone' }), open = async () => { if (!await p.isVisible('#drawer')) await p.click('.add'); await p.waitForSelector('#drawer .rows'); };
     await open(); await p.click('#drawer >> text=Choose a folder'); await p.yes(); await p.waitForFunction(() => !document.querySelector('#drawer').open);
     await open(); ok('a folder is among the places games come from', await row.count() === 1 && /1 game/.test(await row.textContent()));
-    await row.locator('text=Remove').click(); ok('and can be removed, once that is confirmed', /Remove .Old phone/.test(await p.yes())); await p.waitForTimeout(500); await open(); ok('then it is gone', await row.count() === 0);
+    await row.locator('text=Remove').click(); ok('and can be removed, once that is confirmed', /Remove .Old phone/.test(await p.yes())); await p.waitForTimeout(500); await open(); ok('then it is gone', await soon(async () => await row.count() === 0));
   }),
   ...['from the beginning', 'from the beginning, by touch'].map((name, k) => part(name, k ? PHONE : WIDE, async (p, ok, c) => {
     // The sign shows play, led there by keys pressed out of sight. Whoever presses Play begins at the title and the questions of the game.
@@ -373,12 +375,12 @@ await Promise.all([
     for (let i = 0; i < 4; i++) await press(5);
     await p.focus('#panel input[type=range]'); const was = +await p.inputValue('#panel input[type=range]'); await press(14);
     ok('left and right move a slider', +await p.inputValue('#panel input[type=range]') < was && await at() === 'volume');
-    await press(9); await p.waitForTimeout(500); ok('Menu closes the settings', !await p.isVisible('#panel')); await press(9); await p.waitForTimeout(400); ok('and opens them', await p.isVisible('#panel'));
-    await press(1); await p.waitForTimeout(500); ok('and B goes back to the game', !await p.isVisible('#panel') && await p.evaluate(() => test.lit) === 1);
+    await press(9); await p.waitForTimeout(500); ok('Menu closes the settings', await soon(async () => !await p.isVisible('#panel'))); await press(9); await p.waitForTimeout(400); ok('and opens them', await soon(async () => await p.isVisible('#panel')));
+    await press(1); await p.waitForTimeout(500); ok('and B goes back to the game', await soon(async () => !await p.isVisible('#panel') && await p.evaluate(() => test.lit) === 1));
     const keysOf = async (x, y) => { await p.evaluate(([x, y]) => { test.keys = []; const w = test.workers.at(-1); w.own ??= w.postMessage.bind(w); w.postMessage = (m, t) => { if (m?.t === 'key') test.keys.push((m.down ? '' : '-') + m.code); w.own(m, t); }; test.pad.axes[2] = x; test.pad.axes[3] = y; }, [x, y]); await seen(60); await p.evaluate(() => { test.pad.axes[2] = test.pad.axes[3] = 0; }); await seen(60); return p.evaluate(() => test.keys.join()); };
     ok('the right stick is the digits', await keysOf(0, -1) === '50,-50' && await keysOf(1, 0) === '54,-54'); ok('and between two the one in the corner alone', await keysOf(.7, -.7) === '51,-51' && await keysOf(-.7, .7) === '55,-55');
     await p.evaluate(() => { navigator.getGamepads = () => []; const e = new Event('gamepaddisconnected'); e.gamepad = test.pad; dispatchEvent(e); }); ok('gone, it leaves no marks', await p.evaluate(() => !document.querySelector('.pm')));
-    await p.left(); await p.waitForTimeout(1200); ok('left, nothing keeps the display on', await p.evaluate(() => test.lit) === 0);
+    await p.left(); await p.waitForTimeout(1200); ok('left, nothing keeps the display on', await soon(async () => await p.evaluate(() => test.lit) === 0));
   }),
   ...[['typing', WIDE], ['typing on a phone', PHONE], ['typing by controller', WIDE], ['typing in Safari', { ...WIDE, apple: true }]].map(([name, how]) => part(name, how, async (p, ok, c) => {
     // A game that draws its own name entry (tests/Letters.java) and says each name in its log.
@@ -395,7 +397,7 @@ await Promise.all([
     ok('it has a button for letters, not pressed', await p.until(() => !document.querySelector('#type').hidden) && await mode(false)); await p.waitForTimeout(1200); await digit(1);
     if (phone) {
       ok('the button asks for a tap', await p.until(() => document.querySelector('#type').classList.contains('asks')) && await mode(false)); await p.shot('asks');
-      await p.tap('#type'); ok('which opens the phone\'s keyboard', await mode(true) && await p.until(() => document.activeElement.matches('.type-field'))); await p.waitForTimeout(300); ok('and keeps it open', await p.evaluate(() => document.activeElement.matches('.type-field')));
+      await p.tap('#type'); ok('which opens the phone\'s keyboard', await mode(true) && await p.until(() => document.activeElement.matches('.type-field'))); await p.waitForTimeout(300); ok('and keeps it open', await soon(async () => await p.evaluate(() => document.activeElement.matches('.type-field'))));
       await p.keyboard.insertText('Ella'); await says('a word goes into the game', 'name ELLA');
       await p.evaluate(() => { const f = document.querySelector('.type-field'); f.value = 'Emma'; f.dispatchEvent(new Event('input')); }); await says('and one the keyboard puts in its place', 'name EMMA'); await p.shot('typed');
       await p.keyboard.press('Enter'); await says('Enter is the end of it', 'done EMMA');
@@ -464,7 +466,7 @@ await Promise.all([
     ok('a file held over the page changes the first screen', await held()); // the words change in dots, which takes longer on a busy computer
     const told = async () => await p.isVisible('.held-big') && !await p.isVisible('#title'); for (let i = 0; i < 12 && !await told(); i++) { if (i > 3) await drag('dragEnter', jar); await hold(400); } // Chrome sometimes loses a made-up drag; then it comes in again
     ok('to say what to do', await told()); await p.shot('held');
-    await drag('dragCancel', jar); ok('taken away, all is as before', await p.until(() => !document.querySelector('.hero').classList.contains('holding'))); await p.waitForTimeout(700); ok('with its words', await p.isVisible('#title') && !await p.isVisible('.held-big'));
+    await drag('dragCancel', jar); ok('taken away, all is as before', await p.until(() => !document.querySelector('.hero').classList.contains('holding'))); await p.waitForTimeout(700); ok('with its words', await soon(async () => await p.isVisible('#title') && !await p.isVisible('.held-big')));
     await p.evaluate(() => scrollTo({ top: 1800, behavior: 'instant' }));
     await drag('dragEnter', jar); let y; for (let i = 0; i < 10 && y !== 0; i++) { await hold(300); y = await p.evaluate(() => scrollY); } ok(`from further down the first screen comes (${y})`, await held() && y === 0);
     await drag('dragCancel', jar); ok('and goes', await p.until(() => scrollY === 1800));
@@ -476,11 +478,11 @@ await Promise.all([
     ok('a .jar is played', await p.playing() && /Red Route/.test(await p.textContent('#game-title')) && /game=mine/.test(p.url()));
     ok('and nothing of it was sent', p.archive === 0);
     await p.reload(); ok('and again after a reload', await p.playing());
-    await p.left(); await p.waitForTimeout(1000); ok('behind it is the library', await p.isVisible('#go') && await p.textContent('#name') === 'Red Route');
+    await p.left(); await p.waitForTimeout(1000); ok('behind it is the library', await soon(async () => await p.isVisible('#go') && await p.textContent('#name') === 'Red Route'));
     await p.goto(site); await p.waitForTimeout(600); let asked = 0; p.on('filechooser', () => asked++);
     for (const [x, y] of [[900, 500], [300, 300], [1000, 120], [700, 460], [100, 700]]) await p.mouse.click(x, y);
     await p.waitForTimeout(300); ok('a click beside the sign asks for no file', !asked && query(p) === '/');
-    await p.click('.sign'); await p.waitForTimeout(300); ok('a click on it does', asked === 1);
+    await p.click('.sign'); await p.waitForTimeout(300); ok('a click on it does', await soon(async () => asked === 1));
     await p.setInputFiles('#jar', [jar, forms]); await p.waitForURL(/play/); await p.waitForSelector('html.ready #go');
     await p.waitForSelector('#ask[open]'); ok('of two files only the new one is asked about', /screens\.jar/.test(await p.yes())); await p.sized(); await p.waitForFunction(() => /Added files/.test(document.querySelector('.top nav').textContent)).catch(() => {});
     ok('two files are put on the shelf', /Added files/.test(await p.textContent('.top nav')) && !await p.isVisible('#play.shown'));
@@ -505,7 +507,7 @@ await Promise.all([
     await open('boardpad'); const does = async (f, t) => is(f, t), now = () => p.evaluate(() => { const e = document.activeElement; return e.dataset.job ?? e.dataset.f; });
     ok('a controller has a drawing and a row for each button', await p.isVisible('.pad-drawing') && await p.locator('.pad-rows button').count() === 15); await p.shot('pad');
     await button(2); ok('a button leads to its row', await now() === 'padb2'); await button(13); ok('down from it is the row below', await now() === 'padb4'); await button(12);
-    await button(0); await p.waitForSelector('#ask[open]'); await p.waitForTimeout(250); await p.shot('button'); ok('the dialog begins at the key it works', await now() === 'star');
+    await button(0); await p.waitForSelector('#ask[open]'); await p.waitForTimeout(250); await p.shot('button'); ok('the dialog begins at the key it works', await soon(async () => await now() === 'star'));
     await button(1); ok('B leaves it as it was', await shut() && await does('padb2', '*')); await button(0); await p.waitForSelector('#ask[open]');
     for (const i of [12, 12, 12, 12, 12, 14, 12]) await button(i); ok('the keys lie as on a phone', await now() === 'softl'); await button(0); ok('A takes one', await shut() && await does('padb2', 'Left soft key') && await now() === 'padb2');
     const on = (k) => p.evaluate((k) => [...document.querySelectorAll(`#play [data-key="${k}"] .pm`)].length, k); ok('and the keypad shows it', await on('star') === 0 && await on('softl') === 2);
@@ -656,7 +658,7 @@ await Promise.all([
     await p.waitForTimeout(500); await p.shot('game');
     const share = await p.evaluate(() => document.querySelector('.glass').getBoundingClientRect().width / innerWidth);
     ok(`it is as wide as the phone (${Math.round(share * 100)}%)`, share > 0.94);
-    await p.tap('#tune'); await p.waitForTimeout(500); await p.shot('settings'); await p.tap('text=Controls'); await p.tap('[data-f=keyboardfire]'); await p.waitForTimeout(400); await p.shot('dialog'); ok('the dialog fits', await p.evaluate(() => { const r = document.querySelector('#ask').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })); await p.tap('#ask >> text=Cancel'); await p.tap('#tune');
+    await p.tap('#tune'); await p.waitForTimeout(500); await p.shot('settings'); await p.tap('text=Controls'); await p.tap('[data-f=keyboardfire]'); await p.waitForTimeout(400); await p.shot('dialog'); ok('the dialog fits', await soon(async () => await p.evaluate(() => { const r = document.querySelector('#ask').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }))); await p.tap('#ask >> text=Cancel'); await p.tap('#tune');
     await p.tap('#leave'); await p.waitForTimeout(1200); await p.shot('shelf');
     ok('nothing is wider than the page', await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await p.goto(site); await p.waitForTimeout(800); await p.shot('landing');
@@ -717,7 +719,7 @@ await Promise.all([
     ok('Escape closes the list and not the settings', await p.locator('#panel .chooser-list').isHidden() && await p.isVisible('#panel'));
     await mine.click(); await p.click('#panel [data-f=lookxbr]'); await p.waitForTimeout(200); ok('a choice from the list is used', /^xBR/.test(await mine.textContent()) && /xBR|Hyllian/.test(await p.textContent('#said')));
     await p.click('#panel [data-f=tabSound]'); ok('the line goes with its settings', await over.isHidden());
-    await p.click('#panel [data-f=tabPicture]'); await p.keyboard.press('Escape'); await p.waitForTimeout(400); ok('and with the settings, and the game goes on', await over.isHidden() && !await p.evaluate(() => document.querySelector('#play').classList.contains('held')));
+    await p.click('#panel [data-f=tabPicture]'); await p.keyboard.press('Escape'); await p.waitForTimeout(400); ok('and with the settings, and the game goes on', await soon(async () => await over.isHidden() && !await p.evaluate(() => document.querySelector('#play').classList.contains('held'))));
   })),
   part('storage', { ...WIDE, disk: true }, async (p, ok) => {
     await p.goto(site + '/404.html');
@@ -774,7 +776,7 @@ await Promise.all([
     await p.goto('about:blank');
     await c.setOffline(true); p.gone = true; const asked = p.archive;
     await p.goto(site + '/play/zuma/'); ok('without a connection the game plays', await p.playing());
-    await p.left(); await p.waitForTimeout(800); ok('and the library is there', await p.isVisible('#go') && p.archive === asked);
+    await p.left(); await p.waitForTimeout(800); ok('and the library is there', await soon(async () => await p.isVisible('#go') && p.archive === asked));
     await p.goto('about:blank'); await p.goto(site + '/'); await p.waitForSelector('html.ready #go');
     ok('the landing page’s address opens the library then', query(p) === '/play/');
     const first = await c.newPage(); await first.goto(site + '/play/?live=0'); await first.waitForSelector('html.ready #go'); // as an app that was just opened
