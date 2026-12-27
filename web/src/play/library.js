@@ -393,21 +393,22 @@ async function enter(again) {
   if (cam !== target) { clearTimeout(timer); timer = 0; cam = target; place() }
   const L = boards.get(target), g = L?.g; if (!g) return
   enter.busy = true
-  // What it shows now goes along as a picture until the game has started: the preview, its picture or its cover.
-  let poster; const p = running?.player
-  if (p && L.state === 'playing') { const s = await Promise.race([p.ask('shot'), sleep(300)]); if (s) { poster = E.frame(s); poster.className = 'shot'; L.el.append(poster) } }
-  poster ??= L.pic ?? cover(g)
-  running?.close(); running = null; clearTimeout(resting); clearTimeout(slow); L.el.classList.remove('slow')
-  shine(false)
-  const to = play.prepare(g, poster)
-  inside = true; L.el.classList.add('chosen'); rest(false, L)
-  play.start(g, forced)
-  await fly(L, over(L, to))
-  main.classList.add('inside'); main.inert = true
-  if (!again) history.pushState({ play: g.id }, '', E.link(g))
-  pushed = true
-  play.reveal()
-  enter.busy = false
+  try { // whatever goes wrong on the way, the next press has to be heard
+    // What it shows now goes along as a picture until the game has started: the preview, its picture or its cover.
+    let poster; const p = running?.player
+    if (p && L.state === 'playing') { const s = await Promise.race([p.ask('shot'), sleep(300)]); if (s) { poster = E.frame(s); poster.className = 'shot'; L.el.append(poster) } }
+    poster ??= L.pic ?? cover(g)
+    running?.close(); running = null; clearTimeout(resting); clearTimeout(slow); L.el.classList.remove('slow')
+    shine(false)
+    const to = play.prepare(g, poster)
+    inside = true; L.el.classList.add('chosen'); rest(false, L)
+    play.start(g, forced)
+    await fly(L, over(L, to))
+    main.classList.add('inside'); main.inert = true
+    if (!again) history.pushState({ play: g.id }, '', E.link(g))
+    pushed = true
+    play.reveal()
+  } finally { enter.busy = false }
 }
 /** The game that plays is another file now, for its language: it takes the old one's place on the shelf. Answers its cover. */
 function turned(old, now) {
@@ -421,28 +422,29 @@ function reframe() { const L = boards.get(target); if (inside && L) L.el.style.t
 async function leave(fromHistory) {
   if (!play.open() || leave.busy) return
   leave.busy = true
-  await play.upright()
-  const g = play.game(), to = play.glassRect(), was = current(), shot = await play.close().catch((e) => { console.warn(e); return null }) // whatever went wrong, the way out stays open
-  // A game opened by its address has no library behind it in the history: this becomes one.
-  if (!fromHistory) { if (pushed) history.back(); else history.replaceState(null, '', E.PLAY) }
-  pushed = false
-  recents = await E.recent(); if (recents.length) write(lasting, 'jasm.back', 1)
-  inside = false
-  shelf(filter, { ...was, id: g.id, nth: g.nth })
-  clearTimeout(resting); shine(false)
-  const L = boards.get(target); leftAt = g.id
-  if (shot && !g.adult) await show(L, shot, true, true)
-  const home = L.el.style.transform
-  for (const el of [$('.top'), $('.now'), ...[...boards.values()].filter((M) => M !== L).map((M) => M.el)]) el.style.visibility = 'hidden'
-  L.el.classList.add('chosen'); L.el.style.transform = over(L, to)
-  main.inert = false; main.classList.remove('inside')
-  const fade = play.hide()
-  rest(true, L)
-  await fly(L, home)
-  L.el.classList.remove('chosen')
-  await fade
-  $('#go').focus({ preventScroll: true })
-  leave.busy = false
+  try { // whatever goes wrong on the way, the next press has to be heard
+    await play.upright()
+    const g = play.game(), to = play.glassRect(), was = current(), shot = await play.close().catch((e) => { console.warn(e); return null }) // whatever went wrong, the way out stays open
+    // A game opened by its address has no library behind it in the history: this becomes one.
+    if (!fromHistory) { if (pushed) history.back(); else history.replaceState(null, '', E.PLAY) }
+    pushed = false
+    recents = await E.recent(); if (recents.length) write(lasting, 'jasm.back', 1)
+    inside = false
+    shelf(filter, { ...was, id: g.id, nth: g.nth })
+    clearTimeout(resting); shine(false)
+    const L = boards.get(target); leftAt = g.id
+    if (shot && !g.adult) await show(L, shot, true, true)
+    const home = L.el.style.transform
+    for (const el of [$('.top'), $('.now'), ...[...boards.values()].filter((M) => M !== L).map((M) => M.el)]) el.style.visibility = 'hidden'
+    L.el.classList.add('chosen'); L.el.style.transform = over(L, to)
+    main.inert = false; main.classList.remove('inside')
+    const fade = play.hide()
+    rest(true, L)
+    await fly(L, home)
+    L.el.classList.remove('chosen')
+    await fade
+    $('#go').focus({ preventScroll: true })
+  } finally { leave.busy = false }
   settle()
 }
 addEventListener('popstate', async () => {

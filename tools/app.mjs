@@ -125,7 +125,7 @@ await Promise.all([
     await p.left(); await p.waitForTimeout(1200);
     ok('leaving puts the library back', query(p) === '/play/' && await p.textContent('#name') === name && await p.isVisible('#go'));
     await p.goForward(); ok('the way forward opens the game again', await p.playing() && query(p) === at);
-    await p.goBack(); await p.waitForTimeout(1200); ok('the way back leaves it', query(p) === '/play/' && await p.isVisible('#go'));
+    await p.goBack(); ok('the way back leaves it', await p.until(() => document.querySelector('#play').hidden && document.querySelector('#go').checkVisibility()) && query(p) === '/play/');
     await p.keyboard.press('ArrowRight'); await p.waitForTimeout(600); ok('an arrow moves along', await p.textContent('#name') !== name);
     await p.keyboard.type('zuma'); await p.waitForTimeout(300); await p.keyboard.press('Enter'); await p.waitForTimeout(600);
     ok('typing searches', await p.textContent('#name') === 'Zuma');
@@ -413,10 +413,10 @@ await Promise.all([
     }
   })),
   ...[['by controller alone', WIDE], ['by controller on a phone', PHONE], ['by controller on its side', { ...PHONE, viewport: { width: 844, height: 390 } }]].map(([name, how]) => part(name, how, async (p, ok, c) => {
-    await c.addInitScript(() => { const pad = { index: 0, id: 'Xbox', connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }; globalThis.hold = (i, on) => { pad.buttons[i] = { pressed: on, value: +on }; }; globalThis.stick = (x) => { pad.axes[2] = x; }; navigator.getGamepads = () => [pad]; });
+    await c.addInitScript(() => { const pad = { index: 0, id: 'Xbox', connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }; globalThis.hold = (i, on) => { pad.buttons[i] = { pressed: on, value: +on }; }; globalThis.stick = (x) => { pad.axes[2] = x; }; globalThis.reads = 0; navigator.getGamepads = () => { reads++; return [pad]; }; });
     const UP = 12, DOWN = 13, LEFT = 14, RIGHT = 15, A = 0, B = 1, X = 2, Y = 3, R1 = 5, START = 9;
     // Pressed and let go in one go, as soon as the page has looked: a direction held for longer counts as pressed again.
-    const press = async (...all) => { for (const i of all) await p.evaluate(async (i) => { for (const on of [true, false]) { hold(i, on); for (let n = 0; n < 2; n++) await new Promise(requestAnimationFrame); } }, i); };
+    const press = async (...all) => { for (const i of all) await p.evaluate(async (i) => { for (const on of [true, false]) { hold(i, on); const had = reads; do await new Promise(requestAnimationFrame); while (reads === had); } }, i); };
     const on = () => p.evaluate(() => { const e = document.activeElement; return e.matches(':focus-visible') ? e.dataset.f ?? e.dataset.k ?? e.id + e.className : 'not shown: ' + e.outerHTML.slice(0, 60); }), is = (f) => p.until((f) => { const e = document.activeElement; return [e.dataset.f, e.dataset.k, e.id].includes(f); }, f);
     // Goes from each control in all four directions, and says which ones nothing leads to.
     const lost = (scope) => p.evaluate(async (scope) => {
@@ -449,9 +449,9 @@ await Promise.all([
     // A game that asks for a name.
     await p.setInputFiles('#files', forms); await p.waitForSelector('#ask[open]'); await press(RIGHT, A); await p.waitForSelector('#ask .fit-size', { timeout: WAIT + 5000 }); await whole('of the question for the size', '#ask'); await press(RIGHT, A); await p.waitForSelector('#ask', { state: 'hidden' }); await p.until(() => /^mine/.test(JSON.parse(sessionStorage['jasm.at'] ?? '{}').id));
     await press(A); await p.playing(); await p.waitForSelector('.ps .ps-row'); await press(DOWN, A); await p.waitForSelector('.ps[data-kind=form]'); const name = () => p.inputValue('.ps-item.on input');
-    await press(A); ok('A in a text of the game shows letters', await p.isVisible('.ps .typer') && await is('t')); await press(A); await p.waitForTimeout(100); await press(RIGHT, A); await p.waitForTimeout(150); ok(`a capital and then a small one (${await name()})`, await name() === 'Ty'); await p.shot('name');
-    await press(X); await p.waitForTimeout(150); ok('X takes one away', await name() === 'T'); await press(B); ok('B puts the letters away, and the game is where it was', !await p.locator('.ps .typer').count() && await p.isVisible('.ps[data-kind=form]') && await name() === 'T');
-    await press(DOWN); await p.until(() => document.querySelector('.ps-item.on input')?.value !== 'T'); await press(A); ok('a number has digits alone', await p.until(() => document.querySelector('.ps .typer.number')?.checkVisibility())); await press(A); ok('which are written', await p.until(() => document.querySelector('.ps-item.on input')?.value === '5')); await press(B, B); ok('and B goes back in the game', await p.until(() => document.querySelector('.ps').dataset.kind === 'list'));
+    await press(A); ok('A in a text of the game shows letters', await p.isVisible('.ps .typer') && await is('t')); await press(A); await p.until(() => document.querySelector('.ps-item.on input').value === 'T' && document.querySelector('.ps .typer [data-k=t]').textContent === 't'); await press(RIGHT, A); await p.until(() => document.querySelector('.ps-item.on input').value.length === 2); ok(`a capital and then a small one (${await name()})`, await name() === 'Ty'); await p.shot('name');
+    await press(X); ok('X takes one away', await p.until(() => document.querySelector('.ps-item.on input').value === 'T')); await press(B); ok('B puts the letters away, and the game is where it was', !await p.locator('.ps .typer').count() && await p.isVisible('.ps[data-kind=form]') && await name() === 'T');
+    await press(DOWN); await p.until(() => document.querySelector('.ps-item.on input')?.value === '' && document.activeElement.closest('.ps-item.on')); await press(A); ok('a number has digits alone', await p.until(() => document.querySelector('.ps .typer.number')?.checkVisibility())); await press(A); ok('which are written', await p.until(() => document.querySelector('.ps-item.on input')?.value === '5')); await press(B, B); ok('and B goes back in the game', await p.until(() => document.querySelector('.ps').dataset.kind === 'list'));
   })),
   part('dropped', WIDE, async (p, ok, c) => {
     // Chrome's own drag events, as a file from the desktop gives them.
@@ -486,8 +486,8 @@ await Promise.all([
     ok('two files are put on the shelf', /Added files/.test(await p.textContent('.top nav')) && !await p.isVisible('#play.shown'));
   }),
   part('dialog', WIDE, async (p, ok, c) => {
-    await c.addInitScript(() => { const pad = { index: 0, id: 'Xbox', connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }; globalThis.hold = (i, on) => { pad.buttons[i] = { pressed: on, value: +on }; }; navigator.getGamepads = () => [pad]; });
-    const button = (i) => p.evaluate(async (i) => { for (const on of [true, false]) { hold(i, on); for (let n = 0; n < 2; n++) await new Promise(requestAnimationFrame); } }, i);
+    await c.addInitScript(() => { const pad = { index: 0, id: 'Xbox', connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }; globalThis.hold = (i, on) => { pad.buttons[i] = { pressed: on, value: +on }; }; globalThis.reads = 0; navigator.getGamepads = () => { reads++; return [pad]; }; });
+    const button = (i) => p.evaluate(async (i) => { for (const on of [true, false]) { hold(i, on); const had = reads; do await new Promise(requestAnimationFrame); while (reads === had); } }, i);
     const cell = (f) => p.textContent(`#panel [data-f="${f}"]`), is = (f, t) => p.until(([f, t]) => document.querySelector(`#panel [data-f="${f}"]`)?.textContent === t, [f, t]), open = (f) => p.click(`#panel [data-f="${f}"]`), shut = () => p.until(() => !document.querySelector('#ask').open);
     await p.goto(site + '/play/zuma/?live=0'); await p.playing(); await p.click('#glass, .glass', { force: true }); await p.keyboard.press('Escape'); await p.click('text=Controls'); await p.click('[data-f=boardkeyboard]');
     const had = await cell('keyboardsoftl'); await open('keyboardsoftl'); await p.waitForSelector('#ask[open]'); await p.waitForTimeout(300); await p.shot('key');
