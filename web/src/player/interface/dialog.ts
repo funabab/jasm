@@ -5,10 +5,12 @@
 //   await tell({ title, text })
 //   const v = await form({ title, body, acts, first })                               a step with parts of its own
 //   const code = await press({ title, text, clear: true })                    a key's code, 'clear' or null
-import { $, $$, h, one, reduced } from '../../shared/elements.ts';
-import type { Kid } from '../../shared/elements.ts';
+import { $, $$, getElementOf } from '../../shared/dom.ts';
+import { h } from '../../shared/elements.ts';
+import { reducedMotion } from '../../shared/media-queries.ts';
+import type { Child } from '../../shared/elements.ts';
 import { steer, way } from './focus-navigation.ts';
-import { hint } from '../../shared/button-marks.ts';
+import { createButtonHint } from '../../shared/button-marks.ts';
 import { dissolve } from '../../shared/dither.ts';
 
 /** What an act can stand for, and with it what a dialog can answer. */
@@ -16,12 +18,12 @@ export type Answer = string | boolean | null;
 /** What can be chosen: its words, what is answered then, and how its key looks. */
 export type Choice<T extends Answer> = readonly [label: string, value: T | (() => T), face?: 'lit' | 'grave'];
 export interface Words {
-  title: Kid;
+  title: Child;
   text?: string | string[];
 }
 /** What `form` is given. */
 export interface Step<T extends Answer> extends Words {
-  body?: Kid;
+  body?: Child;
   acts: Choice<T>[];
   wait?: boolean;
   first?: HTMLElement;
@@ -40,7 +42,7 @@ interface Now {
   key?: (code: string) => void;
 }
 
-const el = one(HTMLDialogElement, '#ask');
+const el = getElementOf(HTMLDialogElement, '#ask');
 let line: Promise<unknown> = Promise.resolve();
 let now: Now | null = null;
 export const asking = (): boolean => !!now;
@@ -84,7 +86,7 @@ function open<T extends Answer>(
                       if (now === me) end(typeof value === 'function' ? value() : value);
                     },
                   },
-                  !i && hint(acts.length > 1 || (value === null && face !== 'lit') ? 'b1' : 'b0'),
+                  !i && createButtonHint(acts.length > 1 || (value === null && face !== 'lit') ? 'b1' : 'b0'),
                   h('span', null, label),
                 ),
               ),
@@ -92,7 +94,7 @@ function open<T extends Answer>(
           ),
         );
         el.showModal();
-        dissolve(el, true, reduced.matches ? 0 : 200);
+        dissolve(el, true, reducedMotion.matches ? 0 : 200);
         // The choice that changes nothing comes first to the hand.
         (first ?? $(keys ? 'h2' : '.ask-acts button', el)).focus();
         begun?.(me, end);

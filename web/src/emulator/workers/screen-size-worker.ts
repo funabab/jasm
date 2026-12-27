@@ -1,32 +1,29 @@
-// Asks one game which screen it was made for, and shows it at sizes the visitor looks at: size.ts in
-// a worker of its own, so that a game that never comes back can be ended. See sizing.ts.
-import { load } from '../machine/machine.ts';
-import { sizeOf, shots } from '../discovery/screen-size.ts';
-import type { SizeJob, SizeResult } from '../messages.ts';
-import { textOf } from '../../shared/errors.ts';
+import { errorMessage } from '../../shared/errors.ts';
+import { copyBgraAsRgba } from '../../shared/pixels.ts';
+import { detectScreenSizes } from '../discovery/screen-size.ts';
+import { captureStills } from '../discovery/screen-stills.ts';
+import type { TrialGame } from '../discovery/trial-run.ts';
+import { loadCore } from '../machine/machine.ts';
+import type { ScreenSizeJob, ScreenSizeResult } from '../messages.ts';
 
-const say = (r: SizeResult) => postMessage(r);
-let game: { jar: ArrayBuffer; attrs: string } | undefined;
-onmessage = async ({ data: q }: MessageEvent<SizeJob>) => {
+const sendResult = (result: ScreenSizeResult) => postMessage(result);
+
+let game: TrialGame | undefined;
+
+onmessage = async ({ data: job }: MessageEvent<ScreenSizeJob>) => {
+  const { id, what } = job;
   try {
-    if (q.what === 'game') {
-      if (q.core) await load(q.core);
-      game = { jar: q.jar, attrs: q.attrs };
-      say({ id: q.id, what: q.what, ok: q.had ?? sizeOf(game) });
+    if (job.what === 'game') {
+      if (job.core) await loadCore(job.core);
+      game = { jar: job.jar, attrs: job.attrs };
+      sendResult({ id, what: job.what, ok: job.had ?? detectScreenSizes(game) });
       return;
     }
     if (!game) throw new Error('no game yet');
-    const all = shots(game, q.sizes, { at: q.at });
-    for (const { px } of all)
-      if (px)
-        for (let i = 0; i < px.length; i += 4) {
-          const b = px[i] ?? 0;
-          px[i] = px[i + 2] ?? 0;
-          px[i + 2] = b;
-          px[i + 3] = 255;
-        }
-    say({ id: q.id, what: q.what, ok: all });
+    const stills = captureStills(game, job.sizes, { at: job.at });
+    for (const { pixels } of stills) if (pixels) copyBgraAsRgba(pixels, pixels);
+    sendResult({ id, what: job.what, ok: stills });
   } catch (e) {
-    say({ id: q.id, what: q.what, error: textOf(e) });
+    sendResult({ id, what, error: errorMessage(e) });
   }
 };

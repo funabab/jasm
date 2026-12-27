@@ -1,46 +1,23 @@
-// Small helpers both screens use: finding, making and drawing interface pieces.
 import { $$ } from './dom.ts';
-export { $, $$, find, one } from './dom.ts';
 
-/** What an event happened to, or undefined for something that is not an element, such as the page itself. */
-export const hit = (e: Event): Element | undefined => (e.target instanceof Element ? e.target : undefined);
-
-type Handlers = { [K in keyof GlobalEventHandlers as K extends `on${string}` ? K : never]?: GlobalEventHandlers[K] };
-type Value = string | number | boolean | null | undefined;
-export type Props = Handlers & {
+type EventHandlers = {
+  [K in keyof GlobalEventHandlers as K extends `on${string}` ? K : never]?: GlobalEventHandlers[K];
+};
+type AttributeValue = string | number | boolean | null | undefined;
+export type Props = EventHandlers & {
   className?: string;
   style?: string | Partial<CSSStyleDeclaration>;
   dataset?: Record<string, string | number | undefined>;
-} & Record<string, Value | object>;
-export type Kid = Node | string | number | null | undefined | false | Kid[];
-type Named<T extends string> = T extends keyof HTMLElementTagNameMap ? HTMLElementTagNameMap[T] : HTMLElement;
-type Made<T extends string> = T extends `${infer N}.${string}` ? Named<N> : Named<T>;
+} & Record<string, AttributeValue | object>;
+export type Child = Node | string | number | null | undefined | false | Child[];
+type ElementForTag<Tag extends string> = Tag extends keyof HTMLElementTagNameMap
+  ? HTMLElementTagNameMap[Tag]
+  : HTMLElement;
+type ElementForSelector<Selector extends string> = Selector extends `${infer Tag}.${string}`
+  ? ElementForTag<Tag>
+  : ElementForTag<Selector>;
 
-function hang(el: HTMLElement, kids: Kid[]) {
-  for (const k of kids) {
-    if (Array.isArray(k)) hang(el, k);
-    else if (k != null && k !== false) el.append(typeof k === 'number' ? String(k) : k);
-  }
-}
-/** `h('button.key.on', {onclick}, 'text', child)` makes an element. */
-export function h<T extends string>(tag: T, props?: Props | null, ...kids: Kid[]): Made<T>;
-export function h(tag: string, props?: Props | null, ...kids: Kid[]): HTMLElement {
-  const [name, ...cls] = tag.split('.');
-  const el = document.createElement(name || 'div');
-  if (cls.length) el.className = cls.join(' ');
-  for (const [k, v] of Object.entries(props ?? {})) {
-    if (v == null || v === false) continue;
-    if (k === 'className') el.className = String(v);
-    else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
-    else if (k === 'dataset') Object.assign(el.dataset, v);
-    else if (k.startsWith('on') || (k in el && !k.includes('-') && typeof v !== 'string')) Reflect.set(el, k, v);
-    else if (typeof v !== 'object') el.setAttribute(k, v === true ? '' : String(v));
-  }
-  hang(el, kids);
-  return el;
-}
-
-const ICONS: Record<string, string> = {
+const TOOLBAR_ICONS: Record<string, string> = {
   games: 'M3 3h7v7H3z M14 3h7v7h-7z M14 14h7v7h-7z M3 14h7v7H3z',
   time: 'M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2',
   maker:
@@ -70,51 +47,80 @@ const ICONS: Record<string, string> = {
   bin: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
   gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 1 0 0 6M19 12l2-1-1-3-2 .3-1.5-1.5L16.8 5 14 4l-1 2h-2l-1-2-3 1 .3 2L5.8 8.5 4 8.2 3 11l2 1v0l-2 1 1 3 2-.3 1.5 1.5L7.2 19l2.8 1 1-2h2l1 2 3-1-.3-2 1.5-1.5 2 .3 1-3z',
 };
-/** Puts the icon named by `data-i` (or `name`) at the start of the element, replacing one it had. */
-export function icon<E extends HTMLElement>(el: E, name = el.dataset.i ?? ''): E {
+
+export const targetOf = (e: Event): Element | undefined => (e.target instanceof Element ? e.target : undefined);
+
+function appendChildren(el: HTMLElement, children: Child[]) {
+  for (const child of children) {
+    if (Array.isArray(child)) appendChildren(el, child);
+    else if (child != null && child !== false) el.append(typeof child === 'number' ? String(child) : child);
+  }
+}
+
+const isPropertyOf = (el: HTMLElement, name: string, value: unknown) =>
+  name.startsWith('on') || (name in el && !name.includes('-') && typeof value !== 'string');
+
+export function h<Selector extends string>(
+  tagAndClasses: Selector,
+  props?: Props | null,
+  ...children: Child[]
+): ElementForSelector<Selector>;
+export function h(tagAndClasses: string, props?: Props | null, ...children: Child[]): HTMLElement {
+  const [tag, ...classes] = tagAndClasses.split('.');
+  const el = document.createElement(tag || 'div');
+  if (classes.length) el.className = classes.join(' ');
+  for (const [name, value] of Object.entries(props ?? {})) {
+    if (value == null || value === false) continue;
+    if (name === 'className') el.className = String(value);
+    else if (name === 'style' && typeof value === 'object') Object.assign(el.style, value);
+    else if (name === 'dataset') Object.assign(el.dataset, value);
+    else if (isPropertyOf(el, name, value)) Reflect.set(el, name, value);
+    else if (typeof value !== 'object') el.setAttribute(name, value === true ? '' : String(value));
+  }
+  appendChildren(el, children);
+  return el;
+}
+
+export function setIcon<E extends HTMLElement>(el: E, name = el.dataset.i ?? ''): E {
   el.dataset.i = name;
   el.querySelector(':scope > svg.i')?.remove();
   const fill = name === 'play' ? 'currentColor' : 'none';
   el.insertAdjacentHTML(
     'afterbegin',
-    `<svg class="i" aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8" fill="${fill}"><path d="${ICONS[name] ?? ''}"/></svg>`,
+    `<svg class="i" aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8" fill="${fill}"><path d="${TOOLBAR_ICONS[name] ?? ''}"/></svg>`,
   );
   return el;
 }
-export const icons = (root: ParentNode = document): void => {
-  for (const el of $$('[data-i]', root)) icon(el);
+export const setIcons = (root: ParentNode = document): void => {
+  for (const el of $$('[data-i]', root)) setIcon(el);
 };
 
-export const kb = (n: number): string =>
-  n > 1e6 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
-export function ago(t: number): string {
-  const s = (Date.now() - t) / 1000;
-  if (s < 90) return 'just now';
-  if (s < 5400) return `${Math.round(s / 60)} minutes ago`;
-  if (s < 129600) return `${Math.round(s / 3600)} hours ago`;
-  if (s < 864000) return `${Math.round(s / 86400)} days ago`;
-  return new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+export const formatSize = (bytes: number): string =>
+  bytes > 1e6 ? (bytes / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(bytes / 1024)) + ' KB';
+
+export function formatAge(timestamp: number): string {
+  const seconds = (Date.now() - timestamp) / 1000;
+  if (seconds < 90) return 'just now';
+  if (seconds < 5400) return `${Math.round(seconds / 60)} minutes ago`;
+  if (seconds < 129600) return `${Math.round(seconds / 3600)} hours ago`;
+  if (seconds < 864000) return `${Math.round(seconds / 86400)} days ago`;
+  return new Date(timestamp).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
-export const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-export const coarse = matchMedia('(pointer: coarse)');
-/** A short vibration for a key, `ms` long; off when the setting says 0. */
-export const buzz = (ms: number): void => {
-  if (ms && coarse.matches) navigator.vibrate?.(ms);
-};
-export const sleep = (ms: number): Promise<void> => new Promise((ok) => setTimeout(ok, ms));
-/** Waits for the end of a transition on `el`, or for `ms` at most. */
-export const after = (el: Element, ms: number): Promise<void> =>
-  new Promise((ok) => {
-    if (!ms) {
-      ok();
+
+export const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+export const transitionEnd = (el: Element, transitionMs: number): Promise<void> =>
+  new Promise((resolve) => {
+    if (!transitionMs) {
+      resolve();
       return;
     }
     const end = (e?: Event) => {
       if (e && e.target !== el) return;
-      clearTimeout(t);
+      clearTimeout(timeout);
       el.removeEventListener('transitionend', end);
-      ok();
+      resolve();
     };
-    const t = setTimeout(end, ms + 80);
+    const timeout = setTimeout(end, transitionMs + 80);
     el.addEventListener('transitionend', end);
   });

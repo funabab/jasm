@@ -1,15 +1,8 @@
-/// Translates Java bytecode into register code, one method at a time, the first time it runs.
-///
-/// Each operand-stack slot has a home register. While a block is translated a slot can instead
-/// stand for a local or a constant, so most loads, stores and pushes produce no code at all.
-/// Every slot is back in its home before control can leave the block.
 namespace jasm
 
-/// Net stack effect of each opcode, biased by 'e'. Fields, calls and `multianewarray` vary.
 priv const DELTA: [u8; 202] = b"effffffffggfffggffffgfgfgfffffggggffffggggffffdededddddcdcdddddccccddddccccddddbababbbbdcfffgggedcdcdcdcdcdcdcdcdcdceeeedddddddcdcdcefefddeeffdedeeebddbbddddddcccccccceeeddeeeeeeeeeeeeeeefeeeeeeddeeddee"
 priv const LENGTH: [u8; 202] = b"1111111111111111232332222211111111111111111111111111112222211111111111111111111111111111111111111111111111111111111111111111111111113111111111111111111113333333333333333211111111333333355323113311143355"
 
-/// Words each opcode takes off the stack. Fields, calls and `multianewarray` vary.
 priv const NEED: [u8; 202] = b"0000000000000000000000000000000000000000000000222222221212111112222111122221111343433331212323422424242424242424242412122323232424240111222111222111422441111112222222200011121210000000000011111111001100"
 
 @derive(Copy)
@@ -22,7 +15,6 @@ priv struct Tr {
     cls: u32
     code: Vec<u64>
     fixes: Vec<Fix>
-    /// Table words that hold a branch target, as (guest address, bytecode offset).
     tables: Vec<(u32, u32)>
     slots: Vec<Slot>
     depth: Vec<i32>
@@ -30,12 +22,10 @@ priv struct Tr {
     map: Vec<u32>
     base: u32
     temp: u32
-    /// Register the last instruction wrote through its `a` operand, or NONE.
     last: u32
     nl: u32
     lock: u32
     sync: u32
-    /// Slots holding a `new String` that has not been constructed yet.
     fresh: Vec<u32>
 }
 
@@ -46,8 +36,6 @@ priv fn u16b(d: [u8], i: u64) -> u32 { std.bytes.load_u16_be(d, i).to_u32() }
 @overflow(wrap)
 pub fn s32(d: [u8], i: u64) -> i32 { std.bytes.load_u32_be(d, i).to_i32() }
 
-/// Length of the instruction at `i` of the method body `b`. In damaged code it may reach past the
-/// end; 0 when the end comes before it can be told.
 @overflow(wrap)
 pub fn length_at(b: [u8], i: u64) -> u64 {
     let o = b[i]
@@ -73,12 +61,13 @@ priv fn Tr.emit(mut t: Tr, w: u64) {
     t.code.push(w)
     t.last = NONE
 }
-/// Emits an instruction whose result goes to `a`, which a following store may redirect.
+
 @overflow(wrap)
-priv fn Tr.emit_def(mut t: Tr, w: u64, a: u32) {
-    t.code.push(w)
-    t.last = a
+priv fn Tr.emit_def(mut t: Tr, instruction: u64, result: u32) {
+    t.code.push(instruction)
+    t.last = result
 }
+
 @overflow(wrap)
 priv fn Tr.sp(t: Tr) -> u32 { t.slots.len().to_u32() }
 @overflow(wrap)
@@ -97,11 +86,11 @@ priv fn Tr.settle(mut t: Tr, k: u32) {
     }
     t.slots[k.to_u64()] = Slot { konst: false, v: h.to_i32() }
 }
+
 @overflow(wrap)
 priv fn Tr.settle_from(mut t: Tr, from: u32) {
     let k = from
     while k < t.sp() {
-        // A wide local moves in one step.
         if k + 1 < t.sp() {
             let a = t.slots[k.to_u64()]
             let b = t.slots[k.to_u64() + 1]
@@ -118,7 +107,7 @@ priv fn Tr.settle_from(mut t: Tr, from: u32) {
         k += 1
     }
 }
-/// Local `n` is about to change: detach slots that stand for it.
+
 @overflow(wrap)
 priv fn Tr.detach(mut t: Tr, n: u32) -> bool {
     let any = false
@@ -131,41 +120,46 @@ priv fn Tr.detach(mut t: Tr, n: u32) -> bool {
     }
     any
 }
+
 @overflow(wrap)
 priv fn Tr.push_reg(mut t: Tr, r: u32) {
     t.last = NONE
     t.slots.push(Slot { konst: false, v: r.to_i32() })
 }
+
 @overflow(wrap)
 priv fn Tr.push_const(mut t: Tr, v: i32) {
     t.last = NONE
     t.slots.push(Slot { konst: true, v })
 }
-/// The constant in the slot `down` places below the top.
+
 @overflow(wrap)
 priv fn Tr.konst(t: Tr, down: u32) -> Option<i32> {
     if t.sp() <= down { return .None }
     let s = t.slots[(t.sp() - 1 - down).to_u64()]
     if s.konst { .Some(s.v) } else { .None }
 }
+
 @overflow(wrap)
 priv fn Tr.push_long(mut t: Tr, v: i64) {
     t.push_const(v.to_i32())
     t.push_const((v >> 32).to_i32())
 }
+
 @overflow(wrap)
 priv fn Tr.push_home(mut t: Tr) -> u32 {
     let h = t.home(t.sp())
     t.push_reg(h)
     h
 }
+
 @overflow(wrap)
 priv fn Tr.push_home2(mut t: Tr) -> u32 {
     let h = t.push_home()
     let _ = t.push_home()
     h
 }
-/// Pops one word and answers the register that holds it.
+
 @overflow(wrap)
 priv fn Tr.pop(mut t: Tr) -> u32 {
     if t.sp() == 0 { return t.base }
@@ -175,6 +169,7 @@ priv fn Tr.pop(mut t: Tr) -> u32 {
     t.slots.truncate(k.to_u64())
     r
 }
+
 @overflow(wrap)
 priv fn Tr.pop2(mut t: Tr) -> u32 {
     if t.sp() < 2 { return t.base }
@@ -189,13 +184,14 @@ priv fn Tr.pop2(mut t: Tr) -> u32 {
     t.slots.truncate(k.to_u64())
     r
 }
-/// The constant on top of the stack, when it fits a signed 16-bit operand.
+
 @overflow(wrap)
 priv fn Tr.small(t: Tr) -> Option<i32> {
     if t.sp() == 0 { return .None }
     let s = t.slots[t.slots.len() - 1]
     if s.konst && s.v >= -32768 && s.v <= 32767 { .Some(s.v) } else { .None }
 }
+
 @overflow(wrap)
 priv fn Tr.drop1(mut t: Tr) { if t.sp() > 0 { t.slots.truncate(t.slots.len() - 1) } }
 
@@ -219,6 +215,7 @@ priv fn Tr.store(mut t: Tr, n: u32) {
     }
     t.emit(jasm.op.ins(jasm.op.MOV, n, from, 0))
 }
+
 @overflow(wrap)
 priv fn Tr.store2(mut t: Tr, n: u32) {
     if t.konst(0) is .Some(hi) && t.konst(1) is .Some(lo) {
@@ -250,6 +247,7 @@ priv fn Tr.bin(mut t: Tr, o: u32) {
     let a = t.push_home()
     t.emit_def(jasm.op.ins(o, a, b, c), a)
 }
+
 @overflow(wrap)
 priv fn Tr.bin2(mut t: Tr, o: u32) {
     let c = t.pop2()
@@ -257,7 +255,7 @@ priv fn Tr.bin2(mut t: Tr, o: u32) {
     let a = t.push_home2()
     t.emit_def(jasm.op.ins(o, a, b, c), a)
 }
-/// A binary int operation with an immediate form.
+
 @overflow(wrap)
 priv fn Tr.bin_imm(mut t: Tr, o: u32, oi: u32, negate: bool) {
     if t.small() is .Some(v) {
@@ -271,6 +269,7 @@ priv fn Tr.bin_imm(mut t: Tr, o: u32, oi: u32, negate: bool) {
     }
     t.bin(o)
 }
+
 @overflow(wrap)
 priv fn Tr.un(mut t: Tr, o: u32, wide_in: bool, wide_out: bool) {
     let b = if wide_in { t.pop2() } else { t.pop() }
@@ -278,14 +277,12 @@ priv fn Tr.un(mut t: Tr, o: u32, wide_in: bool, wide_out: bool) {
     t.emit_def(jasm.op.ins(o, a, b, 0), a)
 }
 
-/// Rearranges the top `take` words: `order` lists, bottom first, which popped word goes where.
 @overflow(wrap)
-priv fn Tr.shuffle(mut t: Tr, take: u32, order: [u32]) {
+priv fn Tr.shuffle(mut t: Tr, take: u32, bottom_first: [u32]) {
     if t.sp() < take { return }
     let from = t.sp() - take
     let vals: Vec<Slot> = []
     for i in 0..take { vals.push(t.slots[(from + i).to_u64()]) }
-    // Home registers in the window are about to be reused, so park their values first.
     for i in 0..take {
         let s = vals[i.to_u64()]
         if !s.konst && s.v >= t.home(from).to_i32() {
@@ -294,7 +291,7 @@ priv fn Tr.shuffle(mut t: Tr, take: u32, order: [u32]) {
         }
     }
     t.slots.truncate(from.to_u64())
-    for o in order { t.slots.push(vals[o.to_u64()]) }
+    for o in bottom_first { t.slots.push(vals[o.to_u64()]) }
     for k in from..t.sp() {
         let s = t.slots[k.to_u64()]
         if !s.konst && s.v >= t.base.to_i32() { t.settle(k) }
@@ -306,17 +303,16 @@ priv fn Tr.jump(mut t: Tr, target: u32, back: bool) {
     t.fixes.push(Fix { at: t.code.len().to_u32(), target, long: true })
     t.emit(jasm.op.imm(if back { jasm.op.JBACK } else { jasm.op.JMP }, 0, 0))
 }
-/// Conditional branch. A backward one hops to a budget-checking jump placed after it.
+
 @overflow(wrap)
-priv fn Tr.branch(mut t: Tr, o: u32, a: u32, b: u32, target: u32, back: bool) {
+priv fn Tr.branch(mut t: Tr, opcode: u32, a: u32, b: u32, target: u32, back: bool) {
     if back {
-        // Negated conditions pair up as eq/ne, lt/ge, gt/le.
-        let group = if o >= jasm.op.JEQI { jasm.op.JEQI } else { jasm.op.JEQ }
-        t.emit(jasm.op.ins(group + ((o - group) ^ 1), a, b, 1))
+        let group = if opcode >= jasm.op.JEQI { jasm.op.JEQI } else { jasm.op.JEQ }
+        t.emit(jasm.op.ins(group + ((opcode - group) ^ 1), a, b, 1))
         t.jump(target, true)
     } else {
         t.fixes.push(Fix { at: t.code.len().to_u32(), target, long: false })
-        t.emit(jasm.op.ins(o, a, b, 0))
+        t.emit(jasm.op.ins(opcode, a, b, 0))
     }
 }
 
@@ -325,7 +321,7 @@ priv fn Vm.pool_class(mut vm: Vm, d: [u8], pool: [Const], i: u32) -> Option<u32>
     let s = vm.pool_utf(d, pool, i)
     vm.find_class(s)
 }
-/// Whether class `c` has the text `t` among its constants.
+
 @overflow(wrap)
 pub fn Vm.mentions(vm: Vm, c: u32, t: str) -> bool {
     let me: view Class = vm.classes[c.to_u64()]
@@ -340,7 +336,7 @@ pub fn Vm.mentions(vm: Vm, c: u32, t: str) -> bool {
     }
     false
 }
-/// Name and descriptor symbols behind a member reference, both empty when there is none.
+
 @overflow(wrap)
 priv fn Vm.pool_member(mut vm: Vm, d: [u8], pool: [Const], i: u32) -> (u32, u32) {
     let at = if i.to_u64() < pool.len() { pool[i.to_u64()].b.to_u64() } else { 0 }
@@ -367,6 +363,7 @@ pub fn Vm.find_field(vm: Vm, c: u32, name: u32, desc: u32) -> Option<(u32, u64)>
     }
     .None
 }
+
 @overflow(wrap)
 pub fn Vm.find_method(vm: Vm, c: u32, sel: u32) -> Option<u32> {
     let k = c
@@ -383,7 +380,7 @@ pub fn Vm.find_method(vm: Vm, c: u32, sel: u32) -> Option<u32> {
     }
     .None
 }
-/// The method a virtual or interface call on an instance of `c` lands in.
+
 @overflow(wrap)
 pub fn Vm.find_virtual(vm: Vm, c: u32, sel: u32) -> Option<u32> {
     let cls: view Class = vm.classes[c.to_u64()]
@@ -395,14 +392,16 @@ pub fn Vm.find_virtual(vm: Vm, c: u32, sel: u32) -> Option<u32> {
 
 @overflow(wrap)
 priv fn Vm.emit_init(mut vm: Vm, mut t: Tr, c: u32) {
-    if c == t.cls || vm.classes[c.to_u64()].state == 2 { return }
+    if c == t.cls || vm.classes[c.to_u64()].state == INIT_DONE { return }
     t.emit(jasm.op.imm(jasm.op.INIT, 0, c))
 }
+
 @overflow(wrap)
 priv fn Vm.emit_bad(mut vm: Vm, mut t: Tr, move what: str) {
     let s = vm.sym(what)
     t.emit(jasm.op.imm(jasm.op.BAD, 0, s))
 }
+
 @overflow(wrap)
 priv fn Tr.leave(mut t: Tr) {
     if t.sync == 1 { t.emit(jasm.op.ins(jasm.op.LEAVE, t.lock, 0, 0)) }
@@ -464,7 +463,6 @@ priv fn Vm.tr_call(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], o: u8, i: u32)
     let nargs = arg_words(vm.name(desc)) + (if o == 184 { 0 } else { 1 })
     let ret = ret_words(vm.name(desc))
     let from = if t.sp() >= nargs { t.sp() - nargs } else { 0 }
-    // The local variable the receiver was just read from, if it was.
     let local = if t.sp() > from && !t.slots[from.to_u64()].konst { t.slots[from.to_u64()].v.to_u32() } else { NONE }
     t.settle_from(from)
     let a = t.home(from)
@@ -480,18 +478,14 @@ priv fn Vm.tr_call(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], o: u8, i: u32)
             vm.emit_init(mut t, vm.methods[mm].cls)
             t.emit(jasm.op.imm(jasm.op.CALL, a, ptr))
         } else if o == 183 {
-            // `super.m()` in a class compiled against an older hierarchy still finds the nearest one.
             let string = vm.methods[mm].cls == vm.known.string && vm.name(name) == "<init>"
             t.emit(jasm.op.imm(if string { jasm.op.CALL } else { jasm.op.CALLN }, a, ptr))
-            // Strings never change size, so their constructors make the object. It comes back
-            // in the receiver's slot and the copy `dup` left below it is updated here.
             if string && from > 0 && t.fresh.contains(from - 1) {
                 let h = t.home(from - 1)
                 t.fresh.retain({ x => x != from - 1 })
                 t.slots[from.to_u64() - 1] = Slot { konst: false, v: h.to_i32() }
                 t.emit(jasm.op.ins(jasm.op.MOV, h, a, 0))
             } else if string && local < t.base {
-                // Shrinkers keep the `new` in a variable instead.
                 let _ = t.detach(local)
                 t.emit(jasm.op.ins(jasm.op.MOV, local, a, 0))
             }
@@ -506,7 +500,6 @@ priv fn Vm.tr_call(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], o: u8, i: u32)
                     }
                 }
             }
-            // Nothing can override a method of a final class, or a final method.
             if slot != NONE && (vm.classes[k.to_u64()].flags | vm.methods[mm].flags) & ACC_FINAL != 0 && vm.methods[mm].flags & ACC_ABSTRACT == 0 {
                 t.emit(jasm.op.imm(jasm.op.CALLN, a, ptr))
             } else if slot != NONE {
@@ -546,7 +539,6 @@ priv fn Vm.tr_ldc(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], i: u32) {
     }
 }
 
-/// The variable an instruction uses, and one past it for a wide one; 0 without one.
 @overflow(wrap)
 priv fn local_end(b: [u8], i: u64) -> u32 {
     let wide = b[i] == 196
@@ -558,9 +550,6 @@ priv fn local_end(b: [u8], i: u64) -> u32 {
     n + (if o == 22 || o == 24 || o == 55 || o == 57 { 2 } else { 1 })
 }
 
-/// Finds the stack depth before every reachable instruction, and where blocks start. Answers false
-/// for code that cannot be right: it leaves the method, uses variables or constants there are none
-/// of, or takes more from the stack than is on it. All that follows relies on this.
 @overflow(wrap)
 priv fn Vm.tr_depths(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8], catches: [Catch], room: i32) -> bool {
     for _ in 0..b.len() + 1 {
@@ -669,17 +658,15 @@ priv fn Vm.tr_depths(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8], cat
     true
 }
 
-/// Makes `m` a method that only says what is wrong with it.
 @overflow(wrap)
 priv fn Vm.compile_bad(mut vm: Vm, k: u64, what: str) {
     let s = vm.sym("${what} ${vm.class_name(vm.methods[k].cls)}.${vm.name(vm.methods[k].name)}${vm.name(vm.methods[k].desc)}")
     vm.compile_stub(k, jasm.op.imm(jasm.op.BAD, 1, s))
 }
-/// One instruction and the return after it.
+
 @overflow(wrap)
 priv fn Vm.compile_stub(mut vm: Vm, k: u64, w: u64) {
     let ptr = vm.methods[k].ptr
-    // A result may be wider than the arguments and is written over them.
     let nargs = std.num.max(vm.methods[k].nargs, vm.methods[k].ret)
     let code = vm.perm_alloc(16)
     vm.put_code(code, w)
@@ -689,7 +676,6 @@ priv fn Vm.compile_stub(mut vm: Vm, k: u64, w: u64) {
     vm.finish_method(k, code, 2)
 }
 
-/// Makes `m` runnable: a stub for a native, register code for everything else.
 @overflow(wrap)
 pub fn Vm.compile(mut vm: Vm, m: u32) {
     let k = m.to_u64()
@@ -716,11 +702,10 @@ pub fn Vm.compile(mut vm: Vm, m: u32) {
     }
     let at = vm.methods[k].code_at.to_u64()
     let body: [u8] = data.view_of()[at..at + vm.methods[k].code_len.to_u64()]
-    // Registers have to fit an instruction's 16 bits, the few extra ones after the stack as well.
     if t.temp > 65000 || !vm.tr_depths(mut t, data, pool, body, catches, vm.methods[k].max_stack.to_i32()) {
         vm.classes[cls.to_u64()].pool = move pool
         vm.classes[cls.to_u64()].data = move data
-        vm.methods[k].flags &= 0xFFFFFFFF ^ ACC_SYNC // it takes no lock, so none is to be let go
+        vm.methods[k].flags &= 0xFFFFFFFF ^ ACC_SYNC
         vm.compile_bad(k, "damaged code in")
         return
     }
@@ -734,14 +719,12 @@ pub fn Vm.compile(mut vm: Vm, m: u32) {
         t.emit(jasm.op.ins(jasm.op.ENTER, locals, 0, 0))
     }
     vm.tr_body(mut t, data, pool, body)
-    // Unreached offsets map to whatever comes next.
     let next = t.code.len().to_u32()
     let i = t.map.len()
     while i > 0 {
         i -= 1
         if t.map[i] == NONE { t.map[i] = next } else { next = t.map[i] }
     }
-    // A jump into the middle of the last instruction would leave the method.
     let n = t.code.len().to_u32()
     let out = false
     for f in t.fixes { if t.map[f.target.to_u64()] == n { out = true } }
@@ -777,7 +760,6 @@ pub fn Vm.compile(mut vm: Vm, m: u32) {
             kind
         })
     }
-    // The monitor of a synchronized method has to be found when an exception leaves it, too.
     if traps.len() > 0 || sync == 1 {
         let shape = vm.u(ptr + M_SHAPE)
         vm.set_u(ptr + M_SHAPE, shape | 0x10000)
@@ -798,7 +780,6 @@ pub fn Vm.finish_method(mut vm: Vm, k: u64, code: u32, n: u32) {
     vm.ranges.push(k.to_u32())
 }
 
-/// The method whose code contains guest address `pc`.
 @overflow(wrap)
 pub fn Vm.method_at(vm: Vm, pc: u32) -> Option<u32> {
     let lo: u64 = 0
@@ -835,7 +816,6 @@ priv fn Vm.tr_body(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8]) {
     }
 }
 
-/// Translates the instruction at `i`. Answers whether control can fall through.
 @overflow(wrap)
 priv fn Vm.tr_one(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8], i: u64) -> bool {
     let o = b[i]
@@ -898,7 +878,6 @@ priv fn Vm.tr_one(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8], i: u64
             t.drop1()
         }
         89 => {
-            // The copy may keep naming a local or constant, but never another slot's home.
             let k = t.sp() - 1
             t.slots.push(t.slots[k.to_u64()])
             let s = t.slots[k.to_u64()]
@@ -998,7 +977,6 @@ priv fn Vm.tr_one(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8], i: u64
             let to = (i.to_i32() + (if o == 201 { s32(b, i + 1) } else { s16(b, i + 1) })).to_u32()
             t.fixes.push(Fix { at: t.code.len().to_u32(), target: to, long: true })
             t.emit(jasm.op.imm(jasm.op.JSUB, t.home(t.sp()), 0))
-            // Control comes back to the next instruction, whose block state is already known.
         }
         169 => {
             t.emit(jasm.op.ins(jasm.op.RSUB, b[i + 1].to_u32(), 0, 0))
@@ -1057,7 +1035,6 @@ priv fn Vm.tr_one(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8], i: u64
         187 => {
             let c = vm.pool_class(d, pool, u16b(b, i + 1))
             if c is .Some(k) && k == vm.known.string {
-                // `new dup` or, where the argument was there first, `new dup_x1 swap`.
                 if i + 4 < b.len() {
                     if b[i + 3] == 89 { t.fresh.push(t.sp()) }
                     if b[i + 3] == 90 && b[i + 4] == 95 && t.sp() > 0 { t.fresh.push(t.sp() - 1) }
@@ -1133,7 +1110,6 @@ priv fn Vm.tr_one(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8], i: u64
             t.settle_from(from)
             let a = t.home(from)
             let k = vm.pool_class(d, pool, u16b(b, i + 1)) ?? vm.known.object
-            // The class word sits just past the lengths, in stack slots that are free here.
             t.emit(jasm.op.imm(jasm.op.CONST, t.temp, vm.classes[k.to_u64()].ptr))
             t.emit(jasm.op.ins(jasm.op.MULTI, a, dims, t.temp))
             t.slots.truncate(from.to_u64())

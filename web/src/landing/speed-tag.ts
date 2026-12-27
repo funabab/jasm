@@ -2,8 +2,8 @@
 // and whole; behind the first letter the air is torn into streaks of dots that run back to the
 // window's edge and fly in steps, twelve to the second. They are long when the page opens, while
 // it is scrolled and under the pointer, and calm down again.
-import { brush } from '../shared/canvas.ts';
-import { reduced } from '../shared/dither.ts';
+import { getContext2d } from '../shared/canvas.ts';
+import { reducedMotion } from '../shared/media-queries.ts';
 import { $ } from '../shared/dom.ts';
 const BAYER = [
   0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54,
@@ -73,7 +73,7 @@ export function start(el: HTMLElement): void {
     c.height = rows;
     Object.assign(c.style, { top: `${top}px`, width: `${cols * k}px`, height: `${rows * k}px` });
     const m = document.createElement('canvas');
-    const q = brush(m, { willReadFrequently: true });
+    const q = getContext2d(m, { willReadFrequently: true });
     m.width = cols;
     m.height = rows;
     q.font = `${css.fontWeight} ${size}px ${css.fontFamily}`;
@@ -139,7 +139,7 @@ export function start(el: HTMLElement): void {
   }
   function tick() {
     timer = undefined;
-    if (!seen || document.hidden || reduced.matches) return;
+    if (!seen || document.hidden || reducedMotion.matches) return;
     step++;
     const goal = over ? 1 : 0.25;
     push += (goal - push) * (goal > push ? 0.4 : 0.09);
@@ -147,7 +147,7 @@ export function start(el: HTMLElement): void {
     wake();
   }
   function wake() {
-    if (!timer && picture && seen && !document.hidden && !reduced.matches) timer = setTimeout(tick, TICK);
+    if (!timer && picture && seen && !document.hidden && !reducedMotion.matches) timer = setTimeout(tick, TICK);
   }
 
   el.addEventListener('pointerenter', () => {
@@ -165,7 +165,7 @@ export function start(el: HTMLElement): void {
     { passive: true },
   );
   document.addEventListener('visibilitychange', wake);
-  reduced.addEventListener('change', () => {
+  reducedMotion.addEventListener('change', () => {
     push = 0.4;
     if (picture) draw();
     wake();
@@ -174,7 +174,7 @@ export function start(el: HTMLElement): void {
     seen = e?.isIntersecting ?? false;
     wake();
   }).observe(hero);
-  if (reduced.matches) push = 0.4;
+  if (reducedMotion.matches) push = 0.4;
   void document.fonts.ready.then(() => {
     fit();
     new ResizeObserver(fit).observe(wrap);

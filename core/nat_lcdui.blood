@@ -1,9 +1,6 @@
-/// javax.microedition.midlet and the drawing half of javax.microedition.lcdui.
 namespace jasm.nat
 
 priv const IAE: str = "java/lang/IllegalArgumentException"
-
-// MIDlet and the start-up thunks.
 
 @overflow(wrap)
 pub fn host_boot(mut vm: jasm.Vm, a: u32) { vm.ui.midlet = vm.u(a) }
@@ -21,7 +18,6 @@ pub fn midlet_platform(mut vm: jasm.Vm, a: u32) {
     if vm.u(a + 4) != 0 { vm.ui.url = vm.text(vm.u(a + 4)) }
     vm.set_i(a, 0)
 }
-/// Gives the Canvas in the first argument a fresh Graphics clipped to what needs painting.
 @overflow(wrap)
 pub fn paint_begin(mut vm: jasm.Vm, a: u32) {
     if vm.ui.pen == 0 { vm.ui.pen = vm.new_named("javax/microedition/lcdui/Graphics") }
@@ -43,13 +39,11 @@ pub fn paint_begin(mut vm: jasm.Vm, a: u32) {
 pub fn paint_end(mut vm: jasm.Vm, a: u32) {
     vm.ui.painting = false
     if vm.u(a) != vm.ui.current { return }
-    // The game showed a buffer of its own and drew nothing here.
     if vm.ui.flushed && !vm.ui.late { return }
     let back = vm.ui.back
     let c = screen_clip(vm)
     vm.present(back, c)
 }
-/// A paint that threw. Phones drop it and go on, and the caller of `serviceRepaints` never hears.
 @overflow(wrap)
 pub fn paint_failed(mut vm: jasm.Vm, a: u32) {
     vm.report(vm.u(a + 20))
@@ -57,8 +51,6 @@ pub fn paint_failed(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 priv fn screen_clip(vm: jasm.Vm) -> jasm.gfx.Clip { jasm.gfx.Clip { x0: 0, y0: 0, x1: vm.ui.w, y1: vm.ui.h } }
-
-// Display.
 
 @overflow(wrap)
 pub fn display_get(mut vm: jasm.Vm, a: u32) {
@@ -73,7 +65,6 @@ pub fn display_set(mut vm: jasm.Vm, a: u32) {
     if vm.is_named(d, "javax/microedition/lcdui/Alert") { show_alert(mut vm, d, vm.ui.current) }
     vm.set_current(d)
 }
-/// An alert goes on to `next` when it is dismissed.
 @overflow(wrap)
 priv fn show_alert(mut vm: jasm.Vm, d: u32, next: u32) {
     vm.set_u(d + A_NEXT, next)
@@ -101,7 +92,6 @@ pub fn display_call(mut vm: jasm.Vm, a: u32) {
     vm.post(jasm.Kind.Call, 0, 0, vm.u(a + 4), 0)
 }
 @overflow(wrap)
-/// All of them, unless the host says otherwise: a few games run only where the number is theirs.
 pub fn display_colors(mut vm: jasm.Vm, a: u32) {
     let n: i64 = if vm.props.lookup_str("jasm.colors") is .Some(v) { std.text.parse_i64(v) ?? 0 } else { 0x1000000 }
     vm.set_i(a, n.to_i32())
@@ -120,14 +110,11 @@ pub fn display_color(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 pub fn display_best(mut vm: jasm.Vm, a: u32) { vm.set_i(a, if vm.i(a + 4) == 2 { vm.ui.w / 4 } else { 16 }) }
 
-// Displayable and Command.
-
 @overflow(wrap)
 pub fn disp_set_title(mut vm: jasm.Vm, a: u32) {
     vm.set_u(vm.u(a) + jasm.D_TITLE, vm.u(a + 4))
     touch(mut vm, vm.u(a))
 }
-/// Repaints `d` when it is a phone-drawn screen on show.
 @overflow(wrap)
 pub fn touch(mut vm: jasm.Vm, d: u32) {
     if d == vm.ui.current && vm.kind_of_screen() == jasm.Screen.Form {
@@ -143,7 +130,6 @@ pub fn disp_set_ticker(mut vm: jasm.Vm, a: u32) {
     vm.set_u(vm.u(a) + jasm.D_TICKER, vm.u(a + 4))
     touch(mut vm, vm.u(a))
 }
-/// Adds `x` to the vector in the field at `at`, making the vector on first use.
 @overflow(wrap)
 pub fn list_add(mut vm: jasm.Vm, at: u32, x: u32) {
     if vm.u(at) == 0 {
@@ -182,7 +168,6 @@ pub fn disp_shown(mut vm: jasm.Vm, a: u32) { vm.set_b(a, vm.u(a) == vm.ui.curren
 pub fn disp_width(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.ui.w) }
 @overflow(wrap)
 pub fn disp_height(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.ui.h) }
-// A command may have no label; J2ME-Loader takes one, and some games make them.
 @overflow(wrap)
 pub fn command_new(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
@@ -205,8 +190,6 @@ pub fn command_type(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + HDR + 
 @overflow(wrap)
 pub fn command_priority(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + HDR + 8)) }
 
-// Canvas.
-
 @overflow(wrap)
 pub fn canvas_repaint(mut vm: jasm.Vm, a: u32) {
     if vm.u(a) != vm.ui.current { return }
@@ -224,7 +207,6 @@ pub fn canvas_repaint_any(mut vm: jasm.Vm, a: u32) {
 pub fn canvas_repaint_part(mut vm: jasm.Vm, a: u32) {
     if vm.u(a) == vm.ui.current { vm.repaint(vm.i(a + 4), vm.i(a + 8), vm.i(a + 12), vm.i(a + 16)) }
 }
-/// Paints now, on the calling thread, unless a paint is already under way.
 @overflow(wrap)
 pub fn canvas_service(mut vm: jasm.Vm, a: u32) {
     let d = vm.u(a)
@@ -236,10 +218,9 @@ pub fn canvas_service(mut vm: jasm.Vm, a: u32) {
 pub fn canvas_full(mut vm: jasm.Vm, a: u32) {
     let d = vm.u(a)
     let was = vm.u(d + jasm.D_FULL)
-    let now = vm.u(a + 4) & 1
-    vm.set_u(d + jasm.D_FULL, (was & 2) | now)
-    // The picture is as large either way, but games wait for the news before they lay out.
-    if was & 1 != now && d == vm.ui.current { vm.post(jasm.Kind.Size, vm.ui.w, vm.ui.h, d, 0) }
+    let now = vm.u(a + 4) & jasm.FULL_SCREEN
+    vm.set_u(d + jasm.D_FULL, (was & jasm.SIZE_WAS_SENT) | now)
+    if was & jasm.FULL_SCREEN != now && d == vm.ui.current { vm.post(jasm.Kind.Size, vm.ui.w, vm.ui.h, d, 0) }
     canvas_repaint(mut vm, a)
 }
 @overflow(wrap)
@@ -261,8 +242,6 @@ pub fn canvas_key_name(mut vm: jasm.Vm, a: u32) {
     }
     vm.set_u(a, vm.string(name))
 }
-
-// GameCanvas: its own buffer, shown by flushGraphics.
 
 @overflow(wrap)
 pub fn game_new(mut vm: jasm.Vm, a: u32) {
@@ -289,8 +268,6 @@ pub fn game_flush(mut vm: jasm.Vm, a: u32) {
     }
     flush(mut vm, vm.u(a), screen_clip(vm))
 }
-/// Whether `o` draws in a `paint` of its own and comes from Siemens' GameCanvas, whose
-/// `flushGraphics` called it.
 @overflow(wrap)
 priv fn paints_itself(mut vm: jasm.Vm, o: u32) -> bool {
     let base = vm.class_named("javax/microedition/lcdui/game/GameCanvas") ?? 0
@@ -320,8 +297,6 @@ pub fn game_paint(mut vm: jasm.Vm, a: u32) {
     if b != 0 && g != 0 { stamp(mut vm, g, vm.u(b + HDR), 0, 0, WHOLE, WHOLE, 0, 0, 0) }
 }
 
-// Font.
-
 @overflow(wrap)
 pub fn font_make(mut vm: jasm.Vm, face: i32, style: i32, size: i32) -> u32 {
     let o = vm.new_named("javax/microedition/lcdui/Font")
@@ -334,7 +309,6 @@ pub fn font_make(mut vm: jasm.Vm, face: i32, style: i32, size: i32) -> u32 {
 pub fn font_default(mut vm: jasm.Vm, a: u32) { vm.set_u(a, font_make(mut vm, 0, 0, 0)) }
 @overflow(wrap)
 pub fn font_get(mut vm: jasm.Vm, a: u32) { vm.set_u(a, font_make(mut vm, vm.i(a), vm.i(a + 4), vm.i(a + 8))) }
-/// Pixel size and style bits of a font object; null means the default font.
 @overflow(wrap)
 pub fn font_px(vm: jasm.Vm, f: u32) -> (i32, u32) {
     if f == 0 { return (vm.ui.sizes[1], 0) }
@@ -386,8 +360,6 @@ priv fn part(vm: jasm.Vm, s: u32, from: u32, n: u32) -> Vec<u16> {
     v
 }
 
-// Image: host image number at HDR, mutable flag at +4.
-
 @overflow(wrap)
 pub fn wrap_image(mut vm: jasm.Vm, id: u32, mutable: bool) -> u32 {
     let o = vm.new_named("javax/microedition/lcdui/Image")
@@ -414,12 +386,9 @@ pub fn image_new(mut vm: jasm.Vm, a: u32) {
     note(mut vm, 4, w, h, 0, 0, vm.u(o + HDR).to_u64())
     vm.set_u(a, o)
 }
-/// An immutable image from encoded bytes, or 0.
 @overflow(wrap)
 pub fn image_from(mut vm: jasm.Vm, d: [u8]) -> u32 {
     let .Some(p) = jasm.decode_image(d) else { return 0 }
-    // Phones took tens of milliseconds over a picture, and a thread the game had just started
-    // got under way meanwhile. Some games count on it, so one that has yet to run does so here.
     if !vm.ui.painting && vm.has_new_thread() { vm.park = true }
     let w = p.w
     let h = p.h
@@ -446,7 +415,6 @@ pub fn image_bytes(mut vm: jasm.Vm, a: u32) {
     if o == 0 && vm.pending == 0 { return vm.throw_new(IAE, "not an image") }
     vm.set_u(a, o)
 }
-/// Everything left in a stream.
 @overflow(wrap)
 pub fn drain(mut vm: jasm.Vm, s: u32) -> Vec<u8> {
     let out: Vec<u8> = []
@@ -539,7 +507,6 @@ pub fn image_mutable(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + HDR +
 @overflow(wrap)
 pub fn image_graphics(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    // MIDP forbids this for immutable images, but phones let it pass and games rely on it.
     vm.set_u(a, pen_on(mut vm, o))
 }
 @overflow(wrap)
@@ -566,8 +533,6 @@ pub fn image_get_rgb(mut vm: jasm.Vm, a: u32) {
     }
 }
 
-// Graphics: image, its number, translation, clip in device pixels, ARGB color, font, stroke.
-
 pub const G_ID: u32 = 12
 pub const G_TX: u32 = 16
 pub const G_TY: u32 = 20
@@ -575,7 +540,6 @@ pub const G_X0: u32 = 24
 pub const G_COLOR: u32 = 40
 pub const G_FONT: u32 = 44
 pub const G_STROKE: u32 = 48
-/// Stands for the whole width or height of an image.
 pub const WHOLE: i32 = 0x7FFFFFFF
 
 @overflow(wrap)
@@ -583,7 +547,6 @@ pub fn pen_reset(mut vm: jasm.Vm, g: u32, id: u32) {
     let w = vm.ui.images[id.to_u64()].w
     let h = vm.ui.images[id.to_u64()].h
     vm.set_u(g + G_ID, id)
-    // What is drawn may leave pixels half clear.
     if vm.ui.images[id.to_u64()].ink is jasm.gfx.Ink.Cut { vm.ui.images[id.to_u64()].ink = jasm.gfx.Ink.Blend }
     vm.set_u(g + G_TX, 0)
     vm.set_u(g + G_TY, 0)
@@ -595,7 +558,6 @@ pub fn pen_reset(mut vm: jasm.Vm, g: u32, id: u32) {
     vm.set_u(g + G_FONT, 0)
     vm.set_u(g + G_STROKE, 0)
 }
-/// A new Graphics that draws on `image`.
 @overflow(wrap)
 pub fn pen_on(mut vm: jasm.Vm, im: u32) -> u32 {
     let g = vm.new_named("javax/microedition/lcdui/Graphics")
@@ -604,10 +566,8 @@ pub fn pen_on(mut vm: jasm.Vm, im: u32) -> u32 {
     pen_reset(mut vm, g, vm.u(im + HDR))
     g
 }
-/// Where `g` may draw. Asked for by everything that does.
 @overflow(wrap)
 priv fn clip_of(mut vm: jasm.Vm, g: u32) -> jasm.gfx.Clip {
-    // A Graphics kept from `paint` still draws on the screen.
     if g == vm.ui.pen { vm.ui.late = true }
     jasm.gfx.Clip { x0: vm.i(g + G_X0), y0: vm.i(g + G_X0 + 4), x1: vm.i(g + G_X0 + 8), y1: vm.i(g + G_X0 + 12) }
 }
@@ -618,10 +578,6 @@ priv fn set_clip(mut vm: jasm.Vm, g: u32, c: jasm.gfx.Clip) {
     vm.set_i(g + G_X0 + 8, c.x1)
     vm.set_i(g + G_X0 + 12, c.y1)
 }
-/// Counts the large things a game draws, when the host asked for it (`jm_set` 6): what it is (1 a clip, 2 a filled
-/// box, 3 a picture, 4 a buffer it makes, 5 pixels, 6 a frame), its width and height, where it lies on what it is
-/// drawn on (0 its corner, 1 its middle), whether that is as large as the screen, and how often. Run on a screen no phone ever had,
-/// a size that is not the screen's own is the game's.
 @overflow(wrap)
 priv fn note(mut vm: jasm.Vm, what: i32, w: i32, h: i32, x: i32, y: i32, on: u64) {
     if !vm.ui.watch || w < 64 || h < 48 { return }
@@ -645,14 +601,12 @@ priv fn note(mut vm: jasm.Vm, what: i32, w: i32, h: i32, x: i32, y: i32, on: u64
         vm.ui.sizes_seen.push(1)
     }
 }
-/// The same for a call whose arguments are a box.
 @overflow(wrap)
 priv fn note_box(mut vm: jasm.Vm, a: u32, what: i32) {
     if !vm.ui.watch { return }
     let on = vm.u(vm.u(a) + G_ID).to_u64()
     note(mut vm, what, vm.i(a + 12), vm.i(a + 16), dx(vm, a, 1), dy(vm, a, 2), on)
 }
-/// Argument `i` of a drawing call moved into device space, along x or y.
 @inline
 @overflow(wrap)
 priv fn dx(vm: jasm.Vm, a: u32, i: u32) -> i32 { vm.i(a + i * 4).wrapping_add(vm.i(vm.u(a) + G_TX)) }
@@ -846,7 +800,6 @@ pub fn g_fill_tri(mut vm: jasm.Vm, a: u32) {
     let a8 = vm.u(g + G_COLOR)
     jasm.gfx.fill_tri(mut vm.ui.images[i].px, w, a1, a2, a3, a4, a5, a6, a7, a8)
 }
-/// Text at a point of the user's space, placed by `anchor`.
 @overflow(wrap)
 pub fn write_text(mut vm: jasm.Vm, g: u32, u: [u16], x: i32, y: i32, anchor: i32) {
     let (px, st) = font_px(vm, vm.u(g + G_FONT))
@@ -883,7 +836,6 @@ pub fn g_char(mut vm: jasm.Vm, a: u32) {
     write_text(mut vm, vm.u(a), [c], dx(vm, a, 2), dy(vm, a, 3), vm.i(a + 16))
 }
 
-/// Draws part of image `from` at a device position. WHOLE sizes mean all of it.
 @overflow(wrap)
 pub fn stamp(mut vm: jasm.Vm, g: u32, from: u32, sx: i32, sy: i32, sw: i32, sh: i32, turn: u32, x: i32, y: i32) {
     let i = vm.u(g + G_ID).to_u64()
@@ -904,7 +856,6 @@ pub fn stamp(mut vm: jasm.Vm, g: u32, from: u32, sx: i32, sy: i32, sw: i32, sh: 
     jasm.gfx.blit(mut to, w, clip, vm.ui.images[k].px, stride, sx, sy, sw2, sh2, turn, x, y, ink)
     vm.ui.images[i].px = move to
 }
-/// Moves a point to the top left of a `w` by `h` box that `anchor` hangs on it.
 @overflow(wrap)
 priv fn hang(x: i32, y: i32, w: i32, h: i32, anchor: i32) -> (i32, i32) {
     let left = if anchor & 8 != 0 { x - w } else if anchor & 1 != 0 { x - w / 2 } else { x }
@@ -930,12 +881,10 @@ pub fn g_region(mut vm: jasm.Vm, a: u32) {
     let h = vm.i(a + 20)
     let turn = vm.u(a + 24)
     if w <= 0 || h <= 0 { return }
-    // A region that leaves the picture is not an error on Android: what lies inside is drawn.
     if turn > 7 { return vm.throw_new(IAE, "region") }
     let (x, y) = hang(dx(vm, a, 7), dy(vm, a, 8), if turn >= 4 { h } else { w }, if turn >= 4 { w } else { h }, vm.i(a + 36))
     stamp(mut vm, vm.u(a), k.to_u32(), sx, sy, w, h, turn, x, y)
 }
-/// Pixels straight from an int array.
 @overflow(wrap)
 pub fn g_rgb(mut vm: jasm.Vm, a: u32) {
     let g = vm.u(a)

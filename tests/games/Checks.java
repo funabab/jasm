@@ -1,5 +1,3 @@
-// Checks of the class library, run inside the emulator by tests/emulator/class_library.py. Each prints
-// `ok NAME` or `FAIL NAME`, and `done` ends the run.
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -77,8 +75,28 @@ public class Checks extends MIDlet implements Runnable {
         return new String(out.toByteArray());
     }
 
+    static int stored;
+
+    static void storeFourAndOneOfWrongType(Object[] array, Object right, Object wrong, int at) {
+        for (int i = 0; i < 3; i++) { array[at] = right; stored++; }
+        array[at] = right;
+        stored++;
+        array[at] = wrong;
+    }
+
+    static void refusedArrayStores() {
+        Object[] array = new String[4];
+        int refused = 0;
+        for (int i = 0; i < 20000; i++) {
+            try { storeFourAndOneOfWrongType(array, "right", new Integer(1), i & 3); } catch (ArrayStoreException e) { refused++; }
+        }
+        check("every wrong array store is refused", refused == 20000);
+        check("a refused array store repeats nothing before it", stored == 80000);
+    }
+
     public void run() {
-        try { stubs(); } catch (Throwable t) { fail("stubs", t); }
+        try { refusedArrayStores(); } catch (Throwable t) { fail("array stores", t); }
+        try { emptyMethods(); } catch (Throwable t) { fail("stubs", t); }
         try { resources(); } catch (Throwable t) { fail("resources", t); }
         try { connections(); } catch (Throwable t) { fail("connections", t); }
         try { messages(); } catch (Throwable t) { fail("messages", t); }
@@ -87,7 +105,6 @@ public class Checks extends MIDlet implements Runnable {
         try { vendors(); } catch (Throwable t) { fail("vendors", t); }
         try { properties(); } catch (Throwable t) { fail("properties", t); }
         try { timers(); } catch (Throwable t) { fail("timers", t); }
-        // tests/emulator/class_library.py runs twice: with a host that can do everything, and with one that can do nothing.
         if ("yes".equals(System.getProperty("checks.host"))) {
             try { web(); } catch (Throwable t) { fail("web", t); }
             try { files(); } catch (Throwable t) { fail("files", t); }
@@ -95,11 +112,10 @@ public class Checks extends MIDlet implements Runnable {
             try { camera(); } catch (Throwable t) { fail("camera", t); }
             try { bluetooth(); } catch (Throwable t) { fail("bluetooth", t); }
         } else {
-            try { alone(); } catch (Throwable t) { fail("alone", t); }
+            try { withoutHostHelp(); } catch (Throwable t) { fail("alone", t); }
         }
-        try { aside(); } catch (Throwable t) { fail("aside", t); }
+        try { putAsideAndBack(); } catch (Throwable t) { fail("aside", t); }
         System.out.println("done");
-        // With a camera the run ends looking through it, and tests/emulator/class_library.py reads the screen.
         if ("yes".equals(System.getProperty("checks.host"))) {
             try { viewfinder(); } catch (Throwable t) { fail("viewfinder", t); }
         } else {
@@ -107,8 +123,7 @@ public class Checks extends MIDlet implements Runnable {
         }
     }
 
-    // Methods that do nothing must still answer what the specification says.
-    void stubs() throws Exception {
+    void emptyMethods() throws Exception {
         InputStream in = new InputStream() { public int read() { return -1; } };
         check("stream.available", in.available() == 0);
         check("stream.markSupported", !in.markSupported());
@@ -140,7 +155,6 @@ public class Checks extends MIDlet implements Runnable {
         InputStream in = Connector.openInputStream("resource://side.bin");
         check("connect.stream", in.read() == 0 && in.read() == 1);
         boolean refused = false;
-        // A kind of connection nobody provides.
         try { Connector.open("comm:0"); } catch (Exception x) { refused = x.getClass().getName().endsWith("ConnectionNotFoundException"); }
         check("connect.unknown", refused);
     }
@@ -175,7 +189,6 @@ public class Checks extends MIDlet implements Runnable {
         Image small = Image.createRGBImage(red, 4, 4, false);
         Image big = Image.createImage(8, 8);
         Graphics g = big.getGraphics();
-        // A region that leaves its picture: the part inside is drawn, the rest is left alone.
         g.drawRegion(small, 2, 2, 4, 4, 0, 0, 0, Graphics.TOP | Graphics.LEFT);
         int[] got = new int[64];
         big.getRGB(got, 0, 8, 0, 0, 8, 8);
@@ -203,12 +216,10 @@ public class Checks extends MIDlet implements Runnable {
         check("property.jar", "42".equals(getAppProperty("Checks-Number")) && Integer.parseInt(getAppProperty("Checks-Number")) == 42);
         check("property.missing", getAppProperty("No-Such-Thing") == null);
         check("property.platform", System.getProperty("microedition.platform") != null);
-        // A phone has a camera when its host has one.
         String host = System.getProperty("checks.host");
         check("property.capture", ("yes".equals(host) ? "true" : "false").equals(System.getProperty("supports.video.capture")));
         check("property.snapshots", "yes".equals(host) == (System.getProperty("video.snapshot.encodings") != null));
         check("property.recording", "false".equals(System.getProperty("supports.audio.capture")) && "false".equals(System.getProperty("supports.recording")));
-        // tests/emulator/class_library.py passes a JAD with one attribute and two system properties.
         check("property.jad", "from the jad".equals(getAppProperty("Checks-Extra")));
         check("property.host", "de-DE".equals(System.getProperty("microedition.locale")) && "yes".equals(System.getProperty("checks.own")));
     }
@@ -218,7 +229,6 @@ public class Checks extends MIDlet implements Runnable {
         t.schedule(new TimerTask() { public void run() { ticks++; } }, new Date(), 50L);
         Thread.sleep(400);
         t.cancel();
-        // A run that had already begun may still finish.
         Thread.sleep(20);
         int seen = ticks;
         check("timer.date", seen >= 4 && seen <= 10);
@@ -226,26 +236,23 @@ public class Checks extends MIDlet implements Runnable {
         check("timer.cancel", ticks == seen);
     }
 
-    // Without a host that helps, each kind of connection fails as on a phone that lacks it.
-    static String refusal(String name) {
+    static String exceptionOf(String name) {
         try { Connector.open(name); } catch (Exception e) { return e.getClass().getName(); }
         return "opened";
     }
-    void alone() throws Exception {
-        check("alone.http", "java.io.IOException".equals(refusal("http://echo/")));
-        check("alone.socket", "java.io.IOException".equals(refusal("socket://echo:7")));
-        check("alone.file", refusal("file:///c:/a.txt").endsWith("ConnectionNotFoundException"));
+    void withoutHostHelp() throws Exception {
+        check("alone.http", "java.io.IOException".equals(exceptionOf("http://echo/")));
+        check("alone.socket", "java.io.IOException".equals(exceptionOf("socket://echo:7")));
+        check("alone.file", exceptionOf("file:///c:/a.txt").endsWith("ConnectionNotFoundException"));
         String radio = "none";
         try { LocalDevice.getLocalDevice(); } catch (Exception e) { radio = e.getClass().getName(); }
-        check("alone.bluetooth", radio.endsWith("BluetoothStateException") && !LocalDevice.isPowerOn() && refusal("btspp://0A0B0C0D0E0F:1").endsWith("ConnectionNotFoundException"));
+        check("alone.bluetooth", radio.endsWith("BluetoothStateException") && !LocalDevice.isPowerOn() && exceptionOf("btspp://0A0B0C0D0E0F:1").endsWith("ConnectionNotFoundException"));
         String camera = "none";
         try { Manager.createPlayer("capture://video"); } catch (Exception e) { camera = e.getClass().getName(); }
         check("alone.camera", camera.endsWith("MediaException"));
         check("alone.roots", !FileSystemRegistry.listRoots().hasMoreElements() && System.getProperty("microedition.io.file.FileConnection.version") == null);
     }
 
-    // tests/emulator/class_library.py runs with a host that answers from memory (cli/host.blood): its server
-    // `echo` sends back the request, `moved` redirects and no other exists.
     void web() throws Exception {
         HttpConnection c = (HttpConnection) Connector.open("http://echo/path/file.txt?x=1#top");
         check("http.parts", "http".equals(c.getProtocol()) && "echo".equals(c.getHost()) && c.getPort() == 80
@@ -278,7 +285,6 @@ public class Checks extends MIDlet implements Runnable {
         check("https.port", s.getPort() == 443 && "https".equals(s.getProtocol()) && "TLS".equals(s.getSecurityInfo().getProtocolName()));
     }
 
-    // The same host keeps files in memory, on the drives c: and e:.
     void files() throws Exception {
         java.util.Enumeration roots = FileSystemRegistry.listRoots();
         check("file.roots", "c:/".equals(roots.nextElement()) && "e:/".equals(roots.nextElement()) && !roots.hasMoreElements());
@@ -339,8 +345,6 @@ public class Checks extends MIDlet implements Runnable {
         check("file.direct", "hi".equals(text(Connector.openInputStream("file:///e:/note.txt"))));
     }
 
-    // The host's server `echo` sends back what it gets, three bytes at a time, so every read
-    // here has to wait for the rest; `localhost` reaches a listener opened in the same game.
     static String events = "";
     void camera() throws Exception {
         Player p = Manager.createPlayer("capture://video");
@@ -366,7 +370,6 @@ public class Checks extends MIDlet implements Runnable {
         String size = "none";
         try { v.setDisplaySize(0, 10); } catch (IllegalArgumentException e) { size = "refused"; }
         check("camera.size", size.equals("refused") && v.getDisplayWidth() == 40);
-        // In a form the picture goes into an item, where a game can read it back.
         Object item = v.initDisplayMode(VideoControl.USE_GUI_PRIMITIVE, null);
         check("camera.item", item instanceof ImageItem && v.getDisplayWidth() == 64 && v.getDisplayHeight() == 48);
         v.setDisplaySize(8, 6);
@@ -392,7 +395,6 @@ public class Checks extends MIDlet implements Runnable {
         String late = "none";
         try { v.getSnapshot(null); } catch (IllegalStateException e) { late = "refused"; }
         check("camera.closed", late.equals("refused"));
-        // The player says no: the game is told so, as a phone that asks before it films.
         String refused = "none";
         try { Manager.createPlayer("capture://video?refuse").start(); } catch (SecurityException e) { refused = "refused"; }
         check("camera.refused", refused.equals("refused"));
@@ -400,7 +402,6 @@ public class Checks extends MIDlet implements Runnable {
         try { Manager.createPlayer("capture://audio"); } catch (Exception e) { if (e instanceof MediaException) sound = "refused"; }
         check("camera.sound", sound.equals("refused"));
     }
-    /** Hears what a search by Bluetooth finds. */
     static class Finder implements DiscoveryListener {
         Vector devices = new Vector();
         int major = -1, inquiry = -1, search = -1, searched = -1;
@@ -457,7 +458,6 @@ public class Checks extends MIDlet implements Runnable {
         try { list.insertElementAt(yes, 9); } catch (IndexOutOfBoundsException x) { bad += "index"; }
         check("bt.element.bad", bad.equals("cast range type kind list index"));
 
-        // A service of this phone, whose record the game adds to.
         final L2CAPConnectionNotifier server = (L2CAPConnectionNotifier) Connector.open("btl2cap://localhost:F0E0D0C0B0A000908070605040302010;name=Checks");
         ServiceRecord mine = me.getRecord(server);
         check("bt.record", "Checks".equals(mine.getAttributeValue(0x0100).getValue()) && mine.getHostDevice() == null && mine.getAttributeIDs().length == 3 && mine.getAttributeValue(0x4321) == null
@@ -507,7 +507,6 @@ public class Checks extends MIDlet implements Runnable {
         Thread.sleep(100);
         check("bt.search.stopped", dropped.search == DiscoveryListener.SERVICE_SEARCH_TERMINATED && dropped.records.length == 0);
 
-        // Packets both ways. One too long for the array it is read into loses its end and no more.
         final String url = found.getConnectionURL(ServiceRecord.NOAUTHENTICATE_NOENCRYPT, false);
         check("bt.url", url.startsWith("btl2cap://0A0B0C0D0E0F:") && url.endsWith(";authenticate=false;encrypt=false;master=false") && url.equals(agent.selectService(u, 0, false)));
         Thread host = new Thread() {
@@ -543,7 +542,6 @@ public class Checks extends MIDlet implements Runnable {
         server.close();
         check("bt.closed", shut.equals("refused") && agent.selectService(u, 0, false) == null);
 
-        // A serial port: streams.
         final StreamConnectionNotifier port = (StreamConnectionNotifier) Connector.open("btspp://localhost:" + new UUID(0x1101) + ";name=Serial;authenticate=false");
         ServiceRecord serial = me.getRecord(port);
         check("bt.serial.record", serial.getAttributeValue(0x0004).getSize() == 2 && serial.getAttributeValue(0x0001).getSize() == 2 && "Serial".equals(serial.getAttributeValue(0x0100).getValue()));
@@ -646,8 +644,7 @@ public class Checks extends MIDlet implements Runnable {
         check("socket.port", bad);
     }
 
-    // tests/emulator/class_library.py puts the game aside at 1.5 s and brings it back at 2.5 s.
-    void aside() throws Exception {
+    void putAsideAndBack() throws Exception {
         long end = System.currentTimeMillis() + 4000;
         while (System.currentTimeMillis() < end && starts < 2) Thread.sleep(50);
         Thread.sleep(200);

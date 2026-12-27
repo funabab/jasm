@@ -1,4 +1,3 @@
-/* Choosing by eye (compare.ts): one of a list of any length, and the line between two versions of a picture. */
 .chooser {
   position: relative;
   display: flex;
@@ -44,7 +43,6 @@
   color: var(--ink-2);
   white-space: nowrap;
 }
-/* An arrow of square dots. */
 .chooser-now s {
   width: 15px;
   height: 9px;
@@ -131,7 +129,6 @@
   cursor: ew-resize;
   outline: 0;
 }
-/* The grip: a key's corners, and three strokes. */
 .divider::after {
   content: '';
   position: absolute;

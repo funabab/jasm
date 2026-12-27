@@ -1,10 +1,3 @@
-/// The phone's own screens for a host that shows them itself.
-///
-/// Forms, lists, alerts, text entry and command menus are drawn by `screen.blood` into the game's
-/// picture. A host with a user interface of its own can take them over: it says CAN_SCREENS, and
-/// then `Vm.face` tells it as JSON what is on the screen and `Vm.act` takes what the player did
-/// there. The state stays in the game's objects either way, so keys go on working and a host may
-/// stop or start doing this at any moment. docs/ports.md describes both for those who write hosts.
 namespace jasm
 
 priv const ACT_FOCUS: u32 = 0
@@ -16,13 +9,10 @@ priv const ACT_GAUGE: u32 = 5
 priv const ACT_DATE: u32 = 6
 priv const ACT_CLOSE: u32 = 7
 
-/// A number that changes when the phone's own screen may have, or 0 while the game draws for
-/// itself, the host did not ask for this, or the screen holds something only the core can draw.
 @overflow(wrap)
 pub fn Vm.face_now(mut vm: Vm) -> u32 {
     if vm.port.can & CAN_SCREENS == 0 || vm.ui.current == 0 { return 0 }
     if vm.kind_of_screen() == Screen.Canvas { return if vm.ui.menu { vm.ui.rev } else { 0 } }
-    // A viewfinder is drawn over the picture, and a CustomItem draws itself.
     if BUILT & CAN_CAMERA != 0 && vm.port.cam.o != 0 { return 0 }
     let d = vm.ui.current
     if vm.is_named(d, "javax/microedition/lcdui/Form") {
@@ -33,8 +23,6 @@ pub fn Vm.face_now(mut vm: Vm) -> u32 {
     }
     vm.ui.rev
 }
-
-// JSON, written front to back. `key` starts a field, `quote` a guest string.
 
 @overflow(wrap)
 priv fn put(mut out: str, name: str, v: i64) { out.push(",\"${name}\":${v}") }
@@ -52,14 +40,14 @@ priv fn quote(vm: Vm, mut out: str, s: u32) {
     u.push('"')
     out.push(text_of(u))
 }
-/// A string field, left out for null.
+
 @overflow(wrap)
 priv fn words(vm: Vm, mut out: str, name: str, s: u32) {
     if s == 0 { return }
     out.push(",\"${name}\":")
     quote(vm, mut out, s)
 }
-/// An image as its number for `Vm.image_out`, its width and its height.
+
 @overflow(wrap)
 priv fn face_image(vm: Vm, mut out: str, im: u32) {
     if im == 0 { return }
@@ -68,6 +56,7 @@ priv fn face_image(vm: Vm, mut out: str, im: u32) {
     let h = vm.ui.images[k].h
     out.push(",\"image\":[${k},${w},${h}]")
 }
+
 @overflow(wrap)
 priv fn face_commands(vm: Vm, mut out: str, all: [u32]) {
     if all.len() == 0 { return }
@@ -78,6 +67,7 @@ priv fn face_commands(vm: Vm, mut out: str, all: [u32]) {
     }
     out.push("]")
 }
+
 @overflow(wrap)
 priv fn face_choice(vm: Vm, mut out: str, c: u32) {
     let kind = vm.i(c + jasm.nat.C_TYPE)
@@ -94,13 +84,14 @@ priv fn face_choice(vm: Vm, mut out: str, c: u32) {
     }
     out.push("]")
 }
-/// Text, the most characters it takes and its constraints, as a TextBox and a TextField keep them.
+
 @overflow(wrap)
 priv fn face_field(vm: Vm, mut out: str, at: u32) {
     words(vm, mut out, "text", vm.u(at))
     put(mut out, "max", vm.i(at + 4).to_i64())
     put(mut out, "rule", vm.u(at + 8).to_i64())
 }
+
 @overflow(wrap)
 priv fn face_gauge(vm: Vm, mut out: str, it: u32) {
     let own = it + jasm.nat.I_OWN
@@ -108,6 +99,7 @@ priv fn face_gauge(vm: Vm, mut out: str, it: u32) {
     put(mut out, "max", vm.i(own + 4).to_i64())
     put(mut out, "value", vm.i(own + 8).to_i64())
 }
+
 @overflow(wrap)
 priv fn face_item(mut vm: Vm, mut out: str, it: u32) {
     let own = it + jasm.nat.I_OWN
@@ -143,7 +135,7 @@ priv fn face_item(mut vm: Vm, mut out: str, it: u32) {
     face_commands(vm, mut out, commands)
     out.push("}")
 }
-/// What is on the screen, or nothing when the host has nothing to show.
+
 @overflow(wrap)
 pub fn Vm.face(mut vm: Vm) -> str {
     if vm.face_now() == 0 { return "" }
@@ -153,7 +145,6 @@ pub fn Vm.face(mut vm: Vm) -> str {
     if vm.ui.menu {
         put(mut out, "menu", vm.ui.menu_at.to_i64())
     }
-    // The commands as the soft keys have them: those of the left one, then that of the right one.
     let all = left.clone()
     if right != 0 { all.push(right) }
     face_commands(vm, mut out, all)
@@ -198,16 +189,10 @@ pub fn Vm.face(mut vm: Vm) -> str {
     out
 }
 
-/// What the player did on a screen the host shows. `turn` is the id the host was given with it,
-/// so that a press on a screen that has just gone reaches nothing. `item` is the row in `items`,
-/// or -1; `value` is a command, a row, a gauge's value or a time, by `what`:
-/// 0 the item has the focus, 1 a command was chosen (of the item, or of the screen with -1),
-/// 2 the text is now `data`, 3 and 4 a row was switched on or off, 5 a gauge was set,
-/// 6 a date was set, 7 the menu or the alert was closed.
 @overflow(wrap)
-pub fn Vm.act(mut vm: Vm, turn: u32, what: u32, item: i32, value: f64, data: [u8]) {
+pub fn Vm.act(mut vm: Vm, screen_id: u32, what: u32, item: i32, value: f64, data: [u8]) {
     let d = vm.ui.current
-    if d == 0 || turn != vm.ui.turn { return }
+    if d == 0 || screen_id != vm.ui.turn { return }
     let n = value.to_i32()
     if what == ACT_CLOSE {
         if vm.ui.menu { vm.ui.menu = false } else if vm.is_named(d, "javax/microedition/lcdui/Alert") { return vm.dismiss(d) }
@@ -262,7 +247,7 @@ pub fn Vm.act(mut vm: Vm, turn: u32, what: u32, item: i32, value: f64, data: [u8
     }
     vm.redraw()
 }
-/// The pixels of an image that `Vm.face` named, as BGRA bytes.
+
 @overflow(wrap)
 pub fn Vm.image_out(vm: Vm, i: u32, mut out: [u8]) -> u32 {
     if i.to_u64() >= vm.ui.images.len() { return 0 }

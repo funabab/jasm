@@ -1,77 +1,93 @@
-// The mark, alive: a red block with two pale eyes and, behind it, the two darker shades it leaves.
-// It stands as steps and runs as streaks. The trail is four lines, the lower the longer, at rest and
-// at full speed: that is the hook of the J. assets/logo.svg is the same at rest.
-export const PALE = '#f0e9e5';
-export const RED = '#be5c56';
-export const NEAR = '#833d38';
-export const FAR = '#552a26';
-// In squares: the body is 5 x 6, the trail at rest 4 wide. DOT is a square's size in the bars, in px.
-export const BODY = 5;
-export const TALL = 6;
-export const DOT = 3;
-const REST = [2, 2, 4, 4];
-const RUN: readonly number[][] = [
+export type Square = [x: number, y: number, width: number, height: number, colour: string];
+export interface RunnerPose {
+  trailLength?: number;
+  frame?: number;
+  eyeShift?: number;
+  eyesClosed?: boolean;
+  crouch?: number;
+}
+
+export const EYE_COLOUR = '#f0e9e5';
+export const BODY_COLOUR = '#be5c56';
+export const NEAR_TRAIL_COLOUR = '#833d38';
+export const FAR_TRAIL_COLOUR = '#552a26';
+export const BODY_WIDTH = 5;
+export const BODY_HEIGHT = 6;
+export const SQUARE_SIZE = 3;
+
+const TRAIL_AT_REST = [2, 2, 4, 4];
+const TRAIL_AT_FULL_SPEED: readonly number[][] = [
   [2, 1, 6, 5],
   [1, 2, 5, 7],
   [2, 2, 8, 6],
   [1, 3, 6, 8],
 ];
+const TRAIL_TOP = 2;
+const EYE_COLUMNS = [1, 3];
+const FULL_SPEED_PX_PER_TICK = 12;
 
-/** x, y, width, height and colour. */
-export type Square = [x: number, y: number, w: number, h: number, colour: string];
-export interface Pose {
-  trail?: number;
-  n?: number;
-  eye?: number;
-  lids?: boolean;
-  low?: number;
-}
-/**
- * The squares of one picture as [x, y, w, h, colour], from the body's upper left corner; the trail is at x < 0.
- * `trail`: 0 drawn in, 1 at rest, 2 at full speed. `n` counts the pictures of the run. `eye` moves the eyes.
- */
-export function squares({ trail = 1, n = 0, eye = 0, lids = false, low = 0 }: Pose = {}): Square[] {
-  const out: Square[] = [];
-  const run = RUN[(n >> 1) % RUN.length] ?? REST;
-  REST.forEach((rest, i) => {
-    const long = Math.round(trail <= 1 ? rest * trail : rest + ((run[i] ?? rest) - rest) * (trail - 1));
-    const near = Math.min(long, trail <= 1 ? 2 : Math.max(2, Math.round(long * 0.45)));
-    if (long > near) out.push([-long, 2 + i, long - near, 1, FAR]);
-    if (near) out.push([-near, 2 + i, near, 1, NEAR]);
+export function runnerSquares({
+  trailLength = 1,
+  frame = 0,
+  eyeShift = 0,
+  eyesClosed = false,
+  crouch = 0,
+}: RunnerPose = {}): Square[] {
+  const squares: Square[] = [];
+  const running = TRAIL_AT_FULL_SPEED[(frame >> 1) % TRAIL_AT_FULL_SPEED.length] ?? TRAIL_AT_REST;
+  TRAIL_AT_REST.forEach((resting, i) => {
+    const y = TRAIL_TOP + i;
+    const length = Math.round(
+      trailLength <= 1 ? resting * trailLength : resting + ((running[i] ?? resting) - resting) * (trailLength - 1),
+    );
+    const near = Math.min(length, trailLength <= 1 ? 2 : Math.max(2, Math.round(length * 0.45)));
+    if (length > near) squares.push([-length, y, length - near, 1, FAR_TRAIL_COLOUR]);
+    if (near) squares.push([-near, y, near, 1, NEAR_TRAIL_COLOUR]);
   });
-  out.push([0, low, BODY, TALL - low, RED]);
-  for (const x of [1, 3]) out.push([x + eye, low + (lids ? 2 : 1), 1, lids ? 0.5 : 2 - low / 2, PALE]);
-  return out;
+  squares.push([0, crouch, BODY_WIDTH, BODY_HEIGHT - crouch, BODY_COLOUR]);
+  const eyeTop = crouch + (eyesClosed ? 2 : 1);
+  const eyeHeight = eyesClosed ? 0.5 : 2 - crouch / 2;
+  for (const x of EYE_COLUMNS) squares.push([x + eyeShift, eyeTop, 1, eyeHeight, EYE_COLOUR]);
+  return squares;
 }
-/** Draws it with the body's upper left corner at x, y, in px of the canvas; `back` turns it round. */
-export function paint(g: CanvasRenderingContext2D, x: number, y: number, size: number, pose: Pose, back = false): void {
-  for (const [a, b, w, h, colour] of squares(pose)) {
-    const l = back ? BODY - a - w : a;
-    const x0 = Math.round(x + l * size);
-    const y0 = Math.round(y + b * size);
-    g.fillStyle = colour;
-    g.fillRect(x0, y0, Math.round(x + (l + w) * size) - x0, Math.round(y + (b + h) * size) - y0);
+
+export function drawRunner(
+  context: CanvasRenderingContext2D,
+  bodyLeft: number,
+  bodyTop: number,
+  squareSize: number,
+  pose: RunnerPose,
+  isReversed = false,
+): void {
+  for (const [x, y, width, height, colour] of runnerSquares(pose)) {
+    const column = isReversed ? BODY_WIDTH - x - width : x;
+    const left = Math.round(bodyLeft + column * squareSize);
+    const top = Math.round(bodyTop + y * squareSize);
+    const right = Math.round(bodyLeft + (column + width) * squareSize);
+    const bottom = Math.round(bodyTop + (y + height) * squareSize);
+    context.fillStyle = colour;
+    context.fillRect(left, top, right - left, bottom - top);
   }
 }
-/** The trail from one tick to the next: longer the faster it goes. A turn draws it in first. */
-export class Trail {
-  long = 1;
-  back = false;
-  /** `by`: how far it went in this tick, in px. True while there is something left to draw. */
-  tick(by: number, still = false): boolean {
-    if (still) {
-      this.long = 1;
-      this.back = false;
+
+export class RunnerTrail {
+  length = 1;
+  isReversed = false;
+
+  advance(movedPx: number, isStill = false): boolean {
+    if (isStill) {
+      this.length = 1;
+      this.isReversed = false;
       return false;
     }
-    const back = by < 0;
-    if (back !== this.back) {
-      this.back = back;
-      this.long = 0;
+    const isReversed = movedPx < 0;
+    if (isReversed !== this.isReversed) {
+      this.isReversed = isReversed;
+      this.length = 0;
     }
-    const goal = by ? 1 + Math.min(1, Math.abs(by) / 12) : 1;
-    this.long += (goal - this.long) * 0.35;
-    if (Math.abs(goal - this.long) < 0.06) this.long = goal;
-    return this.long !== 1;
+    const target = movedPx ? 1 + Math.min(1, Math.abs(movedPx) / FULL_SPEED_PX_PER_TICK) : 1;
+    this.length += (target - this.length) * 0.35;
+    if (Math.abs(target - this.length) < 0.06) this.length = target;
+    return this.length !== 1;
   }
 }

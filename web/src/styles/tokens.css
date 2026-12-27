@@ -1,5 +1,3 @@
-/* The design's values, for every page. docs/design.md says how to use them; nothing else defines a
-   colour, a typeface or a corner that two places share. */
 @font-face {
   font-family: 'Bricolage Grotesque';
   src: url(../fonts/bricolagegrotesque.woff2) format('woff2');
@@ -19,7 +17,6 @@
 }
 :root {
   color-scheme: dark;
-  /* What things stand on, from the deepest up. A section may set its own --ground between #121212 and #262626. */
   --well: #0e0e0e;
   --ground: #171717;
   --surface: #232323;
@@ -28,16 +25,13 @@
   --line: #363636;
   --hover: #3a3a3a;
   --pressed: #4a4a4a;
-  /* What is read. --tone is for the second line of a large heading only. */
   --ink: #e6e6e6;
   --ink-2: #b0b0b0;
   --ink-3: #959595;
   --tone: #8e8e8e;
-  /* The one light surface: a switch that is on, a chosen key. */
   --accent: #c8c8c8;
   --on-accent: #141414;
   --focus: #e6e6e6;
-  /* The one colour. --red for shapes, --red-text for words on a dark ground, --red-key under white words. */
   --red: #be5c56;
   --red-text: #d9827b;
   --red-key: #b8544e;
@@ -49,12 +43,10 @@
   --text-md: 1.0625rem;
   --text-lg: 1.25rem;
   --text-xl: 1.5rem;
-  /* Colours change in three steps, through the greys between; what is made of dots moves every 45 to 83 ms (js/dither.ts). */
   --step: steps(3, jump-none);
   --fast: 120ms;
   --normal: 220ms;
   --ease-out: cubic-bezier(0.2, 0.75, 0.28, 1);
-  /* No round corners: large pieces are square, small ones lose their corners in steps of 3 px, and a disc has a rim of squares. */
   --cut: polygon(
     0 6px,
     3px 6px,
@@ -77,7 +69,6 @@
     3px calc(100% - 6px),
     0 calc(100% - 6px)
   );
-  /* The same corners with a ring 3 px off them. What is cut to this and has `outline: 5px solid` at an offset of 1px (at 0 it would show between two pixels) is a key with a ring of its own shape: how the focus is shown. */
   --ringed: polygon(
     evenodd,
     0 6px,
@@ -322,8 +313,6 @@
   color: var(--ground);
 }
 
-/* The mark: a runner and the two shades it leaves behind, stepping down to the left like the hook of a J. 9 x 6
-   squares of --dot, a whole number of pixels. runner.ts moves it. */
 .mark {
   display: inline-block;
   flex: none;

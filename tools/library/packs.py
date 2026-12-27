@@ -1,5 +1,3 @@
-"""Opens a pack of WORK/zips, or where it is not there any more the Archive's own, of which only the parts asked for are read."""
-
 import collections
 import hashlib
 import http.client
@@ -11,134 +9,156 @@ import urllib.parse
 import urllib.request
 import zipfile
 
+READ_AHEAD = 65536
+ATTEMPTS = 6
+MOST_REDIRECTS = 6
 
-class Remote(io.RawIOBase):
-    def __init__(s, url, size=0):
-        s.url = url
-        s.at = 0
-        s.have = (0, b"")
-        s.line = None
-        s.size = size or int(s.ask("bytes=0-0")[1].split("/")[-1])
 
-    def ask(s, span):
-        # The connection stays open for the next part.
-        for t in range(7):
+class RemoteFile(io.RawIOBase):
+    def __init__(self, url, size=0):
+        self.url = url
+        self.position = 0
+        self.buffered = (0, b"")
+        self.connection = None
+        self.size = size or int(self.request("bytes=0-0")[1].split("/")[-1])
+
+    def request(self, byte_range):
+        redirects = failures = 0
+        while redirects <= MOST_REDIRECTS:
             try:
-                u = urllib.parse.urlsplit(s.url)
-                if s.line is None:
-                    s.line = http.client.HTTPSConnection(u.netloc, timeout=40)
-                s.line.request("GET", u.path, headers={"Range": span})
-                r = s.line.getresponse()
-                b = r.read()
-                if r.status in (301, 302, 307):
-                    s.url = urllib.parse.urljoin(s.url, r.headers["Location"])
-                    s.line.close()
-                    s.line = None
+                address = urllib.parse.urlsplit(self.url)
+                if self.connection is None:
+                    self.connection = http.client.HTTPSConnection(address.netloc, timeout=40)
+                self.connection.request("GET", address.path, headers={"Range": byte_range})
+                response = self.connection.getresponse()
+                body = response.read()
+                if response.status in (301, 302, 307):
+                    self.url = urllib.parse.urljoin(self.url, response.headers["Location"])
+                    self.disconnect()
+                    redirects += 1
                     continue
-                if r.status != 206:
-                    raise OSError(f"{r.status} for a part of {s.url}")
-                return b, r.headers["Content-Range"]
-            except (OSError, http.client.HTTPException) as e:
-                if s.line:
-                    s.line.close()
-                    s.line = None
-                if t > 4:
-                    raise OSError(str(e)) from e
-                time.sleep(2**t)
-        raise OSError("sent around in circles")
+                if response.status != 206:
+                    raise OSError(f"{response.status} for a part of {self.url}")
+                return body, response.headers["Content-Range"]
+            except (OSError, http.client.HTTPException) as error:
+                self.disconnect()
+                failures += 1
+                if failures == ATTEMPTS:
+                    raise OSError(str(error)) from error
+                time.sleep(2 ** (failures - 1))
+        raise OSError(f"redirected too often: {self.url}")
 
-    def seekable(s):
+    def disconnect(self):
+        if self.connection:
+            self.connection.close()
+            self.connection = None
+
+    def buffer(self, start, length):
+        end = min(start + length, self.size) - 1
+        self.buffered = (start, self.request(f"bytes={start}-{end}")[0])
+
+    def seekable(self):
         return True
 
-    def readable(s):
+    def readable(self):
         return True
 
-    def tell(s):
-        return s.at
+    def tell(self):
+        return self.position
 
-    def seek(s, n, how=0):
-        s.at = n + (0, s.at, s.size)[how]
-        return s.at
+    def seek(self, offset, whence=0):
+        self.position = offset + (0, self.position, self.size)[whence]
+        return self.position
 
-    def read(s, n=-1):
-        n = s.size - s.at if n is None or n < 0 else min(n, s.size - s.at)
-        a, b = s.have
-        if n <= 0:
+    def read(self, count=-1):
+        rest = self.size - self.position
+        count = rest if count is None or count < 0 else min(count, rest)
+        if count <= 0:
             return b""
-        if not (a <= s.at and s.at + n <= a + len(b)):
-            a = s.at
-            b = s.ask(f"bytes={a}-{min(a + max(n, 65536), s.size) - 1}")[0]
-            s.have = (a, b)
-        r = b[s.at - a : s.at - a + n]
-        s.at += len(r)
-        return r
+        start, data = self.buffered
+        if not (start <= self.position and self.position + count <= start + len(data)):
+            self.buffer(self.position, max(count, READ_AHEAD))
+            start, data = self.buffered
+        part = data[self.position - start : self.position - start + count]
+        self.position += len(part)
+        return part
 
-    def readinto(s, b):
-        r = s.read(len(b))
-        b[: len(r)] = r
-        return len(r)
-
-
-mine = threading.local()
-lists = {}
-lock = collections.defaultdict(threading.Lock)
+    def readinto(self, target):
+        part = self.read(len(target))
+        target[: len(part)] = part
+        return len(part)
 
 
-def pack(work, item, name):
-    """The zip, one for each thread. What is in it is read once for all."""
-    k = item + "/" + name
-    H = mine.__dict__.setdefault("open", {})
-    if k not in H:
-        p = f"{work}/zips/{k}"
-        if os.path.exists(p):
-            H[k] = zipfile.ZipFile(p)
-        else:
-            u = "https://archive.org/download/" + urllib.parse.quote(item) + "/" + urllib.parse.quote(name)
-            with lock[k]:
-                if k not in lists:
-                    z = zipfile.ZipFile(Remote(u))
-                    lists[k] = (z.fp.url, z)
-            url, z = lists[k]
-            own = Remote(url, z.fp.size)
-            y = object.__new__(zipfile.ZipFile)
-            y.__dict__.update(z.__dict__)
-            y.fp = own
-            y._fileRefCnt = 1
-            y._lock = threading.RLock()
-            H[k] = y
-    return H[k]
+this_thread = threading.local()
+remote_directories = {}
+directory_locks = collections.defaultdict(threading.Lock)
 
 
-def close():
-    for y in mine.__dict__.get("open", {}).values():
-        if isinstance(y.fp, Remote) and y.fp.line:
-            y.fp.line.close()
-            y.fp.line = None
+def zip_with_known_directory(known, file):
+    copy = object.__new__(zipfile.ZipFile)
+    copy.__dict__.update(known.__dict__)
+    copy.fp = file
+    copy._fileRefCnt = 1
+    copy._lock = threading.RLock()
+    return copy
 
 
-def jar(work, sha, at):
-    """The bytes of a JAR, kept in WORK/jars."""
-    p = f"{work}/jars/{sha}.jar"
-    if os.path.exists(p):
-        return open(p, "rb").read()
-    item, z, n = at
-    local = os.path.exists(f"{work}/zips/{item}/{z}")
-    if n.startswith("https:") and not local:
-        with urllib.request.urlopen(n.replace("/cors/", "/download/"), timeout=90) as r:
-            d = r.read()
-    else:
-        y = pack(work, item, z)
-        i = y.getinfo(n)
-        if isinstance(y.fp, Remote):
-            y.fp.seek(i.header_offset)
-            y.fp.have = (
-                y.fp.at,
-                y.fp.ask(f"bytes={y.fp.at}-{min(y.fp.at + i.compress_size + len(n) + 500, y.fp.size) - 1}")[0],
-            )
-        d = y.read(i)
-    if hashlib.sha256(d).hexdigest()[:32] != sha:
-        raise ValueError("another file is there now: " + n)
-    with open(f"{p}.{threading.get_ident()}", "wb") as f:
-        f.write(d)
-    os.replace(f.name, p)
-    return d
+def open_remote_pack(item, name):
+    key = f"{item}/{name}"
+    url = f"https://archive.org/download/{urllib.parse.quote(item)}/{urllib.parse.quote(name)}"
+    with directory_locks[key]:
+        if key not in remote_directories:
+            remote_directories[key] = zipfile.ZipFile(RemoteFile(url))
+    known = remote_directories[key]
+    return zip_with_known_directory(known, RemoteFile(known.fp.url, known.fp.size))
+
+
+def open_pack(work, item, name):
+    opened = this_thread.__dict__.setdefault("opened", {})
+    key = f"{item}/{name}"
+    if key not in opened:
+        local = work.zips / item / name
+        opened[key] = zipfile.ZipFile(local) if local.exists() else open_remote_pack(item, name)
+    return opened[key]
+
+
+def close_connections():
+    for pack in this_thread.__dict__.get("opened", {}).values():
+        if isinstance(pack.fp, RemoteFile):
+            pack.fp.disconnect()
+
+
+def buffer_member(remote, entry, name):
+    header_and_name = len(name) + 500
+    remote.seek(entry.header_offset)
+    remote.buffer(entry.header_offset, entry.compress_size + header_and_name)
+
+
+def read_from_pack(work, place):
+    item, pack_name, name = place
+    if name.startswith("https:") and not (work.zips / item / pack_name).exists():
+        with urllib.request.urlopen(name.replace("/cors/", "/download/"), timeout=90) as response:
+            return response.read()
+    pack = open_pack(work, item, pack_name)
+    entry = pack.getinfo(name)
+    if isinstance(pack.fp, RemoteFile):
+        buffer_member(pack.fp, entry, name)
+    return pack.read(entry)
+
+
+def read_jar(work, sha, place):
+    kept = work.jar(sha)
+    if kept.exists():
+        return kept.read_bytes()
+    jar = read_from_pack(work, place)
+    if hashlib.sha256(jar).hexdigest()[:32] != sha:
+        raise ValueError("another file is there now: " + place[2])
+    work.jars.mkdir(exist_ok=True)
+    unfinished = kept.with_name(f"{kept.name}.{os.getpid()}.{threading.get_ident()}")
+    unfinished.write_bytes(jar)
+    os.replace(unfinished, kept)
+    return jar
+
+
+def ascii_place(places):
+    return next((place for place in places if place[2].isascii()), None)

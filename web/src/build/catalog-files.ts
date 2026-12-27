@@ -1,97 +1,114 @@
-// Cuts the list of games (catalog/archive.json) into files a visitor only fetches in part, when the
-// site is built: pages of a hundred games in the order of the shelf, which the player loads as the
-// visitor comes near them, and the names of all games with their makers, for the search. What the
-// player has to know from the start, `index`, is written into its page, and is a file for the pages of the games. The files stand in a folder
-// named after what is in them, so a page of an older list never mixes with a newer one.
 import { createHash } from 'node:crypto';
-import { address, key, letter } from '../emulator/games/game-addresses.ts';
-import { card } from './share-picture-name.ts';
 import showcase from '../../catalog/showcase.json';
-import { isListed, isRelease } from '../emulator/games/game.ts';
-import type { Listed, Release } from '../emulator/games/game.ts';
-import type { Index, Names } from '../emulator/games/catalog.ts';
-import { isRecord, isTexts, isText } from '../shared/guards.ts';
+import type { CatalogIndex, CatalogNames } from '../emulator/games/catalog.ts';
+import { assignSlugs, slugInitial, slugSortKey } from '../emulator/games/game-addresses.ts';
+import { isGameEdition, isPublishedEntry } from '../emulator/games/game.ts';
+import type { GameEdition, PublishedEntry } from '../emulator/games/game.ts';
+import { isRecord, isString, isStringList } from '../shared/guards.ts';
+import { sharePictureName } from './share-picture-name.ts';
 
-/** A game as the player gets it. `write.py` gives each of them all of this. */
-type Line = Listed & Required<Pick<Release, 'size' | 'sum' | 'screen' | 'still'>>;
-/** With the name of its picture. */
-export type Entry = Line & { card: string };
-type Raw = Omit<Line, 'slug'>;
-const isRaw = (g: unknown): g is Raw =>
-  isRecord(g) &&
-  isListed({ ...g, slug: '' }) &&
-  typeof g.size === 'number' &&
-  [g.sum, g.screen, g.still].every(isText) &&
-  (g.in === undefined || (isRecord(g.in) && Object.values(g.in).every(isRelease)));
-// Not imported: TypeScript would work out the type of all four megabytes.
-const read = (name: string, from: Record<string, unknown>) => from[`../../catalog/${name}.json`];
+type CompleteEntry = PublishedEntry & Required<Pick<GameEdition, 'size' | 'sum' | 'screen' | 'still'>>;
+type ArchiveEntry = Omit<CompleteEntry, 'slug'>;
+export type GameEntry = CompleteEntry & { sharePicture: string };
 
-const PER = 100;
-// Packs whose file in the Internet Archive is not the one that was checked (tools/library/watch-packs.ts). Their games wait until somebody has looked.
-const catalog = import.meta.glob<unknown>('../../catalog/{archive,hidden}.json', { eager: true, import: 'default' });
-const all = read('archive', catalog);
-if (!isRecord(all) || !isText(all.base) || !Array.isArray(all.games) || !all.games.every(isRaw))
-  throw new Error('catalog/archive.json is not a list of games');
-const { base } = all;
-const lost = read('hidden', catalog);
-const hidden = isTexts(lost) ? lost : [];
-const place = (g: Release) =>
-  decodeURIComponent(/^https:/.test(g.file) ? g.file : base + g.file).replace(
-    /^https:\/\/archive\.org\/(download|cors)\//,
-    '',
-  );
-const there = (g: Release) => !hidden.some((p) => place(g).startsWith(p));
-export const games: Entry[] = address(
-  all.games
-    .filter(there)
-    .map((g) => (g.in ? { ...g, in: Object.fromEntries(Object.entries(g.in).filter(([, e]) => there(e))) } : g)),
+const GAMES_PER_PAGE = 100;
+const ARCHIVE_DOWNLOAD_PREFIX = /^https:\/\/archive\.org\/(download|cors)\//;
+
+const isArchiveEntry = (v: unknown): v is ArchiveEntry =>
+  isRecord(v) &&
+  isPublishedEntry({ ...v, slug: '' }) &&
+  typeof v.size === 'number' &&
+  [v.sum, v.screen, v.still].every(isString) &&
+  (v.in === undefined || (isRecord(v.in) && Object.values(v.in).every(isGameEdition)));
+
+const untypedCatalogFiles = import.meta.glob<unknown>('../../catalog/{archive,hidden}.json', {
+  eager: true,
+  import: 'default',
+});
+const archive = untypedCatalogFiles['../../catalog/archive.json'];
+if (
+  !isRecord(archive) ||
+  !isString(archive.base) ||
+  !Array.isArray(archive.games) ||
+  !archive.games.every(isArchiveEntry)
 )
-  .map((g) => ({ g, by: key(g.slug) }))
-  .sort((a, b) => (a.by < b.by ? -1 : 1))
-  .map(({ g }) => ({ ...g, card: card(g) }));
+  throw new Error('catalog/archive.json is not a list of games');
+const { base, games: archiveGames } = archive;
 
-export const total = games.length;
-const lines = games.map(({ card: _card, ...g }) => g); // what the player gets of them
+const changedPacks = untypedCatalogFiles['../../catalog/hidden.json'];
+const hiddenPacks = isStringList(changedPacks) ? changedPacks : [];
+
+function isFromCheckedPack(edition: GameEdition): boolean {
+  const url = edition.file.startsWith('https:') ? edition.file : base + edition.file;
+  const pathInArchive = decodeURIComponent(url).replace(ARCHIVE_DOWNLOAD_PREFIX, '');
+  return !hiddenPacks.some((pack) => pathInArchive.startsWith(pack));
+}
+
+function withCheckedEditions(entry: ArchiveEntry): ArchiveEntry {
+  if (!entry.in) return entry;
+  const checked = Object.entries(entry.in).filter(([, edition]) => isFromCheckedPack(edition));
+  return { ...entry, in: Object.fromEntries(checked) };
+}
+
+export const games: GameEntry[] = assignSlugs(archiveGames.filter(isFromCheckedPack).map(withCheckedEditions))
+  .map((entry) => ({ entry, sortKey: slugSortKey(entry.slug) }))
+  .sort((a, b) => (a.sortKey < b.sortKey ? -1 : 1))
+  .map(({ entry }) => ({ ...entry, sharePicture: sharePictureName(entry) }));
+
+export const gameCount = games.length;
+
+const publishedEntries = games.map(({ sharePicture: _sharePicture, ...entry }) => entry);
+
 const version = createHash('sha256')
-  .update(JSON.stringify([PER, base, lines]))
+  .update(JSON.stringify([GAMES_PER_PAGE, base, publishedEntries]))
   .digest('hex')
   .slice(0, 10);
-const makers = [...new Set(games.map((g) => g.maker ?? ''))];
-const pages: Line[][] = [];
-for (let i = 0; i < total; i += PER) pages.push(lines.slice(i, i + PER));
-const letters: Index['letters'] = [];
-games.forEach((g, i) => {
-  const l = letter(g.slug);
-  if (letters.at(-1)?.[0] !== l) letters.push([l, i]);
+
+const pages: CompleteEntry[][] = [];
+for (let i = 0; i < gameCount; i += GAMES_PER_PAGE) pages.push(publishedEntries.slice(i, i + GAMES_PER_PAGE));
+
+const letters: CatalogIndex['letters'] = [];
+games.forEach((game, i) => {
+  const initial = slugInitial(game.slug);
+  if (letters.at(-1)?.[0] !== initial) letters.push([initial, i]);
 });
 
-/** `first` has the address of the first game of each page; `popular` where the well-known games stand, in their order, or -1. */
-export const index: Index = {
+export const catalogIndex: CatalogIndex = {
   version,
-  total,
-  per: PER,
+  total: gameCount,
+  per: GAMES_PER_PAGE,
   base,
   letters,
-  first: pages.flatMap((p) => p[0]?.slug ?? []),
-  popular: showcase.map((s): Index['popular'][number] => {
-    const i = games.findIndex((g) => g.sum === s.sum);
+  first: pages.flatMap((page) => page[0]?.slug ?? []),
+  popular: showcase.map((showcaseGame): CatalogIndex['popular'][number] => {
+    const i = games.findIndex((game) => game.sum === showcaseGame.sum);
     return [i, games[i]?.slug ?? null, games[i]?.in ?? null];
   }),
 };
-const names: Names = {
-  titles: games.map((g) => g.title),
+
+function titlesInOtherLanguages(game: GameEntry): Record<string, string> | undefined {
+  const titles = Object.entries(game.in ?? {}).flatMap(([language, { title }]): [string, string][] =>
+    title && title !== game.title ? [[language, title]] : [],
+  );
+  return titles.length ? Object.fromEntries(titles) : undefined;
+}
+
+const makers = [...new Set(games.map((game) => game.maker ?? ''))];
+const names: CatalogNames = {
+  titles: games.map((game) => game.title),
   makers,
-  by: games.map((g) => makers.indexOf(g.maker ?? '')),
-  adult: games.flatMap((g, i) => (g.adult ? [i] : [])),
+  by: games.map((game) => makers.indexOf(game.maker ?? '')),
+  adult: games.flatMap((game, i) => (game.adult ? [i] : [])),
   also: Object.fromEntries(
-    games.flatMap((g, i) => {
-      const t = Object.entries(g.in ?? {}).flatMap(([l, e]) => (e.title && e.title !== g.title ? [[l, e.title]] : []));
-      return t.length ? [[i, Object.fromEntries(t)]] : [];
+    games.flatMap((game, i) => {
+      const titles = titlesInOtherLanguages(game);
+      return titles ? [[i, titles]] : [];
     }),
   ),
 };
-export const files: Record<string, unknown> = {
-  index, // for the pages of single games, which do not have it written in
+
+export const catalogFiles: Record<string, unknown> = {
+  index: catalogIndex,
   names,
-  ...Object.fromEntries(pages.map((p, i) => [i, p])),
+  ...Object.fromEntries(pages.map((page, i) => [i, page])),
 };

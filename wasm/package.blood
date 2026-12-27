@@ -1,4 +1,3 @@
-/// WebAssembly and C ABI over `jasm`. The same exports serve the browser and native hosts.
 Package {
     name: "jasm.abi"
     entry: "jasm.abi.root"

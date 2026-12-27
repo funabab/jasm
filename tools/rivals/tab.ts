@@ -1,55 +1,45 @@
-// What the tools here do with a page: one of Playwright's in a Chrome on this computer, or the tab of a phone (phone.ts).
-
 declare global {
-  // chrome.ts has them in every page, before anything else runs there.
-  /** The game's canvas, inside closed shadow roots too. */
-  var gameCanvas: (view: string) => HTMLCanvasElement | undefined;
-  /** A picture drawn with WebGL is gone by the time anyone looks, unless this was called before. */
-  var keepPictures: () => void;
+  var gameCanvas: (selector: string) => HTMLCanvasElement | undefined;
+  var keepWebglPictures: () => void;
 }
-/** What of our own player's settings a measurement asks for. */
-export interface Taste {
+
+export interface PlayerSettings {
   swift?: boolean;
   look?: string;
 }
-/** Where a game is seen: the canvas, and the part of it (x, y, width, height) if that is not the whole. */
-export type Part = [number, number, number, number];
-export type Place = [view: string, part: Part | undefined];
+export type Area = [x: number, y: number, width: number, height: number];
+export type GamePlace = [canvasSelector: string, gameArea: Area | undefined];
+
 export interface Tab {
-  on(what: 'console', f: (m: { text(): string }) => void): unknown;
-  on(what: 'pageerror', f: (e: Error) => void): unknown;
+  on(event: 'console', listen: (message: { text(): string }) => void): unknown;
+  on(event: 'pageerror', listen: (error: Error) => void): unknown;
   waitForTimeout(ms: number): Promise<unknown>;
-  evaluate<R>(f: () => R | Promise<R>): Promise<R>;
-  // One line for each kind of thing handed over: written once for all of them, Playwright's own page would not fit.
-  evaluate<R>(f: (a: string) => R | Promise<R>, a: string): Promise<R>;
-  evaluate<R>(f: (a: number) => R | Promise<R>, a: number): Promise<R>;
-  evaluate<R>(f: (a: Taste) => R | Promise<R>, a: Taste): Promise<R>;
-  addInitScript(f: (view: string) => void, view: string): Promise<unknown>;
-  addInitScript(f: (at: Place) => void, at: Place): Promise<unknown>;
-  goto(url: string, o?: { timeout?: number }): Promise<unknown>;
+  evaluate<R>(run: () => R | Promise<R>): Promise<R>;
+  evaluate<R>(run: (argument: string) => R | Promise<R>, argument: string): Promise<R>;
+  evaluate<R>(run: (argument: number) => R | Promise<R>, argument: number): Promise<R>;
+  evaluate<R>(run: (argument: PlayerSettings) => R | Promise<R>, argument: PlayerSettings): Promise<R>;
+  addInitScript(run: (canvasSelector: string) => void, canvasSelector: string): Promise<unknown>;
+  addInitScript(run: (place: GamePlace) => void, place: GamePlace): Promise<unknown>;
+  goto(url: string, options?: { timeout?: number }): Promise<unknown>;
   reload(): Promise<unknown>;
-  waitForFunction(f: () => unknown, a?: null, o?: { timeout?: number }): Promise<unknown>;
-  waitForSelector(q: string, o?: { state?: 'visible'; timeout?: number }): Promise<unknown>;
-  isVisible(q: string): Promise<boolean>;
-  $(q: string): Promise<unknown>;
-  $$eval<R>(q: string, f: (all: Element[]) => R): Promise<R>;
-  getAttribute(q: string, name: string): Promise<string | null>;
-  click(q: string): Promise<unknown>;
-  selectOption(q: string, value: string): Promise<unknown>;
-  setInputFiles(q: string, file: string): Promise<unknown>;
-  screenshot(o: { path: string }): Promise<unknown>;
-  keyboard: { down(k: string): Promise<unknown>; up(k: string): Promise<unknown> };
-  // A phone has neither.
+  waitForFunction(run: () => unknown, argument?: null, options?: { timeout?: number }): Promise<unknown>;
+  waitForSelector(selector: string, options?: { state?: 'visible'; timeout?: number }): Promise<unknown>;
+  isVisible(selector: string): Promise<boolean>;
+  $(selector: string): Promise<unknown>;
+  $$eval<R>(selector: string, run: (elements: Element[]) => R): Promise<R>;
+  getAttribute(selector: string, name: string): Promise<string | null>;
+  click(selector: string): Promise<unknown>;
+  selectOption(selector: string, value: string): Promise<unknown>;
+  setInputFiles(selector: string, file: string): Promise<unknown>;
+  screenshot(options: { path: string }): Promise<unknown>;
+  keyboard: { down(key: string): Promise<unknown>; up(key: string): Promise<unknown> };
   mouse?: { click(x: number, y: number): Promise<unknown> };
-  waitForEvent?(what: 'filechooser'): Promise<{ setFiles(file: string): Promise<unknown> }>;
 }
-/** Processor seconds used so far and megabytes held: by the whole browser, or by its processes of these `types`. */
 export interface Cost {
-  cpu: number;
-  memory(types?: string[]): number;
+  cpuSeconds: number;
+  memory(processTypes?: string[]): number;
 }
-/** The page of one measurement and what it costs. */
-export interface Launched {
+export interface LaunchedTab {
   readonly page: Tab;
   cost(): Promise<Cost>;
   close(): Promise<void>;

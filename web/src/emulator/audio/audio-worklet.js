@@ -1,97 +1,111 @@
-// Plays what the emulator sends. The emulator makes sound in step with its own clock, so chunks
-// come in unevenly; this holds a short queue and bends the pitch by under half a percent to keep it
-// level. The queue starts at 59 ms, or at what the page says (`least`, in samples). Each time it runs dry in the middle of a sound, as it does on
-// a phone that is short of breath, it is made half as long again, up to 0.2 s; after twenty
-// seconds without trouble it shrinks back by a tenth. After five seconds with nothing to play it
-// says `idle`, so that the page can switch the sound off until there is some again.
-const MOST = 9000;
+const RING_FRAMES = 32768;
+const MAX_FRAMES_BEHIND = 16384;
+const DEFAULT_MIN_QUEUED = 2600;
+const MAX_QUEUED = 9000;
+const QUEUE_GROWTH_AFTER_GAP = 1.5;
+const QUEUE_SHRINK_WHEN_CALM = 0.9;
+const CALM_SECONDS = 20;
+const IDLE_SECONDS = 5;
+const MAX_PITCH_CHANGE = 0.004;
+const FRAMES_PER_PITCH_CHANGE = 200000;
+const FADE_PER_SAMPLE = 0.995;
+const GAME_SAMPLE_RATE = 44100;
+const REPORTED_IDLE = -1;
+
 class Speaker extends AudioWorkletProcessor {
-  /** @param {{ processorOptions?: { least?: number } }} o */
-  constructor({ processorOptions: o } = {}) {
+  /** @param {{ processorOptions?: { minQueued?: number } }} options */
+  constructor({ processorOptions } = {}) {
     super();
-    this.least = o?.least ?? 2600;
-    this.ring = new Float32Array(2 * 32768);
-    this.r = 0;
-    this.w = 0;
-    this.playing = false;
-    this.l = 0;
-    this.rt = 0;
-    this.want = this.least;
-    this.calm = 0;
-    this.resting = false;
-    this.still = 0;
-    /** What comes from the page or straight from the game: sound, a word, or the line to a game. */
-    const take = (
-      /** @type {MessageEvent<Int16Array | Float32Array | 'flush' | 'rest' | { port: MessagePort }>} */ e,
+    this.minQueued = processorOptions?.minQueued ?? DEFAULT_MIN_QUEUED;
+    this.targetQueued = this.minQueued;
+    this.ring = new Float32Array(2 * RING_FRAMES);
+    this.readAt = 0;
+    this.writtenTo = 0;
+    this.isPlaying = false;
+    this.isGameSilent = false;
+    this.calmBlocks = 0;
+    this.idleFrames = 0;
+    this.lastLeft = 0;
+    this.lastRight = 0;
+    const receive = (
+      /** @type {MessageEvent<Int16Array | Float32Array | 'flush' | 'rest' | { port: MessagePort }>} */ { data },
     ) => {
-      const d = e.data;
-      if (d === 'flush') {
-        this.r = this.w = 0;
-        this.playing = false;
-        return;
-      }
-      // The game fell silent: what is queued plays out, and running dry then is no fault.
-      if (d === 'rest') {
-        this.resting = true;
-        return;
-      }
-      if ('port' in d) {
-        d.port.onmessage = take;
-        return;
-      }
-      this.resting = false;
-      this.still = 0;
-      if (this.w - this.r + d.length / 2 > 16384) this.r = this.w - this.want; // far behind: skip ahead
-      for (let i = 0; i < d.length; i += 2) {
-        const k = (this.w++ % 32768) * 2;
-        this.ring[k] = d[i] ?? 0;
-        this.ring[k + 1] = d[i + 1] ?? 0;
-      }
+      if (data === 'flush') {
+        this.readAt = this.writtenTo = 0;
+        this.isPlaying = false;
+      } else if (data === 'rest') this.isGameSilent = true;
+      else if ('port' in data) data.port.onmessage = receive;
+      else this.queue(data);
     };
-    this.port.onmessage = take;
+    this.port.onmessage = receive;
   }
-  /**
-   * @param {Float32Array[][]} _
-   * @param {Float32Array[][]} outs
-   */
-  process(_, outs) {
-    const [left, right] = outs[0] ?? [];
-    if (!left) return true;
-    const n = left.length;
-    const { ring, want } = this;
-    const have = this.w - this.r;
-    if (!this.playing && (have > want || (this.resting && have > 2))) this.playing = true;
-    if (this.playing && ++this.calm > (20 * sampleRate) / n) {
-      this.calm = 0;
-      this.want = Math.max(this.least, this.want * 0.9);
+
+  /** @param {Int16Array | Float32Array} samples */
+  queue(samples) {
+    this.isGameSilent = false;
+    this.idleFrames = 0;
+    if (this.writtenTo - this.readAt + samples.length / 2 > MAX_FRAMES_BEHIND)
+      this.readAt = this.writtenTo - this.targetQueued;
+    for (let i = 0; i < samples.length; i += 2) {
+      const at = (this.writtenTo++ % RING_FRAMES) * 2;
+      this.ring[at] = samples[i] ?? 0;
+      this.ring[at + 1] = samples[i + 1] ?? 0;
     }
-    if (!this.playing && have <= 2 && this.still >= 0 && (this.still += n) > 5 * sampleRate) {
-      this.still = -1;
+  }
+
+  /** @param {number} frames */
+  updateState(frames) {
+    const queued = this.writtenTo - this.readAt;
+    if (!this.isPlaying && (queued > this.targetQueued || (this.isGameSilent && queued > 2))) this.isPlaying = true;
+    if (this.isPlaying && ++this.calmBlocks > (CALM_SECONDS * sampleRate) / frames) {
+      this.calmBlocks = 0;
+      this.targetQueued = Math.max(this.minQueued, this.targetQueued * QUEUE_SHRINK_WHEN_CALM);
+    }
+    if (this.isPlaying || queued > 2 || this.idleFrames === REPORTED_IDLE) return;
+    this.idleFrames += frames;
+    if (this.idleFrames > IDLE_SECONDS * sampleRate) {
+      this.idleFrames = REPORTED_IDLE;
       this.port.postMessage('idle');
     }
-    const step = (44100 / sampleRate) * (1 + Math.max(-0.004, Math.min(0.004, (have - want) / 200000)));
-    for (let i = 0; i < n; i++) {
-      if (this.playing && this.w - this.r > 2) {
-        const f = Math.floor(this.r);
-        const t = this.r - f;
-        const a = (f % 32768) * 2;
-        const b = ((f + 1) % 32768) * 2;
-        this.l = (ring[a] ?? 0) * (1 - t) + (ring[b] ?? 0) * t;
-        this.rt = (ring[a + 1] ?? 0) * (1 - t) + (ring[b + 1] ?? 0) * t;
-        this.r += step;
+  }
+
+  stopAfterRunningDry() {
+    this.isPlaying = false;
+    this.calmBlocks = 0;
+    if (!this.isGameSilent) this.targetQueued = Math.min(MAX_QUEUED, this.targetQueued * QUEUE_GROWTH_AFTER_GAP);
+  }
+
+  /**
+   * @param {Float32Array[][]} _
+   * @param {Float32Array[][]} outputs
+   */
+  process(_, outputs) {
+    const [left, right] = outputs[0] ?? [];
+    if (!left) return true;
+    const { ring } = this;
+    const surplus = this.writtenTo - this.readAt - this.targetQueued;
+    this.updateState(left.length);
+    const pitchChange = Math.max(-MAX_PITCH_CHANGE, Math.min(MAX_PITCH_CHANGE, surplus / FRAMES_PER_PITCH_CHANGE));
+    const step = (GAME_SAMPLE_RATE / sampleRate) * (1 + pitchChange);
+    for (let i = 0; i < left.length; i++) {
+      if (this.isPlaying && this.writtenTo - this.readAt > 2) {
+        const frame = Math.floor(this.readAt);
+        const nextShare = this.readAt - frame;
+        const a = (frame % RING_FRAMES) * 2;
+        const b = ((frame + 1) % RING_FRAMES) * 2;
+        this.lastLeft = (ring[a] ?? 0) * (1 - nextShare) + (ring[b] ?? 0) * nextShare;
+        this.lastRight = (ring[a + 1] ?? 0) * (1 - nextShare) + (ring[b + 1] ?? 0) * nextShare;
+        this.readAt += step;
       } else {
-        if (this.playing) {
-          this.playing = false;
-          this.calm = 0;
-          if (!this.resting) this.want = Math.min(MOST, this.want * 1.5);
-        }
-        this.l *= 0.995;
-        this.rt *= 0.995; // fades instead of clicking
+        if (this.isPlaying) this.stopAfterRunningDry();
+        this.lastLeft *= FADE_PER_SAMPLE;
+        this.lastRight *= FADE_PER_SAMPLE;
       }
-      left[i] = this.l;
-      if (right) right[i] = this.rt;
+      left[i] = this.lastLeft;
+      if (right) right[i] = this.lastRight;
     }
     return true;
   }
 }
+
 registerProcessor('speaker', Speaker);

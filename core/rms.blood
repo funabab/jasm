@@ -1,19 +1,17 @@
-/// Record stores, the only storage a MIDP game has. The host saves them as one block of bytes.
 namespace jasm.rms
 
 pub struct Record { id: u32, data: Vec<u8> }
 pub struct Store {
-    /// Stays the same while the store exists; 0 marks a deleted one.
     id: u32
     name: str
     next: u32
     version: u32
     modified: i64
     records: Vec<Record>
-    /// The Java object while the store is open, and how many times it was opened.
     obj: u32
     open: u32
 }
+
 pub struct Shelf { stores: Vec<Store>, serial: u32, changed: bool }
 
 @overflow(wrap)
@@ -23,12 +21,14 @@ pub fn Shelf.named(s: Shelf, name: str) -> Option<u64> {
     for i in 0..s.stores.len() { if s.stores[i].id != 0 && s.stores[i].name == name { return .Some(i) } }
     .None
 }
+
 @overflow(wrap)
 pub fn Shelf.by_id(s: Shelf, id: u32) -> Option<u64> {
     if id == 0 { return .None }
     for i in 0..s.stores.len() { if s.stores[i].id == id { return .Some(i) } }
     .None
 }
+
 @overflow(wrap)
 pub fn Shelf.make(mut s: Shelf, name: str, now: i64) -> u64 {
     let id = s.serial
@@ -44,6 +44,7 @@ pub fn Shelf.make(mut s: Shelf, name: str, now: i64) -> u64 {
     s.stores.push(move fresh)
     s.stores.len() - 1
 }
+
 @overflow(wrap)
 pub fn Shelf.drop(mut s: Shelf, i: u64) {
     s.stores[i].id = 0
@@ -52,16 +53,16 @@ pub fn Shelf.drop(mut s: Shelf, i: u64) {
     s.stores[i].obj = 0
     s.changed = true
 }
-/// Marks a change, which games can see as a new version.
+
 @overflow(wrap)
-pub fn Shelf.touch(mut s: Shelf, i: u64, now: i64) {
-    s.stores[i].version += 1
-    s.stores[i].modified = now
+pub fn Shelf.touch(mut s: Shelf, store: u64, now: i64) {
+    s.stores[store].version += 1
+    s.stores[store].modified = now
     s.changed = true
 }
+
 @overflow(wrap)
 pub fn Store.find(s: Store, id: u32) -> Option<u64> {
-    // Ids only grow, so this is a binary search.
     let lo: u64 = 0
     let hi = s.records.len()
     while lo < hi {
@@ -70,6 +71,7 @@ pub fn Store.find(s: Store, id: u32) -> Option<u64> {
     }
     if lo < s.records.len() && s.records[lo].id == id { .Some(lo) } else { .None }
 }
+
 @overflow(wrap)
 pub fn Store.forget(mut s: Store, at: u64) { let _ = try s.records.remove(at) }
 @overflow(wrap)
@@ -81,7 +83,6 @@ pub fn Store.size(s: Store) -> u32 {
 
 @overflow(wrap)
 priv fn put(mut out: Vec<u8>, v: u32) { for i in 0u32..4 { out.push((v >> (i * 8)).to_u8()) } }
-/// Every store as bytes: a mark, a count, then name, next id, version, time and records of each.
 @overflow(wrap)
 pub fn Shelf.save(s: Shelf) -> Vec<u8> {
     let out: Vec<u8> = ['J', 'R', 'M', '1']
@@ -106,6 +107,7 @@ pub fn Shelf.save(s: Shelf) -> Vec<u8> {
     }
     out
 }
+
 priv struct Reader { at: u64, bad: bool }
 @overflow(wrap)
 priv fn Reader.word(mut r: Reader, d: [u8]) -> u32 {
@@ -117,6 +119,7 @@ priv fn Reader.word(mut r: Reader, d: [u8]) -> u32 {
     r.at += 4
     v
 }
+
 @overflow(wrap)
 priv fn Reader.take(mut r: Reader, d: [u8]) -> Vec<u8> {
     let n = r.word(d).to_u64()
@@ -128,7 +131,7 @@ priv fn Reader.take(mut r: Reader, d: [u8]) -> Vec<u8> {
     r.at += n
     v
 }
-/// Reads back what `save` wrote. Damaged data keeps the stores before the damage.
+
 @overflow(wrap)
 pub fn Shelf.load(mut s: Shelf, d: [u8]) -> bool {
     if d.len() < 8 || d[0] != 'J' || d[1] != 'R' || d[2] != 'M' || d[3] != '1' { return false }

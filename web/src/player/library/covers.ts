@@ -2,8 +2,8 @@
 // pixel letters, made from its title, so the same game always has the same one.
 import { FACES, measure } from './cover-fonts.ts';
 import type { Face } from './cover-fonts.ts';
-import { brush } from '../../shared/canvas.ts';
-import { shape } from '../../emulator/player/rotation.ts';
+import { getContext2d } from '../../shared/canvas.ts';
+import { turnedSize } from '../../emulator/player/rotation.ts';
 import type { Pair, Turn } from '../../emulator/player/rotation.ts';
 
 /** What a cover is made from. A game of the list whose page has not come yet has no name. */
@@ -41,7 +41,7 @@ const rand = (a: number, most: number) => a + floor(R() * (most - a + 1));
 function sheet(canvas: HTMLCanvasElement, w: number, h: number) {
   canvas.width = w;
   canvas.height = h;
-  c = brush(canvas);
+  c = getContext2d(canvas);
   c.imageSmoothingEnabled = false;
 }
 function b(x: number, y: number, w: number, h: number, k: string) {
@@ -681,7 +681,7 @@ export const clean = (t: string): string =>
 /** The size of a game's cover in art pixels: about the same area for any screen shape. */
 export function signSize(g: Facts): Pair {
   const [sw = 240, sh = 320] = (g.screen || '240x320').split('x').map(Number);
-  const [a, d] = shape(g.turn ?? '', sw, sh);
+  const [a, d] = turnedSize(g.turn ?? '', sw, sh);
   const r = a / d;
   const w = Math.sqrt(32400 * r);
   const h = Math.sqrt(32400 / r);

@@ -1,25 +1,15 @@
-/// Connections that stay open and carry bytes both ways: `socket:`, `ssl:` and listening
-/// sockets. The host holds the real connection (`jasm.ASK_OPEN` and its neighbours in
-/// core/port.blood). What comes in waits in the port; a read that finds too little puts its
-/// thread to sleep until the host brings more.
 namespace jasm.nat
 
-/// Whether stream `o` is one the host feeds.
 @inline(always)
 priv fn linked(vm: jasm.Vm, o: u32) -> bool { jasm.BUILT & jasm.CAN_SOCKET != 0 && vm.class_of(o) == vm.known.link }
 @overflow(wrap)
 priv fn link_need(mut vm: jasm.Vm, o: u32, n: u64) -> bool { vm.need(vm.i(o + jasm.at.LINKIN_HANDLE), o, n) }
-/// Whether `n` bytes can be read from stream `s` without waiting, or no more will come; always
-/// so for a stream that is not the host's. When not, the thread sleeps and the native that is
-/// running is run again, so this has to be asked before anything is taken from the stream.
 @overflow(wrap)
 priv fn at_hand(mut vm: jasm.Vm, s: u32, n: u64) -> bool {
     if jasm.BUILT & jasm.CAN_SOCKET == 0 { return true }
     let o = source(vm, s)
     o == 0 || !linked(vm, o) || link_need(mut vm, o, n)
 }
-/// The same for one character of a reader: `kind` 0 is a byte each, 1 UTF-8, 2 UTF-16. With
-/// `wait` false it only tells, and no thread sleeps.
 @overflow(wrap)
 priv fn char_at_hand(mut vm: jasm.Vm, s: u32, kind: u32, wait: bool) -> bool {
     if jasm.BUILT & jasm.CAN_SOCKET == 0 { return true }
@@ -32,7 +22,6 @@ priv fn char_at_hand(mut vm: jasm.Vm, s: u32, kind: u32, wait: bool) -> bool {
     wait && link_need(mut vm, o, n) && (lead >= 0 || kind == 0 || link_need(mut vm, o, 3))
 }
 
-/// `Connector.open` for a socket: a connection, or a listener when the address names no host.
 @overflow(wrap)
 priv fn link_new(mut vm: jasm.Vm, name: str) -> u32 {
     if !vm.can(jasm.CAN_SOCKET) {
@@ -45,7 +34,6 @@ priv fn link_new(mut vm: jasm.Vm, name: str) -> u32 {
     from += 2
     let colon = b.len()
     while colon > from && b[colon - 1] != ':' { colon -= 1 }
-    // The port stands after the last colon; an address with a host needs one.
     if colon <= from || colon > from + 1 && colon == b.len() {
         vm.throw_new(IAE, "Port missing")
         return 0
@@ -54,7 +42,6 @@ priv fn link_new(mut vm: jasm.Vm, name: str) -> u32 {
     let .Some(r) = vm.answered() else { return 0 }
     link_made(mut vm, move r, if colon == from + 1 { "jasm/Listener" } else { "jasm/Link" })
 }
-/// The connection an OPEN or ACCEPT answered with, or its failure thrown.
 @overflow(wrap)
 priv fn link_made(mut vm: jasm.Vm, move r: jasm.Reply, class: str) -> u32 {
     if r.status <= 0 {
@@ -80,7 +67,6 @@ pub fn listener_accept(mut vm: jasm.Vm, a: u32) {
     let made = link_made(mut vm, move r, "jasm/Link")
     if made != 0 { vm.set_u(a, made) }
 }
-/// Line `k` of what the host told about the connection; throws once it is closed.
 @overflow(wrap)
 priv fn link_line(mut vm: jasm.Vm, a: u32, k: u64) -> Option<str> {
     let o = vm.u(a)
@@ -107,7 +93,6 @@ pub fn link_port(mut vm: jasm.Vm, a: u32) { link_number(mut vm, a, 1) }
 pub fn link_near_address(mut vm: jasm.Vm, a: u32) { link_text(mut vm, a, 2) }
 @overflow(wrap)
 pub fn link_near_port(mut vm: jasm.Vm, a: u32) { link_number(mut vm, a, 3) }
-/// Options are kept and told back; the host's connection is not changed by them.
 @overflow(wrap)
 pub fn link_set_option(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
@@ -138,7 +123,6 @@ pub fn link_close(mut vm: jasm.Vm, a: u32) {
     vm.hang_up(h)
 }
 
-/// The stream of one end, made the first time it is asked for.
 @overflow(wrap)
 priv fn link_end(mut vm: jasm.Vm, o: u32, field: u32, class: str) -> u32 {
     if vm.u(o + jasm.at.LINK_SHUT) != 0 {

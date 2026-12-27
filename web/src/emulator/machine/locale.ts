@@ -1,39 +1,58 @@
-// Which language a phone says it is in. The property microedition.locale is `de-DE` on most, and that
-// is what a game gets, except where its own files show that it knows only another spelling: Nokia's games
-// look for lang.de, lang.fr and lang.it beside lang.es-ES, and speak English to a phone that says de-DE.
+const END_OF_DIRECTORY = 0x06054b50;
+const DIRECTORY_ENTRY = 0x02014b50;
+const END_OF_DIRECTORY_SIZE = 22;
+const ENTRY_HEADER_SIZE = 46;
+const LONGEST_COMMENT = 65535;
+const LANGUAGE_FILE = /(?:^|\/)lang\.([a-z]{2}(?:-[A-Z]{2})?)$/;
 
-/** The names of all files in a JAR, out of the directory at its end. */
-function names(jar: ArrayBuffer): string[] {
-  const v = new DataView(jar);
-  const text = new TextDecoder();
-  const out: string[] = [];
-  let e = jar.byteLength - 22;
-  for (const least = Math.max(0, e - 65535); e >= least && v.getUint32(e, true) !== 0x06054b50; e--);
-  if (e < 0 || v.getUint32(e, true) !== 0x06054b50) return out;
-  let p = v.getUint32(e + 16, true);
-  for (let n = v.getUint16(e + 10, true); n-- && p + 46 <= jar.byteLength && v.getUint32(p, true) === 0x02014b50;) {
-    const l = v.getUint16(p + 28, true);
-    out.push(text.decode(new Uint8Array(jar, p + 46, l)));
-    p += 46 + l + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
-  }
-  return out;
-}
-/** What to tell this game of `language`, `de` or `pt-BR`. */
 export function localeOf(jar: ArrayBuffer, language: string): string {
-  let l: Intl.Locale;
+  const locale = likelyLocale(language);
+  const full = locale.region ? `${locale.language}-${locale.region}` : 'en-US';
+  const offered = languagesOffered(jar);
+  if (!offered.length || offered.includes(full)) return full;
+  return (
+    offered.find((name) => name === locale.language) ??
+    offered.find((name) => name.startsWith(`${locale.language}-`)) ??
+    full
+  );
+}
+
+function likelyLocale(language: string): Intl.Locale {
   try {
-    l = new Intl.Locale(language).maximize();
+    return new Intl.Locale(language).maximize();
   } catch {
-    l = new Intl.Locale('en-US');
+    return new Intl.Locale('en-US');
   }
-  const full = l.region ? `${l.language}-${l.region}` : 'en-US';
-  let all: string[] = [];
+}
+
+function languagesOffered(jar: ArrayBuffer): string[] {
   try {
-    all = names(jar).flatMap((n) => /(?:^|\/)lang\.([a-z]{2}(?:-[A-Z]{2})?)$/.exec(n)?.[1] ?? []);
+    return fileNames(jar).flatMap((name) => LANGUAGE_FILE.exec(name)?.[1] ?? []);
   } catch {
-    /* no JAR; the emulator will say so */
+    return [];
   }
-  return all.length && !all.includes(full)
-    ? (all.find((x) => x === l.language) ?? all.find((x) => x.startsWith(l.language + '-')) ?? full)
-    : full;
+}
+
+function fileNames(jar: ArrayBuffer): string[] {
+  const view = new DataView(jar);
+  const decoder = new TextDecoder();
+  const names: string[] = [];
+  const end = findEndOfDirectory(view);
+  if (end === null) return names;
+  const count = view.getUint16(end + 10, true);
+  let at = view.getUint32(end + 16, true);
+  for (let i = 0; i < count; i++) {
+    if (at + ENTRY_HEADER_SIZE > jar.byteLength || view.getUint32(at, true) !== DIRECTORY_ENTRY) break;
+    const nameLength = view.getUint16(at + 28, true);
+    names.push(decoder.decode(new Uint8Array(jar, at + ENTRY_HEADER_SIZE, nameLength)));
+    at += ENTRY_HEADER_SIZE + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+  }
+  return names;
+}
+
+function findEndOfDirectory(view: DataView): number | null {
+  const last = view.byteLength - END_OF_DIRECTORY_SIZE;
+  for (let at = last; at >= Math.max(0, last - LONGEST_COMMENT); at--)
+    if (view.getUint32(at, true) === END_OF_DIRECTORY) return at;
+  return null;
 }

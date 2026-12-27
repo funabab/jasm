@@ -1,6 +1,3 @@
-"""Renders the pictures and the tune of Red Route, the demo game: art.py OUT_DIR
-Everything is made here from shapes, in the pre-rendered style phone games had around 2008."""
-
 import math
 import os
 import struct
@@ -9,6 +6,8 @@ import sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+if len(sys.argv) < 3:
+    sys.exit("usage: python3 demo/art.py OUT_DIR FONT.ttf")
 OUT = sys.argv[1]
 os.makedirs(OUT, exist_ok=True)
 rng = np.random.default_rng(7)
@@ -18,7 +17,6 @@ def V(*a):
     return np.array(a, float)
 
 
-# A little ray marcher over a list of (distance, colour, glow, shine).
 def box(p, c, h, r=0.03):
     q = np.abs(p - V(*c)) - (V(*h) - r)
     return np.linalg.norm(np.maximum(q, 0), axis=-1) + np.minimum(q.max(-1), 0) - r
@@ -121,8 +119,7 @@ def render(shapes, w, h, eye, at, wide, lean=0, ss=4):
     return Image.fromarray((np.concatenate([rgb, (a > 0.5) * 1.0], -1) * 255).astype(np.uint8), "RGBA")
 
 
-def strip(im, name, steps, low=0.07):
-    """One sprite at many sizes side by side: phones could not scale."""
+def save_at_all_sizes(im, name, steps, low=0.07):
     sizes = [max(low, 1) if i == 0 else (low ** (i / (steps - 1))) for i in range(steps)]
     w = sum(max(2, round(im.width * s)) for s in sizes)
     o = Image.new("RGBA", (w, im.height))
@@ -312,7 +309,6 @@ def sky(w=480, h=150):
     ].repeat(w, 1)
     yy, xx = np.mgrid[:h, :w]
 
-    # clouds: stretched noise that wraps around
     def noise(fx, fy, seed):
         r = np.random.default_rng(seed)
         g = r.random((fy + 2, fx))
@@ -383,8 +379,7 @@ def words(text, size, name, width=122, fill=((255, 240, 214), (255, 150, 90)), e
     Image.fromarray(p).quantize(60, method=2).save(f"{OUT}/{name}.png", optimize=True)
 
 
-def midi():
-    """A loop in A minor: bass, arpeggio, drums, and a lead that comes in halfway."""
+def tune_in_a_minor():
     q = 96
     ev = {0: [], 1: [], 2: [], 9: []}
 
@@ -464,13 +459,13 @@ if __name__ == "__main__":
     [o.paste(k, (60 * i, 0)) for i, k in enumerate(f)]
     o.quantize(200, method=2).save(f"{OUT}/bike.png", optimize=True)
     for n, c in (("car0", (0.93, 0.72, 0.12)), ("car1", (0.16, 0.42, 0.62)), ("car2", (0.82, 0.82, 0.84))):
-        strip(render(car(c, 0.12 if n == "car1" else 0), 92, 72, (0, 2.1, -5.5), (0, 0.72, 0), 2.35), n, 14)
-    strip(render(truck(), 108, 132, (0, 2.5, -7), (0, 1.5, 0), 2.7), "truck", 14)
-    strip(flat(112, 152, palm), "palm", 14)
-    strip(flat(74, 70, sign), "sign", 14)
-    strip(flat(66, 42, rock), "rock", 14)
-    strip(flat(46, 128, lamp), "lamp", 14)
-    strip(flat(36, 34, crate), "crate", 14)
+        save_at_all_sizes(render(car(c, 0.12 if n == "car1" else 0), 92, 72, (0, 2.1, -5.5), (0, 0.72, 0), 2.35), n, 14)
+    save_at_all_sizes(render(truck(), 108, 132, (0, 2.5, -7), (0, 1.5, 0), 2.7), "truck", 14)
+    save_at_all_sizes(flat(112, 152, palm), "palm", 14)
+    save_at_all_sizes(flat(74, 70, sign), "sign", 14)
+    save_at_all_sizes(flat(66, 42, rock), "rock", 14)
+    save_at_all_sizes(flat(46, 128, lamp), "lamp", 14)
+    save_at_all_sizes(flat(36, 34, crate), "crate", 14)
     sky()
     words("RED", 46, "red")
     words("ROUTE", 40, "route")
@@ -483,7 +478,7 @@ if __name__ == "__main__":
     o = Image.new("RGBA", (w * 10, h))
     [o.paste(i, (k * w + (w - i.width) // 2, h - i.height), i) for k, i in enumerate(one)]
     o.quantize(40, method=2).save(f"{OUT}/digits.png", optimize=True)
-    midi()
+    tune_in_a_minor()
     names = ["car0", "car1", "car2", "truck", "palm", "sign", "rock", "lamp", "crate"]
     with open(f"{OUT}/sizes", "wb") as h:
         for n in names:

@@ -1,4 +1,3 @@
-# Build output: sh tools/emulator/build-wasm.sh, sh native/mac.sh, blood build
 .blood/
 web/bin/
 web/dist/
@@ -10,13 +9,11 @@ web/catalog/hidden.json
 *.so
 *.o
 
-# Caches
 __pycache__/
 *.pyc
 node_modules
 .DS_Store
 
-# Test and training leftovers
 *.raw
 *.npy
 *.pt

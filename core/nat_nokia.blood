@@ -1,14 +1,12 @@
-/// com.nokia.mid.ui.
 namespace jasm.nat
 
 @overflow(wrap)
-pub fn full_new(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + jasm.D_FULL, 1) }
+pub fn full_new(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + jasm.D_FULL, jasm.FULL_SCREEN) }
 @overflow(wrap)
 pub fn device_vibra(mut vm: jasm.Vm, a: u32) { vm.ui.vibrate = if vm.i(a) > 0 { std.num.clamp(vm.l(a + 4), 0, 10000).to_i32() } else { 0 } }
 @overflow(wrap)
 pub fn device_still(mut vm: jasm.Vm, a: u32) { vm.ui.vibrate = 0 }
 
-/// A mutable image filled with one ARGB color.
 @overflow(wrap)
 pub fn direct_image(mut vm: jasm.Vm, a: u32) {
     let w = vm.i(a)
@@ -31,7 +29,6 @@ pub fn direct_alpha(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + G_COLO
 pub fn direct_format(mut vm: jasm.Vm, a: u32) { vm.set_i(a, 565) }
 
 priv const TURNS: [u8; 16] = [0, 6, 3, 5, 2, 7, 1, 4, 1, 4, 2, 7, 3, 5, 0, 6]
-/// The MIDP transform for a Nokia manipulation: a rotation, then flips. 8 when there is none.
 @overflow(wrap)
 priv fn turn_of(m: i32) -> u32 {
     let flip = m >> 13
@@ -53,10 +50,8 @@ pub fn direct_draw(mut vm: jasm.Vm, a: u32) {
     stamp(mut vm, g, k.to_u32(), 0, 0, WHOLE, WHOLE, turn, x, y)
 }
 
-/// Where a block of pixels lies: array, offset, scan length, box, transform and format.
 @derive(Copy)
 priv struct Block { arr: u32, off: i64, scan: i64, x: i32, y: i32, w: i32, h: i32, turn: u32, format: i32 }
-/// Reads the arguments from `b` on; `bits` is how many elements an array entry holds.
 @overflow(wrap)
 priv fn block_of(mut vm: jasm.Vm, arr: u32, b: u32, draws: bool, bits: i64) -> Option<Block> {
     if arr == 0 {
@@ -134,7 +129,6 @@ pub fn direct_ints(mut vm: jasm.Vm, a: u32) {
     }
     put_block(mut vm, a, k, px)
 }
-/// Index and shift of pixel (i, j) in a one-bit block, whose bytes run across or down.
 @overflow(wrap)
 priv fn bit_at(k: Block, i: i32, j: i32) -> (u32, i32) {
     let n = k.off + k.scan * j.to_i64() + i.to_i64()
@@ -160,7 +154,6 @@ pub fn direct_bits(mut vm: jasm.Vm, a: u32) {
     }
     put_block(mut vm, a, k, px)
 }
-/// The color under pixel (i, j) of a block, 0 outside the image.
 @overflow(wrap)
 priv fn peek(vm: jasm.Vm, a: u32, k: Block, i: i32, j: i32) -> u32 {
     let g = vm.u(a)
@@ -212,7 +205,6 @@ priv fn set_bit(mut vm: jasm.Vm, at: u32, shift: i32, on: bool) {
     jasm.mem.w8(mut vm.mem, at, if on { v | b } else { v & ~b })
 }
 
-/// Corner points of a polygon call, moved into device space.
 @overflow(wrap)
 priv fn corners(mut vm: jasm.Vm, a: u32) -> Vec<i32> {
     let out: Vec<i32> = []

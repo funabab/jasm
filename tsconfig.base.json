@@ -1,7 +1,4 @@
 {
-  // What every part is checked with. The parts are apart because each runs somewhere else and has other
-  // things at hand: a page (web/), its workers (web/src/emulator/workers/tsconfig.json), the sound (web/src/emulator/audio/tsconfig.json),
-  // the service worker (web/src/service-worker/tsconfig.json), and Node (tsconfig.json).
   "compilerOptions": {
     "target": "ESNext",
     "module": "ESNext",
@@ -9,7 +6,6 @@
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "isolatedModules": true,
-    // Types that can be crossed out: browsers and Node get the lines as they stand here.
     "erasableSyntaxOnly": true,
     "noEmit": true,
     "strict": true,

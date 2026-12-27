@@ -1,33 +1,30 @@
-// What is on the phone's own screen, as the core tells it (docs/ports.md, "The phone's own screens").
-import { isNumber, isRecord, isText } from '../../shared/guards.ts';
+import { isNumber, isRecord, isString } from '../../shared/guards.ts';
 
-/** An image a screen names: its number, width and height. */
-export type FaceImage = [number, number, number];
-export interface FaceRow {
+export type PhoneScreenImage = [id: number, width: number, height: number];
+export interface PhoneScreenRow {
   on?: number;
   text?: string;
-  image?: FaceImage;
+  image?: PhoneScreenImage;
 }
-export interface FaceItem {
+export interface PhoneScreenItem {
   kind: 'text' | 'image' | 'field' | 'choice' | 'gauge' | 'date' | 'space';
   label?: string;
   commands?: string[];
-  /** 1 left, 2 right, 3 centre. */
   place?: number;
   text?: string;
-  image?: FaceImage;
+  image?: PhoneScreenImage;
   max?: number;
   rule?: number;
   type?: number;
   row?: number;
-  rows?: FaceRow[];
+  rows?: PhoneScreenRow[];
   value?: number;
   live?: number;
   mode?: number;
   time?: number;
   height?: number;
 }
-export interface Face {
+export interface PhoneScreen {
   id: number;
   kind: 'form' | 'list' | 'text' | 'alert' | 'canvas';
   title?: string;
@@ -37,30 +34,43 @@ export interface Face {
   back?: number;
   menu?: number;
   text?: string;
-  image?: FaceImage;
-  items?: FaceItem[];
+  image?: PhoneScreenImage;
+  items?: PhoneScreenItem[];
 }
-/** What the player did on it: `what` is one of the numbers in docs/ports.md. */
-export interface Deed {
+export interface PhoneScreenAction {
   id: number;
   what: number;
   item: number;
   value: number;
-  /** What was written, and which writing this is, so that an older answer is known. */
   text?: string;
-  n?: number;
+  textRevision?: number;
 }
-/** The core made it, and this build of the core (abi.ts), so a look at the outside will do. */
-export const isFace = (v: unknown): v is Face => isRecord(v) && isNumber(v.id) && isText(v.kind);
-/** Every image a screen names. */
-export function imagesOf(f: Face): FaceImage[] {
-  const all = [f.image];
-  for (const i of f.items ?? []) all.push(i.image, ...(i.rows ?? []).map((r) => r.image));
-  return all.filter((x) => x !== undefined);
+export interface ImagePixels {
+  width: number;
+  height: number;
+  rgba: Uint8ClampedArray<ArrayBuffer>;
 }
-/** The pixels of an image, red first. */
-export interface Pixels {
-  w: number;
-  h: number;
-  px: Uint8ClampedArray<ArrayBuffer>;
+
+export const isPhoneScreen = (v: unknown): v is PhoneScreen => isRecord(v) && isNumber(v.id) && isString(v.kind);
+
+export function imagesOf(screen: PhoneScreen): PhoneScreenImage[] {
+  const images = [screen.image];
+  for (const item of screen.items ?? []) images.push(item.image, ...(item.rows ?? []).map((row) => row.image));
+  return images.filter((image) => image !== undefined);
 }
+
+export const TEXT_RULE_MASK = 0xffff;
+export const TEXT_IS_SECRET = 0x10000;
+export const TEXT_IS_FIXED = 0x20000;
+export const TextRule = { email: 1, numeric: 2, phone: 3, url: 4, decimal: 5 } as const;
+
+export const PhoneScreenEvent = {
+  focus: 0,
+  command: 1,
+  text: 2,
+  pick: 3,
+  unpick: 4,
+  gauge: 5,
+  date: 6,
+  close: 7,
+} as const;

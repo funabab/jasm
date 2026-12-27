@@ -1,66 +1,14 @@
-// Game controllers: finds them, turns buttons and sticks into named inputs, rumbles them.
+export type ControllerBrand = 'PlayStation' | 'Nintendo' | 'Xbox' | 'Controller';
+type Direction = 'up' | 'down' | 'left' | 'right';
+type Side = 'l' | 'r';
+type InputListener = (input: string, down: boolean, gamepad: Gamepad, isRepeat?: boolean) => void;
+type ControllerListener = (gamepad: Gamepad | undefined) => void;
 
-const XBOX = [
-  'A',
-  'B',
-  'X',
-  'Y',
-  'LB',
-  'RB',
-  'LT',
-  'RT',
-  'View',
-  'Menu',
-  'LS',
-  'RS',
-  'Up',
-  'Down',
-  'Left',
-  'Right',
-  'Guide',
-];
-const SONY = [
-  '✕',
-  '○',
-  '□',
-  '△',
-  'L1',
-  'R1',
-  'L2',
-  'R2',
-  'Create',
-  'Options',
-  'L3',
-  'R3',
-  'Up',
-  'Down',
-  'Left',
-  'Right',
-  'PS',
-  'Touchpad',
-];
-const NINTENDO = [
-  'B',
-  'A',
-  'Y',
-  'X',
-  'L',
-  'R',
-  'ZL',
-  'ZR',
-  '−',
-  '+',
-  'LS',
-  'RS',
-  'Up',
-  'Down',
-  'Left',
-  'Right',
-  'Home',
-];
-type Dir = 'up' | 'down' | 'left' | 'right';
-/** The eight directions, from the right on with the clock. */
-const DIRS: Dir[][] = [
+const XBOX_BUTTONS = 'A B X Y LB RB LT RT View Menu LS RS Up Down Left Right Guide'.split(' ');
+const PLAYSTATION_BUTTONS = '✕ ○ □ △ L1 R1 L2 R2 Create Options L3 R3 Up Down Left Right PS Touchpad'.split(' ');
+const NINTENDO_BUTTONS = 'B A Y X L R ZL ZR − + LS RS Up Down Left Right Home'.split(' ');
+
+const EIGHT_DIRECTIONS_CLOCKWISE_FROM_RIGHT: Direction[][] = [
   ['right'],
   ['down', 'right'],
   ['down'],
@@ -70,172 +18,190 @@ const DIRS: Dir[][] = [
   ['up'],
   ['up', 'right'],
 ];
+const CROSS_BUTTONS: Record<Direction, string> = { up: 'b12', down: 'b13', left: 'b14', right: 'b15' };
 
-export type Brand = 'PlayStation' | 'Nintendo' | 'Xbox' | 'Controller';
-export function brand(id = ''): Brand {
+const ANALOG_BUTTON_THRESHOLD = 0.35;
+const EXTRA_AXIS_THRESHOLD = 0.6;
+const HAT_SWITCH_AXIS = 9;
+const REPEATING_INPUT = /^b1[2-5]$|^[lr]-/;
+const REPEAT_DELAY_MS = 420;
+const REPEAT_INTERVAL_MS = 110;
+const HELD_STICK_SHARE_OF_DEAD_ZONE = 0.7;
+const DIRECTION_CHANGE_THRESHOLD = 0.6;
+const MAX_RUMBLE_MS = 1500;
+
+export const isDualShock4 = (id: string): boolean => /dualshock|05c4|09cc/i.test(id);
+
+export function controllerBrand(id = ''): ControllerBrand {
   if (/054c|playstation|dual(sense|shock)|^wireless controller/i.test(id)) return 'PlayStation';
   if (/057e|joy-?con|switch|pro controller/i.test(id)) return 'Nintendo';
   if (/045e|xbox|xinput/i.test(id)) return 'Xbox';
   return 'Controller';
 }
-/** What is printed on the button behind an input name such as `b0` or `l-up`. */
-export function inputName(input: string, id = ''): string {
-  const make = brand(id);
-  const names = make === 'PlayStation' ? SONY : make === 'Nintendo' ? NINTENDO : XBOX;
-  // The DualShock 4 says Share where the DualSense says Create.
-  if (input === 'b8' && /dualshock|05c4|09cc/i.test(id)) return 'Share';
-  if (/^b\d+$/.test(input)) return names[+input.slice(1)] ?? `Button ${+input.slice(1) + 1}`;
-  const m = /^([lr])-(\w+)$/.exec(input);
-  if (m) return `${m[1] === 'l' ? 'Left' : 'Right'} stick ${m[2]}`;
-  return input.replace(/^a(\d+)([+-])$/, (_, n: string, s: string) => `Axis ${+n + 1}${s}`);
+
+export function inputName(input: string, controllerId = ''): string {
+  if (input === 'b8' && isDualShock4(controllerId)) return 'Share';
+  if (/^b\d+$/.test(input)) {
+    const button = +input.slice(1);
+    const brand = controllerBrand(controllerId);
+    const names =
+      brand === 'PlayStation' ? PLAYSTATION_BUTTONS : brand === 'Nintendo' ? NINTENDO_BUTTONS : XBOX_BUTTONS;
+    return names[button] ?? `Button ${button + 1}`;
+  }
+  const stick = /^([lr])-(\w+)$/.exec(input);
+  if (stick) return `${stick[1] === 'l' ? 'Left' : 'Right'} stick ${stick[2]}`;
+  return input.replace(/^a(\d+)([+-])$/, (_, axis: string, sign: string) => `Axis ${+axis + 1}${sign}`);
 }
 
-type Hears = (input: string, down: boolean, pad: Gamepad, again?: boolean) => void;
-type Side = 'l' | 'r';
-export class Pads {
-  /** From how far on a stick counts as pushed, 0 to 1, and which of the two have eight directions. */
-  dead = 0.35;
-  diagonals: Record<Side, boolean> = { l: true, r: true };
-  readonly held = new Map<string, number>();
-  private readonly on: Hears;
-  private readonly changed: ((pad: Gamepad | undefined) => void) | undefined;
-  /** What was down on each controller when it was read last, by its number. */
-  private readonly last = new Map<number, Set<string>>();
-  private readonly sticks = new Map<string, number>();
-  /** When a direction that is held on is told again. */
-  private readonly due = new Map<string, number>();
-  /** The one used last. */
-  private pad: Gamepad | undefined;
-  private watching = false;
-  /** `on(input, down, pad, again)` hears every change, and with `again` a direction that is held on, as a key repeats; `changed(pad)` which controller is in use, or none. `held`
-   *  has every input that is down, with the time it went down, and is whole before the first change is told. */
-  constructor(on: Hears, changed?: (pad: Gamepad | undefined) => void) {
-    this.on = on;
-    this.changed = changed;
+export class Gamepads {
+  deadZone = 0.35;
+  hasDiagonals: Record<Side, boolean> = { l: true, r: true };
+  readonly heldSince = new Map<string, number>();
+  private readonly onInput: InputListener;
+  private readonly onControllerChange: ControllerListener | undefined;
+  private readonly pressedByGamepad = new Map<number, Set<string>>();
+  private readonly stickDirections = new Map<string, number>();
+  private readonly nextRepeatAt = new Map<string, number>();
+  private lastUsed: Gamepad | undefined;
+  private isPolling = false;
+
+  constructor(onInput: InputListener, onControllerChange?: ControllerListener) {
+    this.onInput = onInput;
+    this.onControllerChange = onControllerChange;
     addEventListener('gamepadconnected', () => {
-      this.watch();
-      this.list();
+      this.startPolling();
+      this.reportController();
     });
     addEventListener('gamepaddisconnected', (e) => {
-      this.drop(e.gamepad.index);
-      this.list();
+      this.releaseAllOf(e.gamepad.index);
+      this.reportController();
     });
     if (this.connected().length) {
-      this.watch();
-      queueMicrotask(() => this.list());
+      this.startPolling();
+      queueMicrotask(() => this.reportController());
     }
   }
-  /** Reads the controllers at every picture of the display, for as long as there is one. */
-  private watch() {
-    if (this.watching) return;
-    this.watching = true;
+
+  rumble(ms: number, strength = 1): void {
+    const { lastUsed } = this;
+    const gamepad = lastUsed && this.connected().find(({ index }) => index === lastUsed.index);
+    gamepad?.vibrationActuator
+      ?.playEffect?.('dual-rumble', {
+        duration: Math.min(ms, MAX_RUMBLE_MS),
+        strongMagnitude: 0.75 * strength,
+        weakMagnitude: 0.55 * strength,
+      })
+      ?.catch?.(() => {});
+  }
+
+  private startPolling() {
+    if (this.isPolling) return;
+    this.isPolling = true;
     const loop = () => {
       if (this.connected().length) {
         this.poll();
         requestAnimationFrame(loop);
-      } else this.watching = false;
+      } else this.isPolling = false;
     };
     requestAnimationFrame(loop);
   }
+
   private connected() {
-    return [...(navigator.getGamepads?.() ?? [])].filter((p): p is Gamepad => !!p?.connected);
+    return [...(navigator.getGamepads?.() ?? [])].filter((g): g is Gamepad => !!g?.connected);
   }
-  /** The controller used last, as long as it is there. */
-  private list() {
-    const all = this.connected();
-    this.changed?.(all.find((p) => p.index === this.pad?.index) ?? all[0]);
+
+  private reportController() {
+    const connected = this.connected();
+    this.onControllerChange?.(connected.find(({ index }) => index === this.lastUsed?.index) ?? connected[0]);
   }
-  private drop(i: number) {
-    const { pad } = this;
-    const was = this.last.get(i) ?? [];
-    this.last.delete(i);
-    for (const input of was) this.held.delete(input);
-    // Whatever was down came from a controller that was used.
-    if (pad) for (const input of was) this.on(input, false, pad);
+
+  private releaseAllOf(gamepadIndex: number) {
+    const { lastUsed } = this;
+    const pressed = this.pressedByGamepad.get(gamepadIndex) ?? [];
+    this.pressedByGamepad.delete(gamepadIndex);
+    for (const input of pressed) this.heldSince.delete(input);
+    if (lastUsed) for (const input of pressed) this.onInput(input, false, lastUsed);
   }
+
   private poll() {
-    const news: Parameters<Hears>[] = [];
-    for (const p of this.connected()) {
-      const now = this.read(p);
-      const was = this.last.get(p.index) ?? new Set<string>();
-      this.last.set(p.index, now);
-      if (now.size && this.pad?.index !== p.index) {
-        this.pad = p;
-        this.list();
+    const changes: Parameters<InputListener>[] = [];
+    for (const gamepad of this.connected()) {
+      const pressed = this.readInputs(gamepad);
+      const wasPressed = this.pressedByGamepad.get(gamepad.index) ?? new Set<string>();
+      this.pressedByGamepad.set(gamepad.index, pressed);
+      if (pressed.size && this.lastUsed?.index !== gamepad.index) {
+        this.lastUsed = gamepad;
+        this.reportController();
       }
-      for (const x of was)
-        if (!now.has(x)) {
-          this.held.delete(x);
-          news.push([x, false, p]);
+      for (const input of wasPressed)
+        if (!pressed.has(input)) {
+          this.heldSince.delete(input);
+          changes.push([input, false, gamepad]);
         }
-      const t = performance.now();
-      for (const x of now) {
-        if (!was.has(x)) {
-          this.held.set(x, t);
-          this.due.set(x, t + 420);
-          news.push([x, true, p]);
-        } else if (/^b1[2-5]$|^[lr]-/.test(x) && t >= (this.due.get(x) ?? Infinity)) {
-          this.due.set(x, t + 110);
-          news.push([x, true, p, true]);
+      const now = performance.now();
+      for (const input of pressed) {
+        if (!wasPressed.has(input)) {
+          this.heldSince.set(input, now);
+          this.nextRepeatAt.set(input, now + REPEAT_DELAY_MS);
+          changes.push([input, true, gamepad]);
+        } else if (REPEATING_INPUT.test(input) && now >= (this.nextRepeatAt.get(input) ?? Infinity)) {
+          this.nextRepeatAt.set(input, now + REPEAT_INTERVAL_MS);
+          changes.push([input, true, gamepad, true]);
         }
       }
     }
-    for (const n of news) this.on(...n);
+    for (const change of changes) this.onInput(...change);
   }
-  private read(p: Gamepad) {
-    const out = new Set<string>();
-    p.buttons.forEach((b, i) => {
-      if (b.pressed || b.value > 0.35) out.add('b' + i);
+
+  private readInputs(gamepad: Gamepad) {
+    const { axes, buttons } = gamepad;
+    const pressed = new Set<string>();
+    buttons.forEach((button, i) => {
+      if (button.pressed || button.value > ANALOG_BUTTON_THRESHOLD) pressed.add('b' + i);
     });
-    this.stick(out, p, 'l', p.axes[0] ?? 0, p.axes[1] ?? 0);
-    if (p.mapping === 'standard') this.stick(out, p, 'r', p.axes[2] ?? 0, p.axes[3] ?? 0);
-    else {
-      // Unknown layouts: other axes count as buttons, except a hat switch, which is the d-pad.
-      for (let i = 2; i < p.axes.length; i++) {
-        const v = p.axes[i] ?? 0;
-        if (i === 9) {
-          if (v >= -1.01 && v <= 1.01)
-            this.eight(out, (Math.round((v + 1) * 3.5) + 6) % 8, { up: 'b12', down: 'b13', left: 'b14', right: 'b15' });
-        } else if (Math.abs(v) > 0.6 && Math.abs(v) < 1) out.add(`a${i}${v > 0 ? '+' : '-'}`);
-      }
-    }
-    return out;
+    this.readStick(pressed, gamepad, 'l', axes[0] ?? 0, axes[1] ?? 0);
+    if (gamepad.mapping === 'standard') this.readStick(pressed, gamepad, 'r', axes[2] ?? 0, axes[3] ?? 0);
+    else this.readExtraAxes(pressed, axes);
+    return pressed;
   }
-  /** A stick as four directions. It takes a longer push to start than to hold, so it cannot flutter. */
-  private stick(out: Set<string>, p: Gamepad, side: Side, x: number, y: number) {
-    const key = p.index + side;
-    const was = this.sticks.get(key);
-    const far = Math.hypot(x, y);
-    if (far < (was === undefined ? this.dead : this.dead * 0.7)) {
-      this.sticks.delete(key);
+
+  private readExtraAxes(pressed: Set<string>, axes: readonly number[]) {
+    for (let i = 2; i < axes.length; i++) {
+      const value = axes[i] ?? 0;
+      const isResting = Math.abs(value) >= 1;
+      if (i === HAT_SWITCH_AXIS) {
+        const isPushed = value >= -1.01 && value <= 1.01;
+        if (isPushed) this.addDirections(pressed, (Math.round((value + 1) * 3.5) + 6) % 8, CROSS_BUTTONS);
+      } else if (Math.abs(value) > EXTRA_AXIS_THRESHOLD && !isResting) pressed.add(`a${i}${value > 0 ? '+' : '-'}`);
+    }
+  }
+
+  private readStick(pressed: Set<string>, gamepad: Gamepad, side: Side, x: number, y: number) {
+    const stick = gamepad.index + side;
+    const previous = this.stickDirections.get(stick);
+    const threshold = previous === undefined ? this.deadZone : this.deadZone * HELD_STICK_SHARE_OF_DEAD_ZONE;
+    if (Math.hypot(x, y) < threshold) {
+      this.stickDirections.delete(stick);
       return;
     }
-    const parts = this.diagonals[side] ? 8 : 4;
-    const turn = (Math.atan2(y, x) / (2 * Math.PI)) * parts;
-    let s = ((Math.round(turn) % parts) + parts) % parts;
-    if (was !== undefined && s !== was) {
-      let off = Math.abs(turn - was) % parts;
-      off = Math.min(off, parts - off);
-      if (off < 0.6) s = was; // near the line between two directions: stay
+    const directionCount = this.hasDiagonals[side] ? 8 : 4;
+    const angle = (Math.atan2(y, x) / (2 * Math.PI)) * directionCount;
+    let direction = ((Math.round(angle) % directionCount) + directionCount) % directionCount;
+    if (previous !== undefined && direction !== previous) {
+      const difference = Math.abs(angle - previous) % directionCount;
+      const isNearBoundary = Math.min(difference, directionCount - difference) < DIRECTION_CHANGE_THRESHOLD;
+      if (isNearBoundary) direction = previous;
     }
-    this.sticks.set(key, s);
-    this.eight(out, this.diagonals[side] ? s : s * 2, {
+    this.stickDirections.set(stick, direction);
+    this.addDirections(pressed, this.hasDiagonals[side] ? direction : direction * 2, {
       up: side + '-up',
       down: side + '-down',
       left: side + '-left',
       right: side + '-right',
     });
   }
-  private eight(out: Set<string>, s: number, names: Record<Dir, string>) {
-    for (const d of DIRS[s] ?? []) out.add(names[d]);
-  }
-  rumble(ms: number, strength = 1): void {
-    const { pad } = this;
-    const a = pad && this.connected().find((p) => p.index === pad.index)?.vibrationActuator;
-    a?.playEffect?.('dual-rumble', {
-      duration: Math.min(ms, 1500),
-      strongMagnitude: 0.75 * strength,
-      weakMagnitude: 0.55 * strength,
-    })?.catch?.(() => {});
+
+  private addDirections(pressed: Set<string>, eighth: number, inputs: Record<Direction, string>) {
+    for (const direction of EIGHT_DIRECTIONS_CLOCKWISE_FROM_RIGHT[eighth] ?? []) pressed.add(inputs[direction]);
   }
 }

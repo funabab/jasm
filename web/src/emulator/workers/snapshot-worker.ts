@@ -1,16 +1,17 @@
-// Opens one game and hands it back as a snapshot, then is ended: see `Machine.open` in core.ts.
-import { load, Machine } from '../machine/machine.ts';
-import type { OpenerJob, OpenerResult } from '../messages.ts';
-import { textOf } from '../../shared/errors.ts';
+import { errorMessage } from '../../shared/errors.ts';
+import { CoreMemory } from '../machine/core-memory.ts';
+import { openGame, takeSnapshot } from '../machine/opened-game.ts';
+import type { SnapshotJob, SnapshotResult } from '../messages.ts';
 
-const say = (r: OpenerResult, move: Transferable[] = []) => postMessage(r, { transfer: move });
+const sendResult = (result: SnapshotResult, transfer: Transferable[] = []) => postMessage(result, { transfer });
 
-onmessage = async ({ data }: MessageEvent<OpenerJob>) => {
+onmessage = async ({ data: { core, game } }: MessageEvent<SnapshotJob>) => {
   try {
-    if (data.core) await load(data.core);
-    const machine = new Machine(data.game).snapshot();
-    say({ machine }, [machine.memory.buffer]);
+    if (!core) throw new Error('the emulator is not here yet');
+    const memory = new CoreMemory(core instanceof WebAssembly.Module ? core : await WebAssembly.compile(core));
+    const machine = takeSnapshot(memory, openGame(memory, game));
+    sendResult({ machine }, [machine.memory.buffer]);
   } catch (e) {
-    say({ error: textOf(e) }); // the caller opens it itself and meets the same trouble where it can be told
+    sendResult({ error: errorMessage(e) });
   }
 };

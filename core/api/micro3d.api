@@ -1,9 +1,3 @@
-# Mascot Capsule Micro3D v3, after J2ME-Loader. Objects keep their state in guest fields; a
-# figure's vertices, bones and triangles live in guest arrays that nat_micro.blood fills. The
-# older packages (com.vodafone.v10.graphics.j3d, com.motorola.graphics.j3d,
-# com.jblend.graphics.j3d) are these classes under other names: `alias` in vm.blood sends them
-# here, and their Graphics3D, an interface of javax.microedition.lcdui.Graphics, to jasm/J3D.
-
 class com/mascotcapsule/micro3d/v3/Util3D
   static sqrt(I)I mc_sqrt
   static sin(I)I mc_sin

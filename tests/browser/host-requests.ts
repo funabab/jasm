@@ -10,9 +10,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { isNumber, isRecord, isText, isTexts, listOf, recordOf } from '../../web/src/shared/guards.ts';
-import type { Is } from '../../web/src/shared/guards.ts';
-import { plain } from '../../tools/lib/strip-types.ts';
+import { isNumber, isRecord, isString, isStringList, listOf, recordOf } from '../../web/src/shared/guards.ts';
+import type { Guard } from '../../web/src/shared/guards.ts';
+import { readForBrowser } from '../../tools/lib/browser-files.ts';
 
 const jar = process.argv[2];
 if (!jar) {
@@ -26,15 +26,15 @@ const PAGE = `<!doctype html><meta charset="utf-8"><div id="h" style="width:240p
 const { Player } = await import('/src/emulator/player/player.ts');
 const r = window.__r = { log: '', fps: [] };
 const jar = await (await fetch('/__jar')).arrayBuffer();
-const p = window.__p = new Player(document.getElementById('h'), { jar, width: 240, height: 320, silent: true, files: 'probe', props: { 'probe.files': 'yes', 'probe.camera': 'yes' } });
+const p = window.__p = new Player(document.getElementById('h'), { jar, width: 240, height: 320, silent: true, filesFolder: 'probe', systemProperties: { 'probe.files': 'yes', 'probe.camera': 'yes' } });
 p.on('state', (s) => { if (s.fault) r.fault = s.fault; });
 p.on('stats', (s) => { r.fps.push(s.fps); r.clock = s.clock; });
-setInterval(async () => { r.log += await p.ask('log'); }, 200);
+setInterval(async () => { r.log += await p.request('log'); }, 200);
 // Stands in for the tab going out of sight and coming back.
 window.__hide = (on) => { Object.defineProperty(document, 'hidden', { get: () => on, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); };
 // The colours in a part of the screen, and whether a spot outside it is the game's own.
 window.__look = async () => {
-  const { px, w } = await p.ask('shot'), at = (x, y) => (px[(y * w + x) * 4 + 2] << 16) | (px[(y * w + x) * 4 + 1] << 8) | px[(y * w + x) * 4];
+  const { pixels: px, width: w } = await p.request('screenshot'), at = (x, y) => (px[(y * w + x) * 4 + 2] << 16) | (px[(y * w + x) * 4 + 1] << 8) | px[(y * w + x) * 4];
   const seen = new Set();
   for (let y = 30; y < 120; y += 3) for (let x = 20; x < 140; x += 3) seen.add(at(x, y));
   return { colours: seen.size, outside: [at(10, 10), at(150, 60), at(60, 130)].map((c) => c.toString(16)) };
@@ -69,7 +69,7 @@ const server = http.createServer((q, r) => {
     'content-type': types[f.split('.').pop() ?? ''] ?? 'application/octet-stream',
     'cache-control': 'no-store',
   });
-  r.end(plain(f));
+  r.end(readForBrowser(f));
 });
 await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
 const address = server.address();
@@ -135,8 +135,8 @@ interface Thrown {
 const isThrown = recordOf<Thrown>(
   {
     exceptionDetails: recordOf<Thrown['exceptionDetails']>(
-      { text: isText },
-      { exception: recordOf<{ description?: string }>({}, { description: isText }) },
+      { text: isString },
+      { exception: recordOf<{ description?: string }>({}, { description: isString }) },
     ),
   },
   {},
@@ -165,12 +165,12 @@ const send = (method: string, params: object = {}, sessionId?: string) =>
   });
 const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 /** `v` when it `is` what Chrome was asked for. */
-function answered<T>(v: unknown, is: Is<T>, what: string): T {
+function answered<T>(v: unknown, is: Guard<T>, what: string): T {
   if (is(v)) return v;
   throw new Error(`Chrome has no ${what}: ${JSON.stringify(v)}`);
 }
-const isTarget = recordOf<{ targetId: string }>({ targetId: isText }, {});
-const isSession = recordOf<{ sessionId: string }>({ sessionId: isText }, {});
+const isTarget = recordOf<{ targetId: string }>({ targetId: isString }, {});
+const isSession = recordOf<{ sessionId: string }>({ sessionId: isString }, {});
 const isResult = recordOf<{ result: Record<string, unknown> }>({ result: isRecord }, {});
 
 const { targetId } = answered(await send('Target.createTarget', { url: 'about:blank' }), isTarget, 'page');
@@ -193,7 +193,7 @@ interface Look {
   colours: number;
   outside: string[];
 }
-const isLook = recordOf<Look>({ colours: isNumber, outside: isTexts }, {});
+const isLook = recordOf<Look>({ colours: isNumber, outside: isStringList }, {});
 const isNumbers = listOf(isNumber);
 let log = '';
 for (let i = 0; i < 150 && !/^done$/m.test(log); i++) {
@@ -228,10 +228,10 @@ if (/^done$/m.test(log)) {
   await read('window.__hide(true)');
   await sleep(500);
   const hidden = await shown();
-  await read('window.__p.tune({ background: true })');
+  await read('window.__p.configure({ runsInBackground: true })');
   await sleep(500);
   const running = await ran();
-  await read('window.__p.tune({ background: false })');
+  await read('window.__p.configure({ runsInBackground: false })');
   await sleep(500);
   const stopped = await ran();
   await read('window.__hide(false)');

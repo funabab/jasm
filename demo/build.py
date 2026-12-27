@@ -1,5 +1,3 @@
-"""Builds web/demo/red-route.jar: build.py ART_DIR. The API to compile against is made from core/api."""
-
 import os
 import re
 import subprocess
@@ -8,12 +6,19 @@ import tempfile
 import zipfile
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if len(sys.argv) < 2:
+    sys.exit("usage: python3 demo/build.py ART_DIR [OUT.jar], where demo/art.py wrote ART_DIR")
 art = sys.argv[1]
+out = sys.argv[2] if len(sys.argv) > 2 else f"{root}/web/demo/red-route.jar"
 tmp = tempfile.mkdtemp()
 home = (
     os.environ.get("JAVA_HOME")
     or subprocess.run(["/usr/libexec/java_home", "-v", "17"], capture_output=True, text=True).stdout.strip()
 )
+
+
+def is_phone_class(name):
+    return "." in name and not name.startswith("java.")
 
 
 def types(d):
@@ -78,7 +83,7 @@ for f in ("lcdui.api", "more.api", "java.api", "vendor.api"):
                 continue
             args = ", ".join(f"{a} a{i}" for i, a in enumerate(types(m[3])))
             r = types(m[4])[0]
-            if any(x.startswith("javax") and x.replace(".", "/").rstrip("[]") not in want for x in types(m[3]) + [r]):
+            if any(is_phone_class(x) and x.replace(".", "/").rstrip("[]") not in want for x in types(m[3]) + [r]):
                 continue
             if m[2] == "<init>":
                 src[cur][2].append(f"public {cur.split('/')[-1]}({args}) {{ }}")
@@ -148,8 +153,6 @@ def javac(out, files, *a):
 
 javac(f"{tmp}/api", [f"{tmp}/s/{n}.java" for n in src])
 javac(f"{tmp}/out", [f"{root}/demo/src/RedRoute.java"], "-cp", f"{tmp}/api")
-os.makedirs(f"{root}/web/demo", exist_ok=True)
-out = f"{root}/web/demo/red-route.jar"
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
     z.writestr(
         "META-INF/MANIFEST.MF",

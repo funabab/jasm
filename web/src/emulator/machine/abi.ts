@@ -1,6 +1,39 @@
-// The functions of the emulator's module that this host calls, as wasm/abi.blood exports them.
-// tests/unit/emulator-constants.test.ts compares the two, and a site is only built with the emulator that was made from
-// that file. `h` is the game; a pointer and a length stand for bytes in the module's memory.
+export const STATE_FRAME = 0;
+export const STATE_ENDED = 1;
+export const STATE_VIBRATION = 2;
+export const STATE_TYPING = 3;
+export const STATE_UNSAVED = 4;
+export const STATE_HEAP_KB = 5;
+export const STATE_FOREIGN_TRACK = 7;
+export const STATE_SOUNDING = 8;
+export const STATE_REQUESTS = 9;
+export const STATE_SCREEN_VERSION = 11;
+export const STATE_SIZES_SEEN = 12;
+export const STATE_FIRST_SIZE_SEEN = 1000;
+
+export const SET_FRAME_MS = 0;
+export const SET_KEY_MAKER = 1;
+export const SET_ASIDE = 2;
+export const SET_HOST_FEATURES = 3;
+export const SET_TRANSLATION = 4;
+export const SET_BUDGET = 5;
+export const SET_WATCH_SIZES = 6;
+
+export const TEXT_FAULT = 0;
+export const TEXT_LOG = 1;
+export const TEXT_URL = 2;
+export const TEXT_LEFT_KEY = 3;
+export const TEXT_RIGHT_KEY = 4;
+
+export const PROBE_MANIFEST = 0;
+export const PROBE_ICON = 1;
+export const PROBE_SCREEN = 2;
+
+export const ABOUT_INTERFACE_SHAPE = 0;
+export const ABOUT_METHOD_AT = 1;
+export const ABOUT_IS_INSTANCE = 2;
+export const ABOUT_BUILT_IN = 3;
+
 export interface Abi {
   readonly memory: WebAssembly.Memory;
   __wasm_call_ctors(): void;
@@ -43,6 +76,6 @@ export interface Abi {
   jm_track_fill(h: bigint, track: number, samples: number, size: number, channels: number, rate: number): void;
   jm_probe(jar: number, size: number, what: number, out: number, room: number): number;
 }
-/** Whether a module is the emulator. That it has all of the above is known before it gets here. */
+
 export const isAbi = (x: WebAssembly.Exports): x is WebAssembly.Exports & Abi =>
   x.memory instanceof WebAssembly.Memory && typeof x.jm_open === 'function';

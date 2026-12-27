@@ -1,18 +1,10 @@
-/// Bluetooth (JSR-82). The host has the radio: it is asked who this device is, who is near,
-/// what services they offer, and to carry the connections, which ride on the socket code. See
-/// the Bluetooth asks in port.blood. Service records pass between host and game the way SDP
-/// writes them, so a host with a real stack hands them on as they are.
 namespace jasm.nat
 
 priv const BSE: str = "javax/bluetooth/BluetoothStateException"
 priv const CCE: str = "java/lang/ClassCastException"
-/// What a 16 or 32-bit UUID ends with.
 priv const BASE: str = "00001000800000805F9B34FB"
 priv const DE: str = "javax/bluetooth/DataElement"
 
-// Hex digits.
-
-/// `digits` in capitals with zeros in front up to `n` of them; nothing when one is no hex digit.
 @overflow(wrap)
 priv fn hex_fill(digits: [u8], n: u64) -> Option<str> {
     let out: Vec<u8> = []
@@ -32,7 +24,6 @@ priv fn hex_text(d: [u8]) -> str {
     for c in d { hex_push(mut out, c) }
     std.text.from_utf8_lossy(out)
 }
-/// The bytes that hex digits spell, two each.
 @overflow(wrap)
 priv fn hex_bytes(h: [u8]) -> Vec<u8> {
     let out: Vec<u8> = []
@@ -44,8 +35,6 @@ priv fn hex_bytes(h: [u8]) -> Vec<u8> {
     }
     out
 }
-
-// UUID.
 
 @overflow(wrap)
 priv fn uuid_make(mut vm: jasm.Vm, hex: str) -> u32 {
@@ -77,7 +66,6 @@ pub fn uuid_new_long(mut vm: jasm.Vm, a: u32) {
     let s = vm.string("${h}${BASE}")
     vm.set_u(vm.u(a) + jasm.at.UUID_HEX, s)
 }
-/// As on a phone: no zeros in front.
 @overflow(wrap)
 pub fn uuid_string(mut vm: jasm.Vm, a: u32) {
     let d: [u8] = vm.text(vm.u(vm.u(a) + jasm.at.UUID_HEX))
@@ -85,7 +73,6 @@ pub fn uuid_string(mut vm: jasm.Vm, a: u32) {
     while from + 1 < d.len() && d[from] == '0' { from += 1 }
     vm.set_u(a, vm.string(std.text.from_utf8_lossy(d[from..])))
 }
-/// Whether `x` and `y` are of one class and hold the same text at `field`.
 @overflow(wrap)
 priv fn same_text(vm: jasm.Vm, x: u32, y: u32, field: u32) -> bool {
     y != 0 && vm.class_of(x) == vm.class_of(y) && vm.text(vm.u(x + field)) == vm.text(vm.u(y + field))
@@ -101,8 +88,6 @@ priv fn text_hash(vm: jasm.Vm, s: u32) -> i32 {
 pub fn uuid_equals(mut vm: jasm.Vm, a: u32) { vm.set_i(a, if same_text(vm, vm.u(a), vm.u(a + 4), jasm.at.UUID_HEX) { 1 } else { 0 }) }
 @overflow(wrap)
 pub fn uuid_hash(mut vm: jasm.Vm, a: u32) { vm.set_i(a, text_hash(vm, vm.u(vm.u(a) + jasm.at.UUID_HEX))) }
-
-// DataElement.
 
 @inline(always)
 priv fn de_type(vm: jasm.Vm, o: u32) -> i32 { vm.i(o + jasm.at.DATAELEMENT_TYPE) }
@@ -157,7 +142,6 @@ pub fn de_new_object(mut vm: jasm.Vm, a: u32) {
     vm.set_i(vm.u(a) + jasm.at.DATAELEMENT_TYPE, t)
     vm.set_u(vm.u(a) + jasm.at.DATAELEMENT_VALUE, v)
 }
-/// The Vector of the list in the first argument, 0 with an exception when it is no list.
 @overflow(wrap)
 priv fn de_items(mut vm: jasm.Vm, a: u32) -> u32 {
     if !de_list(vm, vm.u(a)) {
@@ -221,9 +205,6 @@ pub fn de_value(mut vm: jasm.Vm, a: u32) {
     }
 }
 
-// Service records as SDP writes them: a byte of kind and size, then the value, big end first.
-
-/// One element read from `d` at `at`, and where the next begins. 0 when `d` is not a record.
 @overflow(wrap)
 priv fn sdp_read(mut vm: jasm.Vm, d: [u8], at: u64, depth: u32) -> (u32, u64) {
     if at >= d.len() || depth > 8 { return (0, at) }
@@ -256,7 +237,6 @@ priv fn sdp_read(mut vm: jasm.Vm, d: [u8], at: u64, depth: u32) -> (u32, u64) {
     match kind {
         1 | 2 | 5 => {
             if n > 8 || kind == 1 && n == 8 {
-                // Too wide for a long: JSR-82 has these as bytes.
                 v = vm.new_bytes(body)
             } else {
                 let x: i64 = if kind == 2 && n > 0 && body[0] >= 128 { -1 } else { 0 }
@@ -292,7 +272,6 @@ priv fn sdp_read(mut vm: jasm.Vm, d: [u8], at: u64, depth: u32) -> (u32, u64) {
     vm.set_u(o + jasm.at.DATAELEMENT_VALUE, v)
     (if ok { o } else { 0 }, p + n)
 }
-/// The byte of kind `t` for `n` bytes that follow, with their count.
 @overflow(wrap)
 priv fn sdp_head(mut out: Vec<u8>, t: u8, n: u64) {
     let wide: u32 = if n < 256 { 0 } else if n < 65536 { 1 } else { 2 }
@@ -336,14 +315,12 @@ priv fn sdp_write(vm: jasm.Vm, e: u32, mut out: Vec<u8>, depth: u32) {
         }
     }
 }
-/// The elements of Vector `v`, one after the other.
 @overflow(wrap)
 priv fn sdp_list(vm: jasm.Vm, v: u32, depth: u32) -> Vec<u8> {
     let inner: Vec<u8> = []
     if depth <= 8 { for i in 0..vec_count(vm, v) { sdp_write(vm, vec_item(vm, v, i), mut inner, depth) } }
     inner
 }
-/// `inner` as one list.
 @overflow(wrap)
 priv fn sdp_wrap(inner: [u8]) -> Vec<u8> {
     let out: Vec<u8> = []
@@ -351,12 +328,10 @@ priv fn sdp_wrap(inner: [u8]) -> Vec<u8> {
     for c in inner { out.push(c) }
     out
 }
-/// The record a new service starts with: its class, how to reach it and its name.
 @overflow(wrap)
 priv fn sdp_service(uuid: [u8], packets: bool, port: i32, name: [u8]) -> Vec<u8> {
     let classes: Vec<u8> = [0x1C]
     for c in hex_bytes(uuid) { classes.push(c) }
-    // A serial port says so; packets go by L2CAP alone.
     let ways: Vec<u8> = []
     if packets {
         for c in sdp_wrap([0x19, 0x01, 0x00, 0x09, (port >> 8).to_u8(), port.to_u8()]) { ways.push(c) }
@@ -377,10 +352,6 @@ priv fn sdp_service(uuid: [u8], packets: bool, port: i32, name: [u8]) -> Vec<u8>
     sdp_wrap(out)
 }
 
-// ServiceRecord.
-
-/// A record with the attributes in `attrs`, an SDP attribute list. `host` and `owner` have to
-/// be kept alive by whoever calls.
 @overflow(wrap)
 priv fn record_make(mut vm: jasm.Vm, head: str, attrs: [u8], host: u32, owner: u32) -> u32 {
     let o = vm.new_named("jasm/Record")
@@ -400,7 +371,6 @@ priv fn record_make(mut vm: jasm.Vm, head: str, attrs: [u8], host: u32, owner: u
     vm.pins.truncate(vm.pins.len() - 1)
     o
 }
-/// Where in the attributes of record `o` the one with `id` stands: its value is the next.
 @overflow(wrap)
 priv fn record_find(vm: jasm.Vm, o: u32, id: i32) -> Option<u32> {
     let v = vm.u(o + jasm.at.RECORD_ATTRS)
@@ -428,14 +398,12 @@ pub fn record_ids(mut vm: jasm.Vm, a: u32) {
     for i in 0..n { vm.set_i(arr + ARR + i * 4, vm.l(vec_item(vm, v, i * 2) + jasm.at.DATAELEMENT_NUMBER).to_i32()) }
     vm.set_u(a, arr)
 }
-/// The host gave all it has when the record was found, so there is nothing more to fetch.
 @overflow(wrap)
 pub fn record_populate(mut vm: jasm.Vm, a: u32) {
     if vm.u(a + 4) == 0 { return vm.npe() }
     if vm.len(vm.u(a + 4)) == 0 { return vm.throw_new(IAE, "") }
     vm.set_i(a, 1)
 }
-/// The options a connection address ends with, nothing for a level of security there is not.
 priv fn url_tail(security: i32, master: bool) -> Option<str> {
     let lead = match security {
         0 => ";authenticate=false;encrypt=false"
@@ -459,7 +427,6 @@ pub fn record_set(mut vm: jasm.Vm, a: u32) {
     let v = vm.u(o + jasm.at.RECORD_ATTRS)
     let had = record_find(vm, o, id)
     if vm.u(a + 8) == 0 {
-        // No value takes the attribute out.
         if had is .Some(i) {
             vec_close(mut vm, v, i)
             vec_close(mut vm, v, i)
@@ -480,8 +447,6 @@ pub fn record_set(mut vm: jasm.Vm, a: u32) {
     vec_push(mut vm, v, vm.u(a + 8))
     vm.set_i(a, 1)
 }
-
-// Devices.
 
 @overflow(wrap)
 pub fn bt_fault_new(mut vm: jasm.Vm, a: u32) {
@@ -505,7 +470,6 @@ priv fn devclass_make(mut vm: jasm.Vm, bits: i32) -> u32 {
     if o != 0 { vm.set_i(o + jasm.at.DEVICECLASS_BITS, bits) }
     o
 }
-/// A device by its address, with its name when that is known and what kind it is.
 @overflow(wrap)
 priv fn remote_make(mut vm: jasm.Vm, address: str, name: str, bits: i32) -> u32 {
     let o = vm.new_named("javax/bluetooth/RemoteDevice")
@@ -531,7 +495,6 @@ pub fn remote_new(mut vm: jasm.Vm, a: u32) {
     let s = vm.string(h ?? "")
     vm.set_u(vm.u(a) + jasm.at.REMOTEDEVICE_ADDRESS, s)
 }
-/// Its name, asked of the host when it is not known yet or the game wants it asked again.
 @overflow(wrap)
 pub fn remote_name(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
@@ -552,18 +515,15 @@ pub fn remote_equals(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 pub fn remote_hash(mut vm: jasm.Vm, a: u32) { vm.set_i(a, text_hash(vm, vm.u(vm.u(a) + jasm.at.REMOTEDEVICE_ADDRESS))) }
-/// Whether `o` is a connection the host carries, of class `name` or one under it.
 @overflow(wrap)
 priv fn is_kind(mut vm: jasm.Vm, o: u32, name: str) -> bool {
     let c = vm.class_named(name) ?? jasm.NONE
     o != 0 && c != jasm.NONE && vm.is_a(vm.class_of(o), c)
 }
-/// The device at the far end of a Bluetooth connection.
 @overflow(wrap)
 pub fn remote_of(mut vm: jasm.Vm, a: u32) {
     let c = vm.u(a)
     if c == 0 { return vm.npe() }
-    // In a build without Bluetooth no connection is one.
     if jasm.BUILT & jasm.CAN_BLUETOOTH == 0 || !is_kind(mut vm, c, "jasm/Link") { return vm.throw_new(IAE, "Not a Bluetooth connection") }
     if vm.u(c + jasm.at.LINK_SHUT) != 0 { return vm.throw_new(IOE, "closed") }
     let lines = std.text.split(vm.text(vm.u(c + jasm.at.LINK_INFO)), "\n")
@@ -572,8 +532,6 @@ pub fn remote_of(mut vm: jasm.Vm, a: u32) {
     if far.len() != 12 || h is .None { return vm.throw_new(IAE, "Not a Bluetooth connection") }
     vm.set_u(a, remote_make(mut vm, h ?? "", "", 0))
 }
-
-// This device.
 
 @overflow(wrap)
 pub fn local_get(mut vm: jasm.Vm, a: u32) {
@@ -615,10 +573,8 @@ pub fn local_property(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 pub fn local_on(mut vm: jasm.Vm, a: u32) { vm.set_i(a, if vm.can(jasm.CAN_BLUETOOTH) { 1 } else { 0 }) }
-/// A phone.
 @overflow(wrap)
 pub fn local_class(mut vm: jasm.Vm, a: u32) { vm.set_u(a, devclass_make(mut vm, 0x204)) }
-/// Whether `code` is one that devices are looked for by, or hide by when `none` is allowed.
 priv fn access(code: i32, none: bool) -> bool { none && code == 0 || code >= 0x9E8B00 && code <= 0x9E8B3F }
 @overflow(wrap)
 pub fn local_show(mut vm: jasm.Vm, a: u32) {
@@ -636,7 +592,6 @@ pub fn local_record(mut vm: jasm.Vm, a: u32) {
     if !is_kind(mut vm, c, "jasm/BlueListener") { return vm.throw_new(IAE, "Not a Bluetooth service") }
     vm.set_u(a, vm.u(c + jasm.at.BLUELISTENER_RECORD))
 }
-/// The game changed the record of a service it offers: the host is told.
 @overflow(wrap)
 pub fn local_update(mut vm: jasm.Vm, a: u32) {
     let r = vm.u(a + 4)
@@ -648,14 +603,11 @@ pub fn local_update(mut vm: jasm.Vm, a: u32) {
     vm.tell(jasm.ASK_BT_RECORD, vm.i(owner + jasm.at.LINK_HANDLE), 0, "", move attrs)
 }
 
-// Looking for devices and services.
-
 @overflow(wrap)
 pub fn agent_find(mut vm: jasm.Vm, a: u32) {
     let listener = vm.u(a + 8)
     if listener == 0 { return vm.npe() }
     if !access(vm.i(a + 4), false) { return vm.throw_new(IAE, "Invalid accessCode") }
-    // One search for devices at a time.
     if vm.port.blue.find != 0 { return vm.set_i(a, 0) }
     let found = vm.u(vm.u(a) + jasm.at.DISCOVERYAGENT_FOUND)
     if found != 0 { vm.set_u(found + HDR + 4, 0) }
@@ -674,7 +626,6 @@ pub fn agent_stop(mut vm: jasm.Vm, a: u32) {
     vm.post(jasm.Kind.Blue, 3, 5, listener, 0)
     vm.set_i(a, 1)
 }
-/// What a search for services sends: the UUIDs, an empty line, the attributes wanted.
 @overflow(wrap)
 priv fn wanted(vm: jasm.Vm, attrs: u32, uuids: u32) -> Option<Vec<u8>> {
     let out: Vec<u8> = []
@@ -724,7 +675,6 @@ pub fn agent_stop_search(mut vm: jasm.Vm, a: u32) {
 pub fn agent_devices(mut vm: jasm.Vm, a: u32) {
     let option = vm.i(a + 4)
     if option != 0 && option != 1 { return vm.throw_new(IAE, "") }
-    // Those the last search found; none are known beforehand.
     let n = if option == 0 { vec_count(vm, vm.u(vm.u(a) + jasm.at.DISCOVERYAGENT_FOUND)) } else { 0 }
     if n == 0 { return vm.set_u(a, 0) }
     let arr = vm.new_array(vm.array_of(vm.class_named("javax/bluetooth/RemoteDevice") ?? 0), n)
@@ -733,7 +683,6 @@ pub fn agent_devices(mut vm: jasm.Vm, a: u32) {
     for i in 0..n { vm.set_u(arr + ARR + i * 4, vec_item(vm, found, i)) }
     vm.set_u(a, arr)
 }
-/// The services in what the host answered: for each the address to open and its record.
 @overflow(wrap)
 priv fn services(d: [u8]) -> Vec<(str, Vec<u8>)> {
     let out: Vec<(str, Vec<u8>)> = []
@@ -750,8 +699,6 @@ priv fn services(d: [u8]) -> Vec<(str, Vec<u8>)> {
     }
     out
 }
-/// Looks among all devices near for a service and answers how to connect to it: the host does
-/// the searching, and the thread waits for it.
 @overflow(wrap)
 pub fn agent_select(mut vm: jasm.Vm, a: u32) {
     let u = vm.u(a + 4)
@@ -766,7 +713,6 @@ pub fn agent_select(mut vm: jasm.Vm, a: u32) {
     vm.set_u(a, if all.len() == 0 { 0 } else { vm.string("${all[0].0}${tail}") })
 }
 
-/// What the host found for a search that no thread waits on. False when `id` is none of them.
 @overflow(wrap)
 pub fn blue_answer(mut vm: jasm.Vm, id: u32, status: i32, data: [u8]) -> bool {
     if id == 0 { return false }
@@ -775,7 +721,6 @@ pub fn blue_answer(mut vm: jasm.Vm, id: u32, status: i32, data: [u8]) -> bool {
         vm.port.blue.find = 0
         vm.port.blue.finder = 0
         let found = if vm.port.blue.local == 0 { 0 } else { vm.u(vm.u(vm.port.blue.local + jasm.at.LOCALDEVICE_AGENT) + jasm.at.DISCOVERYAGENT_FOUND) }
-        // The listener is on no list while its devices are made.
         vm.pins.push(listener)
         if status >= 0 && found != 0 {
             for line in std.text.split(std.text.from_utf8_lossy(data), "\n") {
@@ -818,7 +763,6 @@ pub fn blue_answer(mut vm: jasm.Vm, id: u32, status: i32, data: [u8]) -> bool {
                 vm.post(jasm.Kind.Blue, 1 | (s.trans << 2), 0, s.listener, arr)
             }
         }
-        // Done, nothing there, out of reach, or gone wrong.
         let how = if n > 0 { 1 } else if status >= 0 { 4 } else if status == jasm.ABSENT { 6 } else { 3 }
         vm.post(jasm.Kind.Blue, 2 | (s.trans << 2), how, s.listener, 0)
         vm.pins.truncate(base)
@@ -827,17 +771,12 @@ pub fn blue_answer(mut vm: jasm.Vm, id: u32, status: i32, data: [u8]) -> bool {
     false
 }
 
-// Connections.
-
-/// The value of option `key` (as `;key=`) in a connection address, empty when it has none.
 @overflow(wrap)
 priv fn option_of(name: str, key: str) -> str {
     let .Some(at) = (try std.text.find(name, key)).ok() else { return "" }
     let rest: str = name[at + key.len()..].clone()
     if (try std.text.find(rest, ";")).ok() is .Some(end) { rest[..end].clone() } else { rest }
 }
-/// `Connector.open` for `btspp:` and `btl2cap:`: a connection to another device, or a service
-/// that waits for callers when the address says `localhost`.
 @overflow(wrap)
 priv fn blue_new(mut vm: jasm.Vm, name: str) -> u32 {
     if !vm.can(jasm.CAN_BLUETOOTH) {
@@ -853,7 +792,6 @@ priv fn blue_new(mut vm: jasm.Vm, name: str) -> u32 {
     if o == 0 { return 0 }
     if packets && !listens { vm.set_i(o + jasm.at.PACKETS_MTU, 672) }
     if listens {
-        // The service's record as it starts out; the game may add to it.
         let rest: str = name[from + 10..].clone()
         let uuid: [u8] = if (try std.text.find(rest, ";")).ok() is .Some(end) { rest[..end].clone() } else { rest.clone() }
         let lines = std.text.split(vm.text(vm.u(o + jasm.at.LINK_INFO)), "\n")
@@ -881,7 +819,6 @@ pub fn packets_accept(mut vm: jasm.Vm, a: u32) {
         vm.set_u(a, made)
     }
 }
-/// One packet out: what is longer than a packet may be is cut, as the radio would.
 @overflow(wrap)
 pub fn packets_send(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
@@ -890,7 +827,6 @@ pub fn packets_send(mut vm: jasm.Vm, a: u32) {
     if vm.u(o + jasm.at.LINK_SHUT) != 0 { return vm.throw_new(IOE, "closed") }
     vm.tell(jasm.ASK_WRITE, vm.i(o + jasm.at.LINK_HANDLE), 0, "", slice_of(vm, arr, 0, std.num.min(vm.len(arr), vm.u(o + jasm.at.PACKETS_MTU))))
 }
-/// One packet in, waiting for it. What does not fit the array is lost, as JSR-82 has it.
 @overflow(wrap)
 pub fn packets_receive(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)

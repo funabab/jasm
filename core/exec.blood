@@ -1,46 +1,31 @@
-/// The interpreter loop. It touches only guest memory; anything that needs the rest of the
-/// machine (loading, natives, exceptions, a full heap) leaves the loop with a reason, and
-/// `Vm.run_slice` deals with it and comes back.
 namespace jasm.exec
 
 @derive(Copy, Eq)
 pub enum Why {
-    /// R_A holds 1 before a call, 0 at the head of a loop.
     Budget
-    /// R_A holds the method record that has no code yet.
     Compile
-    /// R_A holds the native's id.
     Native
-    /// R_A holds the class record, R_B the length or 0; the instruction runs again.
     Alloc
-    /// R_A holds the receiver's class record, R_B the selector.
     Lookup
     Init
-    /// R_A holds the exception.
     Throw
     NullPointer
-    /// R_A holds the index.
     Bounds
     NegativeSize
     Arithmetic
-    /// R_A holds the object, R_B the target class record.
     Cast
     ArrayStore
     Overflow
     Link
     Multi
-    /// R_A holds the monitor.
     Enter
     Leave
     Instance
     Exit
     ThreadEnd
-    /// R_A holds the address of code the host may have translated, R_B 1 at the start of a method.
     Hot
 }
 
-/// Interface-call cache: selector and class record pick a line of (class, selector, method).
-pub const ICACHE: u32 = 0x40
 pub const LINES: u32 = 256
 
 @inline(always)

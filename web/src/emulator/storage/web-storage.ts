@@ -1,37 +1,33 @@
-// What this browser remembers between visits as text (localStorage, sessionStorage). It may be from
-// another version, damaged, or refused altogether, and nothing of that may keep the page from opening:
-// whoever reads says what the value has to be, and gets undefined for anything else.
-//
-//   const at = read(passing, 'jasm.at', isRecord) ?? {}
-import type { Is } from '../../shared/guards.ts';
+import type { Guard } from '../../shared/guards.ts';
 
-type Where = () => Storage;
+type StorageAccess = () => Storage;
 
-/** `where` is a function, since a browser that keeps nothing refuses the very name. */
-export function read<T>(where: Where, key: string, is: Is<T>): T | undefined {
+export const localStore: StorageAccess = () => localStorage;
+export const sessionStore: StorageAccess = () => sessionStorage;
+
+export function readItem<T>(storage: StorageAccess, key: string, isExpected: Guard<T>): T | undefined {
   try {
-    const v: unknown = JSON.parse(where().getItem(key) ?? 'null');
-    return is(v) ? v : undefined;
+    const value: unknown = JSON.parse(storage().getItem(key) ?? 'null');
+    return isExpected(value) ? value : undefined;
   } catch {
     return undefined;
   }
 }
-/** Whether it could be kept. */
-export function write(where: Where, key: string, v: unknown): boolean {
+
+export function writeItem(storage: StorageAccess, key: string, value: unknown): boolean {
   try {
-    where().setItem(key, JSON.stringify(v));
+    storage().setItem(key, JSON.stringify(value));
     return true;
   } catch {
     return false;
   }
 }
-/** Takes something out again. */
-export function forget(where: Where, key: string): void {
+
+export function removeItem(storage: StorageAccess, key: string): boolean {
   try {
-    where().removeItem(key);
+    storage().removeItem(key);
+    return true;
   } catch {
-    // what a browser refuses to keep is not there
+    return false;
   }
 }
-export const lasting: Where = () => localStorage;
-export const passing: Where = () => sessionStorage; // for good, and for this tab

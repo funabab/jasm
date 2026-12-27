@@ -1,7 +1,12 @@
-/// Class records and class-file parsing.
 namespace jasm
 
 pub const NONE: u32 = 0xFFFFFFFF
+
+pub const INIT_UNTOUCHED: u32 = 0
+pub const INIT_RUNNING: u32 = 1
+pub const INIT_DONE: u32 = 2
+
+pub const SHIFT_NOT_AN_ARRAY: u32 = 99
 
 pub const ACC_PUBLIC: u32 = 1
 pub const ACC_STATIC: u32 = 8
@@ -15,7 +20,6 @@ pub struct Field {
     name: u32
     desc: u32
     flags: u32
-    /// Byte offset in the object, or the absolute address of a static.
     off: u32
     konst: u32
 }
@@ -34,18 +38,15 @@ pub struct Method {
     max_stack: u32
     max_locals: u32
     catches: Vec<Catch>
-    /// Same table once translated: guest addresses, and a class index for `kind`.
     traps: Vec<Catch>
     ptr: u32
     native: u32
     nargs: u32
-    /// Words the result takes: 0, 1 or 2.
     ret: u32
     from: u32
     to: u32
 }
 
-/// One constant-pool slot. `a` and `b` are the raw indices, or for Utf8 the byte range.
 @derive(Copy)
 pub struct Const { tag: u8, a: u32, b: u32 }
 
@@ -58,52 +59,39 @@ pub struct Class {
     methods: Vec<u32>
     pool: Vec<Const>
     data: Vec<u8>
-    /// Address of the record the interpreter uses.
     ptr: u32
     size: u32
-    /// Selector of each vtable slot, and the method now in it.
     vsel: Vec<u32>
     vmeth: Vec<u32>
-    /// Offsets of reference fields, own and inherited.
     refs: Vec<u32>
     clinit: u32
-    /// 0 untouched, 1 running, 2 done.
     state: u32
-    /// Array element kind (a `newarray` code), 0 when not a primitive array.
     kind: u32
     elem: u32
     array: u32
-    /// All interfaces, transitively.
     all_ifaces: Vec<u32>
     mirror: u32
 }
 
-// Guest-visible class record.
 pub const C_INDEX: u32 = 0
 pub const C_SIZE: u32 = 4
 pub const C_FLAGS: u32 = 8
 pub const C_STATE: u32 = 12
 pub const C_ELEM: u32 = 16
-/// Shift that turns an element index into a byte offset, for arrays.
 pub const C_SHIFT: u32 = 20
 pub const C_DEPTH: u32 = 24
-/// `C_CHAIN + 4 * d` is the ancestor at depth `d`, for constant-time subclass checks.
 pub const C_CHAIN: u32 = 28
 pub const CHAIN_LEN: u32 = 12
 pub const C_VTABLE: u32 = 76
 
-// Guest-visible method record.
 pub const M_CODE: u32 = 0
 pub const M_LOCALS: u32 = 4
 pub const M_FRAME: u32 = 8
 pub const M_INDEX: u32 = 12
-/// Where the host keeps its translation in its table, 0 without one.
 pub const M_HOT: u32 = 16
-/// Argument words, then result words from bit 8, then bit 16 when an exception in the method needs its locals.
 pub const M_SHAPE: u32 = 20
 pub const M_SIZE: u32 = 24
 
-/// Reads big-endian class-file values, answering zero past the end.
 pub struct Reader { at: u32 }
 @overflow(wrap)
 pub fn Reader.u1(mut r: Reader, d: [u8]) -> u32 {
@@ -111,18 +99,19 @@ pub fn Reader.u1(mut r: Reader, d: [u8]) -> u32 {
     r.at += 1
     if i < d.len() { d[i].to_u32() } else { 0 }
 }
+
 @overflow(wrap)
 pub fn Reader.u2(mut r: Reader, d: [u8]) -> u32 {
     let hi = r.u1(d)
     (hi << 8) | r.u1(d)
 }
+
 @overflow(wrap)
 pub fn Reader.u4(mut r: Reader, d: [u8]) -> u32 {
     let hi = r.u2(d)
     (hi << 16) | r.u2(d)
 }
 
-/// How many bytes are left.
 @overflow(wrap)
 pub fn Reader.left(r: Reader, d: [u8]) -> u32 { if r.at.to_u64() < d.len() { d.len().to_u32() - r.at } else { 0 } }
 
@@ -155,7 +144,6 @@ pub fn parse_pool(d: [u8], mut r: Reader) -> Vec<Const> {
     pool
 }
 
-/// Words the arguments of `desc` take, without the receiver.
 @overflow(wrap)
 pub fn arg_words(desc: str) -> u32 {
     let d: [u8] = desc
@@ -177,7 +165,6 @@ pub fn arg_words(desc: str) -> u32 {
     n
 }
 
-/// Words taken by the type that starts at the end of `desc`'s argument list.
 @overflow(wrap)
 pub fn ret_words(desc: str) -> u32 {
     let d: [u8] = desc

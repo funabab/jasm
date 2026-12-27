@@ -1,9 +1,7 @@
-/// Text. Outlines are drawn at any size with exact area coverage and kept in a cache.
 namespace jasm.font
 
 pub struct Glyph {
     advance: i32
-    /// Placement of the bitmap relative to the pen and the baseline.
     x: i32
     y: i32
     w: i32
@@ -12,9 +10,7 @@ pub struct Glyph {
 }
 
 pub struct Fonts {
-    /// The outlines, unpacked when the first letter is drawn.
     data: Vec<u8>
-    /// Offset of each character in `data`.
     index: Map<u32, u32>
     cache: Map<u32, u32>
     glyphs: Vec<Glyph>
@@ -44,7 +40,6 @@ pub fn descent(size: i32) -> i32 { (size * 250 + 512) / 1024 }
 @overflow(wrap)
 pub fn height(size: i32) -> i32 { ascent(size) + descent(size) }
 
-/// Slot of the glyph for `c`; `size` is in pixels per em.
 @overflow(wrap)
 pub fn Fonts.glyph(mut f: Fonts, c: u32, size: i32, style: u32) -> u64 {
     let key = (size.to_u32() << 20) | ((style & 3) << 17) | (c & 0xFFFF)
@@ -57,6 +52,7 @@ pub fn Fonts.glyph(mut f: Fonts, c: u32, size: i32, style: u32) -> u64 {
     f.cache.insert(key, i.to_u32())
     i
 }
+
 @overflow(wrap)
 pub fn Fonts.width(mut f: Fonts, text: [u16], size: i32, style: u32) -> i32 {
     let w: i32 = 0
@@ -66,7 +62,7 @@ pub fn Fonts.width(mut f: Fonts, text: [u16], size: i32, style: u32) -> i32 {
     }
     w
 }
-/// Draws `text` with its pen starting at (x, base).
+
 @overflow(wrap)
 pub fn Fonts.draw(mut f: Fonts, mut px: [u32], w: i32, clip: jasm.gfx.Clip, text: [u16], x: i32, base: i32, size: i32, style: u32, color: u32) {
     let pen = x
@@ -95,7 +91,6 @@ priv fn Cursor.next(mut c: Cursor, data: [u8]) -> i32 {
 
 priv struct Sheet { w: i32, h: i32, acc: Vec<f32> }
 
-/// Accumulates the signed area a segment covers, row by row.
 @overflow(wrap)
 priv fn Sheet.edge(mut s: Sheet, x0: f32, y0: f32, x1: f32, y1: f32) {
     if y0 == y1 { return }
@@ -141,6 +136,7 @@ priv fn Sheet.edge(mut s: Sheet, x0: f32, y0: f32, x1: f32, y1: f32) {
         x = nx
     }
 }
+
 @overflow(wrap)
 priv fn Sheet.curve(mut s: Sheet, x0: f32, y0: f32, cx: f32, cy: f32, x1: f32, y1: f32) {
     let bend = (x0 - cx * 2.0 + x1).abs() + (y0 - cy * 2.0 + y1).abs()
@@ -170,7 +166,6 @@ priv fn outline(data: [u8], at: u64, size: i32, style: u32) -> Glyph {
     let none = Glyph { advance, x: 0, y: 0, w: 0, h: 0, cov: [] }
     if count == 0 { return none }
     let lean: f32 = if style & ITALIC != 0 { 0.2 } else { 0.0 }
-    // First pass: points in pixels, y up.
     let pts: Vec<(f32, f32, bool)> = []
     let ends: Vec<u64> = []
     let x: i32 = 0
@@ -215,7 +210,6 @@ priv fn outline(data: [u8], at: u64, size: i32, style: u32) -> Glyph {
         for i in 0..w {
             sum += s.acc[(j * (w + 2) + i).to_u64()]
             let v = std.num.min((sum.abs() * 255.0 + 0.5).to_i32(), 255).to_u8()
-            // Bold is the same shape smeared sideways.
             for e in 0..extra + 1 {
                 let d = (j * ww + i + e).to_u64()
                 if v > cov[d] { cov[d] = v }
@@ -224,7 +218,7 @@ priv fn outline(data: [u8], at: u64, size: i32, style: u32) -> Glyph {
     }
     Glyph { advance, x: gx, y: gy, w: ww, h, cov: move cov }
 }
-/// Walks one TrueType contour, where two control points in a row imply a point between them.
+
 @overflow(wrap)
 priv fn contour(mut s: Sheet, pts: [(f32, f32, bool)], from: u64, n: u64, gx: f32, gy: f32) {
     if n < 2 { return }

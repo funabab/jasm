@@ -1,9 +1,4 @@
-# What a game reaches only through its host: see core/port.blood. A build without a capability
-# has none of the classes under its `needs` line.
-
 needs http
-# What `http:` and `https:` open. `asked` holds the request headers and `reply` the reason and
-# the response headers, a line each; `state` is 1 once the answer is in, 2 added when closed.
 class jasm/Http java/lang/Object javax/microedition/io/HttpsConnection
   f url Ljava/lang/String;
   f method Ljava/lang/String;
@@ -51,9 +46,6 @@ class jasm/Secure java/lang/Object javax/microedition/io/SecurityInfo
 needs -
 
 needs file
-# What `file:` opens. `host` is the part between `file://` and the next slash, `root` the drive
-# with its slash (`c:/`), `path` the folders under it and `name` the last part. `ins` and `outs`
-# count the streams that are open.
 class jasm/File java/lang/Object javax/microedition/io/file/FileConnection
   f host Ljava/lang/String;
   f root Ljava/lang/String;
@@ -93,8 +85,6 @@ class jasm/File java/lang/Object javax/microedition/io/file/FileConnection
   getURL()Ljava/lang/String; fc_url
   lastModified()J fc_modified
   close()V fc_close
-# What a file is written through: bytes gather here and go to the host when the stream is
-# flushed or closed. `at` is where in the file the next of them belongs.
 class jasm/FileOut java/io/ByteArrayOutputStream
   f file Ljava/lang/String;
   f owner Ljava/lang/Object;
@@ -104,9 +94,6 @@ class jasm/FileOut java/io/ByteArrayOutputStream
 needs -
 
 needs socket
-# What `socket:` and `ssl:` open, and what a listening socket hands out. `info` holds the far
-# address, the far port, the near address and the near port, a line each. The five options
-# follow one another in the order of their numbers.
 class jasm/Link java/lang/Object javax/microedition/io/SecureConnection
   f handle I
   f info Ljava/lang/String;
@@ -130,8 +117,6 @@ class jasm/Link java/lang/Object javax/microedition/io/SecureConnection
   setSocketOption(BI)V link_set_option
   getSocketOption(B)I link_option
   getSecurityInfo()Ljavax/microedition/io/SecurityInfo; link_security
-# The two ends of a connection. What comes in waits in the port until it is read; what goes out
-# is handed to the host at once.
 class jasm/LinkIn java/io/InputStream
   f handle I
   read()I linkin_read
@@ -142,7 +127,6 @@ class jasm/LinkOut java/io/OutputStream
   f handle I
   write(I)V linkout_write
   write([BII)V linkout_write_part
-# What `socket://:80` opens: it waits for callers.
 class jasm/Listener java/lang/Object javax/microedition/io/ServerSocketConnection
   f handle I
   f info Ljava/lang/String;
@@ -154,9 +138,6 @@ class jasm/Listener java/lang/Object javax/microedition/io/ServerSocketConnectio
 needs -
 
 needs camera
-# What `capture://video` opens: a player that is its own VideoControl, as in J2ME-Loader. `type`
-# of the player holds what was opened. `shows` is the Canvas the picture goes over, or the
-# ImageItem it goes into; `sw` and `sh` are the camera's own size.
 class jasm/Cam jasm/Player javax/microedition/media/control/VideoControl
   f shows Ljava/lang/Object;
   f x I
@@ -195,9 +176,6 @@ class jasm/Cam jasm/Player javax/microedition/media/control/VideoControl
   getSnapshot(Ljava/lang/String;)[B cam_shot
 
 names bluetooth
-# Bluetooth (JSR-82). The host has the radio; connections ride on the socket classes above.
-# These classes are in every build, so that a game which only looks for Bluetooth finds them and
-# is told it is off; a build without Bluetooth has none of the code behind them but UUID.
 throwable javax/bluetooth/BluetoothStateException java/io/IOException
 throwable javax/bluetooth/ServiceRegistrationException java/io/IOException
 class javax/bluetooth/BluetoothConnectionException java/io/IOException
@@ -211,7 +189,6 @@ class javax/bluetooth/BluetoothConnectionException java/io/IOException
   <init>(I)V bt_fault_new
   <init>(ILjava/lang/String;)V bt_fault_new_msg
   getStatus()I get:status
-# All 32 hex digits, in capitals.
 class javax/bluetooth/UUID
   f hex Ljava/lang/String;
   <init>(J)V uuid_new_long!
@@ -219,7 +196,6 @@ class javax/bluetooth/UUID
   toString()Ljava/lang/String; uuid_string!
   equals(Ljava/lang/Object;)Z uuid_equals!
   hashCode()I uuid_hash!
-# `value` is a String, a UUID, a byte array, or for the two lists a Vector of elements.
 class javax/bluetooth/DataElement
   f type I
   f value Ljava/lang/Object;
@@ -288,8 +264,6 @@ interface javax/bluetooth/ServiceRecord
   abstract setDeviceServiceClasses(I)V
   abstract setAttributeValue(ILjavax/bluetooth/DataElement;)Z
 needs bluetooth
-# `attrs` holds the attributes as SDP lists them: an id, its value, the next id. `head` is the
-# address to open without its options; `owner` is the listener of a service this phone offers.
 class jasm/Record java/lang/Object javax/bluetooth/ServiceRecord
   f attrs Ljava/util/Vector;
   f host Ljavax/bluetooth/RemoteDevice;
@@ -356,12 +330,10 @@ interface javax/bluetooth/L2CAPConnection javax/microedition/io/Connection
 interface javax/bluetooth/L2CAPConnectionNotifier javax/microedition/io/Connection
   abstract acceptAndOpen()Ljavax/bluetooth/L2CAPConnection;
 needs bluetooth
-# What `btspp://localhost:...` opens, with the record of the service it offers.
 class jasm/BlueListener jasm/Listener
   f record Ljavax/bluetooth/ServiceRecord;
 class jasm/PacketListener jasm/BlueListener javax/bluetooth/L2CAPConnectionNotifier
   acceptAndOpen()Ljavax/bluetooth/L2CAPConnection; packets_accept
-# A `btl2cap:` connection: whole packets, no streams.
 class jasm/Packets jasm/Link javax/bluetooth/L2CAPConnection
   f mtu I
   getTransmitMTU()I get:mtu

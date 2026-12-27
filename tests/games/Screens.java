@@ -2,7 +2,6 @@ import java.util.Date;
 import javax.microedition.lcdui.*;
 import javax.microedition.midlet.MIDlet;
 
-/** One of each of the phone's own screens, for tests/emulator/phone-screens.ts. Says what it is told. */
 public class Screens extends MIDlet implements CommandListener, ItemStateListener, ItemCommandListener {
     Command save = new Command("Save", Command.OK, 1), help = new Command("Help", Command.HELP, 2), back = new Command("Back", Command.BACK, 1);
     Command buy = new Command("Buy", Command.ITEM, 1), gift = new Command("Gift", Command.ITEM, 2);

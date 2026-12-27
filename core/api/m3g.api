@@ -1,6 +1,3 @@
-# javax.microedition.m3g (JSR 184). All state lives in guest fields, so the collector, duplicate()
-# and the renderer see plain objects. `get:x` and `set:x,y` read and write fields directly.
-
 class javax/microedition/m3g/Object3D
   f userID I
   f userObject Ljava/lang/Object;

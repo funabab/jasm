@@ -6,21 +6,21 @@ import type { Phase, ShowGame, Showcase } from './emulator.ts';
 import { dissolve } from '../shared/dither.ts';
 import { hand } from './take-over-hand.ts';
 import { glow } from './game-glow.ts';
-import { squares, PALE } from '../shared/runner.ts';
-import { read, write, lasting } from '../emulator/storage/web-storage.ts';
-import { TOO_OLD } from '../shared/errors.ts';
-import { isKey } from '../emulator/player/keys.ts';
-import type { Key } from '../emulator/player/keys.ts';
+import { runnerSquares, EYE_COLOUR } from '../shared/runner.ts';
+import { readItem, writeItem, localStore } from '../emulator/storage/web-storage.ts';
+import { BROWSER_REQUIREMENTS } from '../shared/errors.ts';
+import { isPhoneKey } from '../emulator/player/keys.ts';
+import type { PhoneKey } from '../emulator/player/keys.ts';
 import { isNumber } from '../shared/guards.ts';
-import { brush } from '../shared/canvas.ts';
-import { $$, $ as get, one } from '../shared/dom.ts';
+import { getContext2d } from '../shared/canvas.ts';
+import { $$, $ as get, getElementOf } from '../shared/dom.ts';
 
 // The mark (runner.ts) in dots, four to a square: it fills as the game arrives, from the end of its
 // trail to its face, with a loose front, and blinks while the game starts.
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 function cells(svg: SVGSVGElement) {
   const out: [when: number, cell: SVGRectElement][] = [];
-  const all = squares();
+  const all = runnerSquares();
   const left = 4;
   for (let y = 0; y < 12; y++)
     for (let x = 0; x < 18; x++) {
@@ -30,7 +30,7 @@ function cells(svg: SVGSVGElement) {
       if (!colour) continue;
       const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
       for (const [k, v] of Object.entries({ x, y, width: 1, height: 1, fill: colour })) r.setAttribute(k, String(v));
-      if (colour === PALE) {
+      if (colour === EYE_COLOUR) {
         r.classList.add('eye');
         if (y < 5) r.classList.add('lid');
       }
@@ -53,7 +53,7 @@ export function start(section: HTMLElement): void {
   const veil = { what: $('.veil-what'), more: $('.veil-more') };
   const title = $('.now-name');
   const maker = $('.now-maker');
-  const drop = cells(one(SVGSVGElement, '.fill', section));
+  const drop = cells(getElementOf(SVGSVGElement, '.fill', section));
   let game: ShowGame | null = null;
   let state: State = 'idle';
   let visible = false;
@@ -94,7 +94,7 @@ export function start(section: HTMLElement): void {
   }
 
   const offer = hand($('.over'), () => take());
-  const light = glow(one(HTMLCanvasElement, '.glow', section), screen);
+  const light = glow(getElementOf(HTMLCanvasElement, '.glow', section), screen);
   function says() {
     const mine = state === 'taken';
     const on = mine || state === 'playing';
@@ -120,7 +120,7 @@ export function start(section: HTMLElement): void {
   const LOUD = 0.7;
   const noise = $('.sound');
   let heard: Showcase['player'] = null;
-  let quiet = read(lasting, 'play-quiet', isNumber) === 1;
+  let quiet = readItem(localStore, 'play-quiet', isNumber) === 1;
   noise.setAttribute('aria-pressed', String(!quiet));
   function hear() {
     if (!s?.player || heard === s.player) return;
@@ -130,7 +130,7 @@ export function start(section: HTMLElement): void {
   }
   noise.addEventListener('click', () => {
     quiet = !quiet;
-    write(lasting, 'play-quiet', +quiet);
+    writeItem(localStore, 'play-quiet', +quiet);
     noise.setAttribute('aria-pressed', String(!quiet));
     volume(quiet ? 0 : LOUD);
   });
@@ -218,7 +218,7 @@ export function start(section: HTMLElement): void {
     }
   }
   /** Out of the focus: the same game plays by itself again. */
-  const last = one(HTMLCanvasElement, '.last', section);
+  const last = getElementOf(HTMLCanvasElement, '.last', section);
   /** The last picture stands until the game is back, so that it seems to go on. */
   function keep() {
     const from = holder.querySelector('canvas');
@@ -226,7 +226,7 @@ export function start(section: HTMLElement): void {
     last.width = from.width;
     last.height = from.height;
     try {
-      brush(last).drawImage(from, 0, 0);
+      getContext2d(last).drawImage(from, 0, 0);
     } catch {
       return;
     }
@@ -250,7 +250,7 @@ export function start(section: HTMLElement): void {
   });
 
   // The keys go down on the page as the demo presses them in the game: the same presses, the same clock.
-  const CODES: Record<string, Key> = {
+  const CODES: Record<string, PhoneKey> = {
     '-1': 'up',
     '-2': 'down',
     '-3': 'left',
@@ -261,7 +261,7 @@ export function start(section: HTMLElement): void {
     35: 'hash',
     42: 'star',
   };
-  const ALSO: Record<string, Key> = { 2: 'up', 4: 'left', 5: 'fire', 6: 'right', 8: 'down' };
+  const ALSO: Record<string, PhoneKey> = { 2: 'up', 4: 'left', 5: 'fire', 6: 'right', 8: 'down' };
   const demo = (() => {
     let due: ReturnType<typeof presses> = [];
     let span = 0;
@@ -351,7 +351,7 @@ export function start(section: HTMLElement): void {
         draw(next);
       });
   }
-  function draw({ name, game: g, part = 0, kind }: Phase) {
+  function draw({ name, game: g, progress: part = 0, kind }: Phase) {
     if (!g) return; // every phase is one of a game
     if (g !== game) {
       game = g;
@@ -376,7 +376,7 @@ export function start(section: HTMLElement): void {
     } else if (name === 'broken') {
       set('broken');
       named(null);
-      if (kind === 'old') tell('This browser can’t run the player.', null, TOO_OLD);
+      if (kind === 'browser-too-old') tell('This browser can’t run the player.', null, BROWSER_REQUIREMENTS);
       else if (navigator.onLine) tell('The player did not load.', null, 'Load the page again.');
       else tell('No connection.', null, 'Connect, then load the page again.');
     }
@@ -388,10 +388,10 @@ export function start(section: HTMLElement): void {
     void games().then((list) => {
       const g = list[Math.floor(Math.random() * list.length)] ?? null;
       const shows: Record<string, () => void> = {
-        fetching: () => draw({ name: 'fetching', game: g, part: 0.42 }),
-        starting: () => draw({ name: 'starting', game: g, part: 0.8 }),
+        fetching: () => draw({ name: 'fetching', game: g, progress: 0.42 }),
+        starting: () => draw({ name: 'starting', game: g, progress: 0.8 }),
         failed: () => draw({ name: 'failed', game: g }),
-        broken: () => draw({ name: 'broken', game: g, kind: 'old' }),
+        broken: () => draw({ name: 'broken', game: g, kind: 'browser-too-old' }),
       };
       shows[forced]?.();
     });
@@ -414,21 +414,21 @@ export function start(section: HTMLElement): void {
 
   // ---------------------------------------------------------------- the whole keypad
   const pad = $('.pad');
-  const ROWS: Key[][] = [
+  const ROWS: PhoneKey[][] = [
     ['softl', 'fire', 'softr'],
     ['1', '2', '3'],
     ['4', '5', '6'],
     ['7', '8', '9'],
     ['star', '0', 'hash'],
   ];
-  const NAME: Partial<Record<Key, string>> = {
+  const NAME: Partial<Record<PhoneKey, string>> = {
     softl: 'Left soft key',
     softr: 'Right soft key',
     fire: 'OK',
     star: 'Star',
     hash: 'Hash',
   };
-  const FACE: Partial<Record<Key, string>> = { fire: 'OK', star: '*', hash: '#' };
+  const FACE: Partial<Record<PhoneKey, string>> = { fire: 'OK', star: '*', hash: '#' };
   const extra: HTMLElement[] = [];
   for (const k of ROWS.flat()) {
     const b = document.createElement('button');
@@ -466,13 +466,13 @@ export function start(section: HTMLElement): void {
 
   // ---------------------------------------------------------------- keys
   const held = new Set<string>();
-  function key(name: Key, by: string, on: boolean) {
+  function key(name: PhoneKey, by: string, on: boolean) {
     if (!s?.player) return;
     if (on) held.add(by + name);
     else if (!held.delete(by + name)) return;
     $$(`[data-key="${name}"]`, section).forEach((b) => b.classList.toggle('held', on));
     if (on) hear();
-    if (on && s.player.paused && visible) s.player.pause(false);
+    if (on && s.player.isPaused && visible) s.player.pause(false);
     s.player.press(name, by, on);
   }
   // Before the focus, a key means the game only when it stands in view and the page is at rest:
@@ -521,7 +521,7 @@ export function start(section: HTMLElement): void {
   });
   for (const el of $$('[data-key]', section)) {
     const k = el.dataset.key;
-    if (!isKey(k)) continue;
+    if (!isPhoneKey(k)) continue;
     el.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       el.setPointerCapture(e.pointerId);
@@ -544,6 +544,6 @@ export function start(section: HTMLElement): void {
   }
   new Pads((input, on) => {
     const k = PAD[input];
-    if (isKey(k) && (active() || !on)) key(k, input, on);
+    if (isPhoneKey(k) && (active() || !on)) key(k, input, on);
   });
 }

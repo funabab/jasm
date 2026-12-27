@@ -2,7 +2,7 @@
   "repo": "funabab/jasm",
   "core": {
     "release": "core-3",
-    "source": "52cce09fe17a3d60192e5ff22aa6fe560cd7329421561aecd4d1306f470731b8",
+    "source": "ba6a826161aeda2d7d8901bd580d78fd6f525527263f1f13de97c04fc1682813",
     "files": {
       "jasm.wasm": {
         "size": 894592,

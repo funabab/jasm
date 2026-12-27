@@ -1,7 +1,7 @@
 // The light the game in focus throws on the dark around it, in its own colours and in dots of six
 // pixels, to the sides only. (The landing page's glow.ts, for a picture as well as a running game.)
-import { reduced } from '../../shared/elements.ts';
-import { brush } from '../../shared/canvas.ts';
+import { reducedMotion } from '../../shared/media-queries.ts';
+import { getContext2d } from '../../shared/canvas.ts';
 const CELL = 6;
 const OVER = 18;
 const TICK = 125;
@@ -18,9 +18,9 @@ export interface Light {
 }
 /** `source()` answers null for no light. What comes back turns the light on and off. */
 export function glow(canvas: HTMLCanvasElement, source: () => Light | null): (on: boolean) => void {
-  const g = brush(canvas);
+  const g = getContext2d(canvas);
   const s = Object.assign(document.createElement('canvas'), { width: SW, height: SH });
-  const sg = brush(s, { willReadFrequently: true });
+  const sg = getContext2d(s, { willReadFrequently: true });
   sg.imageSmoothingQuality = 'high';
   let on = false;
   let strength = 0;
@@ -81,7 +81,7 @@ export function glow(canvas: HTMLCanvasElement, source: () => Light | null): (on
     const src = on ? (last = source()) : last;
     if (on && !src) on = false;
     const goal = on ? 1 : 0;
-    const by = reduced.matches ? 1 : on ? 0.25 : 0.5;
+    const by = reducedMotion.matches ? 1 : on ? 0.25 : 0.5;
     strength += Math.sign(goal - strength) * Math.min(by, Math.abs(goal - strength));
     draw(src);
     // A picture stands still: once its light is up there is nothing more to do.

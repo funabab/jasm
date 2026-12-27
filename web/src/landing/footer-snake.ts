@@ -3,11 +3,11 @@
 // steer it as on an old phone. What it ate comes back after a while. Steered into itself, it falls
 // to pieces and starts again. Out of sight it stops and goes back to its beginning; in a hidden tab
 // it only stops. Under reduced motion it moves only when it is steered.
-import { reduced } from '../shared/dither.ts';
-import { brush } from '../shared/canvas.ts';
+import { reducedMotion } from '../shared/media-queries.ts';
+import { getContext2d } from '../shared/canvas.ts';
 import { isNumber } from '../shared/guards.ts';
-import { read, write, lasting } from '../emulator/storage/web-storage.ts';
-import { $, one } from '../shared/dom.ts';
+import { readItem, writeItem, localStore } from '../emulator/storage/web-storage.ts';
+import { $, getElementOf } from '../shared/dom.ts';
 import { FONT } from './footer-font.ts';
 const TICK = 95;
 const START = 5;
@@ -25,8 +25,8 @@ interface Bit {
 const DIRS: Record<string, Cell> = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
 export function start(foot: HTMLElement): void {
-  const canvas = one(HTMLCanvasElement, '.snake', foot);
-  const g = brush(canvas);
+  const canvas = getElementOf(HTMLCanvasElement, '.snake', foot);
+  const g = getContext2d(canvas);
   const how = $('.snake-how', foot);
   const score = $('.snake-score', foot);
   const coarse = matchMedia('(pointer: coarse)').matches;
@@ -49,7 +49,7 @@ export function start(foot: HTMLElement): void {
   let mode: 'auto' | 'point' | 'keys' = 'auto';
   let aim: Cell | null = null;
   let bits: Bit[] = [];
-  let best = read(lasting, 'snake-best', isNumber) ?? 0;
+  let best = readItem(localStore, 'snake-best', isNumber) ?? 0;
   let down = 0;
   let flash = 0;
   const at = (x: number, y: number) => y * cols + x;
@@ -187,7 +187,7 @@ export function start(foot: HTMLElement): void {
           if (ate % 4 === 0 && snake.length < MOST) grow++;
           if (mode === 'keys' && ate > best) {
             best = ate;
-            write(lasting, 'snake-best', best);
+            writeItem(localStore, 'snake-best', best);
           }
           if (!food.includes(0)) {
             flash = 8;
@@ -273,7 +273,7 @@ export function start(foot: HTMLElement): void {
       draw();
     }
   }
-  const lively = () => mode !== 'auto' || !reduced.matches || down;
+  const lively = () => mode !== 'auto' || !reducedMotion.matches || down;
   function wake() {
     if (!timer && seen && !document.hidden && lively()) timer = setTimeout(step, TICK);
   }
@@ -324,7 +324,7 @@ export function start(foot: HTMLElement): void {
     else if (was) reset();
   }).observe(canvas);
   document.addEventListener('visibilitychange', wake);
-  reduced.addEventListener('change', wake);
+  reducedMotion.addEventListener('change', wake);
   let w = 0;
   new ResizeObserver(() => {
     if (canvas.clientWidth !== w) {

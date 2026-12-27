@@ -1,6 +1,4 @@
 ---
-// Every piece of the design on one page, for whoever builds with it: npm --prefix web run dev,
-// then /design/. docs/design.md has the rules. The page reads tokens.css, so it cannot be out of date.
 import fs from 'node:fs';
 import Page from '../layouts/Page.astro';
 import '../styles/tokens.css';
@@ -8,18 +6,20 @@ import '../styles/key.css';
 import '../styles/compare.css';
 import Key from '../components/shared/Key.astro';
 import Icon from '../components/shared/Icon.astro';
-import Bars from '../components/landing/BenchmarkBars.astro';
-import ICONS from '../shared/icons.ts';
-import type { Pictogram } from '../shared/icons.ts';
-const icons = Object.keys(ICONS).filter((n): n is Pictogram => n in ICONS);
-const css = fs.readFileSync('src/styles/tokens.css', 'utf8');
-const all = [...css.matchAll(/^\s+--([\w-]+): ([^;]+);/gm)].map(([, name = '', value = '']) => ({ name, value }));
-const colours = all.filter((t) => /^#/.test(t.value));
-const texts = all.filter((t) => /^text-/.test(t.name));
-const faces = [
-  ['display', 800, 'J2ME emulator under 1 MB'],
-  ['sans', 400, 'Pick a J2ME game from the library.'],
-  ['mono', 400, 'jasm.wasm 888 KB'],
+import BenchmarkBars from '../components/landing/BenchmarkBars.astro';
+import { DOT_ICONS } from '../shared/icons.ts';
+import type { IconName } from '../shared/icons.ts';
+
+const iconNames = Object.keys(DOT_ICONS).filter((name): name is IconName => name in DOT_ICONS);
+const tokensCss = fs.readFileSync('src/styles/tokens.css', 'utf8');
+const customProperty = /^\s+--([\w-]+): ([^;]+);/gm;
+const tokens = [...tokensCss.matchAll(customProperty)].map(([, name = '', value = '']) => ({ name, value }));
+const colours = tokens.filter((token) => token.value.startsWith('#'));
+const textSizes = tokens.filter((token) => token.name.startsWith('text-'));
+const typefaces = [
+  { name: 'display', weight: 800, sample: 'J2ME emulator under 1 MB' },
+  { name: 'sans', weight: 400, sample: 'Pick a J2ME game from the library.' },
+  { name: 'mono', weight: 400, sample: 'jasm.wasm 888 KB' },
 ];
 ---
 
@@ -28,26 +28,26 @@ const faces = [
     <h1>Design</h1>
     <h2>Colours</h2>
     <ul class="colours">
-      {colours.map((c) => (
+      {colours.map((colour) => (
         <li>
-          <i data-c={c.name}></i>
-          <b>--{c.name}</b>
-          <span>{c.value}</span>
+          <i data-colour={colour.name}></i>
+          <b>--{colour.name}</b>
+          <span>{colour.value}</span>
         </li>
       ))}
     </ul>
     <h2>Type</h2>
-    {faces.map(([f, w, t]) => (
-      <p class:list={['face', f]}>
-        {t}
+    {typefaces.map(({ name, weight, sample }) => (
+      <p class:list={['face', name]}>
+        {sample}
         <span>
-          --{f}, {w}
+          --{name}, {weight}
         </span>
       </p>
     ))}
-    {texts.map((t) => (
-      <p data-t={t.name}>
-        --{t.name}, {t.value}
+    {textSizes.map((size) => (
+      <p data-text-size={size.name}>
+        --{size.name}, {size.value}
       </p>
     ))}
     <h2>Keys</h2>
@@ -69,10 +69,10 @@ const faces = [
     </p>
     <h2>Icons</h2>
     <p class="row icons">
-      {icons.map((n) => (
+      {iconNames.map((name) => (
         <span>
-          <Icon name={n} />
-          {n}
+          <Icon {name} />
+          {name}
         </span>
       ))}
     </p>
@@ -83,7 +83,7 @@ const faces = [
       <i class="cut"></i>
     </p>
     <h2>Bars</h2>
-    <Bars
+    <BenchmarkBars
       label="Example"
       max={100}
       rows={[
@@ -224,15 +224,15 @@ const faces = [
   }
 </style>
 <script>
-  import { wipe } from '../shared/dither.ts';
-  document.querySelectorAll<HTMLElement>('[data-c]').forEach((i) => {
-    i.style.background = `var(--${i.dataset.c})`;
+  import { addHoverWipe } from '../shared/dither.ts';
+  document.querySelectorAll<HTMLElement>('[data-colour]').forEach((swatch) => {
+    swatch.style.background = `var(--${swatch.dataset.colour})`;
   });
-  document.querySelectorAll<HTMLElement>('[data-t]').forEach((p) => {
-    p.style.fontSize = `var(--${p.dataset.t})`;
+  document.querySelectorAll<HTMLElement>('[data-text-size]').forEach((sample) => {
+    sample.style.fontSize = `var(--${sample.dataset.textSize})`;
   });
-  document.querySelectorAll<HTMLElement>('[data-part]').forEach((i) => {
-    i.style.width = i.dataset.part + '%';
+  document.querySelectorAll<HTMLElement>('[data-part]').forEach((bar) => {
+    bar.style.width = bar.dataset.part + '%';
   });
-  document.querySelectorAll<HTMLElement>('[data-wipe]').forEach(wipe);
+  document.querySelectorAll<HTMLElement>('[data-wipe]').forEach(addHoverWipe);
 </script>

@@ -1,4 +1,3 @@
-/// The first picture of a GIF or a plain BMP, for the few games that carry them.
 namespace jasm.gif
 
 @overflow(wrap)
@@ -17,6 +16,7 @@ priv fn palette(d: [u8], at: u64, n: u64) -> Vec<u32> {
     }
     v
 }
+
 @overflow(wrap)
 pub fn decode(d: [u8]) -> Option<jasm.png.Picture> {
     let w = le(d, 6)
@@ -55,7 +55,6 @@ pub fn decode(d: [u8]) -> Option<jasm.png.Picture> {
         let px: Vec<u32> = std.Vec.filled((w * h).to_u64(), 0)
         let opaque = clear < 0 && x0 == 0 && y0 == 0 && iw >= w && ih >= h
         for j in 0..ih {
-            // Interlaced rows come every 8th, then the ones between.
             let y = if flags & 64 == 0 { j } else {
                 let a = (ih + 7) / 8
                 let b = a + (ih + 3) / 8
@@ -72,6 +71,7 @@ pub fn decode(d: [u8]) -> Option<jasm.png.Picture> {
     }
     .None
 }
+
 @overflow(wrap)
 priv fn unpack(d: [u8], start: u64, n: u64) -> Vec<u8> {
     let out: Vec<u8> = Vec.with_capacity(n)
@@ -82,7 +82,6 @@ priv fn unpack(d: [u8], start: u64, n: u64) -> Vec<u8> {
     let bits: u32 = 0
     let have: u32 = 0
     let size = low + 1
-    // Each entry adds one byte to an earlier one.
     let prev: Vec<u16> = std.Vec.filled(4096, 0)
     let byte: Vec<u8> = std.Vec.filled(4096, 0)
     let next = clear + 2
@@ -143,7 +142,7 @@ priv fn unpack(d: [u8], start: u64, n: u64) -> Vec<u8> {
     while out.len() < n { out.push(0) }
     out
 }
-/// An uncompressed BMP of 1, 4, 8, 24 or 32 bits.
+
 @overflow(wrap)
 pub fn decode_bmp(d: [u8]) -> Option<jasm.png.Picture> {
     let w = le(d, 18)

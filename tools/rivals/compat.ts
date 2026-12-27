@@ -1,30 +1,18 @@
-// Plays the same games in each web emulator with the same keys and keeps pictures of what comes.
-// usage: node tools/rivals/compat.ts GAMES.txt OUTDIR --only ID [--part 0/4] [--secs 25] [--keys none]
-//
-// GAMES.txt has a line `WIDTHxHEIGHT PATH` for each game. OUTDIR/ID.jsonl gets a line per game: how
-// long its first picture took, how many different pictures it showed, the most colors in one of
-// them, and what the page complained of; OUTDIR/ID/NAME-1.png to -3.png are its screen after a
-// third, two thirds and all of the time, or the whole page where the game's canvas is gone.
-// `--keys none` leaves the game alone, for a second try of one that keys may have ended.
-// `sheet.py` puts the pictures side by side to be judged by eye.
 import fs from 'node:fs';
 import path from 'node:path';
-import { isText, recordOf } from '../../web/src/shared/guards.ts';
-import { textOf } from '../../web/src/shared/errors.ts';
+import { errorMessage } from '../../web/src/shared/errors.ts';
+import { isString, recordOf } from '../../web/src/shared/guards.ts';
 import { Args, must } from '../lib/args.ts';
-import { chrome } from './chrome.ts';
+import { launchLocally } from './chrome.ts';
 import { emulators } from './emulators.ts';
-import type { Press } from './emulators.ts';
-if (process.env.PHONE) throw new Error('compat.ts needs a Chrome on this computer, not on a phone');
-const args = new Args();
-const id = must(args.value('--only'), '--only ID');
-const [k = 0, n = 1] = (args.value('--part') ?? '0/1').split('/').map(Number);
-const secs = args.number('--secs', 25);
-const keys = args.value('--keys');
-const list = path.resolve(must(args.rest[0], 'GAMES.txt'));
-const out = path.resolve(must(args.rest[1], 'OUTDIR'));
-const e = must(emulators[id], `an emulator called ${id}`);
-/** What is written down of a game, a line of ID.jsonl. */
+import type { PhoneKey } from './emulators.ts';
+
+type LocalPage = Awaited<ReturnType<typeof launchLocally>>['page'];
+interface Game {
+  name: string;
+  jar: string;
+  size: string;
+}
 interface Result {
   game: string;
   size: string;
@@ -34,137 +22,190 @@ interface Result {
   failed?: string;
   said?: string[];
 }
-const isResult = recordOf<{ game: string }>({ game: isText }, {});
-const file = `${out}/${id}.jsonl`;
-fs.mkdirSync(`${out}/${id}`, { recursive: true });
-const done = new Set(
-  fs.existsSync(file)
-    ? fs
-        .readFileSync(file, 'utf8')
-        .trim()
-        .split('\n')
-        .filter(Boolean)
-        .map((l) => {
-          const was: unknown = JSON.parse(l);
-          if (!isResult(was)) throw new Error(`${file} has a line without a game: ${l}`);
-          return was.game;
-        })
-    : [],
-);
-const KEYS: Press[] = ['fire', 'left', 'five', 'fire', 'down', 'left', 'fire', 'east', 'fire', 'up', 'five', 'west'];
-
 declare global {
-  /** What `watch` saw. */
-  var seen: { kinds: number; colors: number; first: number };
+  var seenPictures: { kinds: number; colors: number; firstAt: number } | undefined;
 }
-/** In the page: how many different pictures the game's canvas has shown, and the most colors in one. */
-const watch = (view: string) => {
-  if (window.seen) return;
-  window.keepPictures();
-  const c = new OffscreenCanvas(60, 80);
-  const g = c.getContext('2d', { willReadFrequently: true });
-  if (!g) throw new Error('no canvas to look with');
-  const w = (window.seen = { kinds: 0, colors: 0, first: 0 });
-  const all = new Set<number>();
-  g.imageSmoothingEnabled = false;
+
+const USAGE = `usage: node tools/rivals/compat.ts GAMES.txt OUTDIR --only ID [--part 0/4] [--secs 25] [--keys none]
+Plays the same games in a web emulator with the same keys. ID is one of ${Object.keys(emulators).join(', ')}.
+GAMES.txt has a line "WIDTHxHEIGHT PATH" for
+each game. OUTDIR/ID.jsonl gets a line per game: ms to the first picture, how many different pictures came,
+the most colours in one, and what the page complained of. OUTDIR/ID/NAME-1.png to -3.png are the screen
+after a third, two thirds and all of the time. Games already in OUTDIR/ID.jsonl are left out.
+--keys none presses nothing, for a second try of a game that keys may have ended.
+tools/rivals/sheet.py puts the pictures side by side.`;
+const KEY_SEQUENCE: PhoneKey[] = [
+  'fire',
+  'leftSoft',
+  'five',
+  'fire',
+  'down',
+  'leftSoft',
+  'fire',
+  'right',
+  'fire',
+  'up',
+  'five',
+  'left',
+];
+const PICTURES_PER_GAME = 3;
+const LONGEST_START_MS = 75_000;
+const LONGEST_VISIT_MS = 180_000;
+const COMPLAINT = /error|exception|fault|not found|unsupported|unimplemented|panic/i;
+
+const args = new Args(USAGE);
+const id = args.value('--only') ?? args.endWithUsage();
+const emulator = emulators[id] ?? args.endWithUsage();
+const [part = 0, parts = 1] = (args.value('--part') ?? '0/1').split('/').map(Number);
+const seconds = args.number('--secs', 25);
+const pressesKeys = args.value('--keys') !== 'none';
+const [listFile = '', outFolder = ''] = args.expectRest(2);
+if (process.env.PHONE) throw new Error('compat.ts needs a Chrome on this computer, not on a phone');
+const resultFile = path.resolve(outFolder, `${id}.jsonl`);
+const pictureFolder = path.resolve(outFolder, id);
+
+const isResult = recordOf<{ game: string }>({ game: isString }, {});
+
+function readFinishedGames(): Set<string> {
+  if (!fs.existsSync(resultFile)) return new Set();
+  const lines = fs.readFileSync(resultFile, 'utf8').split('\n').filter(Boolean);
+  return new Set(
+    lines.map((line) => {
+      const result: unknown = JSON.parse(line);
+      if (!isResult(result)) throw new Error(`${resultFile} has a line without a game: ${line}`);
+      return result.game;
+    }),
+  );
+}
+
+function readGames(): Game[] {
+  const lines = fs.readFileSync(listFile, 'utf8').trim().split('\n');
+  return lines.map((line) => {
+    const size = line.slice(0, line.indexOf(' '));
+    const jar = line.slice(size.length + 1);
+    return { size, jar, name: path.basename(jar, '.jar') };
+  });
+}
+
+const watchPictures = (canvasSelector: string) => {
+  if (window.seenPictures) return;
+  window.keepWebglPictures();
+  const context = new OffscreenCanvas(60, 80).getContext('2d', { willReadFrequently: true });
+  if (!context) throw new Error('no canvas to look with');
+  const seen = (window.seenPictures = { kinds: 0, colors: 0, firstAt: 0 });
+  const hashes = new Set<number>();
+  context.imageSmoothingEnabled = false;
   const look = () => {
     requestAnimationFrame(look);
-    const v = window.gameCanvas(view);
-    if (!v?.width) return;
+    const canvas = window.gameCanvas(canvasSelector);
+    if (!canvas?.width) return;
     try {
-      g.drawImage(v, 0, 0, 60, 80);
+      context.drawImage(canvas, 0, 0, 60, 80);
     } catch {
       return;
     }
-    const px = new Uint32Array(g.getImageData(0, 0, 60, 80).data.buffer);
-    let h = 0;
-    for (const x of px) h = Math.imul(h ^ x, 0x01000193) + (h >>> 15);
-    if (all.has(h) || all.size > 999) return;
-    all.add(h);
-    const colors = new Set(px).size;
-    if (!w.first && colors > 3) w.first = Date.now();
-    w.kinds = all.size;
-    w.colors = Math.max(w.colors, colors);
+    const pixels = new Uint32Array(context.getImageData(0, 0, 60, 80).data.buffer);
+    let hash = 0;
+    for (const pixel of pixels) hash = Math.imul(hash ^ pixel, 0x01000193) + (hash >>> 15);
+    if (hashes.has(hash) || hashes.size > 999) return;
+    hashes.add(hash);
+    const colors = new Set(pixels).size;
+    if (!seen.firstAt && colors > 3) seen.firstAt = Date.now();
+    seen.kinds = hashes.size;
+    seen.colors = Math.max(seen.colors, colors);
   };
   look();
 };
-const games = fs
-  .readFileSync(list, 'utf8')
-  .trim()
-  .split('\n')
-  .filter((_, i) => i % n === k);
-for (const line of games) {
-  const size = line.slice(0, line.indexOf(' '));
-  const jar = line.slice(size.length + 1);
-  const game = path.basename(jar, '.jar');
-  if (done.has(game)) continue;
-  const { page: p, close } = await chrome();
-  const said: string[] = [];
-  const r: Result = { game, size };
-  p.on('console', (m) => {
-    if (said.length < 200 && /error|exception|fault|not found|unsupported|unimplemented|panic/i.test(m.text()))
-      said.push(m.text().slice(0, 200));
+
+function collectComplaints(page: LocalPage): string[] {
+  const complaints: string[] = [];
+  page.on('console', (message) => {
+    if (complaints.length < 200 && COMPLAINT.test(message.text())) complaints.push(message.text().slice(0, 200));
   });
-  // A page that hangs answers nothing any more: its browser is closed, and the game counts as failed.
-  const over = setTimeout(() => void close().catch(() => {}), 180000 + secs * 1000);
-  let up = false;
-  p.on('console', (m) => {
-    if (e.up?.test(m.text())) up = true;
+  page.on('pageerror', (error) => complaints.push(error.message.slice(0, 200)));
+  page.on('dialog', (dialog) => {
+    complaints.push(dialog.message().slice(0, 200));
+    dialog.dismiss().catch(() => {});
   });
-  p.on('pageerror', (x) => said.push(x.message.slice(0, 200)));
-  p.on('dialog', (d) => {
-    said.push(d.message().slice(0, 200));
-    d.dismiss().catch(() => {});
-  });
-  try {
-    await p.addInitScript(watch, e.view);
-    await p.goto(e.page, { timeout: 90000 });
-    await e.ready?.(p);
-    const t0 = await e.open(p, jar, { size });
-    for (const late = Date.now() + 75000; Date.now() < late && !r.first && !up;) {
-      await p.waitForTimeout(100);
-      const f = await p.evaluate(() => window.seen?.first ?? 0).catch(() => 0);
-      if (f) r.first = f - t0;
+  return complaints;
+}
+
+async function saveScreen(page: LocalPage, canvas: string, savesCanvas: boolean, file: string): Promise<void> {
+  if (savesCanvas) {
+    const address = await page.evaluate((selector) => window.gameCanvas(selector)?.toDataURL(), canvas).catch(() => '');
+    if (address) {
+      fs.writeFileSync(file, Buffer.from(address.split(',')[1] ?? '', 'base64'));
+      return;
     }
-    if (up) await p.waitForTimeout(4000);
-    await e.focus?.(p);
-    const end = Date.now() + secs * 1000;
-    let shot = 0;
-    const picture = async () => {
-      shot++;
-      const path = `${out}/${id}/${game}-${shot}.png`;
-      if (e.whole) {
-        const d = await p.evaluate((s) => window.gameCanvas(s)?.toDataURL(), e.view).catch(() => '');
-        if (d) {
-          fs.writeFileSync(path, Buffer.from(d.split(',')[1] ?? '', 'base64'));
-          return;
-        }
-      }
-      const v = await p.evaluateHandle((s) => window.gameCanvas(s), e.view);
-      await (v.asElement() ?? p).screenshot({ path, timeout: 5000 }).catch(() => p.screenshot({ path, timeout: 5000 }));
-    };
-    for (let i = 0; Date.now() < end; i++) {
-      await p.waitForTimeout(900);
-      if (keys !== 'none') {
-        const key = e.keys[must(KEYS[i % KEYS.length], 'a key')];
-        await p.keyboard.down(key);
-        await p.waitForTimeout(100);
-        await p.keyboard.up(key);
-      }
-      if (Date.now() > end - secs * 1000 * (1 - (shot + 1) / 3)) await picture().catch(() => {});
-    }
-    while (shot < 3) await picture().catch(() => {});
-    Object.assign(
-      r,
-      await p.evaluate(() => ({ kinds: window.seen?.kinds, colors: window.seen?.colors })).catch(() => ({})),
-    );
-  } catch (x) {
-    r.failed = textOf(x).slice(0, 200);
-    await p.screenshot({ path: `${out}/${id}/${game}-3.png` }).catch(() => {});
   }
-  clearTimeout(over);
-  r.said = [...new Set(said)].slice(0, 6);
-  fs.appendFileSync(file, JSON.stringify(r) + '\n');
-  console.log(id, JSON.stringify(r).slice(0, 200));
+  const options = { path: file, timeout: 5000 };
+  const found = await page.evaluateHandle((selector) => window.gameCanvas(selector), canvas);
+  await (found.asElement() ?? page).screenshot(options).catch(() => page.screenshot(options));
+}
+
+async function pressKeysAndSaveScreens(page: LocalPage, saveNext: () => Promise<void>): Promise<void> {
+  const start = Date.now();
+  let saved = 0;
+  const save = () => {
+    saved++;
+    return saveNext().catch(() => {});
+  };
+  for (let i = 0; Date.now() < start + seconds * 1000; i++) {
+    await page.waitForTimeout(900);
+    if (pressesKeys) {
+      const key = emulator.keys[must(KEY_SEQUENCE[i % KEY_SEQUENCE.length], 'a key')];
+      await page.keyboard.down(key);
+      await page.waitForTimeout(100);
+      await page.keyboard.up(key);
+    }
+    if (Date.now() > start + (seconds * 1000 * (saved + 1)) / PICTURES_PER_GAME) await save();
+  }
+  while (saved < PICTURES_PER_GAME) await save();
+}
+
+async function play({ name, jar, size }: Game): Promise<Result> {
+  const { url, canvas, savesCanvasInsteadOfPage = false, logWhenStarted, ...actions } = emulator;
+  const { page, close } = await launchLocally();
+  const complaints = collectComplaints(page);
+  const result: Result = { game: name, size };
+  const closeWhenStuck = setTimeout(() => void close().catch(() => {}), LONGEST_VISIT_MS + seconds * 1000);
+  let hasLoggedStart = false;
+  page.on('console', (message) => {
+    if (logWhenStarted?.test(message.text())) hasLoggedStart = true;
+  });
+  const fileOf = (number: number) => path.join(pictureFolder, `${name}-${number}.png`);
+  try {
+    await page.addInitScript(watchPictures, canvas);
+    await page.goto(url, { timeout: 90000 });
+    await actions.ready?.(page);
+    const startedAt = await actions.open(page, jar, { size });
+    for (const end = Date.now() + LONGEST_START_MS; Date.now() < end && !result.first && !hasLoggedStart;) {
+      await page.waitForTimeout(100);
+      const firstAt = await page.evaluate(() => window.seenPictures?.firstAt ?? 0).catch(() => 0);
+      if (firstAt) result.first = firstAt - startedAt;
+    }
+    if (hasLoggedStart) await page.waitForTimeout(4000);
+    await actions.focus?.(page);
+    let number = 0;
+    await pressKeysAndSaveScreens(page, () => saveScreen(page, canvas, savesCanvasInsteadOfPage, fileOf(++number)));
+    const seen = await page.evaluate(() => window.seenPictures).catch(() => undefined);
+    if (seen) Object.assign(result, { kinds: seen.kinds, colors: seen.colors });
+  } catch (e) {
+    result.failed = errorMessage(e).slice(0, 200);
+    await page.screenshot({ path: fileOf(PICTURES_PER_GAME) }).catch(() => {});
+  }
+  clearTimeout(closeWhenStuck);
+  result.said = [...new Set(complaints)].slice(0, 6);
   await close().catch(() => {});
+  return result;
+}
+
+fs.mkdirSync(pictureFolder, { recursive: true });
+const finished = readFinishedGames();
+const chosen = readGames().filter((_, i) => i % parts === part);
+for (const game of chosen) {
+  if (finished.has(game.name)) continue;
+  const result = await play(game);
+  fs.appendFileSync(resultFile, JSON.stringify(result) + '\n');
+  console.log(id, JSON.stringify(result).slice(0, 200));
 }

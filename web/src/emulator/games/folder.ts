@@ -1,81 +1,91 @@
-// A folder on this computer, read in place through the File System Access API. The browser keeps
-// the permission; after a restart it may ask again, which takes a click.
-import { fromFile } from './game-addresses.ts';
-import { Trouble, nameOf } from '../../shared/errors.ts';
+import { AppError, errorName } from '../../shared/errors.ts';
+import { titleFromPath } from './game-addresses.ts';
 import type { FolderSource, Game } from './game.ts';
 
-interface Entry {
+interface FolderFile {
   file: string;
   handle: FileSystemFileHandle;
 }
-/** A game in a folder: its file, and the .jad beside it. */
-export interface Found extends Entry {
+interface FolderGame extends FolderFile {
   title: string;
   size: number;
   paper?: FileSystemFileHandle;
 }
-/** The browser wants the visitor's leave to read a folder, which only a click can give. */
-export class Leave extends Error {}
 
-/** Gives each game the .jad beside it: the same path but for the ending. */
-function paired(games: Found[], jads: Entry[]): Found[] {
-  const stem = (f: string) => f.toLowerCase().replace(/\.ja[rd]$/, '');
-  const by = new Map(jads.map((j) => [stem(j.file), j]));
-  for (const g of games) g.paper = by.get(stem(g.file))?.handle;
-  return games;
-}
+const MAX_FOLDER_DEPTH = 6;
 
-export const usable = 'showDirectoryPicker' in globalThis;
-export async function pick(): Promise<Omit<FolderSource, 'id'>> {
+export class FolderPermissionError extends Error {}
+
+export const canOpenFolders = 'showDirectoryPicker' in globalThis;
+
+export async function pickFolder(): Promise<Omit<FolderSource, 'id'>> {
   if (!window.showDirectoryPicker) throw new Error('This browser cannot open folders.');
   const handle = await window.showDirectoryPicker({ id: 'games', mode: 'read' });
   return { kind: 'folder', name: handle.name, handle };
 }
-export async function allowed(s: Pick<FolderSource, 'handle'>, ask: boolean): Promise<boolean> {
-  const o = { mode: 'read' } as const;
-  if ((await s.handle.queryPermission(o)) === 'granted') return true;
-  return ask ? (await s.handle.requestPermission(o)) === 'granted' : false;
+
+export async function hasFolderPermission(
+  { handle }: Pick<FolderSource, 'handle'>,
+  mayAskVisitor: boolean,
+): Promise<boolean> {
+  const access = { mode: 'read' } as const;
+  if ((await handle.queryPermission(access)) === 'granted') return true;
+  return mayAskVisitor && (await handle.requestPermission(access)) === 'granted';
 }
-export async function list(s: FolderSource): Promise<Found[]> {
-  if (!(await allowed(s, false))) throw new Leave(`The browser needs your permission to read "${s.name}" again.`);
-  const jars: Entry[] = [];
-  const jads: Entry[] = [];
-  async function walk(dir: FileSystemDirectoryHandle, path: string, deep: number) {
-    for await (const [name, h] of dir.entries()) {
-      if (h.kind === 'directory') {
-        if (deep < 6) await walk(h, path + name + '/', deep + 1);
-      } else if (/\.jar$/i.test(name)) jars.push({ file: path + name, handle: h });
-      else if (/\.jad$/i.test(name)) jads.push({ file: path + name, handle: h });
+
+async function findGameFiles(
+  directory: FileSystemDirectoryHandle,
+): Promise<{ jars: FolderFile[]; jads: FolderFile[] }> {
+  const jars: FolderFile[] = [];
+  const jads: FolderFile[] = [];
+  const visit = async (current: FileSystemDirectoryHandle, path: string, depth: number) => {
+    for await (const [name, handle] of current.entries()) {
+      if (handle.kind === 'directory') {
+        if (depth < MAX_FOLDER_DEPTH) await visit(handle, path + name + '/', depth + 1);
+      } else if (/\.jar$/i.test(name)) jars.push({ file: path + name, handle });
+      else if (/\.jad$/i.test(name)) jads.push({ file: path + name, handle });
     }
-  }
-  try {
-    await walk(s.handle, '', 0);
-  } catch (e) {
-    throw new Error(`"${s.name}" could not be read. It may have been moved, renamed or deleted.`, { cause: e });
-  }
-  // One file that cannot be read does not take the others with it.
-  const all = await Promise.all(
-    jars.map((g) =>
-      g.handle.getFile().then(
-        (f): Found => ({ ...g, ...fromFile(g.file), size: f.size }),
-        () => null,
-      ),
-    ),
-  );
-  const out = all.filter((g) => g !== null);
-  if (!out.length) throw new Error(`"${s.name}" holds no JAR files.`);
-  return paired(out, jads);
+  };
+  await visit(directory, '', 0);
+  return { jars, jads };
 }
-export async function open(s: FolderSource, g: Game): Promise<ArrayBuffer> {
+
+async function readFolderGame(jar: FolderFile): Promise<FolderGame | null> {
   try {
-    if (!g.handle) throw new Error('no file');
-    return await (await g.handle.getFile()).arrayBuffer();
+    const { size } = await jar.handle.getFile();
+    return { ...jar, title: titleFromPath(jar.file), size };
+  } catch {
+    return null;
+  }
+}
+
+function attachJads(games: FolderGame[], jads: FolderFile[]): FolderGame[] {
+  const withoutExtension = (file: string) => file.toLowerCase().replace(/\.ja[rd]$/, '');
+  const jadByPath = new Map(jads.map((jad) => [withoutExtension(jad.file), jad.handle]));
+  return games.map((game) => ({ ...game, paper: jadByPath.get(withoutExtension(game.file)) }));
+}
+
+export async function listFolderGames(source: FolderSource): Promise<FolderGame[]> {
+  if (!(await hasFolderPermission(source, false)))
+    throw new FolderPermissionError(`The browser needs your permission to read "${source.name}" again.`);
+  const { jars, jads } = await findGameFiles(source.handle).catch((cause: unknown) => {
+    throw new Error(`"${source.name}" could not be read. It may have been moved, renamed or deleted.`, { cause });
+  });
+  const readable = (await Promise.all(jars.map(readFolderGame))).filter((game) => game !== null);
+  if (!readable.length) throw new Error(`"${source.name}" holds no JAR files.`);
+  return attachJads(readable, jads);
+}
+
+export async function openFolderGame(source: FolderSource, game: Game): Promise<ArrayBuffer> {
+  try {
+    if (!game.handle) throw new Error('no file');
+    return await (await game.handle.getFile()).arrayBuffer();
   } catch (e) {
-    throw new Trouble(
-      'lost',
-      nameOf(e) === 'NotAllowedError'
-        ? `The browser needs your permission to read "${s.name}" again. Give it under Add games.`
-        : `The file is no longer in the folder "${s.name}", or cannot be read.`,
+    throw new AppError(
+      'file-missing',
+      errorName(e) === 'NotAllowedError'
+        ? `The browser needs your permission to read "${source.name}" again. Give it under Add games.`
+        : `The file is no longer in the folder "${source.name}", or cannot be read.`,
       e,
     );
   }

@@ -1,16 +1,16 @@
-// Plays games headless in WebAssembly on a virtual clock and times it.
-// usage: node tools/performance/emulator-speed.ts CORE.wasm MS 'KEYS' GAME.jar... [--runs N] [--json]
-//
-// Times are processor time of this process, not wall time, so that other work on the machine
-// disturbs them less. Per game: `play` is the whole run, `worst` the longest single 5 ms step
-// (a long step is a dropped frame), `open` the time to load the JAR and start the game, and
-// `first` the time from opening until the game has drawn its first picture with something on it.
-// With --runs N each game is played N times and the fastest run is kept.
 import fs from 'node:fs';
-import { load, Machine } from '../../web/src/emulator/machine/machine.ts';
+import path from 'node:path';
+import {
+  MAX_TURNS_PER_STEP,
+  MIN_STEP_MS,
+  OPENING_START_TIME,
+  parseKeys,
+  WORK_PER_TURN,
+} from '../../web/src/emulator/discovery/game-opening.ts';
+import { loadCore, Machine } from '../../web/src/emulator/machine/machine.ts';
 import { Args, must } from '../lib/args.ts';
-/** One run of a game, or the best of several. Times are in milliseconds. */
-interface Row {
+
+interface Timing {
   name: string;
   play: number;
   worst: number;
@@ -20,107 +20,120 @@ interface Row {
   heap: number;
   fault: string;
 }
-const args = new Args();
-const runs = args.number('--runs', 1);
-const json = args.has('--json');
-const [core, ms, keys, ...jars] = args.rest;
-const cpu = () => {
-  const u = process.cpuUsage();
-  return (u.user + u.system) / 1000;
-};
-const t00 = cpu();
-await load(fs.readFileSync(must(core, 'CORE.wasm')));
-const compile = cpu() - t00;
-const until = +must(ms, 'MS');
-const script = must(keys, 'KEYS')
-  .split(' ')
-  .filter(Boolean)
-  .flatMap((w): [at: number, code: number, down: number][] => {
-    const [at, code] = w.split(':');
-    const t = Number(at);
-    const c = Number(must(code, `the key of ${w}`));
-    return [
-      [t, c, 1],
-      [t + 90, c, 0],
-    ];
-  })
-  .sort((a, b) => a[0] - b[0]);
 
-function play(jar: string): Row {
-  const epoch = 1.7e12;
-  const data = new Uint8Array(fs.readFileSync(jar)).buffer;
-  const t0 = cpu();
-  const m = new Machine({ jar: data, width: 240, height: 320, now: epoch });
-  const open = cpu() - t0;
-  let k = 0;
+const USAGE = `usage: node tools/performance/emulator-speed.ts CORE.wasm MS 'KEYS' GAME.jar... [--runs N] [--json]
+Plays games for MS milliseconds of the phone's clock and tells the processor time it takes:
+  play    the whole run
+  worst   the longest step of 5 ms; a long one is a dropped frame
+  open    loading the JAR and starting the game
+  first   from opening until the first picture with something on it
+With --runs N each game is played N times and the fastest run counts.`;
+const COLOURS_OF_A_PICTURE = 6;
+const EVERY_NTH_PIXEL = 7;
+
+const args = new Args(USAGE);
+const runs = args.number('--runs', 1);
+const printsJson = args.has('--json');
+const [coreFile = '', milliseconds, keys, ...jars] = args.expectRest(4, Infinity);
+const until = Number(milliseconds);
+const keyEvents = parseKeys(keys);
+
+function processorMs(): number {
+  const { user, system } = process.cpuUsage();
+  return (user + system) / 1000;
+}
+
+function hasPicture(pixels: Uint32Array): boolean {
+  const colours = new Set<number | undefined>();
+  for (let i = 0; i < pixels.length && colours.size < COLOURS_OF_A_PICTURE; i += EVERY_NTH_PIXEL)
+    colours.add(pixels[i]);
+  return colours.size >= COLOURS_OF_A_PICTURE;
+}
+
+function play(jarFile: string): Timing {
+  const jar = new Uint8Array(fs.readFileSync(jarFile)).buffer;
+  const began = processorMs();
+  const machine = new Machine({ jar, width: 240, height: 320, now: OPENING_START_TIME });
+  const open = processorMs() - began;
+  const bytes = new Uint8Array(machine.pictureBytes);
+  const pixels = new Uint32Array(bytes.buffer);
+  let nextEvent = 0;
   let worst = 0;
   let first = 0;
-  let seen = 0;
-  const px = new Uint8Array(m.size);
-  for (let now = 0; now < until && !m.ended && !m.fault; now += 5) {
-    for (let p; (p = script[k]) && p[0] <= now; k++) m.key(p[1], p[2]);
-    const s = cpu();
-    for (let i = 0; i < 12; i++) if (m.advance(epoch + now, 100000) > 0) break;
-    worst = Math.max(worst, cpu() - s);
-    if (!first && m.frame !== seen) {
-      seen = m.frame;
-      m.pixels(px);
-      const a = new Uint32Array(px.buffer);
-      const hues = new Set<number | undefined>();
-      for (let i = 0; i < a.length && hues.size < 6; i += 7) hues.add(a[i]);
-      if (hues.size > 5) first = cpu() - t0;
+  let lastFrame = 0;
+  for (let now = 0; now < until && !machine.hasEnded && !machine.fault; now += MIN_STEP_MS) {
+    for (let event; (event = keyEvents[nextEvent]) && event[0] <= now; nextEvent++) machine.key(event[1], event[2]);
+    const stepBegan = processorMs();
+    let idleMs = 0;
+    for (let turn = 0; turn < MAX_TURNS_PER_STEP && idleMs <= 0; turn++)
+      idleMs = machine.advance(OPENING_START_TIME + now, WORK_PER_TURN);
+    worst = Math.max(worst, processorMs() - stepBegan);
+    if (!first && machine.frame !== lastFrame) {
+      lastFrame = machine.frame;
+      machine.pixels(bytes);
+      if (hasPicture(pixels)) first = processorMs() - began;
     }
   }
-  const r = {
-    name: jar.split('/').pop() ?? jar,
-    play: cpu() - t0,
+  const timing = {
+    name: path.basename(jarFile),
+    play: processorMs() - began,
     worst,
     open,
     first,
-    frames: m.frame,
-    heap: m.heapKB,
-    fault: m.fault,
+    frames: machine.frame,
+    heap: machine.heapKB,
+    fault: machine.fault,
   };
-  m.close();
-  return r;
+  machine.close();
+  return timing;
 }
 
-const rows: Row[] = [];
-for (const jar of jars) {
-  let found: Row | undefined;
-  for (let i = 0; i < runs; i++) {
-    const r = play(jar);
-    if (!found || r.play < found.play)
-      found = {
-        ...r,
-        worst: Math.min(r.worst, found?.worst ?? 1e9),
-        open: Math.min(r.open, found?.open ?? 1e9),
-        first: Math.min(r.first, found?.first ?? 1e9),
-      };
-    else {
-      found.worst = Math.min(found.worst, r.worst);
-      found.open = Math.min(found.open, r.open);
-      found.first = Math.min(found.first, r.first);
-    }
-  }
-  const best = must(found, 'a run of the game');
-  rows.push(best);
-  if (!json)
-    console.log(
-      `${best.name.slice(0, 28).padEnd(28)} play ${best.play.toFixed(0).padStart(6)} ms  worst ${best.worst.toFixed(1).padStart(6)} ms  open ${best.open.toFixed(1).padStart(6)} ms  first picture ${best.first.toFixed(0).padStart(5)} ms  ${best.frames} frames  heap ${best.heap} KB ${best.fault}`,
-    );
+function fastestOf(timings: Timing[]): Timing {
+  const least = (valueOf: (timing: Timing) => number) => Math.min(...timings.map(valueOf));
+  const play = least((timing) => timing.play);
+  return {
+    ...must(
+      timings.find((timing) => timing.play === play),
+      'a run of the game',
+    ),
+    worst: least((timing) => timing.worst),
+    open: least((timing) => timing.open),
+    first: least((timing) => timing.first),
+  };
 }
-const sum = (f: (r: Row) => number) => rows.reduce((a, r) => a + f(r), 0);
+
+function describe({ name, play, worst, open, first, frames, heap, fault }: Timing): string {
+  return [
+    `${name.slice(0, 28).padEnd(28)} play ${play.toFixed(0).padStart(6)} ms`,
+    `worst ${worst.toFixed(1).padStart(6)} ms`,
+    `open ${open.toFixed(1).padStart(6)} ms`,
+    `first picture ${first.toFixed(0).padStart(5)} ms`,
+    `${frames} frames`,
+    `heap ${heap} KB ${fault}`,
+  ].join('  ');
+}
+
+const compileBegan = processorMs();
+await loadCore(fs.readFileSync(coreFile));
+const compile = processorMs() - compileBegan;
+const rows = jars.map((jarFile) => {
+  const fastest = fastestOf(Array.from({ length: runs }, () => play(jarFile)));
+  if (!printsJson) console.log(describe(fastest));
+  return fastest;
+});
+const sum = (valueOf: (timing: Timing) => number) => rows.reduce((total, row) => total + valueOf(row), 0);
 const total = {
   compile,
-  play: sum((r) => r.play),
-  worst: Math.max(...rows.map((r) => r.worst)),
-  worstMean: sum((r) => r.worst) / rows.length,
-  open: sum((r) => r.open),
-  first: sum((r) => r.first),
+  play: sum((row) => row.play),
+  worst: Math.max(...rows.map((row) => row.worst)),
+  worstMean: sum((row) => row.worst) / rows.length,
+  open: sum((row) => row.open),
+  first: sum((row) => row.first),
 };
-if (json) console.log(JSON.stringify({ total, rows }));
+if (printsJson) console.log(JSON.stringify({ total, rows }));
 else
   console.log(
-    `total play ${total.play.toFixed(0)} ms, worst step ${total.worst.toFixed(1)} ms (mean of games ${total.worstMean.toFixed(1)}), open ${total.open.toFixed(0)} ms, first picture ${total.first.toFixed(0)} ms, compile ${compile.toFixed(0)} ms`,
+    `total play ${total.play.toFixed(0)} ms, worst step ${total.worst.toFixed(1)} ms ` +
+      `(mean of games ${total.worstMean.toFixed(1)}), open ${total.open.toFixed(0)} ms, ` +
+      `first picture ${total.first.toFixed(0)} ms, compile ${compile.toFixed(0)} ms`,
   );

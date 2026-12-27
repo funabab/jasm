@@ -1,13 +1,15 @@
-// The phone's keys and what presses them.
 import { oneOf } from '../../shared/guards.ts';
 
 const DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'] as const;
-const NAMES = ['up', 'down', 'left', 'right', 'fire', 'softl', 'softr', ...DIGITS, 'star', 'hash'] as const;
-/** A key of the phone. */
-export type Key = (typeof NAMES)[number];
-export const isKey = oneOf(...NAMES);
-/** Their codes in MIDP. */
-export const CODE: Record<Key, number> = {
+export const PHONE_KEYS = ['up', 'down', 'left', 'right', 'fire', 'softl', 'softr', ...DIGITS, 'star', 'hash'] as const;
+
+export type PhoneKey = (typeof PHONE_KEYS)[number];
+export type ControllerAction = PhoneKey | 'pause' | 'keep';
+
+export const isPhoneKey = oneOf(...PHONE_KEYS);
+export const isControllerAction = oneOf<ControllerAction>(...PHONE_KEYS, 'pause', 'keep');
+
+export const KEY_CODES: Record<PhoneKey, number> = {
   up: -1,
   down: -2,
   left: -3,
@@ -28,7 +30,8 @@ export const CODE: Record<Key, number> = {
   star: 42,
   hash: 35,
 };
-export const LABEL: Record<Key, string> = {
+
+export const KEY_LABELS: Record<PhoneKey, string> = {
   up: 'Up',
   down: 'Down',
   left: 'Left',
@@ -49,30 +52,8 @@ export const LABEL: Record<Key, string> = {
   star: '*',
   hash: '#',
 };
-/** name, MIDP code, label */
-export const KEYS: readonly [Key, number, string][] = NAMES.map((k) => [k, CODE[k], LABEL[k]]);
 
-/** What a key of a keyboard presses, by its `KeyboardEvent.code`. */
-export const KEYBOARD: Record<string, Key> = {
-  ArrowUp: 'up',
-  ArrowDown: 'down',
-  ArrowLeft: 'left',
-  ArrowRight: 'right',
-  Enter: 'fire',
-  Space: 'fire',
-  KeyQ: 'softl',
-  KeyE: 'softr',
-  F1: 'softl',
-  F2: 'softr',
-  Backspace: 'softr',
-  KeyW: 'up',
-  KeyS: 'down',
-  KeyA: 'left',
-  KeyD: 'right',
-  ...Object.fromEntries(DIGITS.map((d) => ['Digit' + d, d])),
-  Minus: 'star',
-  Equal: 'hash',
-  // The number pad matches the phone by position: its top row is the phone's 1 2 3.
+const NUMBER_PAD_BY_POSITION: Record<string, PhoneKey> = {
   Numpad7: '1',
   Numpad8: '2',
   Numpad9: '3',
@@ -88,13 +69,29 @@ export const KEYBOARD: Record<string, Key> = {
   NumpadEnter: 'fire',
 };
 
-/** What a button of a controller does: a key of the phone, or one of the two things of the player's own. */
-export type Act = Key | 'pause' | 'keep';
-export const isAct = oneOf<Act>(...NAMES, 'pause', 'keep');
-/** Inputs of a standard controller. `b` and a number is a button; `l` and `r` are the sticks. The right stick is
- *  the digits as they lie round the 5: between two directions it gives the digit in that corner. Besides
- *  the phone's keys a button can do two things of the player's own, `pause` and `keep` (save this moment). */
-export const PAD: Record<string, Act> = {
+export const DEFAULT_KEYBOARD: Record<string, PhoneKey> = {
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+  Enter: 'fire',
+  Space: 'fire',
+  KeyQ: 'softl',
+  KeyE: 'softr',
+  F1: 'softl',
+  F2: 'softr',
+  Backspace: 'softr',
+  KeyW: 'up',
+  KeyS: 'down',
+  KeyA: 'left',
+  KeyD: 'right',
+  ...Object.fromEntries(DIGITS.map((digit) => ['Digit' + digit, digit])),
+  Minus: 'star',
+  Equal: 'hash',
+  ...NUMBER_PAD_BY_POSITION,
+};
+
+export const DEFAULT_CONTROLLER: Record<string, ControllerAction> = {
   b12: 'up',
   b13: 'down',
   b14: 'left',
@@ -121,8 +118,8 @@ export const PAD: Record<string, Act> = {
   b11: '5',
 };
 
-export function codeName(code: string): string {
-  return code
+export function keyboardKeyName(keyboardCode: string): string {
+  return keyboardCode
     .replace(/^Key|^Digit/, '')
     .replace(/^Numpad/, 'Num ')
     .replace('Arrow', '')
@@ -132,24 +129,26 @@ export function codeName(code: string): string {
     .replace('Decimal', '.');
 }
 
-/** Presses phone keys on behalf of several inputs; a key goes up when the last one lets go. */
-export class Presser {
-  private readonly send: (key: Key, down: boolean) => void;
-  private readonly held = new Map<Key, Set<string>>();
-  constructor(send: (key: Key, down: boolean) => void) {
+export class KeyPresser {
+  private readonly send: (key: PhoneKey, down: boolean) => void;
+  private readonly sourcesHolding = new Map<PhoneKey, Set<string>>();
+
+  constructor(send: (key: PhoneKey, down: boolean) => void) {
     this.send = send;
   }
-  set(name: Key, by: string, down: boolean): void {
-    const s = this.held.get(name) ?? new Set<string>();
-    const was = s.size;
-    if (down) s.add(by);
-    else s.delete(by);
-    this.held.set(name, s);
-    if (!was && s.size) this.send(name, true);
-    if (was && !s.size) this.send(name, false);
+
+  set(key: PhoneKey, source: string, down: boolean): void {
+    const sources = this.sourcesHolding.get(key) ?? new Set<string>();
+    const wasHeld = sources.size > 0;
+    if (down) sources.add(source);
+    else sources.delete(source);
+    this.sourcesHolding.set(key, sources);
+    const isHeld = sources.size > 0;
+    if (isHeld !== wasHeld) this.send(key, isHeld);
   }
-  clear(): void {
-    for (const [n, s] of this.held) if (s.size) this.send(n, false);
-    this.held.clear();
+
+  releaseAll(): void {
+    for (const [key, sources] of this.sourcesHolding) if (sources.size) this.send(key, false);
+    this.sourcesHolding.clear();
   }
 }

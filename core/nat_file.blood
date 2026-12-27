@@ -1,16 +1,10 @@
-/// `file:` connections (JSR-75). The files are the host's: every question about one is an ask
-/// (`jasm.ASK_FILE_STAT` and its neighbours in core/port.blood). A file is read whole when its
-/// stream is opened; what is written gathers in the stream and goes out when that is flushed or
-/// closed.
 namespace jasm.nat
 
 priv const CLOSED: str = "javax/microedition/io/file/ConnectionClosedException"
-/// The drives J2ME-Loader knows, the first two of which it lists.
 priv const DRIVES: [str; 6] = ["c:/", "e:/", "sys/", "0:/", "1:/", "fs/MyStuff/"]
 
 @inline(always)
 priv fn low(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
-/// Where the last part of a path starts: after the last slash that does not end it.
 @overflow(wrap)
 priv fn last_part(b: [u8]) -> u64 {
     let i = b.len()
@@ -20,8 +14,6 @@ priv fn last_part(b: [u8]) -> u64 {
     }
     0
 }
-/// How long the drive at the start of `full` is with its slash, 0 when it names none: one
-/// J2ME-Loader knows, in any case, or else whatever stands before the first slash.
 @overflow(wrap)
 priv fn drive(full: [u8]) -> u64 {
     for d in DRIVES {
@@ -37,7 +29,6 @@ priv fn drive(full: [u8]) -> u64 {
     for i in 0..full.len() { if full[i] == '/' { return i + 1 } }
     0
 }
-/// Whether a part of the path is `.` or `..`, which could lead out of the drive.
 @overflow(wrap)
 priv fn climbs(b: [u8]) -> bool {
     let from: u64 = 0
@@ -49,7 +40,6 @@ priv fn climbs(b: [u8]) -> bool {
     }
     false
 }
-/// `Connector.open` for a file: 0 with an exception thrown when the name is no good.
 @overflow(wrap)
 priv fn fc_new(mut vm: jasm.Vm, url: str) -> u32 {
     if !vm.can(jasm.CAN_FILE) {
@@ -69,7 +59,6 @@ priv fn fc_new(mut vm: jasm.Vm, url: str) -> u32 {
         vm.throw_new(IAE, "Root is not specified")
         return 0
     }
-    // The name is the last part, with the slash that ends it if there is one.
     let cut = root + last_part(full[root..])
     let o = vm.new_named("jasm/File")
     if o == 0 { return 0 }
@@ -87,12 +76,9 @@ priv fn fc_new(mut vm: jasm.Vm, url: str) -> u32 {
 }
 @overflow(wrap)
 priv fn fc_dir(vm: jasm.Vm, o: u32) -> str { "${vm.text(vm.u(o + jasm.at.FILE_ROOT))}${vm.text(vm.u(o + jasm.at.FILE_PATH))}" }
-/// The file as the host knows it.
 @overflow(wrap)
 priv fn fc_name(vm: jasm.Vm, o: u32) -> str { "${fc_dir(vm, o)}${vm.text(vm.u(o + jasm.at.FILE_NAME))}" }
 
-/// Asks the host about the file of `o` and waits. Nothing when the caller has to return at
-/// once: its thread sleeps and it is run again, or the connection is closed and it throws.
 @overflow(wrap)
 priv fn fc_ask(mut vm: jasm.Vm, o: u32, what: u32, a: i32, name: str, move data: Vec<u8>) -> Option<jasm.Reply> {
     if vm.u(o + jasm.at.FILE_SHUT) != 0 {
@@ -102,7 +88,6 @@ priv fn fc_ask(mut vm: jasm.Vm, o: u32, what: u32, a: i32, name: str, move data:
     if !vm.asking() { vm.request(what, a, 0, name, move data) }
     vm.answered()
 }
-/// The same, with a failure thrown as an `IOException`.
 @overflow(wrap)
 priv fn fc_done(mut vm: jasm.Vm, o: u32, what: u32, a: i32, move data: Vec<u8>) -> Option<jasm.Reply> {
     let r = fc_ask(mut vm, o, what, a, fc_name(vm, o), move data)?
@@ -206,7 +191,6 @@ pub fn fc_set_writable(mut vm: jasm.Vm, a: u32) { fc_mode(mut vm, a, 1) }
 @overflow(wrap)
 pub fn fc_set_hidden(mut vm: jasm.Vm, a: u32) { fc_mode(mut vm, a, 2) }
 
-/// Whether `name` fits `filter`, in which a star stands for anything.
 @overflow(wrap)
 priv fn fits(name: [u8], filter: [u8]) -> bool {
     if filter.len() == 0 { return name.len() == 0 }
@@ -216,7 +200,6 @@ priv fn fits(name: [u8], filter: [u8]) -> bool {
     }
     name.len() > 0 && name[0] == filter[0] && fits(name[1..], filter[1..])
 }
-/// Whether name `x` comes before `y` in a listing: folders first, each kind by the alphabet.
 @overflow(wrap)
 priv fn earlier(x: [u8], y: [u8]) -> bool {
     let fx = x[x.len() - 1] == '/'
@@ -226,12 +209,10 @@ priv fn earlier(x: [u8], y: [u8]) -> bool {
     }
     x.len() < y.len()
 }
-/// The names in the folder as an enumeration.
 @overflow(wrap)
 priv fn fc_names(mut vm: jasm.Vm, a: u32, filter: [u8], hidden: bool) {
     let .Some(r) = fc_done(mut vm, vm.u(a), jasm.ASK_FILE_LIST, if hidden { 1 } else { 0 }, []) else { return }
     let d: [u8] = r.data
-    // Where each name that fits starts and ends, kept in order as they come.
     let found: Vec<(u64, u64)> = []
     let from: u64 = 0
     for i in 0..d.len() + 1 {
@@ -262,7 +243,6 @@ pub fn fc_list_some(mut vm: jasm.Vm, a: u32) {
     let filter: str = if vm.u(a + 4) == 0 { "*" } else { vm.text(vm.u(a + 4)) }
     fc_names(mut vm, a, filter, vm.i(a + 8) != 0)
 }
-/// Points the connection at a file in its folder, or with `..` at the folder above.
 @overflow(wrap)
 pub fn fc_move_to(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
@@ -273,7 +253,6 @@ pub fn fc_move_to(mut vm: jasm.Vm, a: u32) {
     let cut = here.len()
     if to == ".." {
         if cut == 0 { return vm.throw_new(IOE, "Cannot set FileConnection to '..' from a file system root") }
-        // The folder that held this one is the last part of the path.
         here = path.clone()
         cut = last_part(path)
         to = path[cut..].clone()
@@ -302,7 +281,6 @@ pub fn fc_is_open(mut vm: jasm.Vm, a: u32) { vm.set_b(a, vm.u(vm.u(a) + jasm.at.
 @overflow(wrap)
 pub fn fc_close(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + jasm.at.FILE_SHUT, 1) }
 
-/// The whole file as a stream.
 @overflow(wrap)
 priv fn fc_stream(mut vm: jasm.Vm, o: u32) -> u32 {
     let .Some(r) = fc_done(mut vm, o, jasm.ASK_FILE_LOAD, 0, []) else { return 0 }
@@ -326,7 +304,6 @@ pub fn fc_data_in(mut vm: jasm.Vm, a: u32) {
     let s = fc_stream(mut vm, vm.u(a))
     if s != 0 { vm.set_u(a, wrap_stream(mut vm, s, "java/io/DataInputStream")) }
 }
-/// A stream that writes the file from byte `from` on; `fresh` empties the file first.
 @overflow(wrap)
 priv fn fc_sink(mut vm: jasm.Vm, o: u32, from: i64, fresh: bool) -> u32 {
     if vm.u(o + jasm.at.FILE_SHUT) != 0 {
@@ -364,7 +341,6 @@ pub fn fc_data_out(mut vm: jasm.Vm, a: u32) {
     let s = fc_sink(mut vm, vm.u(a), 0, true)
     if s != 0 { vm.set_u(a, wrap_stream(mut vm, s, "java/io/DataOutputStream")) }
 }
-/// Sends what has gathered in the stream to the host.
 @overflow(wrap)
 pub fn fcout_flush(mut vm: jasm.Vm, a: u32) {
     let s = vm.u(a)
@@ -382,7 +358,6 @@ pub fn fcout_close(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(s + jasm.at.FILEOUT_OWNER)
     if o != 0 && vm.u(o + jasm.at.FILE_OUT) == s { vm.set_u(o + jasm.at.FILE_OUT, 0) }
 }
-/// `FileSystemRegistry.listRoots`: the two drives J2ME-Loader lists, when the host has files.
 @overflow(wrap)
 pub fn fc_roots(mut vm: jasm.Vm, a: u32) {
     let names: Vec<str> = if vm.can(jasm.CAN_FILE) { ["c:/", "e:/"] } else { [] }

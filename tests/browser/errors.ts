@@ -28,7 +28,7 @@ export const faults = [
           }
         }
         override postMessage(m: unknown, a?: Transferable[] | StructuredSerializeOptions) {
-          const opens = typeof m === 'object' && m && 't' in m && m.t === 'open' && 'jar' in m;
+          const opens = typeof m === 'object' && m && 'type' in m && m.type === 'open' && 'jar' in m;
           if (this.is && opens && m.jar instanceof ArrayBuffer) this.is.jar = m.jar.byteLength;
           if (Array.isArray(a)) super.postMessage(m, a);
           else super.postMessage(m, a);
@@ -279,7 +279,7 @@ export const faults = [
     await p.evaluate(async () => {
       const store = await import('/raw/src/emulator/storage/database.ts');
       const { isRecord } = await import('/raw/src/shared/guards.ts');
-      for (const [k, was] of await store.under('states', '', isRecord))
+      for (const [k, was] of await store.getByPrefix('states', '', isRecord))
         await store.put('states', k, { ...was, data: new Blob([new Uint8Array(3000)]) });
     });
     await p.goto(site + '/play/zuma/?live=0');
@@ -294,7 +294,7 @@ export const faults = [
         response: a,
         body:
           (await a.text()) +
-          `\n{ const now = performance.now.bind(performance); let fail; performance.now = () => { if (fail === 53) throw new WebAssembly.RuntimeError('unreachable'); if (fail === 55) for (;;); return now(); }; addEventListener('message', ({ data }) => { if (data.t === 'key' && data.down) fail = data.code; }); }`,
+          `\n{ const now = performance.now.bind(performance); let fail; performance.now = () => { if (fail === 53) throw new WebAssembly.RuntimeError('unreachable'); if (fail === 55) for (;;); return now(); }; addEventListener('message', ({ data }) => { if (data.type === 'key' && data.down) fail = data.code; }); }`,
       });
     });
     const says = (re: string) =>

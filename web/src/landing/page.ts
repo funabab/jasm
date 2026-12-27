@@ -3,27 +3,28 @@ import { start as scene } from './hero-scene.ts';
 import { start as speed } from './speed-tag.ts';
 import { start as nav } from './navigation.ts';
 import { start as drop } from './file-drop.ts';
-import { wipe, reveal, front, edge, fade } from '../shared/dither.ts';
-import { $, $$, one } from '../shared/dom.ts';
+import { blendSectionEdges, revealOnScroll, setBarFront, setScrollFade } from './section-dither.ts';
+import { addHoverWipe } from '../shared/dither.ts';
+import { $, $$, getElementOf } from '../shared/dom.ts';
 
 document.documentElement.classList.add('js');
 
 // ---------------------------------------------------------------- the phone's menu
-const menu = one(HTMLDialogElement, '#menu');
+const menu = getElementOf(HTMLDialogElement, '#menu');
 $('.menu-open').addEventListener('click', () => menu.showModal());
 menu.addEventListener('click', (e) => {
   if (e.target === menu || (e.target instanceof Element && e.target.closest('a'))) menu.close();
 });
 
 // ---------------------------------------------------------------- pictures and dots
-fade();
+setScrollFade();
 nav($('.bar'));
 drop($('.hero'), scene($('.hero .scene')));
 speed($('.hero .fast'));
-for (const el of $$('[data-wipe]')) wipe(el);
-edge();
-reveal();
-front();
+for (const el of $$('[data-wipe]')) addHoverWipe(el);
+blendSectionEdges();
+revealOnScroll();
+setBarFront();
 
 // ---------------------------------------------------------------- the sections' scripts
 function near(selector: string, load: () => Promise<{ start(el: HTMLElement): void }>, margin = '0px') {

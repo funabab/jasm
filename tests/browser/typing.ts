@@ -1,4 +1,4 @@
-import type { Answer, Message, ToPage } from '../../web/src/emulator/messages.ts';
+import type { WorkerAnswer, Message, PageMessages } from '../../web/src/emulator/messages.ts';
 import { must } from '../../tools/lib/args.ts';
 import type { Pad } from './page-helpers.ts';
 import { part, PHONE, WIDE, named, site, soon } from './visitor.ts';
@@ -27,13 +27,13 @@ export const typing = (
           super(...a);
           if (/\/player-worker/.test(String(a[0]))) {
             letters.worker = this;
-            this.addEventListener('message', ({ data }: MessageEvent<Message<ToPage> | Answer>) => {
-              if (data.t === 'answer' && data.to === 'log' && data.id === -7) letters.log += data.value ?? '';
+            this.addEventListener('message', ({ data }: MessageEvent<Message<PageMessages> | WorkerAnswer>) => {
+              if (data.type === 'answer' && data.to === 'log' && data.id === -7) letters.log += data.value ?? '';
             });
           }
         }
       };
-      setInterval(() => letters.worker?.postMessage({ t: 'log', id: -7 }), 100);
+      setInterval(() => letters.worker?.postMessage({ type: 'log', id: -7 }), 100);
     });
     const phone = how === PHONE;
     const pads = /controller/.test(name);

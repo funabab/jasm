@@ -1,7 +1,4 @@
 #!/bin/sh
-# Builds the emulator as a static library and the macOS player around it into .blood/jasm-mac.
-# Info.plist goes into the program itself: it lets games reach plain http servers, which is
-# all the servers of their day were, and says why the camera is asked for.
 set -e
 cd "$(dirname "$0")/.."
 blood build jasm.abi.root --emit=staticlib --release --emit-header .blood/jasm.h -o .blood/libjasm.a

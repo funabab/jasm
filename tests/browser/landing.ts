@@ -87,8 +87,8 @@ export const landing = [
       'its links lead to games that are there',
       await p.evaluate(async () => {
         const { GAMES } = await import('/raw/src/landing/billboard-games.ts');
-        const { address } = await import('/raw/src/emulator/games/game-addresses.ts');
-        const { isText, listOf, recordOf } = await import('/raw/src/shared/guards.ts');
+        const { assignSlugs: address } = await import('/raw/src/emulator/games/game-addresses.ts');
+        const { isString: isText, listOf, recordOf } = await import('/raw/src/shared/guards.ts');
         type Named = { title: string; maker?: string };
         const isGame = recordOf<Named>({ title: isText }, { maker: isText });
         const isList = recordOf<{ games: Named[] }>({ games: listOf(isGame) }, {});

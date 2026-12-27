@@ -1,11 +1,9 @@
-/// javax.microedition.rms.
 namespace jasm.nat
 
 priv const RMS: str = "javax/microedition/rms/RecordStoreException"
 priv const NOT_OPEN: str = "javax/microedition/rms/RecordStoreNotOpenException"
 priv const BAD_ID: str = "javax/microedition/rms/InvalidRecordIDException"
 
-/// The open store behind a RecordStore object, or an exception.
 @overflow(wrap)
 priv fn shelf_of(mut vm: jasm.Vm, o: u32) -> Option<u64> {
     if vm.u(o + HDR + 4) != 0 {
@@ -48,7 +46,6 @@ pub fn rms_drop(mut vm: jasm.Vm, a: u32) {
     if vm.rms.stores[i].obj != 0 { return vm.throw_new(RMS, "store is open") }
     vm.rms.drop(i)
 }
-/// A String[] of `names`.
 @overflow(wrap)
 pub fn strings(mut vm: jasm.Vm, names: [str]) -> u32 {
     let c = vm.class_named("java/lang/String") ?? 0
@@ -100,7 +97,6 @@ pub fn rms_modified(mut vm: jasm.Vm, a: u32) { if shelf_of(mut vm, vm.u(a)) is .
 @overflow(wrap)
 pub fn rms_next(mut vm: jasm.Vm, a: u32) { if shelf_of(mut vm, vm.u(a)) is .Some(i) { vm.set_u(a, vm.rms.stores[i].next) } }
 
-/// The bytes a caller hands over as array, offset and length.
 @overflow(wrap)
 priv fn handed(mut vm: jasm.Vm, a: u32) -> Option<Vec<u8>> {
     let arr = vm.u(a)
@@ -136,7 +132,6 @@ pub fn rms_add(mut vm: jasm.Vm, a: u32) {
     vm.set_u(a, id)
     tell(mut vm, o, id, "recordAdded")
 }
-/// Index of a record, or an exception.
 @overflow(wrap)
 priv fn record_at(mut vm: jasm.Vm, i: u64, id: u32) -> Option<u64> {
     let k = vm.rms.stores[i].find(id)
@@ -200,8 +195,6 @@ pub fn rms_unlisten(mut vm: jasm.Vm, a: u32) {
     if list_has(vm, at, vm.u(a + 4)) is .Some(i) { vec_close(mut vm, vm.u(at), i) }
 }
 
-// RecordEnumeration: store, ids, position, filter, order, kept up to date.
-
 @overflow(wrap)
 pub fn rms_enumerate(mut vm: jasm.Vm, a: u32) {
     if shelf_of(mut vm, vm.u(a)) is .None { return }
@@ -216,7 +209,6 @@ pub fn rms_enumerate(mut vm: jasm.Vm, a: u32) {
     let _ = try vm.pins.pop()
     if vm.pending == 0 { vm.set_u(a, e) }
 }
-/// Fills an enumeration with the ids its filter lets through, in its comparator's order.
 @overflow(wrap)
 priv fn gather(mut vm: jasm.Vm, e: u32) {
     let store = vm.u(e + HDR)
@@ -264,7 +256,6 @@ priv fn gather(mut vm: jasm.Vm, e: u32) {
 }
 @overflow(wrap)
 priv fn rows_of(vm: jasm.Vm, e: u32) -> u32 { if vm.u(e + HDR + 4) == 0 { 0 } else { vm.len(vm.u(e + HDR + 4)) } }
-/// Keeps a kept enumeration in step with its store before each move.
 @overflow(wrap)
 priv fn refresh(mut vm: jasm.Vm, e: u32) {
     if vm.u(e + HDR + 20) == 0 { return }
@@ -278,7 +269,6 @@ priv fn step(mut vm: jasm.Vm, e: u32, back: bool) -> Option<u32> {
     if vm.pending != 0 { return .None }
     let at = vm.u(e + HDR + 8)
     if back {
-        // Going back from the start begins at the end.
         if at == 0 { at = rows_of(vm, e) + 1 }
         if at < 2 || rows_of(vm, e) == 0 {
             vm.throw_new(BAD_ID, "")

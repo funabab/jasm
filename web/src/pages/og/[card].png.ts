@@ -1,9 +1,17 @@
-// The pictures of the games for shared links, as tools/library/cards.py made them; see src/pictures.ts.
-import fs from 'node:fs';
 import type { APIRoute } from 'astro';
-import { pictures, FOLDER } from '../../build/share-pictures.ts';
 import { games } from '../../build/catalog-files.ts';
-export const getStaticPaths = () =>
-  [...new Set(games.map((g) => g.card))].filter((c) => pictures.has(c)).map((card) => ({ params: { card } }));
-export const GET: APIRoute = ({ params }) =>
-  new Response(fs.readFileSync(FOLDER + params.card + '.png'), { headers: { 'content-type': 'image/png' } });
+import { readSharePicture, sharePictures } from '../../build/share-pictures.ts';
+
+interface Props {
+  name: string;
+}
+
+export const getStaticPaths = () => {
+  const names = new Set(games.map((game) => game.sharePicture));
+  return [...names]
+    .filter((name) => sharePictures.has(name))
+    .map((name) => ({ params: { card: name }, props: { name } satisfies Props }));
+};
+
+export const GET: APIRoute<Props> = ({ props }) =>
+  new Response(readSharePicture(props.name), { headers: { 'content-type': 'image/png' } });

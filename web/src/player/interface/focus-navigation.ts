@@ -1,6 +1,6 @@
 // Going through what is on the screen with a controller, or with the arrow keys: up and down to the
 // next row, left and right inside it. Left and right also change tabs, sliders, numbers and lists.
-import { $$, find } from '../../shared/elements.ts';
+import { $$, findElement } from '../../shared/dom.ts';
 
 const html = document.documentElement;
 export type Way = 'up' | 'down' | 'left' | 'right';
@@ -91,7 +91,7 @@ export function steer(scope: ParentNode, dir: Way, all?: HTMLElement[]): boolean
   const at = document.activeElement;
   const by = dir === 'up' || dir === 'left' ? -1 : 1;
   const across = dir === 'left' || dir === 'right';
-  const list = find('.chooser-list:not([hidden])', scope);
+  const list = findElement('.chooser-list:not([hidden])', scope);
   if (list) {
     const o = $$(':scope > *', list);
     const i = o.findIndex((x) => x === at);

@@ -1,10 +1,18 @@
-// What a game is, wherever it comes from, and how one that was kept is known again.
 import type { Opening } from '../discovery/game-opening.ts';
 import type { Turn } from '../player/rotation.ts';
-import { isFlag, isNumber, isRecord, isText, isTexts, mapOf, oneOf, recordOf } from '../../shared/guards.ts';
-import type { Is } from '../../shared/guards.ts';
+import {
+  isBlob,
+  isBoolean,
+  isNumber,
+  isRecord,
+  isString,
+  isStringList,
+  mapOf,
+  oneOf,
+  recordOf,
+} from '../../shared/guards.ts';
+import type { Guard } from '../../shared/guards.ts';
 
-/** The site's own list. `base` is what the names of its files begin with. */
 export interface CatalogSource {
   kind: 'catalog';
   id: string;
@@ -12,7 +20,6 @@ export interface CatalogSource {
   base?: string;
   fixed?: boolean;
 }
-/** A folder on the visitor's disk. */
 export interface FolderSource {
   kind: 'folder';
   id: string;
@@ -20,17 +27,15 @@ export interface FolderSource {
   handle: FileSystemDirectoryHandle;
   fixed?: boolean;
 }
-/** The files the visitor added. */
-export interface MineSource {
+export interface AddedFilesSource {
   kind: 'mine';
   id: string;
   name: string;
   fixed?: boolean;
 }
-export type Source = CatalogSource | FolderSource | MineSource;
+export type Source = CatalogSource | FolderSource | AddedFilesSource;
 
-/** A file of a game, as the list has it; catalog.ts says what the fields are. */
-export interface Release {
+export interface GameEdition {
   title?: string;
   file: string;
   size?: number;
@@ -42,19 +47,16 @@ export interface Release {
   attrs?: Record<string, string>;
   turn?: Turn;
 }
-/** A line of the list: a game with its files in all languages. */
-export interface Line extends Release {
+export interface CatalogEntry extends GameEdition {
   title: string;
   maker?: string;
   adult?: boolean;
-  in?: Record<string, Release>;
+  in?: Record<string, GameEdition>;
 }
-/** One with its address. */
-export interface Listed extends Line {
+export interface PublishedEntry extends CatalogEntry {
   slug: string;
 }
 
-/** A game that can be opened. */
 export interface Game {
   id: string;
   title: string;
@@ -67,72 +69,89 @@ export interface Game {
   still?: string;
   turn?: Turn;
   adult?: boolean;
-  /** Its address, for one of the list. */
   slug?: string;
-  /** What its .jad file says, as text or taken apart. */
   attrs?: string | Record<string, string>;
   speaks?: string[];
   asks?: boolean;
-  /** Its place in the list, and its line there. */
-  nth?: number;
-  whole?: Listed;
-  /** The file and its .jad, for one in a folder of the visitor's. */
+  position?: number;
+  whole?: PublishedEntry;
   handle?: FileSystemFileHandle;
   paper?: FileSystemFileHandle;
-  /** For one that was added: when, and whether its screen was found by asking the game. */
   added?: number;
   sized?: boolean;
-  /** For the games of the landing page: the way into play, and whether they know the digits only. */
   opening?: Opening;
   digits?: boolean;
   pending?: undefined;
 }
-/** One of the site's list, as `List` gives it. */
-export interface ListGame extends Game {
+export interface CatalogGame extends Game {
   slug: string;
-  nth: number;
-  whole: Listed;
+  position: number;
+  whole: PublishedEntry;
 }
-/** The place of a game in the list whose page has not come yet. */
-export interface Pending {
+export interface PendingGame {
   pending: true;
-  nth: number;
+  position: number;
   title?: string;
   maker?: string;
   adult?: boolean;
 }
 
+export type StoredGame = Omit<Game, 'opening' | 'digits' | 'pending' | 'position'>;
+export interface PlayedGame extends StoredGame {
+  last: number;
+  secs?: number;
+  thumb?: Blob;
+}
+
 export const isTurn = oneOf<Turn>('', 'ccw', 'cw');
-export const isAttrs = mapOf(isText);
-const release = {
+export const isAttributes = mapOf(isString);
+
+const optionalEditionFields = {
   size: isNumber,
-  sum: isText,
-  screen: isText,
-  still: isText,
-  speaks: isTexts,
-  asks: isFlag,
-  attrs: isAttrs,
+  sum: isString,
+  screen: isString,
+  still: isString,
+  speaks: isStringList,
+  asks: isBoolean,
+  attrs: isAttributes,
   turn: isTurn,
 };
-export const isRelease = recordOf<Release>({ file: isText }, { ...release, title: isText });
-export const isListed = recordOf<Listed>(
-  { title: isText, file: isText, slug: isText },
-  { ...release, maker: isText, adult: isFlag, in: mapOf(isRelease) },
+export const isGameEdition = recordOf<GameEdition>({ file: isString }, { ...optionalEditionFields, title: isString });
+export const isPublishedEntry = recordOf<PublishedEntry>(
+  { title: isString, file: isString, slug: isString },
+  { ...optionalEditionFields, maker: isString, adult: isBoolean, in: mapOf(isGameEdition) },
 );
 
-const isFile = (v: unknown): v is FileSystemFileHandle =>
+const isFileHandle = (v: unknown): v is FileSystemFileHandle =>
   typeof FileSystemFileHandle !== 'undefined' && v instanceof FileSystemFileHandle;
-const isFolder = (v: unknown): v is FileSystemDirectoryHandle =>
+const isDirectoryHandle = (v: unknown): v is FileSystemDirectoryHandle =>
   typeof FileSystemDirectoryHandle !== 'undefined' && v instanceof FileSystemDirectoryHandle;
 export const isFolderSource = (v: unknown): v is FolderSource =>
-  isRecord(v) && v.kind === 'folder' && isText(v.id) && isText(v.name) && isFolder(v.handle);
-export const isSource = (v: unknown): v is Source =>
-  isFolderSource(v) || (isRecord(v) && (v.kind === 'catalog' || v.kind === 'mine') && isText(v.id));
+  isRecord(v) && v.kind === 'folder' && isString(v.id) && isString(v.name) && isDirectoryHandle(v.handle);
+const isSource = (v: unknown): v is Source =>
+  isFolderSource(v) || (isRecord(v) && (v.kind === 'catalog' || v.kind === 'mine') && isString(v.id));
 
-/** What is kept of a game beside its file, enough to open it again without the list. */
-export type Kept = Omit<Game, 'opening' | 'digits' | 'pending' | 'nth'>;
-export function keptOf(g: Game): Kept {
-  const { id, title, maker, size, sum, screen, turn, file, slug, source, attrs, still, adult, handle, paper } = g;
+const requiredGameFields = { id: isString, title: isString, file: isString, source: isSource };
+const optionalGameFields = {
+  ...optionalEditionFields,
+  attrs: (v: unknown): v is string | Record<string, string> => isString(v) || isAttributes(v),
+  maker: isString,
+  adult: isBoolean,
+  slug: isString,
+  handle: isFileHandle,
+  paper: isFileHandle,
+  added: isNumber,
+  sized: isBoolean,
+  whole: isPublishedEntry,
+};
+export const isStoredGame: Guard<StoredGame> = recordOf<StoredGame>(requiredGameFields, optionalGameFields);
+export const isPlayedGame: Guard<PlayedGame> = recordOf<PlayedGame>(
+  { ...requiredGameFields, last: isNumber },
+  { ...optionalGameFields, secs: isNumber, thumb: isBlob },
+);
+
+export function toStoredGame(game: Game): StoredGame {
+  const { id, title, maker, size, sum, screen, turn, file, slug, source, attrs, still, adult, handle, paper } = game;
   return {
     id,
     title,
@@ -150,27 +169,3 @@ export function keptOf(g: Game): Kept {
     ...(adult && { adult }),
   };
 }
-/** One that was played here: when last, for how many seconds in all, and a picture of where it was left. */
-export interface Seen extends Kept {
-  last: number;
-  secs?: number;
-  thumb?: Blob;
-}
-const needs = { id: isText, title: isText, file: isText, source: isSource };
-const may = {
-  ...release,
-  attrs: (v: unknown): v is string | Record<string, string> => isText(v) || isAttrs(v),
-  maker: isText,
-  adult: isFlag,
-  slug: isText,
-  handle: isFile,
-  paper: isFile,
-  added: isNumber,
-  sized: isFlag,
-  whole: isListed,
-};
-export const isKept: Is<Kept> = recordOf<Kept>(needs, may);
-export const isSeen: Is<Seen> = recordOf<Seen>(
-  { ...needs, last: isNumber },
-  { ...may, secs: isNumber, thumb: (v): v is Blob => v instanceof Blob },
-);

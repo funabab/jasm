@@ -24,7 +24,7 @@ export const files = [
           super(...a);
           if (/\/player-worker/.test(String(a[0])))
             this.addEventListener('message', ({ data }: MessageEvent<unknown>) => {
-              if (typeof data === 'object' && data && 't' in data && data.t === 'opened')
+              if (typeof data === 'object' && data && 'type' in data && data.type === 'opened')
                 globalThis.began = performance.now();
             });
         }
@@ -103,7 +103,9 @@ export const files = [
       'and is what the file runs at',
       (await p.evaluate(async () => {
         const { isRecord } = await import('/raw/src/shared/guards.ts');
-        const all = await (await import('/raw/src/emulator/storage/database.ts')).under('games', 'file/', isRecord);
+        const all = await (
+          await import('/raw/src/emulator/storage/database.ts')
+        ).getByPrefix('games', 'file/', isRecord);
         return all.map(([, g]) => g.screen).join();
       })) === '176x208',
     );
@@ -330,7 +332,7 @@ export const files = [
       'large values are read back, all of them',
       await p.evaluate(async () => {
         const s = await import('/raw/src/emulator/storage/database.ts');
-        const { isBuffer } = await import('/raw/src/shared/guards.ts');
+        const { isArrayBuffer: isBuffer } = await import('/raw/src/shared/guards.ts');
         const of = (n: number) => {
           const a = new Uint8Array(n);
           for (let i = 0; i < n; i += 65536) crypto.getRandomValues(a.subarray(i, i + 65536));
@@ -339,11 +341,11 @@ export const files = [
         const sizes = [1e3, 7e4, 3e5, 1e6, 5e6];
         await Promise.all(sizes.map((n) => s.put('states', 'big/' + n, of(n))));
         const all = Promise.all([
-          ...sizes.map((n) => s.raw('states', 'big/' + n).then((v) => isBuffer(v) && v.byteLength === n)),
-          s.under('states', 'big/', isBuffer).then((v) => v.length === sizes.length),
+          ...sizes.map((n) => s.getUnchecked('states', 'big/' + n).then((v) => isBuffer(v) && v.byteLength === n)),
+          s.getByPrefix('states', 'big/', isBuffer).then((v) => v.length === sizes.length),
           s
-            .change('states', 'big/1000000', () => 1)
-            .then(() => s.raw('states', 'big/1000000'))
+            .update('states', 'big/1000000', () => 1)
+            .then(() => s.getUnchecked('states', 'big/1000000'))
             .then((v) => v === 1),
         ]);
         return Promise.race([all.then((v) => v.every(Boolean)), new Promise((no) => setTimeout(no, 5000, false))]);
@@ -431,18 +433,18 @@ export const files = [
     await p.waitForTimeout(900);
     await p.evaluate(async () => {
       const s = await import('/raw/src/emulator/storage/database.ts');
-      const { isRecord, isText } = await import('/raw/src/shared/guards.ts');
+      const { isRecord, isString: isText } = await import('/raw/src/shared/guards.ts');
       const isGame = (v: unknown): v is { id: string } => isRecord(v) && isText(v.id);
-      const [first] = await s.under('games', 'seen/', isGame);
+      const [first] = await s.getByPrefix('games', 'seen/', isGame);
       if (!first) throw new Error('the game that was played is not kept');
       const [k, g] = first;
       const old = 'archive/Old/Gone.jar';
-      const all = await s.under('states', g.id + '/', isRecord);
+      const all = await s.getByPrefix('states', g.id + '/', isRecord);
       for (const [n, v] of all) {
         await s.put('states', old + n.slice(g.id.length), v);
-        await s.del('states', n);
+        await s.remove('states', n);
       }
-      await s.put('jars', old, await s.raw('jars', g.id));
+      await s.put('jars', old, await s.getUnchecked('jars', g.id));
       await s.put('saves', old, new Uint8Array([1, 2, 3]));
       await s.put('games', 'seen/' + old, { ...g, id: old, title: 'Gone', file: 'Old/Gone.jar', last: Date.now() });
       await s.put('games', 'seen/archive/Old/Lost.jar', {
@@ -453,9 +455,9 @@ export const files = [
         sum: undefined,
         last: Date.now() + 5,
       });
-      await s.del('games', k);
-      await s.del('jars', g.id);
-      await s.del('saves', g.id);
+      await s.remove('games', k);
+      await s.remove('jars', g.id);
+      await s.remove('saves', g.id);
       sessionStorage.clear();
       return g.id;
     });
@@ -475,11 +477,11 @@ export const files = [
     ok('the entry that is the same file plays without another download', (await p.playing()) && !again);
     const kept = await p.evaluate(async () => {
       const s = await import('/raw/src/emulator/storage/database.ts');
-      const { isRecord, isText } = await import('/raw/src/shared/guards.ts');
-      const seen = await s.under('games', 'seen/', isRecord);
+      const { isRecord, isString: isText } = await import('/raw/src/shared/guards.ts');
+      const seen = await s.getByPrefix('games', 'seen/', isRecord);
       const now = seen.find(([, g]) => g.title !== 'Lost')?.[1];
       if (!now || !isText(now.id)) throw new Error('the game is not among those that were played');
-      const save = await s.raw('saves', now.id);
+      const save = await s.getUnchecked('saves', now.id);
       return {
         n: seen.length,
         old: (
@@ -490,8 +492,8 @@ export const files = [
           )
         ).flat(),
         save: save instanceof Uint8Array ? save.length : 0,
-        moments: (await s.under('states', now.id + '/', isRecord)).length,
-        jar: !!(await s.raw('jars', now.id)),
+        moments: (await s.getByPrefix('states', now.id + '/', isRecord)).length,
+        jar: !!(await s.getUnchecked('jars', now.id)),
         sum: now.sum,
       };
     });
@@ -511,7 +513,7 @@ export const files = [
     const size = await p.evaluate(async () => {
       const s = await import('/raw/src/emulator/storage/database.ts');
       const { isRecord } = await import('/raw/src/shared/guards.ts');
-      const all = (await s.under('states', '', isRecord)).filter(([, x]) => x.auto);
+      const all = (await s.getByPrefix('states', '', isRecord)).filter(([, x]) => x.auto);
       for (const [k, x] of all) await s.put('states', k, { ...x, size: '100x100' });
       return all.length;
     });
@@ -524,7 +526,7 @@ export const files = [
       'but kept',
       (await p.evaluate(async () => {
         const { isRecord } = await import('/raw/src/shared/guards.ts');
-        const all = await (await import('/raw/src/emulator/storage/database.ts')).under('states', '', isRecord);
+        const all = await (await import('/raw/src/emulator/storage/database.ts')).getByPrefix('states', '', isRecord);
         return all.filter(([, x]) => !x.auto && x.size === '100x100').length;
       })) === 1,
     );

@@ -1,14 +1,9 @@
-/// `http:` and `https:` connections. The host does the talking (`jasm.ASK_HTTP`): it gets the
-/// method and address as the name and the request headers, an empty line and the body as data,
-/// and answers the status code with the reason, the response headers, an empty line and the
-/// body. It must not follow redirects, which games handle themselves.
 namespace jasm.nat
 
 priv const IOE: str = "java/io/IOException"
 priv const LIVE: u32 = 1
 priv const SHUT: u32 = 2
 
-/// The parts of an address. `port` is -1 when it names none.
 priv struct Url { secure: bool, host: str, port: i32, file: str, query: str, part: str }
 
 @overflow(wrap)
@@ -39,7 +34,6 @@ priv fn url_of(s: str) -> Url {
     Url { secure, host: move rest, port, file: move file, query: move query, part: move part }
 }
 
-/// The value of header `name` among lines of `Name: value`, whatever its case.
 @overflow(wrap)
 priv fn header(lines: str, name: str) -> Option<str> {
     for l in std.text.split(lines, "\n") {
@@ -49,7 +43,6 @@ priv fn header(lines: str, name: str) -> Option<str> {
     }
     .None
 }
-/// Line `n` of the response headers split at its colon; the reason is not one of them.
 @overflow(wrap)
 priv fn header_at(lines: str, n: i32) -> Option<(str, str)> {
     let all = std.text.split(lines, "\n")
@@ -59,7 +52,6 @@ priv fn header_at(lines: str, n: i32) -> Option<(str, str)> {
     .Some((l[..k].clone(), std.text.trim(l[std.num.min(k + 1, l.len())..])))
 }
 
-/// `Connector.open` for an address of the web.
 @overflow(wrap)
 priv fn http_new(mut vm: jasm.Vm, name: str) -> u32 {
     if !vm.can(jasm.CAN_HTTP) {
@@ -98,7 +90,6 @@ pub fn http_port(mut vm: jasm.Vm, a: u32) {
     vm.set_i(a, if u.port >= 0 { u.port } else if u.secure { 443 } else { 80 })
 }
 
-/// Whether the request can still be changed; throws when it has gone out or the connection is closed.
 @overflow(wrap)
 priv fn http_open(mut vm: jasm.Vm, o: u32) -> bool {
     if vm.u(o + jasm.at.HTTP_STATE) == 0 { return true }
@@ -135,8 +126,6 @@ pub fn http_ask(mut vm: jasm.Vm, a: u32) {
     vm.set_u(vm.u(a) + jasm.at.HTTP_ASKED, s)
 }
 
-/// Sends the request if it has not gone out and waits for the answer. False when the caller has
-/// to return at once: its thread sleeps and it is run again, or an exception is on its way.
 @overflow(wrap)
 priv fn http_send(mut vm: jasm.Vm, o: u32) -> bool {
     let state = vm.u(o + jasm.at.HTTP_STATE)
@@ -154,7 +143,6 @@ priv fn http_send(mut vm: jasm.Vm, o: u32) -> bool {
         let out = vm.u(o + jasm.at.HTTP_OUT)
         if out != 0 {
             let body = slice_of(vm, vm.u(out + HDR), 0, vm.u(out + HDR + 4))
-            // A body sent with GET goes as POST, as phones did and J2ME-Loader does.
             if body.len() > 0 && method == "GET" { method = "POST" }
             for c in body { data.push(c) }
         }
@@ -166,7 +154,6 @@ priv fn http_send(mut vm: jasm.Vm, o: u32) -> bool {
         vm.throw_new(IOE, why)
         return false
     }
-    // The reason and the headers end at the first empty line.
     let d: [u8] = r.data
     let cut = d.len()
     let from = d.len()
@@ -247,7 +234,6 @@ pub fn http_length(mut vm: jasm.Vm, a: u32) {
     let v = http_int(mut vm, a, "content-length", -1)
     if !vm.park && vm.pending == 0 { vm.set_l(a, v) }
 }
-/// `Sun, 06 Nov 1994 08:49:37 GMT` as milliseconds, the form servers send.
 @overflow(wrap)
 priv fn http_when(s: str) -> Option<i64> {
     let w = std.text.split_whitespace(s)
@@ -280,7 +266,6 @@ pub fn http_expires(mut vm: jasm.Vm, a: u32) { http_time(mut vm, a, "expires", 0
 @overflow(wrap)
 pub fn http_modified(mut vm: jasm.Vm, a: u32) { http_time(mut vm, a, "last-modified", 0) }
 
-/// The body as a stream. All of it is there before the game reads the first byte.
 @overflow(wrap)
 priv fn http_stream(mut vm: jasm.Vm, o: u32) -> u32 {
     if !http_send(mut vm, o) { return 0 }
@@ -301,7 +286,6 @@ pub fn http_data_in(mut vm: jasm.Vm, a: u32) {
     let s = http_stream(mut vm, vm.u(a))
     if s != 0 { vm.set_u(a, wrap_stream(mut vm, s, "java/io/DataInputStream")) }
 }
-/// Where the game writes what it sends: kept until the request goes out.
 @overflow(wrap)
 priv fn http_sink(mut vm: jasm.Vm, o: u32) -> u32 {
     if !http_open(mut vm, o) { return 0 }

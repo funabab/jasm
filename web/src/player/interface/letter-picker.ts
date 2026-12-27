@@ -1,7 +1,8 @@
 // Letters to choose from with a controller, in place of a keyboard: in the search, and where a game
 // has text to write.
-import { $$, h } from '../../shared/elements.ts';
-import { hint } from '../../shared/button-marks.ts';
+import { $$ } from '../../shared/dom.ts';
+import { h } from '../../shared/elements.ts';
+import { createButtonHint } from '../../shared/button-marks.ts';
 import { focus, steer, push } from './focus-navigation.ts';
 import type { Way } from './focus-navigation.ts';
 
@@ -39,7 +40,7 @@ export class Typer {
           'aria-label': named?.name,
           onclick: () => type(signs && this.big ? k.toUpperCase() : k),
         },
-        named ? [named.face, hint(named.by)] : k.toUpperCase(),
+        named ? [named.face, createButtonHint(named.by)] : k.toUpperCase(),
       );
     };
     el.classList.toggle('number', number);
@@ -75,7 +76,7 @@ export class Typer {
       const k = b.dataset.k ?? '';
       if (/^[a-z]$/.test(k)) b.textContent = on ? k.toUpperCase() : k;
     }
-    this.key('case')?.replaceChildren(on ? 'abc' : 'ABC', hint('b5'));
+    this.key('case')?.replaceChildren(on ? 'abc' : 'ABC', createButtonHint('b5'));
   }
   focus(): void {
     focus(this.last ?? this.key('t') ?? this.key('5'));

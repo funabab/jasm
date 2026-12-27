@@ -1,4 +1,3 @@
-/// Phone makers' own classes: Siemens, Samsung, Motorola and Vodafone.
 namespace jasm.nat
 
 @overflow(wrap)
@@ -19,9 +18,6 @@ pub fn vib_ms(mut vm: jasm.Vm, a: u32) { vm.ui.vibrate = std.num.clamp(vm.i(a), 
 @overflow(wrap)
 pub fn vib_seconds(mut vm: jasm.Vm, a: u32) { vm.ui.vibrate = std.num.clamp(vm.i(a), 0, 10) * 1000 }
 
-// Melodies: a note and a length code, pair by pair.
-
-/// Starts `t` from the beginning, `n` times over.
 @overflow(wrap)
 priv fn start_track(mut vm: jasm.Vm, t: u32, n: i32) {
     vm.audio.stop(t)
@@ -29,7 +25,6 @@ priv fn start_track(mut vm: jasm.Vm, t: u32, n: i32) {
     vm.audio.tracks[t.to_u64() - 1].loops = if n <= 0 || n == 255 { -1 } else { n }
     vm.audio.play(t)
 }
-/// The one track that melodies and beeps play on.
 @overflow(wrap)
 priv fn beeper(mut vm: jasm.Vm, s: view jasm.midi.Song) {
     if vm.beep == 0 { vm.beep = vm.audio.add_song(s) } else {
@@ -61,7 +56,6 @@ pub fn melody_new(mut vm: jasm.Vm, a: u32) {
     for i in 0..vm.len(arr) / 2 { vec_push(mut vm, v, note_word(vm.i(arr + ARR + i * 8), vm.i(arr + ARR + i * 8 + 4))) }
     vm.set_u(vm.u(a) + jasm.at.MELODYCOMPOSER_BPM, vm.u(a + 8))
 }
-/// Notes sit in a Vector as odd numbers, which the collector never takes for objects.
 @overflow(wrap)
 priv fn note_word(key: i32, len: i32) -> u32 { ((key & 255) << 9 | (len & 255) << 1 | 1).to_u32() }
 @overflow(wrap)
@@ -93,7 +87,6 @@ pub fn melody_play(mut vm: jasm.Vm, a: u32) {
         if key > 60 { continue }
         let ms = whole >> (if len >= 7 { len - 7 } else { len }) % 8
         if len >= 7 { ms = ms * 3 / 2 }
-        // C0 of this scale is the C below middle C on real phones; 58 and 59 are rests.
         keys.push((if key >= 58 { -1 } else { key + 48 }, ms))
     }
     let s = jasm.midi.tune(keys, 90)
@@ -101,8 +94,6 @@ pub fn melody_play(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 pub fn melody_stop(mut vm: jasm.Vm, a: u32) { if vm.beep != 0 { vm.audio.stop(vm.beep) } }
-
-// Pictures from one bit per pixel, where a set bit is black.
 
 @overflow(wrap)
 priv fn from_bits(mut vm: jasm.Vm, d: [u8], from: u64, mask: [u8], mask_from: u64, w: i32, h: i32) -> u32 {
@@ -134,7 +125,6 @@ pub fn smn_bits_mask(mut vm: jasm.Vm, a: u32) {
     let k = bytes_of(vm, vm.u(a + 4))
     vm.set_u(a, from_bits(mut vm, d, 0, k, 0, std.num.max(vm.i(a + 8), 8), vm.i(a + 12)))
 }
-/// Two bits per pixel: 0 transparent, 1 white, 2 and 3 black.
 @overflow(wrap)
 pub fn smn_bits2(mut vm: jasm.Vm, a: u32) {
     if vm.u(a) == 0 { return }
@@ -150,7 +140,6 @@ pub fn smn_bits2(mut vm: jasm.Vm, a: u32) {
     let id = vm.add_image(w, h, move px, false)
     vm.set_u(a, wrap_image(mut vm, id, true))
 }
-/// Eight or sixteen bit color, which the game names by a number.
 @overflow(wrap)
 pub fn smn_rgb(mut vm: jasm.Vm, a: u32) {
     if vm.u(a) == 0 { return vm.npe() }
@@ -172,7 +161,6 @@ pub fn smn_rgb(mut vm: jasm.Vm, a: u32) {
     let id = vm.add_image(w, h, move px, true)
     vm.set_u(a, wrap_image(mut vm, id, true))
 }
-/// `im` with the parts that are white in `mask` cut out.
 @overflow(wrap)
 priv fn cut_out(mut vm: jasm.Vm, im: u32, mask: u32) -> u32 {
     let k = image_id(vm, im)
@@ -226,8 +214,6 @@ priv fn flip(mut vm: jasm.Vm, a: u32, turn: u32) {
 pub fn smn_flip_x(mut vm: jasm.Vm, a: u32) { flip(mut vm, a, 2) }
 @overflow(wrap)
 pub fn smn_flip_y(mut vm: jasm.Vm, a: u32) { flip(mut vm, a, 1) }
-
-// ExtendedImage: a black and white picture shown without going through paint.
 
 @overflow(wrap)
 pub fn ext_new(mut vm: jasm.Vm, a: u32) {
@@ -304,8 +290,6 @@ pub fn ext_get(mut vm: jasm.Vm, a: u32) {
         }
     }
 }
-
-// Sprites and tiles.
 
 @overflow(wrap)
 pub fn gob_visible(mut vm: jasm.Vm, a: u32) { vm.set_b(a, vm.u(vm.u(a) + jasm.at.GRAPHICOBJECT_HIDDEN) == 0) }
@@ -426,7 +410,6 @@ pub fn gom_find(mut vm: jasm.Vm, a: u32) {
     let i = list_has(vm, vm.u(a) + jasm.at.GRAPHICOBJECTMANAGER_LIST, vm.u(a + 4))
     vm.set_i(a, if i is .Some(k) { k.to_i32() } else { -1 })
 }
-/// One byte per pixel in, one bit per pixel out.
 @overflow(wrap)
 pub fn gom_texture(mut vm: jasm.Vm, a: u32) {
     if vm.u(a + 8) == 0 { return vm.npe() }
@@ -460,7 +443,6 @@ priv fn gom_draw(mut vm: jasm.Vm, a: u32, im: u32) {
                     if at >= vm.len(map) { continue }
                     let t = jasm.mem.r8(vm.mem, map + ARR + at) & 255
                     let (px, py) = (tx * 8 - x + dx, ty * 8 - y + dy)
-                    // 0 is transparent, 1 white and 2 black; pictures start at 3.
                     if t >= 3 { stamp(mut vm, g, k, 0, (t - 3) * 8, 8, 8, 0, px, py) }
                     else if t > 0 {
                         let i = image_id(vm, im)
@@ -477,9 +459,6 @@ pub fn gom_paint(mut vm: jasm.Vm, a: u32) { gom_draw(mut vm, a, vm.u(a + 4)) }
 @overflow(wrap)
 pub fn gom_paint_ext(mut vm: jasm.Vm, a: u32) { gom_draw(mut vm, a, ext_image(vm, vm.u(a + 4))) }
 
-// Files, kept with the record stores as one record each.
-
-/// An open file: its record store and the position in it.
 @derive(Copy)
 pub struct Handle { store: u32, at: u64, open: bool }
 
@@ -508,7 +487,6 @@ pub fn file_open(mut vm: jasm.Vm, a: u32) {
         .None => {
             let n = file_name(mut vm, vm.u(a + 4))
             let i = vm.rms.make(n, vm.clock)
-            // A file shipped in the JAR is there from the start.
             let d = vm.resource(vm.text(vm.u(a + 4))) ?? []
             vm.rms.stores[i].records.push(jasm.rms.Record { id: 1, data: move d })
             i
@@ -629,8 +607,6 @@ pub fn str_bytes_static(mut vm: jasm.Vm, a: u32) {
     vm.set_u(a, vm.new_bytes(t))
 }
 
-// Samsung and Vodafone sound: a track in the first field of a peer object.
-
 @overflow(wrap)
 pub fn clip_file(mut vm: jasm.Vm, a: u32) {
     if vm.u(a + 8) == 0 { return vm.npe() }
@@ -722,7 +698,6 @@ pub fn vdf_track_state(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 pub fn vdf_control(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.new_named("com/vodafone/v10/system/device/DeviceControl")) }
-/// Battery and signal are always full; the key state uses GameCanvas' bits, one per action.
 @overflow(wrap)
 pub fn vdf_state(mut vm: jasm.Vm, a: u32) { vm.set_u(a, if vm.i(a + 4) == 3 { vm.ui.keys } else { 100 }) }
 @overflow(wrap)
@@ -731,8 +706,6 @@ pub fn vdf_active(mut vm: jasm.Vm, a: u32) {
     vm.set_i(a, 1)
 }
 
-/// Siemens' phone-to-phone link. There is no other phone, so what is sent comes straight back
-/// to the listener, as in J2ME-Loader.
 @overflow(wrap)
 pub fn siemens_send(mut vm: jasm.Vm, a: u32) {
     let listener = vm.u(vm.u(a) + HDR)

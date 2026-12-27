@@ -1,199 +1,205 @@
-// Notes on games made by the page itself: for any game from any source, the moment most worth
-// showing on its sign and the presses that lead there, found once by finder-worker.ts and kept in
-// this browser. A note is `{ kind, until, keys, rate }`: kind is play, moving (an intro or a moving
-// title), still or title; without a kind there is nothing better than the painted sign.
-import * as keep from '../games/download-cache.ts';
-import * as sources from '../games/sources.ts';
-import { loaded } from '../machine/machine.ts';
-import { ready } from '../machine/module.ts';
-import { pair, sizeFor } from './screen-size-check.ts';
-import { Trouble } from '../../shared/errors.ts';
-import { isBlob, isNumber, isText, oneOf, recordOf } from '../../shared/guards.ts';
-import type { Best, FinderJob, FinderResult } from '../messages.ts';
+import { AppError } from '../../shared/errors.ts';
+import { isBlob, isNumber, isString, oneOf, recordOf } from '../../shared/guards.ts';
+import * as cache from '../games/download-cache.ts';
 import { isTurn } from '../games/game.ts';
 import type { Game } from '../games/game.ts';
+import { readAttributes } from '../games/sources.ts';
+import { loadedCore } from '../machine/machine.ts';
+import { emulatorReady } from '../machine/core-file.ts';
+import type { PreviewJob, PreviewMoment, PreviewResult } from '../messages.ts';
 import type { Turn } from '../player/rotation.ts';
+import { DEFAULT_SCREEN, parseSize } from './phone-screen-sizes.ts';
+import { screenSizeFor } from './screen-size-check.ts';
 
-/** What is known of a game. Without a `kind` it has no picture worth showing. */
-export interface Note {
+export interface PreviewNote {
   v: number;
-  kind?: Best['kind'];
+  kind?: PreviewMoment['kind'];
   until?: number;
   keys?: string;
   rate?: number;
   png?: Blob;
   turn?: Turn;
   fault?: string;
-  /** For whoever looks into the finder itself. */
   ms?: number;
-  log?: FinderResult['log'];
-  screens?: FinderResult['screens'];
+  log?: PreviewResult['log'];
 }
-const isNote = recordOf<Omit<Note, 'log' | 'screens'>>(
+
+type PreviewGame = Pick<Game, 'id' | 'title' | 'file' | 'source' | 'still' | 'turn' | 'sum' | 'size' | 'screen'> &
+  Partial<Game>;
+
+interface PreviewSearch {
+  game: PreviewGame;
+  jar?: ArrayBuffer;
+  aborter: AbortController;
+  requesters: number;
+  result: Promise<PreviewNote>;
+}
+interface QueuedSearch {
+  search: Pick<PreviewSearch, 'game' | 'jar' | 'aborter'>;
+  resolve(note: PreviewNote): void;
+  reject(error: unknown): void;
+}
+
+const FINDER_VERSION = 16;
+const MAX_PARALLEL_SEARCHES = 5;
+const WORKER_TIMEOUT_MS = 20000;
+const isFastDevice = navigator.hardwareConcurrency > 4 && !matchMedia('(pointer: coarse)').matches;
+const MAX_WORKERS = isFastDevice ? 2 : 1;
+
+const isPreviewNote = recordOf<Omit<PreviewNote, 'log'>>(
   { v: isNumber },
   {
     kind: oneOf('play', 'moving', 'still', 'title'),
     until: isNumber,
-    keys: isText,
+    keys: isString,
     rate: isNumber,
     png: isBlob,
     turn: isTurn,
-    fault: isText,
+    fault: isString,
     ms: isNumber,
   },
 );
-type Wanted = Pick<Game, 'id' | 'title' | 'file' | 'source' | 'still' | 'turn' | 'sum' | 'size' | 'screen'> &
-  Partial<Game>;
-interface Job {
-  g: Wanted;
-  jar?: ArrayBuffer;
-  debug?: boolean;
-  signal: AbortSignal;
-}
-interface Waiting {
-  job: Job;
-  ok(n: Note): void;
-  no(e: unknown): void;
+
+const searches = new Map<string, PreviewSearch>();
+const queue: QueuedSearch[] = [];
+const waitingForWorker: (() => void)[] = [];
+let runningSearches = 0;
+let runningWorkers = 0;
+
+export async function storedPreview(game: { id: string; turn?: Turn }): Promise<PreviewNote | undefined> {
+  const note = await cache.previewCache.read(game.id, isPreviewNote);
+  const isCurrent = note?.v === FINDER_VERSION && (note.turn ?? '') === (game.turn ?? '');
+  return isCurrent ? note : undefined;
 }
 
-const V = 16; // a new version of the finder looks again
-// Most of the wait is for the Internet Archive, so more games are on their way than run at once.
-const HANDS = navigator.hardwareConcurrency > 4 && !matchMedia('(pointer: coarse)').matches ? 2 : 1;
-const FETCHES = 5;
-const HUNG = 20000;
-const waiting: Waiting[] = [];
-const line: (() => void)[] = [];
-const asked = new Map<string, { off: AbortController; job: Job; wanted: number; end: Promise<Note> }>();
-let busy = 0;
-let running = 0;
-
-/** The note kept for a game: `{ kind, until, keys, rate, png }`, or undefined when nobody looked yet. */
-export async function kept(g: { id: string; turn?: Turn }): Promise<Note | undefined> {
-  const n = await keep.pictures.read(g.id, isNote);
-  return n?.v === V && (n.turn ?? '') === (g.turn ?? '') ? n : undefined;
-}
-/**
- * The game's note, found now if it was not kept. Those asked for last come first; a `signal` calls
- * one off while it waits. A `jar` already at hand saves fetching it again. Several may ask for the
- * same game, its cover and the preview: it is looked at once, and called off when none of them wants it.
- */
-export function find(
-  g: Wanted,
-  { signal, jar, debug }: { signal?: AbortSignal; jar?: ArrayBuffer; debug?: boolean } = {},
-): Promise<Note> {
+export function findPreview(
+  game: PreviewGame,
+  { signal, jar }: { signal?: AbortSignal; jar?: ArrayBuffer } = {},
+): Promise<PreviewNote> {
   if (signal?.aborted) return Promise.reject(signal.reason);
-  let a = asked.get(g.id);
-  if (!a) {
-    const off = new AbortController();
-    const job: Job = { g, jar, debug, signal: off.signal };
-    const end = kept(g).then(
-      (had) =>
-        had ??
-        new Promise<Note>((ok, no) => {
-          off.signal.throwIfAborted();
-          const w: Waiting = { job, ok, no };
-          off.signal.addEventListener(
-            'abort',
-            () => {
-              const i = waiting.indexOf(w);
-              if (i >= 0) {
-                waiting.splice(i, 1);
-                no(off.signal.reason);
-              }
-            },
-            { once: true },
-          );
-          waiting.push(w);
-          void turn();
-        }),
-    );
-    a = { off, job, wanted: 0, end };
-    asked.set(g.id, a);
-    end
-      .catch(() => {})
-      .finally(() => {
-        if (asked.get(g.id) === a) asked.delete(g.id);
-      });
-  }
-  const one = a;
-  one.job.jar ??= jar;
-  one.wanted++;
-  if (!signal) return one.end;
-  return new Promise((ok, no) => {
+  const search = searches.get(game.id) ?? startSearch(game, jar);
+  search.jar ??= jar;
+  search.requesters++;
+  if (!signal) return search.result;
+  return new Promise((resolve, reject) => {
     signal.addEventListener(
       'abort',
       () => {
-        no(signal.reason);
-        if (!--one.wanted) {
-          asked.delete(g.id);
-          one.off.abort(signal.reason);
-        }
+        reject(signal.reason);
+        search.requesters--;
+        if (search.requesters > 0) return;
+        forgetSearch(search);
+        search.aborter.abort(signal.reason);
       },
       { once: true },
     );
-    one.end.then(ok, no);
+    search.result.then(resolve, reject);
   });
 }
-async function turn() {
-  const next = busy < FETCHES && waiting.pop();
-  if (!next) return;
-  const { job, ok, no } = next;
-  const { g, jar: given, debug, signal } = job;
-  busy++;
-  try {
-    const [jar, attrs] = await Promise.all([given ?? keep.fetched(g), sources.attrs(g), ready()]);
-    if (running >= HANDS) await new Promise<void>((go) => line.push(go));
-    else running++;
-    let out: FinderResult;
-    try {
-      signal.throwIfAborted();
-      const [width, height] = pair(await sizeFor(g, jar, attrs)) ?? [240, 320];
-      out = await work({ core: loaded(), jar, attrs, width, height, still: g.still || undefined, turn: g.turn, debug });
-    } finally {
-      const go = line.pop();
-      if (go) go();
-      else running--;
-    }
-    const note: Note = {
-      v: V,
-      ...out.note,
-      png: out.png ?? undefined,
-      turn: g.turn,
-      ms: out.ms,
-      log: out.log,
-      fault: out.fault || undefined,
-    };
-    if (debug) note.screens = out.screens;
-    keep.pictures.write(g.id, note).catch(() => {});
-    ok(note);
-  } catch (e) {
-    no(e);
-  }
-  busy--;
-  void turn();
+
+function startSearch(game: PreviewGame, jar?: ArrayBuffer): PreviewSearch {
+  const request = { game, jar, aborter: new AbortController(), requesters: 0 };
+  const search: PreviewSearch = Object.assign(request, {
+    result: storedPreview(game).then((stored) => stored ?? enqueue(request)),
+  });
+  searches.set(game.id, search);
+  search.result.catch(() => {}).finally(() => forgetSearch(search));
+  return search;
 }
-/** One game in a worker of its own, ended afterwards so that its memory goes at once. */
-function work(job: FinderJob): Promise<FinderResult> {
-  return new Promise((ok, no) => {
-    const w = new Worker(new URL('../workers/preview-finder-worker.ts', import.meta.url), { type: 'module' });
-    // It has limits of its own (finder-worker.ts); a game that never gives the processor back does not come to them.
-    const late = setTimeout(() => {
-      end();
-      ok({ fault: 'hung' });
-    }, HUNG);
-    const end = () => {
-      clearTimeout(late);
-      w.terminate();
+
+function forgetSearch(search: PreviewSearch): void {
+  if (searches.get(search.game.id) === search) searches.delete(search.game.id);
+}
+
+function enqueue(search: QueuedSearch['search']): Promise<PreviewNote> {
+  const { signal } = search.aborter;
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    const queued: QueuedSearch = { search, resolve, reject };
+    signal.addEventListener(
+      'abort',
+      () => {
+        const i = queue.indexOf(queued);
+        if (i < 0) return;
+        queue.splice(i, 1);
+        reject(signal.reason);
+      },
+      { once: true },
+    );
+    queue.push(queued);
+    void runLatestSearch();
+  });
+}
+
+async function runLatestSearch(): Promise<void> {
+  const latest = runningSearches < MAX_PARALLEL_SEARCHES && queue.pop();
+  if (!latest) return;
+  runningSearches++;
+  try {
+    latest.resolve(await runSearch(latest.search));
+  } catch (e) {
+    latest.reject(e);
+  }
+  runningSearches--;
+  void runLatestSearch();
+}
+
+async function runSearch({ game, jar: givenJar, aborter }: QueuedSearch['search']): Promise<PreviewNote> {
+  const [jar, attrs] = await Promise.all([givenJar ?? cache.fetchGame(game), readAttributes(game), emulatorReady()]);
+  await acquireWorkerSlot();
+  let result: PreviewResult;
+  try {
+    aborter.signal.throwIfAborted();
+    const [width, height] = parseSize(await screenSizeFor(game, jar, attrs)) ?? DEFAULT_SCREEN;
+    const { still, turn } = game;
+    result = await runWorker({ core: loadedCore(), jar, attrs, width, height, knownMoment: still || undefined, turn });
+  } finally {
+    releaseWorkerSlot();
+  }
+  const note: PreviewNote = {
+    v: FINDER_VERSION,
+    ...result.moment,
+    png: result.picture ?? undefined,
+    turn: game.turn,
+    ms: result.searchMs,
+    log: result.log,
+    fault: result.fault || undefined,
+  };
+  cache.previewCache.write(game.id, note).catch(() => {});
+  return note;
+}
+
+async function acquireWorkerSlot(): Promise<void> {
+  if (runningWorkers >= MAX_WORKERS) await new Promise<void>((resolve) => waitingForWorker.push(resolve));
+  else runningWorkers++;
+}
+
+function releaseWorkerSlot(): void {
+  const handOver = waitingForWorker.pop();
+  if (handOver) handOver();
+  else runningWorkers--;
+}
+
+function runWorker(job: PreviewJob): Promise<PreviewResult> {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('../workers/preview-finder-worker.ts', import.meta.url), { type: 'module' });
+    const timeout = setTimeout(() => {
+      stop();
+      resolve({ fault: 'not-responding' });
+    }, WORKER_TIMEOUT_MS);
+    const stop = () => {
+      clearTimeout(timeout);
+      worker.terminate();
     };
-    w.onmessage = ({ data }: MessageEvent<FinderResult>) => {
-      end();
-      if (data.error) no(new Error(data.error));
-      else ok(data);
+    worker.onmessage = ({ data }: MessageEvent<PreviewResult>) => {
+      stop();
+      if (data.error) reject(new Error(data.error));
+      else resolve(data);
     };
-    w.onerror = (e) => {
-      end();
-      no(new Trouble('part', e.message ?? 'finder-worker.ts did not come'));
+    worker.onerror = (e) => {
+      stop();
+      reject(new AppError('site-file-missing', e.message ?? 'preview-finder-worker.ts did not come'));
     };
-    w.postMessage(job);
+    worker.postMessage(job);
   });
 }

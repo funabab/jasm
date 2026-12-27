@@ -2,8 +2,9 @@
 // this can be done; pressed, it opens the list of files, which is the way on a phone. While a file is held over the window the first screen is about nothing else: its words
 // change, the greys go down and the sun rises as the place to let go. Then the player opens and
 // plays it. The file goes from disk to this browser's store and nowhere else.
-import { dissolve, reduced } from '../shared/dither.ts';
-import { $, $$, one } from '../shared/dom.ts';
+import { dissolve } from '../shared/dither.ts';
+import { reducedMotion } from '../shared/media-queries.ts';
+import { $, $$, getElementOf } from '../shared/dom.ts';
 import type { Scene } from './hero-scene.ts';
 
 export function start(hero: HTMLElement, scene: Scene): void {
@@ -13,7 +14,7 @@ export function start(hero: HTMLElement, scene: Scene): void {
   const big = $('.held-big', held);
   const small = $('small', held);
   const sign = $('.sign', hero);
-  const pick = one(HTMLInputElement, '#jar', hero);
+  const pick = getElementOf(HTMLInputElement, '#jar', hero);
   const say = $$('span', sign);
   const usual = say.map((el) => el.textContent);
   // The large words: a text and the span after it. Below them the small ones.
@@ -79,7 +80,7 @@ export function start(hero: HTMLElement, scene: Scene): void {
       const { give } = await import('../player/file-handover.ts');
       await Promise.all([
         give(files.filter((f) => /\.ja[rd]$/i.test(f.name))),
-        new Promise((ok) => setTimeout(ok, reduced.matches ? 0 : 700)),
+        new Promise((ok) => setTimeout(ok, reducedMotion.matches ? 0 : 700)),
       ]);
       location.href = 'play/';
     } catch {

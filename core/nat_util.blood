@@ -1,7 +1,5 @@
-/// java.util.
 namespace jasm.nat
 
-/// `x.equals(y)` for a non-null `x`, without a call for strings and boxed ints.
 @overflow(wrap)
 pub fn same(mut vm: jasm.Vm, x: u32, y: u32) -> bool {
     if x == y { return true }
@@ -19,8 +17,6 @@ priv fn key_hash(mut vm: jasm.Vm, x: u32) -> u32 {
     let at = vm.call_virtual(x, sel, [x])
     vm.u(at)
 }
-
-// Vector: array at HDR, count at +4.
 
 @overflow(wrap)
 priv fn objects(mut vm: jasm.Vm, n: u32) -> u32 {
@@ -44,7 +40,6 @@ pub fn vec_push(mut vm: jasm.Vm, o: u32, x: u32) {
     let n = vm.u(o + HDR + 4)
     if vec_open(mut vm, o, n) { vm.set_u(vm.u(o + HDR) + ARR + n * 4, x) }
 }
-/// Opens a gap at `at`, growing the array when it is full.
 @overflow(wrap)
 priv fn vec_open(mut vm: jasm.Vm, o: u32, at: u32) -> bool {
     let n = vm.u(o + HDR + 4)
@@ -68,7 +63,6 @@ priv fn vec_close(mut vm: jasm.Vm, o: u32, at: u32) {
     vm.set_u(v + (n - 1) * 4, 0)
     vm.set_u(o + HDR + 4, n - 1)
 }
-/// Address of element `i`, or 0 after throwing.
 @overflow(wrap)
 priv fn vec_slot(mut vm: jasm.Vm, o: u32, i: u32) -> u32 {
     let n = vm.u(o + HDR + 4)
@@ -84,7 +78,6 @@ pub fn vec_size(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + HDR + 4)) 
 pub fn vec_empty(mut vm: jasm.Vm, a: u32) { vm.set_b(a, vm.u(vm.u(a) + HDR + 4) == 0) }
 @overflow(wrap)
 pub fn vec_capacity(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.len(vm.u(vm.u(a) + HDR))) }
-/// Games size arrays by `capacity` after this.
 @overflow(wrap)
 pub fn vec_trim(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
@@ -195,7 +188,6 @@ pub fn vec_copy_into(mut vm: jasm.Vm, a: u32) {
     if vm.len(to) < n { return vm.throw_new(AIOOB, "") }
     copy(mut vm, vm.u(o + HDR) + ARR, to + ARR, n * 4)
 }
-/// An enumeration over `items`, which it keeps.
 @overflow(wrap)
 priv fn enumerate(mut vm: jasm.Vm, items: u32, n: u32) -> u32 {
     let e = vm.new_named("jasm/ArrayEnumeration")
@@ -203,7 +195,6 @@ priv fn enumerate(mut vm: jasm.Vm, items: u32, n: u32) -> u32 {
     vm.set_u(e + HDR + 8, n)
     e
 }
-/// Walks the vector itself, so elements added meanwhile are seen as on a phone.
 @overflow(wrap)
 pub fn vec_elements(mut vm: jasm.Vm, a: u32) { vm.set_u(a, enumerate(mut vm, vm.u(a), 0xFFFFFFFF)) }
 @overflow(wrap)
@@ -245,9 +236,6 @@ pub fn stack_search(mut vm: jasm.Vm, a: u32) {
     if vm.i(a) >= 0 { vm.set_i(a, n - vm.i(a)) }
 }
 
-// Hashtable. Buckets, growth and order follow CLDC, since some games rely on the order keys come
-// back in. Entry e is 1-based; entry 0 means none.
-
 priv const HEADS: u32 = 8
 priv const NEXT: u32 = 12
 priv const HASHES: u32 = 16
@@ -283,7 +271,6 @@ pub fn map_empty(mut vm: jasm.Vm, a: u32) { vm.set_b(a, vm.u(vm.u(a) + COUNT) ==
 priv fn cell(vm: jasm.Vm, o: u32, table: u32, e: u32) -> u32 { vm.u(o + table) + ARR + e * 4 }
 @overflow(wrap)
 priv fn bucket(vm: jasm.Vm, o: u32, h: u32) -> u32 { cell(vm, o, HEADS, (h & 0x7FFFFFFF) % vm.len(vm.u(o + HEADS))) }
-/// The entry for `key`, or 0.
 @overflow(wrap)
 priv fn map_find(mut vm: jasm.Vm, o: u32, key: u32, h: u32) -> u32 {
     let e = vm.u(bucket(vm, o, h))
@@ -311,7 +298,6 @@ priv fn map_link(mut vm: jasm.Vm, o: u32, key: u32, value: u32, h: u32) {
     vm.set_u(cell(vm, o, VALUES, e), value)
     vm.set_u(o + COUNT, vm.u(o + COUNT) + 1)
 }
-/// Entries in enumeration order.
 @overflow(wrap)
 priv fn map_order(vm: jasm.Vm, o: u32) -> Vec<u32> {
     let out: Vec<u32> = []
@@ -414,8 +400,6 @@ pub fn map_keys(mut vm: jasm.Vm, a: u32) { map_list(mut vm, a, KEYS) }
 @overflow(wrap)
 pub fn map_values(mut vm: jasm.Vm, a: u32) { map_list(mut vm, a, VALUES) }
 
-// Random: Java's generator, seed at HDR.
-
 priv const MASK48: i64 = 0xFFFFFFFFFFFF
 @overflow(wrap)
 priv fn rnd(mut vm: jasm.Vm, o: u32, bits: u32) -> i32 {
@@ -461,9 +445,6 @@ pub fn rnd_double(mut vm: jasm.Vm, a: u32) {
     vm.set_d(a, (hi + rnd(mut vm, o, 27).to_i64()).to_f64() / 9007199254740992.0)
 }
 
-// Dates. Calendar keeps milliseconds at HDR and its zone at +8.
-
-/// Days since the epoch for a proleptic Gregorian date; `m` counts from 1.
 @overflow(wrap)
 priv fn days_from(y: i64, m: i64, d: i64) -> i64 {
     let yy = if m <= 2 { y - 1 } else { y }
@@ -507,7 +488,6 @@ pub fn date_string(mut vm: jasm.Vm, a: u32) {
     let time = "${two(p.ms / 3600000)}:${two(p.ms / 60000 % 60)}:${two(p.ms / 1000 % 60)}"
     vm.set_u(a, vm.string("${day} ${mon} ${two(p.d)} ${time} GMT ${p.y}"))
 }
-/// Text for a DateField in mode 1 (date), 2 (time) or 3 (both).
 @overflow(wrap)
 pub fn date_text(t: i64, mode: i32) -> str {
     let p = parts(t)
@@ -525,7 +505,6 @@ priv fn zone_make(mut vm: jasm.Vm, offset: i32) -> u32 {
 pub fn zone_default(mut vm: jasm.Vm, a: u32) { vm.set_u(a, zone_make(mut vm, vm.host.zone)) }
 @overflow(wrap)
 pub fn zone_named(mut vm: jasm.Vm, a: u32) {
-    // "GMT", "UTC" or "GMT+hh:mm".
     let s = vm.text(vm.u(a))
     let d: [u8] = s
     let off: i32 = 0
@@ -632,8 +611,6 @@ priv fn cal_time(vm: jasm.Vm, o: u32) -> i64 { if o == 0 { 0 } else { vm.l(o + H
 pub fn cal_before(mut vm: jasm.Vm, a: u32) { vm.set_b(a, cal_time(vm, vm.u(a)) < cal_time(vm, vm.u(a + 4))) }
 @overflow(wrap)
 pub fn cal_after(mut vm: jasm.Vm, a: u32) { vm.set_b(a, cal_time(vm, vm.u(a)) > cal_time(vm, vm.u(a + 4))) }
-
-// Timer. Jobs live on the host side and run on threads made for them, one at a time per timer.
 
 @overflow(wrap)
 priv fn timer_add(mut vm: jasm.Vm, a: u32, at: i64, period: i64) {

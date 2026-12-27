@@ -1,31 +1,19 @@
-// A well-known game picked at random and already in play, for the landing page.
-//
-//   const s = new Showcase(holder, { look: 'scalefx' });
-//   s.on('phase', (at) => …);   s.open();
-//
-// The phases, in `at.name` with the game in `at.game`:
-//   fetching  its JAR is on the way from the Internet Archive; `part` runs from 0 to 1
-//   starting  it is taken through its menus out of sight; `part` again
-//   playing   there is a picture, and it plays by itself until a key is pressed (event `taken`)
-//   failed    it could not be had. The next one is tried by itself, and Red Route, which is part
-//             of the site, comes last, so that this ends in `playing` whenever the emulator runs.
-//   broken    not even that: `error` says why, `kind` as in trouble.ts
-// While one plays, the next visit's game is fetched, so that it starts at once.
-import * as store from '../storage/database.ts';
-import * as keep from '../games/download-cache.ts';
-import { Player } from '../player/player.ts';
-import type { Play } from '../player/player.ts';
-import type { Opening } from './game-opening.ts';
-import { Trouble, part, json, kindOf, textOf } from '../../shared/errors.ts';
-import type { Kind } from '../../shared/errors.ts';
-import { Teller } from '../../shared/events.ts';
-import { isFlag, isNumber, isText, listOf, recordOf } from '../../shared/guards.ts';
-import { isAttrs } from '../games/game.ts';
+import { AppError, errorKind, errorMessage } from '../../shared/errors.ts';
+import type { ErrorKind } from '../../shared/errors.ts';
+import { Emitter } from '../../shared/events.ts';
+import { isBoolean, isNumber, isString, listOf, recordOf } from '../../shared/guards.ts';
+import { fetchSiteFile, fetchSiteJson } from '../../shared/site-files.ts';
+import { fetchGame } from '../games/download-cache.ts';
+import { isAttributes } from '../games/game.ts';
 import type { CatalogSource, Game } from '../games/game.ts';
-import { pair } from './screen-size-check.ts';
+import { formatAttributes } from '../games/sources.ts';
+import { Player } from '../player/player.ts';
+import type { PlayerOptions } from '../player/player.ts';
+import * as store from '../storage/database.ts';
+import type { Opening } from './game-opening.ts';
+import { DEFAULT_SCREEN, parseSize } from './phone-screen-sizes.ts';
 
-/** A game whose way into play somebody wrote down (catalog/showcase.json). */
-interface Famous {
+interface ShowcaseEntry {
   title: string;
   maker?: string;
   file: string;
@@ -36,188 +24,211 @@ interface Famous {
   opening?: Opening;
   digits?: boolean;
 }
-/** One that can be shown: of the list, or Red Route, which is the site's own. */
-export type ShowGame = (Famous & Pick<Game, 'id'> & { source: CatalogSource; own?: undefined }) | typeof OWN;
-export interface Phase {
+type ArchiveGame = ShowcaseEntry & Pick<Game, 'id'> & { source: CatalogSource; own?: undefined };
+type BundledGame = Omit<ShowcaseEntry, 'file' | 'sum'> & { own: true };
+export type ShowcaseGame = ArchiveGame | BundledGame;
+
+export interface ShowcasePhase {
   name: 'fetching' | 'starting' | 'playing' | 'failed' | 'broken';
-  game: ShowGame | null;
-  part?: number;
+  game: ShowcaseGame | null;
+  progress?: number;
   error?: string;
-  kind?: Kind;
+  kind?: ErrorKind;
 }
 
-const SOURCE: CatalogSource = {
+const ARCHIVE: CatalogSource = {
   kind: 'catalog',
   id: 'archive',
   name: 'Internet Archive',
   base: 'https://archive.org/download/1000_J2ME_Games_Pack/1000JavaGames.zip/',
   fixed: true,
 };
-const OWN: Omit<Famous, 'file' | 'sum'> & { own: true } = {
+const RED_ROUTE: BundledGame = {
   title: 'Red Route',
   maker: 'JASM',
   size: 82558,
   screen: '240x320',
   own: true,
 };
-const TRIES = 2; // games tried before Red Route
-const SILENT = 8000; // how long the Archive may send nothing before Red Route is shown instead
+const MAX_ARCHIVE_ATTEMPTS = 2;
+const ARCHIVE_SILENCE_LIMIT_MS = 8000;
+const START_TIMEOUT_MS = 40000;
+const FETCH_ANNOUNCEMENT_DELAY_MS = 60;
+const PREFETCH_DELAY_MS = 4000;
+const LAST_VISIT_KEY = 'showcase';
+
 const isOpening = recordOf<Opening>(
   { until: isNumber },
-  { keys: isText, again: isText, span: isNumber, rounds: isNumber },
+  { keys: isString, again: isString, span: isNumber, rounds: isNumber },
 );
-const isGames = listOf(
-  recordOf<Famous>(
-    { title: isText, file: isText, screen: isText, size: isNumber, sum: isText },
-    {
-      maker: isText,
-      digits: isFlag,
-      opening: isOpening,
-      attrs: isAttrs,
-    },
+const isShowcaseList = listOf(
+  recordOf<ShowcaseEntry>(
+    { title: isString, file: isString, screen: isString, size: isNumber, sum: isString },
+    { maker: isString, digits: isBoolean, opening: isOpening, attrs: isAttributes },
   ),
 );
-const isLast = recordOf<{ shown?: string; next?: string }>({}, { shown: isText, next: isText });
-const open = (g: ShowGame, on: (part: number) => void) =>
-  g.own
-    ? part(new URL('../../../demo/red-route.jar', import.meta.url)).then((r) => r.arrayBuffer())
-    : keep.fetched(g, { on });
+const isLastVisit = recordOf<{ shown?: string; next?: string }>({}, { shown: isString, next: isString });
 
-export class Showcase extends Teller<{ phase: Phase; taken: undefined }> {
-  private static games: Promise<Exclude<ShowGame, typeof OWN>[]> | null = null;
+const fetchJar = (game: ShowcaseGame, onProgress: (part: number) => void): Promise<ArrayBuffer> =>
+  game.own
+    ? fetchSiteFile(new URL('../../../demo/red-route.jar', import.meta.url)).then((response) => response.arrayBuffer())
+    : fetchGame(game, { onProgress });
+
+const inRandomOrder = <T>(items: T[]): T[] => [...items].sort(() => Math.random() - 0.5);
+
+export class Showcase extends Emitter<{ phase: ShowcasePhase; taken: undefined }> {
+  private static gamesRequest: Promise<ArchiveGame[]> | null = null;
   player: Player | null = null;
-  game: ShowGame | null = null;
-  phase: Phase['name'] | '' = '';
+  game: ShowcaseGame | null = null;
+  phase: ShowcasePhase['name'] | '' = '';
   private readonly holder: Element;
-  private readonly options: Partial<Play>;
-  private turn: AbortController | null = null;
-  /** `options` go to the Player: `look`, `silent` (true unless given). */
-  constructor(holder: Element, options: Partial<Play> = {}) {
+  private readonly playerOptions: Partial<PlayerOptions>;
+  private aborter: AbortController | null = null;
+
+  constructor(holder: Element, playerOptions: Partial<PlayerOptions> = {}) {
     super();
     this.holder = holder;
-    this.options = { silent: true, ...options };
+    this.playerOptions = { silent: true, ...playerOptions };
   }
-  /** All the games there are to pick from, under the names the library's list gives them, so that a game got here is there too. */
-  static list(): Promise<Exclude<ShowGame, typeof OWN>[]> {
-    return (Showcase.games ??= json(new URL('../../../catalog/showcase.json', import.meta.url), isGames)
-      .then((all) => all.map((g) => ({ ...g, id: 'archive/' + g.file, source: SOURCE })))
+
+  static loadGames(): Promise<ArchiveGame[]> {
+    const listUrl = new URL('../../../catalog/showcase.json', import.meta.url);
+    return (Showcase.gamesRequest ??= fetchSiteJson(listUrl, isShowcaseList)
+      .then((entries) => entries.map((entry) => ({ ...entry, id: `${ARCHIVE.id}/${entry.file}`, source: ARCHIVE })))
       .catch((e: unknown) => {
-        Showcase.games = null;
+        Showcase.gamesRequest = null;
         throw e;
       }));
   }
-  private now(name: Phase['name'], more: Omit<Phase, 'name' | 'game'> = {}) {
-    this.phase = name;
-    this.tell('phase', { name, game: this.game, ...more });
-  }
 
-  /** Opens `game`, or one at random. Opening another one ends the last. */
-  async open(game?: ShowGame): Promise<void> {
+  async open(wantedGame?: ShowcaseGame): Promise<void> {
     this.close();
-    const { signal } = (this.turn = new AbortController());
-    const games = await Showcase.list().catch(() => []);
-    const last = (await store.get('kv', 'showcase', isLast).catch(() => null)) ?? {};
+    const { signal } = (this.aborter = new AbortController());
+    const games = await Showcase.loadGames().catch(() => []);
+    const lastVisit = (await store.get('kv', LAST_VISIT_KEY, isLastVisit).catch(() => null)) ?? {};
     if (signal.aborted) return;
-    const rest = games.filter((g) => g.title !== last.shown).sort(() => Math.random() - 0.5);
-    const next = rest.findIndex((g) => g.title === last.next); // the one fetched on the last visit
-    if (next > 0) rest.unshift(...rest.splice(next, 1));
-    const line: ShowGame[] = [
-      ...(game ? [game] : []),
-      ...(navigator.onLine || next >= 0 ? rest.filter((g) => g !== game).slice(0, TRIES - (game ? 1 : 0)) : []),
-      OWN,
+    const prefetched = games.find((game) => game.title === lastVisit.next && game.title !== lastVisit.shown);
+    const others = inRandomOrder(games.filter((game) => game.title !== lastVisit.shown && game !== prefetched));
+    const mayReachArchive = navigator.onLine || !!prefetched;
+    const archiveGames = mayReachArchive ? [...(prefetched ? [prefetched] : []), ...others] : [];
+    const candidates: ShowcaseGame[] = [
+      ...(wantedGame ? [wantedGame] : []),
+      ...archiveGames.filter((game) => game !== wantedGame).slice(0, MAX_ARCHIVE_ATTEMPTS - (wantedGame ? 1 : 0)),
+      RED_ROUTE,
     ];
-    let away = false;
-    for (const g of line) {
-      if (away && g !== OWN) continue; // the next one would come from the same place
-      this.game = g;
+    let isArchiveUnreachable = false;
+    for (const game of candidates) {
+      if (isArchiveUnreachable && game !== RED_ROUTE) continue;
+      this.game = game;
       try {
-        await this.try(g, signal);
-        void this.after(games, g, signal);
+        await this.start(game, signal);
+        void this.prefetchNextVisit(games, game, signal);
         return;
       } catch (e) {
         if (signal.aborted) return;
-        void this.player?.close();
-        this.player = null;
-        const kind = kindOf(e);
-        away = kind === 'away' || kind === 'offline';
-        this.now(g === OWN ? 'broken' : 'failed', { error: textOf(e), kind });
+        this.closePlayer();
+        const kind = errorKind(e);
+        isArchiveUnreachable = kind === 'archive-unavailable' || kind === 'offline';
+        this.enterPhase(game === RED_ROUTE ? 'broken' : 'failed', { error: errorMessage(e), kind });
       }
     }
   }
-  private async try(g: ShowGame, signal: AbortSignal): Promise<void> {
-    // A game that is here already comes at once and is not said to be fetched.
-    const wait = setTimeout(() => {
-      if (!signal.aborted) this.now('fetching', { part: 0 });
-    }, 60);
-    let late: ReturnType<typeof setTimeout> | undefined;
-    const jar = await Promise.race([
-      open(g, (share) => {
-        clearTimeout(late);
-        if (!signal.aborted) this.now('fetching', { part: share });
-      }),
-      new Promise<never>((_, no) => {
-        if (!g.own) late = setTimeout(() => no(new Trouble('away', 'Nothing came.')), SILENT);
-      }),
-    ]).finally(() => {
-      clearTimeout(wait);
-      clearTimeout(late);
-    });
+
+  close(): void {
+    this.aborter?.abort(new Error('closed'));
+    this.aborter = null;
+    this.closePlayer();
+  }
+
+  private closePlayer(): void {
+    void this.player?.close();
+    this.player = null;
+  }
+
+  private enterPhase(name: ShowcasePhase['name'], details: Omit<ShowcasePhase, 'name' | 'game'> = {}): void {
+    this.phase = name;
+    this.emit('phase', { name, game: this.game, ...details });
+  }
+
+  private async start(game: ShowcaseGame, signal: AbortSignal): Promise<void> {
+    const jar = await this.fetchWithProgress(game, signal);
     signal.throwIfAborted();
-    this.now('starting', { part: 0 });
-    const [width, height] = pair(g.screen) ?? [240, 320];
-    const attrs = Object.entries(g.attrs ?? {})
-      .map(([k, v]) => `${k}: ${v}\n`)
-      .join('');
-    await new Promise<void>((ok, no) => {
-      const p = (this.player = new Player(this.holder, {
-        can: 0,
-        ...this.options,
+    this.enterPhase('starting', { progress: 0 });
+    await this.playOpening(game, jar, signal);
+  }
+
+  private async fetchWithProgress(game: ShowcaseGame, signal: AbortSignal): Promise<ArrayBuffer> {
+    const announce = (progress: number) => {
+      if (!signal.aborted) this.enterPhase('fetching', { progress });
+    };
+    const announcement = setTimeout(() => announce(0), FETCH_ANNOUNCEMENT_DELAY_MS);
+    let silenceTimer: ReturnType<typeof setTimeout> | undefined;
+    const archiveSilence = new Promise<never>((_, reject) => {
+      if (game.own) return;
+      silenceTimer = setTimeout(
+        () => reject(new AppError('archive-unavailable', 'Nothing came.')),
+        ARCHIVE_SILENCE_LIMIT_MS,
+      );
+    });
+    const jar = fetchJar(game, (progress) => {
+      clearTimeout(silenceTimer);
+      announce(progress);
+    });
+    try {
+      return await Promise.race([jar, archiveSilence]);
+    } finally {
+      clearTimeout(announcement);
+      clearTimeout(silenceTimer);
+    }
+  }
+
+  private playOpening(game: ShowcaseGame, jar: ArrayBuffer, signal: AbortSignal): Promise<void> {
+    const [width, height] = parseSize(game.screen) ?? DEFAULT_SCREEN;
+    return new Promise((resolve, reject) => {
+      const player = new Player(this.holder, {
+        abilities: 0,
+        ...this.playerOptions,
         jar,
-        attrs,
+        attrs: formatAttributes(game.attrs ?? {}),
         width,
         height,
-        opening: g.opening,
-        digits: g.digits,
-      }));
-      const end = setTimeout(() => no(new Error('It did not start.')), 40000);
+        opening: game.opening,
+        arrowsAsDigits: game.digits,
+      });
+      this.player = player;
+      const startTimeout = setTimeout(() => reject(new Error('It did not start.')), START_TIMEOUT_MS);
       signal.addEventListener(
         'abort',
         () => {
-          clearTimeout(end);
-          no(signal.reason);
+          clearTimeout(startTimeout);
+          reject(signal.reason);
         },
         { once: true },
       );
-      p.on('opening', ({ part: share }) => this.now('starting', { part: share }));
-      p.on('lively', () => {
-        clearTimeout(end);
-        if (!signal.aborted) {
-          this.now('playing');
-          ok();
-        }
+      player.on('opening', ({ progress }) => this.enterPhase('starting', { progress }));
+      player.on('detailedPicture', () => {
+        clearTimeout(startTimeout);
+        if (signal.aborted) return;
+        this.enterPhase('playing');
+        resolve();
       });
-      p.on('taken', () => this.tell('taken', undefined));
-      p.on('state', (s) => {
-        if (!s.fault && !s.ended) return;
-        clearTimeout(end);
-        no(new Trouble(s.kind ?? 'game', s.fault || 'The game ended.'));
-        if (this.phase === 'playing' && !signal.aborted) void this.open(); // left by its own menu: another one
+      player.on('takenOver', () => this.emit('taken', undefined));
+      player.on('state', ({ fault, hasEnded, errorKind: kind }) => {
+        if (!fault && !hasEnded) return;
+        clearTimeout(startTimeout);
+        reject(new AppError(kind ?? 'game-error', fault || 'The game ended.'));
+        const wasLeftByItsOwnMenu = this.phase === 'playing' && !signal.aborted;
+        if (wasLeftByItsOwnMenu) void this.open();
       });
     });
   }
-  /** Fetches the next visit's game, unless the visitor's connection is paid for by the byte. */
-  private async after(games: Exclude<ShowGame, typeof OWN>[], g: ShowGame, signal: AbortSignal): Promise<void> {
-    const others = games.filter((x) => x !== g && x.title !== g.title);
+
+  private async prefetchNextVisit(games: ArchiveGame[], shown: ShowcaseGame, signal: AbortSignal): Promise<void> {
+    const others = games.filter((game) => game !== shown && game.title !== shown.title);
     const next = others[Math.floor(Math.random() * others.length)];
-    await store.put('kv', 'showcase', { shown: g.title, next: next?.title }).catch(() => {});
+    await store.put('kv', LAST_VISIT_KEY, { shown: shown.title, next: next?.title }).catch(() => {});
     if (!next || navigator.connection?.saveData) return;
-    await new Promise((ok) => setTimeout(ok, 4000));
-    if (!signal.aborted) keep.fetched(next).catch(() => {});
-  }
-  close(): void {
-    this.turn?.abort(new Error('closed'));
-    this.turn = null;
-    void this.player?.close();
-    this.player = null;
+    await new Promise((resolve) => setTimeout(resolve, PREFETCH_DELAY_MS));
+    if (!signal.aborted) fetchGame(next).catch(() => {});
   }
 }

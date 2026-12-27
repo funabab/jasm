@@ -1,4 +1,3 @@
-/// Headless host: runs a game from the command line, feeds it scripted keys and writes frames.
 Package {
     name: "jasm.cli"
     entry: "jasm.cli.main"

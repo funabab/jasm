@@ -1,7 +1,6 @@
 ---
-// A button, or a link with `href`, that looks like a key of an old phone (styles/key.css).
-// `lit`: the main one of its place. `wipe`: fills with light in dots under the pointer (js/dither.ts).
 import type { HTMLAttributes } from 'astro/types';
+
 type Props = Omit<HTMLAttributes<'button'>, 'class'> &
   Pick<HTMLAttributes<'a'>, 'href' | 'rel' | 'target'> & {
     class?: string;
@@ -9,12 +8,13 @@ type Props = Omit<HTMLAttributes<'button'>, 'class'> &
     wipe?: boolean;
     [data: `data-${string}`]: string | number | boolean | undefined;
   };
-const { href, lit, wipe, class: more, ...rest } = Astro.props;
+
+const { href, lit, wipe, class: className, ...rest } = Astro.props;
 const Tag = href ? 'a' : 'button';
 ---
 
 <Tag
-  class:list={['key', lit && 'lit', more]}
+  class:list={['key', lit && 'lit', className]}
   href={href}
   type={href ? undefined : 'button'}
   data-wipe={wipe || undefined}

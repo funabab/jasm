@@ -1,7 +1,3 @@
-# Java classes the emulator provides. A member line is `[flags] name(desc)ret handler`;
-# `.` as the handler means "do nothing": the result is whatever the first argument was, so
-# only methods that answer nothing, or their own argument, may use it. Fields are `f [static] name desc [= n]`.
-
 class java/lang/Object -
   public <init>()V .
   getClass()Ljava/lang/Class; obj_class

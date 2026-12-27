@@ -1,30 +1,22 @@
-/// AMR narrowband speech (3GPP TS 26.090) to samples: every bit rate from 4.75 to 12.2 kbit/s.
-/// It computes in floating point where the standard's own source uses 16-bit integers, so samples
-/// differ from that in the last bits. Silence descriptors and lost frames play as silence.
 namespace jasm.amr
 
 pub const RATE: i32 = 8000
-/// Samples in a frame and in one of its four parts.
 priv const FRAME: u64 = 160
-priv const PART: u64 = 40
-/// Past excitation the pitch filter can reach.
-priv const PAST: u64 = 154
-priv const SHARPEST: f32 = 0.7945
-/// 9830 / 16384, which is also a gain that can be sent, so it has to be exact.
-priv const WEAK: f32 = 0.5999756
+priv const SUBFRAME: u64 = 40
+priv const EXCITATION_HISTORY: u64 = 154
+priv const LOUDEST_GAIN: f32 = 2047.9375
+priv const MAX_SHARPENING: f32 = 0.7945
+priv const WEAK_PITCH_GAIN: f32 = 0.5999756
 priv const PARAMS: [u64; 8] = [17, 19, 19, 19, 19, 23, 39, 57]
 priv const BITS: [u64; 8] = [95, 103, 118, 134, 148, 159, 204, 244]
-/// Mean energy the code gain is predicted around, in dB.
 priv const ENERGY: [f32; 8] = [33.0, 33.0, 33.0, 28.75, 30.0, 36.0, 33.0, 36.0]
 priv const GRAY: [u64; 8] = [0, 1, 3, 2, 5, 6, 4, 7]
 priv const STARTS: [u64; 16] = [0, 2, 0, 3, 0, 2, 0, 3, 1, 3, 2, 4, 1, 4, 1, 4]
 
-/// What one frame leaves for the next. Filters remember ten samples, newest first.
 priv struct Decoder {
     mode: u64
     params: Vec<u32>
     next: u64
-    /// Excitation: the past, then this frame.
     exc: Vec<f32>
     lsp: Vec<f32>
     lsf: Vec<f32>
@@ -32,7 +24,6 @@ priv struct Decoder {
     residual: Vec<f32>
     lag: i32
     sharp: f32
-    /// Prediction errors of the last code gains, in dB.
     errors: [f32; 4]
     pitch_gains: [f32; 5]
     code_gains: [f32; 5]
@@ -48,10 +39,11 @@ priv struct Decoder {
     level: f32
     high: [f32; 4]
 }
+
 @overflow(wrap)
 priv fn Decoder.new() -> Decoder {
     let d = Decoder {
-        mode: 0, params: [], next: 0, exc: std.Vec.filled(PAST + FRAME, 0.0), lsp: [], lsf: [], lsf_mean: [], residual: std.Vec.filled(10, 0.0)
+        mode: 0, params: [], next: 0, exc: std.Vec.filled(EXCITATION_HISTORY + FRAME, 0.0), lsp: [], lsf: [], lsf_mean: [], residual: std.Vec.filled(10, 0.0)
         lag: 40, sharp: 0.0, errors: [-14.0, -14.0, -14.0, -14.0], pitch_gains: [0.0, 0.0, 0.0, 0.0, 0.0], code_gains: [0.0, 0.0, 0.0, 0.0, 0.0]
         apart: 0, steady: 0, spread: 0, onset: 0, last_gain: 0.0, syn: std.Vec.filled(10, 0.0), post_in: std.Vec.filled(10, 0.0), post_out: std.Vec.filled(10, 0.0)
         tilt: 0.0, level: 1.0, high: [0.0, 0.0, 0.0, 0.0]
@@ -64,7 +56,6 @@ priv fn Decoder.new() -> Decoder {
     d
 }
 
-/// Decodes a file, `#!AMR` and a line feed and then frames. Nothing when it is no such file.
 @overflow(wrap)
 pub fn decode(file: [u8]) -> Vec<i16> {
     let out: Vec<i16> = []
@@ -77,7 +68,6 @@ pub fn decode(file: [u8]) -> Vec<i16> {
         at += 1
         if kind < 8 {
             let size = (BITS[kind] + 7) / 8
-            // A file cut short in a frame keeps what came before it.
             if at + size > file.len() { break }
             d.unpack(kind, file[at..at + size])
             d.frame(mut out)
@@ -90,7 +80,6 @@ pub fn decode(file: [u8]) -> Vec<i16> {
     out
 }
 
-/// Puts a frame's bits in order and cuts them into parameters.
 @overflow(wrap)
 priv fn Decoder.unpack(mut d: Decoder, mode: u64, b: [u8]) {
     let order: u64 = 0
@@ -114,13 +103,13 @@ priv fn Decoder.unpack(mut d: Decoder, mode: u64, b: [u8]) {
         d.params.push(v)
     }
 }
+
 @overflow(wrap)
 priv fn Decoder.take(mut d: Decoder) -> u64 {
     d.next += 1
     d.params[d.next - 1].to_u64()
 }
 
-/// Keeps the frequencies in order and apart, which keeps the filter stable.
 @overflow(wrap)
 priv fn space(mut lsf: [f32]) {
     let least: f32 = 205.0
@@ -129,27 +118,27 @@ priv fn space(mut lsf: [f32]) {
         least = lsf[i] + 205.0
     }
 }
+
 @overflow(wrap)
 priv fn cosines(lsf: [f32]) -> Vec<f32> {
     let v: Vec<f32> = []
     for x in lsf { v.push(std.f32.cos(x * 0.00019174760)) }
     v
 }
-/// `a` for the most part or `b`: `b` counts `w`.
+
 @overflow(wrap)
-priv fn blend(a: [f32], b: [f32], w: f32) -> Vec<f32> {
+priv fn blend(a: [f32], b: [f32], share_of_b: f32) -> Vec<f32> {
     let v: Vec<f32> = []
-    for i in 0u64..a.len() { v.push(a[i] * (1.0 - w) + b[i] * w) }
+    for i in 0u64..a.len() { v.push(a[i] * (1.0 - share_of_b) + b[i] * share_of_b) }
     v
 }
-/// The ten coefficients of the synthesis filter behind line spectral pairs.
+
 @overflow(wrap)
 priv fn coefficients(lsp: [f32]) -> Vec<f32> {
     let half: [[f32; 6]; 2] = [[1.0, 0.0, 0.0, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0, 0.0, 0.0]]
     for side in 0u64..2 {
         for k in 0u64..5 {
             let b = -2.0 * lsp[k * 2 + side]
-            // Times 1 + b z + z^2; symmetric, so half of it says all.
             let i = k + 1
             half[side][i] = b * half[side][i - 1] + (if i > 1 { 2.0 * half[side][i - 2] } else { 0.0 })
             i -= 1
@@ -224,16 +213,14 @@ priv fn Decoder.frame(mut d: Decoder, mut out: Vec<i16>) {
     }
     let pair: u64 = 0
     for part in 0u64..4 {
-        let at = PAST + part * PART
+        let at = EXCITATION_HISTORY + part * SUBFRAME
         let pitch = d.pitch(part, at)
         let own_gain: f32 = 0.0
         if mode == 7 { own_gain = PITCH[d.take()].to_f32() / 16384.0 }
         let code = d.pulses(part)
-        // Pulses repeat at the pitch when it is shorter than a part.
         let sharp = if mode == 7 { std.num.min(own_gain, 1.0) } else { d.sharp }
-        for i in d.lag.to_u64()..std.num.max(PART, d.lag.to_u64()) { code[i] += code[i - d.lag.to_u64()] * sharp }
+        for i in d.lag.to_u64()..std.num.max(SUBFRAME, d.lag.to_u64()) { code[i] += code[i - d.lag.to_u64()] * sharp }
 
-        // Gains: the pitch gain is sent, the code gain as a factor on a guess from earlier ones.
         let factor: f32 = 0.0
         if mode == 5 { own_gain = PITCH[d.take()].to_f32() / 16384.0 }
         if mode == 5 || mode == 7 { factor = CODE[d.take()].to_f32() / 2048.0 } else {
@@ -249,12 +236,10 @@ priv fn Decoder.frame(mut d: Decoder, mut out: Vec<i16>) {
         let sum: f32 = 0.0
         for x in code { sum += x * x }
         let guess = ENERGY[mode] - 10.0 * (sum / 40.0).log10() + d.errors[0] * 0.68 + d.errors[1] * 0.58 + d.errors[2] * 0.34 + d.errors[3] * 0.19
-        // Loud attacks run into the ends of the standard's 16-bit numbers, and coders reckoned with it.
-        let gain = std.num.min(factor * std.num.min((guess * 0.05 * 3.3219281).exp2(), if mode == 7 { 2047.9375 } else { 1.0e6 }), 16383.5)
+        let gain = std.num.min(factor * std.num.min((guess * 0.05 * 3.3219281).exp2(), if mode == 7 { LOUDEST_GAIN } else { 1.0e6 }), 16383.5)
         for i in 0u64..3 { d.errors[3 - i] = d.errors[2 - i] }
         d.errors[0] = 20.0 * std.num.max(factor, 0.0001).log10()
-        // At 4.75 kbit/s one code holds two pitch gains, and only the second is remembered.
-        if mode != 0 || part & 1 == 1 { d.sharp = std.num.min(own_gain, SHARPEST) }
+        if mode != 0 || part & 1 == 1 { d.sharp = std.num.min(own_gain, MAX_SHARPENING) }
         for i in 0u64..4 {
             d.pitch_gains[i] = d.pitch_gains[i + 1]
             d.code_gains[i] = d.code_gains[i + 1]
@@ -263,35 +248,32 @@ priv fn Decoder.frame(mut d: Decoder, mut out: Vec<i16>) {
         d.code_gains[4] = gain
 
         let soft = d.smooth(blend(old_lsf, d.lsf, (part + 1).to_f32() * 0.25), gain)
-        for i in 0u64..PART { d.exc[at + i] = pitch[i] * own_gain + code[i] * gain }
+        for i in 0u64..SUBFRAME { d.exc[at + i] = pitch[i] * own_gain + code[i] * gain }
         d.disperse(mut code, own_gain, soft)
         let x: Vec<f32> = []
-        for i in 0u64..PART { x.push(pitch[i] * own_gain + code[i] * soft) }
-        // Stresses the pitch, at the loudness it had.
-        // At 10.2 kbit/s only a short pitch gets this.
+        for i in 0u64..SUBFRAME { x.push(pitch[i] * own_gain + code[i] * soft) }
         if own_gain > 0.5 && (mode != 6 || d.lag <= 45) {
-            let more = own_gain * std.num.min(own_gain, if mode == 7 { 1.0 } else { SHARPEST }) * (if mode == 7 { 0.25 } else { 0.5 })
+            let more = own_gain * std.num.min(own_gain, if mode == 7 { 1.0 } else { MAX_SHARPENING }) * (if mode == 7 { 0.25 } else { 0.5 })
             let before = power(x)
-            for i in 0u64..PART { x[i] += pitch[i] * more }
+            for i in 0u64..SUBFRAME { x[i] += pitch[i] * more }
             let k = (before / std.num.max(power(x), 0.001)).sqrt()
-            for i in 0u64..PART { x[i] *= k }
+            for i in 0u64..SUBFRAME { x[i] *= k }
         }
-        // Too loud for 16 bits: the standard takes the excitation down to a quarter, all of the
-        // past too, and tries once more.
         let syn = d.syn.clone()
         let y = x.clone()
         if resonate(filters[part], mut d.syn, mut y) {
-            for i in part * PART..at + PART { d.exc[i] *= 0.25 }
-            for i in 0u64..PART { y[i] = x[i] * 0.25 }
+            for i in part * SUBFRAME..at + SUBFRAME { d.exc[i] *= 0.25 }
+            for i in 0u64..SUBFRAME { y[i] = x[i] * 0.25 }
             d.syn = move syn
             let _ = resonate(filters[part], mut d.syn, mut y)
         }
         x = move y
         d.polish(filters[part], x, mut out)
     }
-    for i in 0u64..PAST { d.exc[i] = d.exc[i + FRAME] }
+    for i in 0u64..EXCITATION_HISTORY { d.exc[i] = d.exc[i + FRAME] }
     for i in 0u64..10 { d.lsf_mean[i] = d.lsf_mean[i] * 0.84 + d.lsf[i] * 0.16 }
 }
+
 @overflow(wrap)
 priv fn power(x: [f32]) -> f32 {
     let s: f32 = 0.0
@@ -299,9 +281,8 @@ priv fn power(x: [f32]) -> f32 {
     s
 }
 
-/// The part of the excitation that repeats: the past, `lag` samples back and between samples.
 @overflow(wrap)
-priv fn Decoder.pitch(mut d: Decoder, part: u64, at: u64) -> Vec<f32> {
+priv fn Decoder.pitch(mut d: Decoder, part: u64, excitation_at: u64) -> Vec<f32> {
     let i = d.take().to_i32()
     let mode = d.mode
     let whole = part == 0 || part == 2 && mode > 1
@@ -336,7 +317,7 @@ priv fn Decoder.pitch(mut d: Decoder, part: u64, at: u64) -> Vec<f32> {
             sixths = (i - 9 - k * 3) * 2
         } else { d.lag = mid + i - 11 }
     }
-    let from = at - d.lag.to_u64()
+    let from = excitation_at - d.lag.to_u64()
     let f = 0 - sixths
     if f < 0 {
         f += 6
@@ -344,20 +325,18 @@ priv fn Decoder.pitch(mut d: Decoder, part: u64, at: u64) -> Vec<f32> {
     }
     let k = f.to_u64()
     let v: Vec<f32> = []
-    for n in 0u64..PART {
+    for n in 0u64..SUBFRAME {
         let s: f32 = 0.0
         for q in 0u64..10 { s += d.exc[from + n - q] * SIXTHS[k + q * 6].to_f32() + d.exc[from + n + 1 + q] * SIXTHS[6 - k + q * 6].to_f32() }
-        // A pitch shorter than a part repeats what it just made.
-        d.exc[at + n] = s / 32768.0
+        d.exc[excitation_at + n] = s / 32768.0
         v.push(s / 32768.0)
     }
     v
 }
 
-/// The part that does not repeat: two to ten pulses.
 @overflow(wrap)
 priv fn Decoder.pulses(mut d: Decoder, part: u64) -> Vec<f32> {
-    let c: Vec<f32> = std.Vec.filled(PART, 0.0)
+    let c: Vec<f32> = std.Vec.filled(SUBFRAME, 0.0)
     let mode = d.mode
     if mode == 7 {
         for t in 0u64..5 {
@@ -408,16 +387,14 @@ priv fn Decoder.pulses(mut d: Decoder, part: u64) -> Vec<f32> {
     for k in 0u64..n { c[at[k]] = if signs >> k & 1 != 0 { 1.0 } else { -1.0 } }
     c
 }
-/// Two pulses of a track with one sign between them: the second has the other sign when it
-/// comes first.
+
 @overflow(wrap)
-priv fn couple(mut c: [f32], one: u64, two: u64, minus: bool) {
+priv fn couple(mut c: [f32], first: u64, second: u64, minus: bool) {
     let s: f32 = if minus { -1.0 } else { 1.0 }
-    c[one] = s
-    c[two] += if two < one { 0.0 - s } else { s }
+    c[first] = s
+    c[second] += if second < first { 0.0 - s } else { s }
 }
 
-/// Evens out the code gain while the spectrum holds still, against warbling background noise.
 @overflow(wrap)
 priv fn Decoder.smooth(mut d: Decoder, lsf: [f32], gain: f32) -> f32 {
     let far: f32 = 0.0
@@ -431,14 +408,14 @@ priv fn Decoder.smooth(mut d: Decoder, lsf: [f32], gain: f32) -> f32 {
     for g in d.code_gains { mean += g * 0.2 }
     w * gain + (1.0 - w) * mean
 }
-/// Smears the pulses where few of them have to make noise.
+
 @overflow(wrap)
 priv fn Decoder.disperse(mut d: Decoder, mut code: [f32], pitch: f32, gain: f32) {
-    let k: i32 = if pitch <= WEAK { 0 } else if pitch < 0.9 { 1 } else { 2 }
+    let k: i32 = if pitch <= WEAK_PITCH_GAIN { 0 } else if pitch < 0.9 { 1 } else { 2 }
     if gain > 2.0 * d.last_gain { d.onset = 2 } else if d.onset > 0 { d.onset -= 1 }
     if d.onset == 0 {
         let weak: i32 = 0
-        for g in d.pitch_gains { if g < WEAK { weak += 1 } }
+        for g in d.pitch_gains { if g < WEAK_PITCH_GAIN { weak += 1 } }
         if weak > 2 { k = 0 }
         if k > d.spread + 1 { k -= 1 }
     } else if k < 2 { k += 1 }
@@ -447,17 +424,16 @@ priv fn Decoder.disperse(mut d: Decoder, mut code: [f32], pitch: f32, gain: f32)
     d.last_gain = gain
     if k > 1 || d.mode == 4 || d.mode > 5 { return }
     let was = code.to_vec()
-    for i in 0u64..PART { code[i] = 0.0 }
-    for p in 0u64..PART {
+    for i in 0u64..SUBFRAME { code[i] = 0.0 }
+    for p in 0u64..SUBFRAME {
         if was[p] == 0.0 { continue }
-        for i in 0u64..PART {
-            let q = k.to_u64() * 40 + (i + PART - p) % PART
+        for i in 0u64..SUBFRAME {
+            let q = k.to_u64() * 40 + (i + SUBFRAME - p) % SUBFRAME
             code[i] += was[p] * (if d.mode == 5 { SPREAD795[q] } else { SPREAD[q] }).to_f32() / 32768.0
         }
     }
 }
 
-/// Runs `x` through 1 / A(z). Answers whether it had to clip.
 @overflow(wrap)
 priv fn resonate(a: [f32], mut past: [f32], mut x: [f32]) -> bool {
     let over = false
@@ -471,7 +447,7 @@ priv fn resonate(a: [f32], mut past: [f32], mut x: [f32]) -> bool {
     }
     over
 }
-/// Runs `x` through A(z).
+
 @overflow(wrap)
 priv fn whiten(a: [f32], mut past: [f32], mut x: [f32]) {
     for i in 0u64..x.len() {
@@ -481,19 +457,18 @@ priv fn whiten(a: [f32], mut past: [f32], mut x: [f32]) {
         past[0] = was
     }
 }
-/// Pulls the poles of a filter towards the middle.
+
 @overflow(wrap)
-priv fn dull(a: [f32], by: f32) -> Vec<f32> {
+priv fn dull(a: [f32], factor: f32) -> Vec<f32> {
     let v: Vec<f32> = []
-    let k = by
+    let k = factor
     for x in a {
         v.push(x * k)
-        k *= by
+        k *= factor
     }
     v
 }
-/// The post-filter: deepens the valleys of the spectrum, where coding noise is heard, undoes the
-/// tilt that gives and takes out what lies below 60 Hz.
+
 @overflow(wrap)
 priv fn Decoder.polish(mut d: Decoder, a: [f32], syn: [f32], mut out: Vec<i16>) {
     let near = d.mode > 5
@@ -509,7 +484,7 @@ priv fn Decoder.polish(mut d: Decoder, a: [f32], syn: [f32], mut out: Vec<i16>) 
     let r1: f32 = 0.0
     for i in 0u64..21 { r1 += h[i] * h[i + 1] }
     let mu = std.num.max(r1 / power(h), 0.0) * 0.8
-    for i in 0u64..PART {
+    for i in 0u64..SUBFRAME {
         let was = x[i]
         x[i] -= mu * d.tilt
         d.tilt = was

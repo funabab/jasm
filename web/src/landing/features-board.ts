@@ -1,16 +1,22 @@
 // The features board: a picture before and after an upscaler, a controller, and six drawings.
-import { reduced, dissolve } from '../shared/dither.ts';
-import { Pads, brand } from '../emulator/player/gamepads.ts';
-import { drawing } from '../shared/controller-drawing.ts';
+import { dissolve } from '../shared/dither.ts';
+import { reducedMotion } from '../shared/media-queries.ts';
+import { Gamepads, controllerBrand } from '../emulator/player/gamepads.ts';
+import { createControllerDrawing } from '../shared/controller-drawing.ts';
 import { ART, pen, W, H } from './feature-drawings.ts';
 import type { Art, Pen } from './feature-drawings.ts';
-import { brush } from '../shared/canvas.ts';
-import { FIRST, LOOKS, known, named } from '../emulator/picture/upscaler-options.ts';
-import type { Look, LookInfo } from '../emulator/picture/upscaler-options.ts';
-import type { openScreen as opens } from '../emulator/picture/game-picture.ts';
+import { getContext2d } from '../shared/canvas.ts';
+import {
+  DEFAULT_UPSCALER,
+  UPSCALER_OPTIONS,
+  toUpscalerId,
+  findUpscaler,
+} from '../emulator/picture/upscaler-options.ts';
+import type { UpscalerId, UpscalerInfo } from '../emulator/picture/upscaler-options.ts';
+import type { openGamePicture as opens } from '../emulator/picture/game-picture.ts';
 import { oneOf } from '../shared/guards.ts';
-import { $, $$, one } from '../shared/dom.ts';
-import { chooser, divider } from '../shared/comparison.ts';
+import { $, $$, getElementOf } from '../shared/dom.ts';
+import { createChooser, createDivider } from '../shared/comparison.ts';
 
 // ---------------------------------------------------------------- the comparison
 /** A still picture as the game drew it, and right of a line drawn large by the player's own upscalers. */
@@ -22,22 +28,22 @@ const ARROWS: Record<string, readonly [x: number, y: number]> = {
 };
 function comparison(cell: HTMLElement) {
   const stage = $('.halves', cell);
-  const own = one(HTMLImageElement, 'img', stage);
+  const own = getElementOf(HTMLImageElement, 'img', stage);
   const made = $('.made', stage);
-  const large = one(HTMLCanvasElement, 'canvas', made);
+  const large = getElementOf(HTMLCanvasElement, 'canvas', made);
   const say = $('.look-say', cell);
   const whole = $('.whole', cell);
   const frame = $('i', whole);
   const zooms = $$('[data-zoom]', cell);
-  const looks = LOOKS.filter((l) => l.id !== 'pixels'); // that one is on the left
+  const looks = UPSCALER_OPTIONS.filter((l) => l.id !== 'pixels'); // that one is on the left
   let zoom = 2;
   let x = 0.38;
   let y = 0.64;
   let split = 0.5;
   let screen: ReturnType<typeof opens> | null = null;
-  let chosen: Look = FIRST;
-  const info = (id: Look) => named(id) ?? LOOKS[0];
-  const words = (l: LookInfo) => (l.by ? `${l.short} By ${l.by}.` : l.short);
+  let chosen: UpscalerId = DEFAULT_UPSCALER;
+  const info = (id: UpscalerId) => findUpscaler(id) ?? UPSCALER_OPTIONS[0];
+  const words = (l: UpscalerInfo) => (l.by ? `${l.short} By ${l.by}.` : l.short);
   const crisp = (v: number) => Math.round(v * devicePixelRatio) / devicePixelRatio;
   const wide = () => Math.max(stage.clientWidth, stage.clientHeight * 1.5) * zoom; // of the whole picture
   function place() {
@@ -69,11 +75,11 @@ function comparison(cell: HTMLElement) {
     screen?.resize(Math.round(240 * k), Math.round(160 * k));
   }
   async function open() {
-    const { openScreen } = await import('../emulator/picture/game-picture.ts');
+    const { openGamePicture: openScreen } = await import('../emulator/picture/game-picture.ts');
     await own.decode();
     const w = own.naturalWidth;
     const h = own.naturalHeight;
-    const g = brush(Object.assign(document.createElement('canvas'), { width: w, height: h }));
+    const g = getContext2d(Object.assign(document.createElement('canvas'), { width: w, height: h }));
     g.drawImage(own, 0, 0);
     const px = g.getImageData(0, 0, w, h).data;
     for (let i = 0; i < px.length; i += 4) [px[i], px[i + 2]] = [px[i + 2]!, px[i]!]; // blue first, as from the emulator
@@ -84,21 +90,21 @@ function comparison(cell: HTMLElement) {
         : words(info(chosen));
     });
     fit();
-    screen.frame(new Uint8Array(px.buffer), w, h);
+    screen.showFrame(new Uint8Array(px.buffer), w, h);
   }
   $('.upscalers', cell).append(
-    chooser({
+    createChooser({
       items: looks.map((l) => [l.id, l.name, l.by]),
       value: chosen,
       label: 'Upscaler',
-      change(id) {
-        chosen = known(id);
+      onChange(id) {
+        chosen = toUpscalerId(id);
         say.textContent = words(info(chosen));
-        screen?.set({ look: chosen });
+        screen?.setOptions({ upscaler: chosen });
       },
     }),
   );
-  divider(stage, 'The line between the original and the upscaled picture', (v) => {
+  createDivider(stage, 'The line between the original and the upscaled picture', (v) => {
     split = v;
     place();
   });
@@ -173,7 +179,7 @@ class Drawing {
   private art: Art;
   private timer: ReturnType<typeof setTimeout> | undefined;
   constructor(canvas: HTMLCanvasElement) {
-    const g = brush(canvas);
+    const g = getContext2d(canvas);
     const art = ART[canvas.dataset.art ?? ''];
     if (!art) throw new Error(`there is no drawing ${canvas.dataset.art}`);
     g.scale(3, 3);
@@ -191,7 +197,7 @@ class Drawing {
     this.art.draw(this.pen, t);
   }
   play(): void {
-    if (this.timer || reduced.matches) return;
+    if (this.timer || reducedMotion.matches) return;
     let t = 0;
     const next = () => {
       const on = t < this.art.time;
@@ -233,7 +239,7 @@ const PLAYED: readonly (readonly [steps: number, ...down: string[]])[] = [
   [2, 'b9'],
   [8],
 ];
-type Make = ReturnType<typeof brand>;
+type Make = ReturnType<typeof controllerBrand>;
 const LIKE: Record<Make, string> = {
   PlayStation: 'DualShock',
   Xbox: 'Xbox',
@@ -247,7 +253,7 @@ const REST = 6000;
 function controller(cell: HTMLElement) {
   const place = $('.pad-place', cell);
   const keys = $$('[data-make]', cell);
-  let pic: ReturnType<typeof drawing>;
+  let pic: ReturnType<typeof createControllerDrawing>;
   let make: Make | undefined;
   let seen = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -256,21 +262,21 @@ function controller(cell: HTMLElement) {
   const show = (m: Make) => {
     if (m === make) return;
     make = m;
-    pic = drawing(LIKE[m]);
+    pic = createControllerDrawing(LIKE[m]);
     place.replaceChildren(pic.el);
     snug(pic.el, 113, 6);
     for (const k of keys) k.setAttribute('aria-pressed', String(k.dataset.make === m));
   };
   const next = () => {
     timer = undefined;
-    if (!seen || reduced.matches) return;
+    if (!seen || reducedMotion.matches) return;
     const wait = own + REST - performance.now();
     if (wait > 0) {
       timer = setTimeout(next, wait);
       return;
     }
     const [n, ...on] = PLAYED[at++ % PLAYED.length] ?? [1];
-    pic.press(on);
+    pic.showPressed(on);
     timer = setTimeout(next, n * STEP);
   };
   for (const k of keys)
@@ -278,18 +284,18 @@ function controller(cell: HTMLElement) {
       if (isMake(k.dataset.make)) show(k.dataset.make);
     });
   show('PlayStation');
-  const pads: Pads = new Pads(
+  const pads: Gamepads = new Gamepads(
     () => {
       if (seen) {
         own = performance.now();
-        pic.press(pads.held.keys());
+        pic.showPressed(pads.heldSince.keys());
       }
     },
     (pad) => {
-      if (pad) show(brand(pad.id));
+      if (pad) show(controllerBrand(pad.id));
       else {
         own = -Infinity;
-        pic.press([]);
+        pic.showPressed([]);
       }
     },
   );
@@ -310,7 +316,7 @@ interface Arrival {
   come: () => void;
 }
 function arrivals(all: Drawing[]) {
-  if (reduced.matches) return;
+  if (reducedMotion.matches) return;
   const parts = new Map<Element, Arrival>();
   let last = -Infinity;
   const io = new IntersectionObserver(

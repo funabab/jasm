@@ -1,42 +1,43 @@
 ---
 import Page from '../layouts/Page.astro';
-import Bar from '../components/landing/Navigation.astro';
+import Navigation from '../components/landing/Navigation.astro';
 import Hero from '../components/landing/Hero.astro';
-import TryOne from '../components/landing/GameDemo.astro';
+import GameDemo from '../components/landing/GameDemo.astro';
 import Features from '../components/landing/Features.astro';
 import Speed from '../components/landing/Speed.astro';
 import PickOne from '../components/landing/PickOne.astro';
-import Foot from '../components/landing/Footer.astro';
+import Footer from '../components/landing/Footer.astro';
 import '../styles/tokens.css';
 import '../styles/key.css';
 import '../styles/compare.css';
 import '../landing/landing.css';
+
 const title = 'JASM · A bloody fast J2ME emulator for your browser';
 const description =
   'Play Java (J2ME) phone games in your browser with an emulator under 1 MB. Free, with no account and nothing to install. Your own .jar files work too.';
-const facts = (at: (path: string) => string) => [
+const structuredData = (toUrl: (path: string) => string) => [
   {
     '@type': 'WebSite',
-    '@id': at('#site'),
+    '@id': toUrl('#site'),
     name: 'JASM',
     alternateName: 'JASM J2ME emulator',
-    url: at(''),
+    url: toUrl(''),
     description,
     inLanguage: 'en',
   },
   {
     '@type': 'WebApplication',
-    '@id': at('#app'),
+    '@id': toUrl('#app'),
     name: 'JASM',
-    url: at('play/'),
+    url: toUrl('play/'),
     description,
-    image: at('icon-512.png'),
+    image: toUrl('icon-512.png'),
     applicationCategory: 'GameApplication',
     operatingSystem: 'Any',
     browserRequirements: 'Needs JavaScript and WebAssembly',
     isAccessibleForFree: true,
     offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD' },
-    isPartOf: { '@id': at('#site') },
+    isPartOf: { '@id': toUrl('#site') },
     featureList: [
       'Plays J2ME .jar files',
       '3D games made with M3G and Mascot Capsule',
@@ -49,19 +50,19 @@ const facts = (at: (path: string) => string) => [
 ];
 ---
 
-<Page {title} {description} {facts} pictureSays="JASM: bloody fast J2ME emulator">
+<Page {title} {description} {structuredData} pictureAlt="JASM: bloody fast J2ME emulator">
   <a class="skip" href="#play">
     Skip to the game
   </a>
-  <Bar />
+  <Navigation />
   <main id="top">
     <Hero />
-    <TryOne />
+    <GameDemo />
     <Features />
     <Speed />
     <PickOne />
   </main>
-  <Foot />
+  <Footer />
   <script>
     import '../landing/page.ts';
   </script>

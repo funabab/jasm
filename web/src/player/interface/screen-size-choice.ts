@@ -1,7 +1,7 @@
 // Choosing a screen size: a list of what phones had, and a width and height of one's own. Used by
 // the settings of a game and by the step that adds a file (fitting.ts).
 import { h } from '../../shared/elements.ts';
-import { PHONES } from '../../emulator/discovery/screen-size.ts';
+import { PHONE_SCREENS } from '../../emulator/discovery/phone-screen-sizes.ts';
 
 export const shown = (s: string): string => s.replace('x', ' × ');
 const LEAST = 64;
@@ -25,7 +25,7 @@ export interface SizeChoice {
  */
 export function sizeList({ first = [], value, label, id, change }: SizeChoice): SizeList {
   const own = first.map(([v]) => v);
-  const known = PHONES.filter((s) => !own.includes(s));
+  const known = PHONE_SCREENS.filter((s) => !own.includes(s));
   const side = (name: string) =>
     h('input', {
       type: 'number',

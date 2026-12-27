@@ -1,23 +1,29 @@
 ---
 import Page from '../layouts/Page.astro';
 import Player from '../components/player/Player.astro';
-import sans from '../fonts/dmsans.woff2?url';
-import showcase from '../../catalog/showcase.json?url';
+import bodyFont from '../fonts/dmsans.woff2?url';
+import showcaseUrl from '../../catalog/showcase.json?url';
 import '../player/player.css';
-import { index, total } from '../build/catalog-files.ts';
-const games = total.toLocaleString('en-US');
+import { catalogIndex, gameCount } from '../build/catalog-files.ts';
+
+const formattedGameCount = gameCount.toLocaleString('en-US');
 ---
 
 <Page
   title="Play J2ME games in your browser · JASM"
-  description={`Pick one of ${games} Java phone games from the Internet Archive or open your own .jar file. Play with touch, keys or a controller, right in the browser.`}
+  description={`Pick one of ${formattedGameCount} Java phone games from the Internet Archive or open your own .jar file. Play with touch, keys or a controller, right in the browser.`}
   picture="og-play.png"
-  pictureSays="JASM: Ready to play? Right in your browser"
+  pictureAlt="JASM: Ready to play? Right in your browser"
 >
   <Fragment slot="head">
-    <link rel="preload" as="font" type="font/woff2" href={sans} crossorigin />
-    <link rel="preload" as="fetch" href={showcase} crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href={bodyFont} crossorigin />
+    <link rel="preload" as="fetch" href={showcaseUrl} crossorigin />
   </Fragment>
-  <script is:inline type="application/json" id="list" set:html={JSON.stringify(index).replace(/</g, '\\u003c')} />
+  <script
+    is:inline
+    type="application/json"
+    id="list"
+    set:html={JSON.stringify(catalogIndex).replace(/</g, '\\u003c')}
+  />
   <Player />
 </Page>

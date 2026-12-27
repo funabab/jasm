@@ -12,8 +12,8 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { Args, must } from '../../tools/lib/args.ts';
-import { isBuffer, isNumber, isText, recordOf } from '../../web/src/shared/guards.ts';
-import { textOf } from '../../web/src/shared/errors.ts';
+import { isArrayBuffer, isNumber, isString, recordOf } from '../../web/src/shared/guards.ts';
+import { errorMessage } from '../../web/src/shared/errors.ts';
 const top = path.join(import.meta.dirname, '../..');
 const SLOW = 5000; // a call may take this long on a busy computer
 
@@ -27,11 +27,11 @@ interface Job {
   jar: ArrayBuffer;
   seed: number;
 }
-const isGiven = recordOf<Given>({ wasm: isText, step: (v) => v instanceof Int32Array }, {});
-const isJob = recordOf<Job>({ jar: isBuffer, seed: isNumber }, {});
+const isGiven = recordOf<Given>({ wasm: isString, step: (v) => v instanceof Int32Array }, {});
+const isJob = recordOf<Job>({ jar: isArrayBuffer, seed: isNumber }, {});
 
 if (!isMainThread) {
-  const { load, probe, Machine } = await import('../../web/src/emulator/machine/machine.ts');
+  const { loadCore: load, probeJar: probe, Machine } = await import('../../web/src/emulator/machine/machine.ts');
   const port = must(parentPort, 'the way back from a worker');
   const given: unknown = workerData;
   if (!isGiven(given)) throw new Error('a worker needs its module and its step');
@@ -69,23 +69,23 @@ if (!isMainThread) {
       at(2);
       const m = new Machine({ jar, width: 240, height: 320, now: 1e12, zone: 0 });
       const faces = (seed & 1) === 1; // whether the host shows the phone's own screens
-      m.can = faces ? 32 : 0;
+      m.hostFeatures = faces ? 32 : 0;
       at(3);
       let now = 1e12;
       let n = 0;
       const end = performance.now() + 700;
       const KEYS = [-5, -6, -2, -1, 53, -7, -3, -4];
-      while (now < 1e12 + 6000 && performance.now() < end && !m.fault && !m.ended) {
+      while (now < 1e12 + 6000 && performance.now() < end && !m.fault && !m.hasEnded) {
         now += Math.max(1, Math.min(m.advance(now, 20000), 50));
         if (++n % 16 === 0) m.key(must(KEYS[(n >> 5) % KEYS.length], 'a key'), !((n >> 4) & 1)); // presses go on, so screens behind the first are seen too
         if (n % 8 === 0) {
-          m.picture();
-          if (faces) void m.face;
+          m.changedPicture();
+          if (faces) void m.screenJson;
         }
       }
-      said = m.fault ? 'fault: ' + m.fault : m.ended ? 'ended' : 'runs';
+      said = m.fault ? 'fault: ' + m.fault : m.hasEnded ? 'ended' : 'runs';
     } catch (e) {
-      said = 'CRASH ' + (e instanceof Error ? place(e) : textOf(e));
+      said = 'CRASH ' + (e instanceof Error ? place(e) : errorMessage(e));
     }
     port.postMessage(said);
   });
@@ -312,7 +312,7 @@ if (!isMainThread) {
           const w0 = w;
           timer = setTimeout(() => r(`HANG while ${STEP[step[0] ?? 0]}`), SLOW);
           w0.once('message', (m: unknown) => r(String(m)));
-          w0.once('error', (e) => r('CRASH of the worker: ' + textOf(e)));
+          w0.once('error', (e) => r('CRASH of the worker: ' + errorMessage(e)));
           const job: Job = { jar: new Uint8Array(jar).buffer, seed: n };
           w0.postMessage(job);
         });

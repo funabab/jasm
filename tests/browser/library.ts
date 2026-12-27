@@ -1,6 +1,6 @@
 import type { Page } from 'playwright-core';
-import { isIndex } from '../../web/src/emulator/games/catalog.ts';
-import type { Index } from '../../web/src/emulator/games/catalog.ts';
+import { isCatalogIndex } from '../../web/src/emulator/games/catalog.ts';
+import type { CatalogIndex } from '../../web/src/emulator/games/catalog.ts';
 import { must } from '../../tools/lib/args.ts';
 import { part, WIDE, base, query, route, site, soon, sum } from './visitor.ts';
 
@@ -16,9 +16,9 @@ interface Told {
 }
 
 /** The start of the list, as it stands in the library's page. */
-async function startOf(p: Page): Promise<Index> {
+async function startOf(p: Page): Promise<CatalogIndex> {
   const v: unknown = JSON.parse(must(await p.textContent('#list'), 'the list in the page'));
-  if (!isIndex(v)) throw new Error('the list in the page is not what was expected');
+  if (!isCatalogIndex(v)) throw new Error('the list in the page is not what was expected');
   return v;
 }
 
@@ -65,7 +65,8 @@ export const library = [
     await p.shot('settings');
     ok(
       'and change the limit',
-      (await p.evaluate(async () => (await import('/raw/src/emulator/games/download-cache.ts')).limit())) === 500,
+      (await p.evaluate(async () => (await import('/raw/src/emulator/games/download-cache.ts')).cacheLimitMb())) ===
+        500,
     );
     await p.click('text=Remove downloaded games');
     await p.yes();
@@ -165,7 +166,7 @@ export const library = [
     }
     const want = await p.evaluate(
       async ({ v, at }) => {
-        const { isRecord, isTexts } = await import('/raw/src/shared/guards.ts');
+        const { isRecord, isStringList: isTexts } = await import('/raw/src/shared/guards.ts');
         const d: unknown = await (await fetch(`/catalog/${v}/names.json`)).json();
         if (!isRecord(d) || !isTexts(d.titles)) throw new Error('names.json has no titles');
         return d.titles.slice(at, at + 8);
@@ -233,7 +234,7 @@ export const library = [
     }
     // One with few games has no letters along its shelf, and is drawn in another way.
     const small = await p.evaluate(async (v) => {
-      const { isNumber, isRecord, isTexts, listOf } = await import('/raw/src/shared/guards.ts');
+      const { isNumber, isRecord, isStringList: isTexts, listOf } = await import('/raw/src/shared/guards.ts');
       const d: unknown = await (await fetch(`/catalog/${v}/names.json`)).json();
       if (!isRecord(d) || !isTexts(d.makers) || !listOf(isNumber)(d.by)) throw new Error('names.json has no makers');
       const { makers, by } = d;
@@ -504,11 +505,17 @@ export const library = [
     await p.playing();
     ok('and a game opened there gets the title of its page', (await p.title()) === title);
     const got = await p.evaluate(async (base) => {
-      const { isFlag, isRecord, isText, listOf, recordOf } = await import('/raw/src/shared/guards.ts');
+      const {
+        isBoolean: isFlag,
+        isRecord,
+        isString: isText,
+        listOf,
+        recordOf,
+      } = await import('/raw/src/shared/guards.ts');
       const isTold = recordOf<Told>({ title: isText }, { maker: isText, adult: isFlag });
       const list: unknown = await (await fetch('/raw/catalog/archive.json')).json();
       if (!isRecord(list) || !listOf(isTold)(list.games)) throw new Error('archive.json is no list of games');
-      const all = (await import('/raw/src/emulator/games/game-addresses.ts')).address(list.games);
+      const all = (await import('/raw/src/emulator/games/game-addresses.ts')).assignSlugs(list.games);
       const some = all.filter((g, i) => i % 457 === 0 || !/^[\x20-\x7e]*$/.test(g.title)).slice(0, 60);
       const adult = all.filter((g) => g.adult).slice(0, 5);
       const wrong: string[] = [];
@@ -546,7 +553,7 @@ export const library = [
     await p.goto(site + '/raw/');
     const all = p.evaluate(
       async ({ size, sum }) => {
-        const { find } = await import('/raw/src/emulator/discovery/preview-finder.ts');
+        const { findPreview: find } = await import('/raw/src/emulator/discovery/preview-finder.ts');
         const g: Parameters<typeof find>[0] = {
           id: 'site/a.jar',
           source: { kind: 'catalog', id: 'site', name: 'site', base: 'https://archive.org/download/x/' },
@@ -600,12 +607,12 @@ export const library = [
     ok(
       'no address but the Archive’s is asked',
       await p.evaluate(async () => {
-        const c = await import('/raw/src/emulator/games/catalog.ts');
-        const { answers } = await import('/raw/src/emulator/games/allowed-hosts.ts');
+        const { downloadFromArchive } = await import('/raw/src/emulator/games/archive-download.ts');
+        const { isAllowedResponseUrl: answers } = await import('/raw/src/emulator/games/allowed-hosts.ts');
         const sum = 'x';
         const size = 9;
         const no = (file: string, base = 'https://archive.org/download/x/') =>
-          c.open({ kind: 'catalog', id: 'x', name: 'x', base }, { file, sum, size }).then(
+          downloadFromArchive({ kind: 'catalog', id: 'x', name: 'x', base }, { file, sum, size }).then(
             () => false,
             (e: unknown) => e instanceof Error && /not from a place/.test(e.message),
           );

@@ -1,6 +1,3 @@
-/// The camera: `capture://video` as a player that is its own VideoControl. The host owns the
-/// camera; it is asked for what it sees, a picture at a time and already cut to the shape on
-/// show, and for photos as finished PNG or JPEG files. See the camera asks in port.blood.
 namespace jasm.nat
 
 priv const MEDIA: str = "javax/microedition/media/MediaException"
@@ -14,26 +11,22 @@ pub fn cam_new(mut vm: jasm.Vm, name: u32) -> u32 {
     }
     o
 }
-/// Whether camera `o` puts its picture into an item of a form and not over a canvas.
 @inline(always)
 priv fn cam_item(vm: jasm.Vm, o: u32) -> bool {
     let s = vm.u(o + jasm.at.CAM_SHOWS)
     s != 0 && !vm.is_a(vm.class_of(s), vm.known.canvas)
 }
-/// The width and height of what camera `o` shows.
 @overflow(wrap)
 priv fn cam_shape(vm: jasm.Vm, o: u32) -> (i32, i32) {
     if !cam_item(vm, o) && (vm.i(o + jasm.at.CAM_FULL) != 0 || vm.i(o + jasm.at.CAM_SIZED) == 0) { return (vm.ui.w, vm.ui.h) }
     (vm.i(o + jasm.at.CAM_W), vm.i(o + jasm.at.CAM_H))
 }
-/// Whether camera `o` is on and anyone can see its picture now.
 @overflow(wrap)
 priv fn cam_on_show(vm: jasm.Vm, o: u32) -> bool {
     let s = vm.u(o + jasm.at.CAM_SHOWS)
     s != 0 && vm.i(o + jasm.at.CAM_HIDDEN) == 0 && (s == vm.ui.current || cam_item(vm, o))
 }
 
-/// Asks the host for the next picture, when the last one has come and somebody would see it.
 @overflow(wrap)
 pub fn cam_look(mut vm: jasm.Vm) {
     let o = vm.port.cam.o
@@ -44,14 +37,12 @@ pub fn cam_look(mut vm: jasm.Vm) {
     vm.port.cam.h = h
     vm.port.cam.ask = vm.poll(jasm.ASK_CAM_SEE, w, h, "", [])
 }
-/// The host's picture has come.
 @overflow(wrap)
 pub fn cam_seen(mut vm: jasm.Vm, status: i32, data: [u8]) {
     let o = vm.port.cam.o
     if o == 0 { return }
     let n = (vm.port.cam.w * vm.port.cam.h).to_u64()
     if status < 0 || data.len() != n * 4 {
-        // No picture this time. The camera may come back, so it is asked again, but not at once.
         vm.port.cam.next = vm.clock + 500
         return
     }
@@ -59,7 +50,6 @@ pub fn cam_seen(mut vm: jasm.Vm, status: i32, data: [u8]) {
     for i in 0..n { px.push(std.bytes.load_u32_le(data, i * 4) | 0xFF000000) }
     let s = vm.u(o + jasm.at.CAM_SHOWS)
     if cam_item(vm, o) {
-        // Into the picture of the item, which the form then draws like any other.
         let im = vm.u(vm.u(s + I_OWN) + HDR).to_u64()
         if im != 0 && vm.ui.images[im].px.len() == n {
             vm.ui.images[im].px = move px
@@ -73,8 +63,6 @@ pub fn cam_seen(mut vm: jasm.Vm, status: i32, data: [u8]) {
         vm.ui.frame += 1
     }
 }
-/// Puts the last picture over the canvas on the screen, as a phone's viewfinder lies over
-/// whatever the game drew.
 @overflow(wrap)
 pub fn cam_show(mut vm: jasm.Vm) {
     let o = vm.port.cam.o
@@ -87,15 +75,12 @@ pub fn cam_show(mut vm: jasm.Vm) {
     let c = jasm.gfx.Clip { x0: 0, y0: 0, x1: vm.ui.w, y1: vm.ui.h }
     jasm.gfx.blit(mut vm.ui.front, vm.ui.w, c, vm.port.cam.px, w, 0, 0, w, h, 0, x, y, jasm.gfx.Ink.Solid)
 }
-/// The picture goes away: the game is asked to draw what lay under it.
 @overflow(wrap)
 priv fn cam_wipe(mut vm: jasm.Vm) {
     vm.port.cam.px = []
     vm.repaint(0, 0, vm.ui.w, vm.ui.h)
 }
 
-/// Brings the player up to `state`, turning the camera on first, which waits for the host.
-/// False when it is not there yet or cannot get there.
 @overflow(wrap)
 priv fn cam_ready(mut vm: jasm.Vm, a: u32, state: i32) -> bool {
     let o = vm.u(a)
@@ -133,7 +118,6 @@ pub fn cam_start(mut vm: jasm.Vm, a: u32) {
     vm.port.cam.next = 0
     notify(mut vm, o, 0)
 }
-/// Takes camera `o` off the screen if it is the one on it.
 @overflow(wrap)
 priv fn cam_halt(mut vm: jasm.Vm, o: u32) {
     if vm.i(o + P_STATE) != 400 { return }
@@ -172,7 +156,6 @@ pub fn cam_type(mut vm: jasm.Vm, a: u32) {
     if vm.i(vm.u(a) + P_STATE) == 0 { return vm.throw_new(ISE, "closed") }
     vm.set_u(a, vm.string("video/x-raw"))
 }
-/// Its length and where it is in it, which a camera has neither of.
 @overflow(wrap)
 pub fn cam_time(mut vm: jasm.Vm, a: u32) {
     if vm.i(vm.u(a) + P_STATE) == 0 { return vm.throw_new(ISE, "closed") }
@@ -194,7 +177,6 @@ pub fn cam_controls(mut vm: jasm.Vm, a: u32) {
     vm.set_u(a, arr)
 }
 
-/// An item of `w` by `h` for a form, which the camera's picture goes into.
 @overflow(wrap)
 priv fn cam_frame(mut vm: jasm.Vm, o: u32, w: i32, h: i32) {
     let im = blank_image(mut vm, w, h)
@@ -251,7 +233,6 @@ pub fn cam_y(mut vm: jasm.Vm, a: u32) { let o = vm.u(a); vm.set_i(a, if vm.i(o +
 pub fn cam_w(mut vm: jasm.Vm, a: u32) { let (w, _) = cam_shape(vm, vm.u(a)); vm.set_i(a, w) }
 @overflow(wrap)
 pub fn cam_h(mut vm: jasm.Vm, a: u32) { let (_, h) = cam_shape(vm, vm.u(a)); vm.set_i(a, h) }
-/// A photo, as the bytes of a PNG or JPEG file. It waits for the host to take it.
 @overflow(wrap)
 pub fn cam_shot(mut vm: jasm.Vm, a: u32) {
     if !cam_ready(mut vm, a, 200) { return }

@@ -1,19 +1,14 @@
-/// The machine: guest memory plus everything the host side knows about it.
 namespace jasm
 
 pub const HDR: u32 = 8
-/// Array elements start here, after the class word, the lock word and the length.
 pub const ARR: u32 = 12
 
 @derive(Copy, Eq)
 pub enum Run {
     Ready
     Sleeping
-    /// Waiting to enter the monitor of `on`.
     Blocked
-    /// Inside `Object.wait`.
     Waiting
-    /// Parked until the host or another part of the runtime wakes it.
     Parked
     Dead
 }
@@ -26,13 +21,9 @@ pub struct Thread {
     stack: u32
     wake: i64
     on: u32
-    /// Monitor depth to restore after `wait`.
     depth: u32
-    /// `interrupt` was called while it slept or waited.
     interrupted: bool
-    /// Tells apart threads that used the same slot.
     serial: u32
-    /// What it asked the host and waits to hear back about, 0 for nothing.
     ask: u32
 }
 
@@ -46,35 +37,28 @@ pub struct Vm {
     sel_index: Map<u64, u32>
     classes: Vec<Class>
     class_index: Map<u32, u32>
-    /// Names already looked up and not found.
     missing: Set<u32>
     methods: Vec<Method>
     api: Map<str, u64>
-    /// The table the places are in.
     table: Vec<u8>
     perm: u32
     statics: Vec<u32>
     interned: Map<str, u32>
-    /// Objects the collector must keep: interned strings, pinned natives, UI state.
     roots: Vec<u32>
     pins: Vec<u32>
-    /// Methods by code address, in address order.
     ranges: Vec<u32>
     threads: Vec<Thread>
     serial: u32
     cur: u32
     stacks: Vec<u32>
     pending: u32
-    /// Set when a native wants its thread to stop running now.
     park: bool
-    /// Set with `park` when that native is to run again, and the argument words to give it back.
     rerun: bool
     kept: (u32, u32)
     nested: u32
     budget: u32
     log: Vec<str>
     fault: str
-    /// Allocator: free runs left in this cycle, and bytes handed out since the last collection.
     runs: Vec<(u32, u32)>
     next_run: u64
     used: u32
@@ -82,9 +66,6 @@ pub struct Vm {
     limit: u32
     want_gc: bool
     collections: u32
-    /// One bit for every 8 bytes of the heap: where the objects start that were alive after the
-    /// last collection. The runs opened since then, the end of the last run ever opened, and
-    /// every Image.
     marks: Vec<u32>
     opened: Vec<u32>
     high: u32
@@ -99,26 +80,19 @@ pub struct Vm {
     rms: jasm.rms.Shelf
     three: jasm.nat.Three
     micro: jasm.nat.Micro
-    /// The track for melodies and beeps, and the files Siemens games have open.
     beep: u32
     files: Vec<jasm.nat.Handle>
-    /// JAD and manifest attributes.
     manifest: Map<str, str>
     port: Port
-    /// What is left of this visit's budget and of the running thread's turn.
     left: u32
-    /// Work that a native did and that is still to be paid for out of the budget.
     debt: u32
     slice: u32
     rest: u32
-    /// Budget between two looks at what is running, 0 when the host translates no code; what is
-    /// left of it; and what was seen lately.
     hot: u32
     part: u32
     heat: Vec<(u32, u32)>
 }
 
-/// Class indices the runtime itself needs.
 @derive(Copy, Default)
 pub struct Known {
     object: u32
@@ -131,10 +105,8 @@ pub struct Known {
     ints: u32
     shorts: u32
     floats: u32
-    /// `ByteArrayInputStream`, which natives read without calling into Java.
     plain: u32
     canvas: u32
-    /// The stream of a connection the host feeds, once a game has opened one.
     link: u32
 }
 
@@ -242,8 +214,6 @@ priv fn Vm.must(mut vm: Vm, name: str) -> u32 {
     c ?? 0
 }
 
-// Typed guest access for natives. `a` is always a byte address.
-
 @overflow(wrap)
 @inline pub fn Vm.i(vm: Vm, a: u32) -> i32 { jasm.mem.r32(vm.mem, a) }
 @inline pub fn Vm.u(vm: Vm, a: u32) -> u32 { jasm.mem.ru32(vm.mem, a) }
@@ -256,10 +226,8 @@ priv fn Vm.must(mut vm: Vm, name: str) -> u32 {
 @inline pub fn Vm.set_f(mut vm: Vm, a: u32, v: f32) { jasm.mem.wf32(mut vm.mem, a, v) }
 @inline pub fn Vm.set_d(mut vm: Vm, a: u32, v: f64) { jasm.mem.wf64(mut vm.mem, a, v) }
 @inline pub fn Vm.set_b(mut vm: Vm, a: u32, v: bool) { jasm.mem.w32(mut vm.mem, a, if v { 1 } else { 0 }) }
-/// Length of the array or string at `o`.
 @overflow(wrap)
 @inline pub fn Vm.len(vm: Vm, o: u32) -> u32 { jasm.mem.ru32(vm.mem, o + 8) }
-/// Class index of a non-null object.
 @overflow(wrap)
 @inline pub fn Vm.class_of(vm: Vm, o: u32) -> u32 { jasm.mem.ru32(vm.mem, jasm.mem.ru32(vm.mem, o)) }
 
@@ -286,6 +254,7 @@ pub fn Vm.sym(mut vm: Vm, s: str) -> u32 {
     vm.sym_index.insert(s.clone(), i)
     i
 }
+
 @overflow(wrap)
 pub fn Vm.name(vm: Vm, s: u32) -> view str { vm.syms[s.to_u64()] }
 @overflow(wrap)
@@ -300,6 +269,7 @@ pub fn Vm.sel(mut vm: Vm, name: u32, desc: u32) -> u32 {
     vm.sel_index.insert(key, i)
     i
 }
+
 @overflow(wrap)
 pub fn Vm.sel_named(mut vm: Vm, name: str, desc: str) -> u32 {
     let n = vm.sym(name)
@@ -312,30 +282,22 @@ pub fn Vm.say(mut vm: Vm, move s: str) {
     if vm.log.len() < 400 { vm.log.push(move s) }
 }
 
-// Classes.
-
 @overflow(wrap)
 pub fn Vm.class_named(mut vm: Vm, name: str) -> Option<u32> {
     let s = vm.sym(name)
     vm.find_class(s)
 }
 
-/// Finds, or loads and links, the class called `s`. The emulator's `java` and `javax` classes win
-/// over copies in the JAR; a phone maker's class in the JAR wins over the emulator's.
 @overflow(wrap)
 pub fn Vm.find_class(mut vm: Vm, s: u32) -> Option<u32> {
     if vm.class_index.lookup(s) is .Some(c) { return .Some(c) }
     if vm.missing.contains(s) { return .None }
     let name: str = vm.syms[s.to_u64()].clone()
     if name.starts_with("[") { return vm.array_class(s, name) }
-    // A phone maker's class that the game brings along is the game's to define, as in
-    // J2ME-Loader, whose loader looks in the game first: such copies are often cut down or
-    // extended, and the game is written against its own.
     let own = name.starts_with("com/") && vm.jar.find("${name}.class") is .Some(_)
     if !own { if vm.api.lookup_str(name) is .Some(at) { return vm.load_api(s, at) } }
     if vm.jar.find("${name}.class") is .Some(e) {
         if vm.jar.read(e) is .Some(d) {
-            // Missing until it is there: a damaged class may name itself as its ancestor.
             vm.missing.insert(s)
             let made = vm.load_class(s, move d)
             if made is .Some(_) {
@@ -358,15 +320,16 @@ pub fn Class.blank(name: u32, sup: u32, flags: u32) -> Class {
     }
 }
 
-/// Byte shift of an element of `newarray` kind `k`; references (0) are words.
 @overflow(wrap)
-pub fn kind_shift(k: u32) -> u32 {
-    match k { 4 | 8 => 0, 5 | 9 => 1, 7 | 11 => 3, _ => 2 }
+pub fn kind_shift(newarray_kind: u32) -> u32 {
+    match newarray_kind { 4 | 8 => 0, 5 | 9 => 1, 7 | 11 => 3, _ => 2 }
 }
+
 @overflow(wrap)
 priv fn kind_of(c: u8) -> u32 {
     match c { 'Z' => 4, 'C' => 5, 'F' => 6, 'D' => 7, 'B' => 8, 'S' => 9, 'I' => 10, 'J' => 11, _ => 0 }
 }
+
 @overflow(wrap)
 pub fn kind_name(k: u32) -> str {
     match k { 4 => "[Z", 5 => "[C", 6 => "[F", 7 => "[D", 8 => "[B", 9 => "[S", 10 => "[I", _ => "[J" }
@@ -387,7 +350,7 @@ priv fn Vm.array_class(mut vm: Vm, s: u32, name: str) -> Option<u32> {
     let c = Class.blank(s, object, ACC_PUBLIC)
     c.kind = kind
     c.elem = elem
-    c.state = 2
+    c.state = INIT_DONE
     let i = vm.classes.len().to_u32()
     vm.classes.push(move c)
     vm.class_index.insert(s, i)
@@ -396,7 +359,6 @@ priv fn Vm.array_class(mut vm: Vm, s: u32, name: str) -> Option<u32> {
     .Some(i)
 }
 
-/// The class of arrays whose elements are class `elem`.
 @overflow(wrap)
 pub fn Vm.array_of(mut vm: Vm, elem: u32) -> u32 {
     let known = vm.classes[elem.to_u64()].array
@@ -406,14 +368,11 @@ pub fn Vm.array_of(mut vm: Vm, elem: u32) -> u32 {
     vm.class_named(name) ?? vm.known.object
 }
 
-/// Siemens shipped two MIDP 2.0 packages early, under names of its own.
 @overflow(wrap)
 priv fn alias(s: str) -> str {
     jasm.plain.swap(jasm.plain.swap(s, "com/siemens/mp/color_game/", "javax/microedition/lcdui/game/"), "com/siemens/mp/media/", "javax/microedition/media/")
 }
 
-/// Micro3D went by three more names, each with an older Graphics3D that is an interface of
-/// Graphics; the classes are otherwise those of version 3.
 @overflow(wrap)
 priv fn older(s: str) -> str {
     let t: str = s.clone()
@@ -422,16 +381,15 @@ priv fn older(s: str) -> str {
     }
     t
 }
+
 test "the older Micro3D packages are read as version 3" {
     assert older("com/vodafone/v10/graphics/j3d/Figure") == "com/mascotcapsule/micro3d/v3/Figure"
     assert older("(Lcom/motorola/graphics/j3d/Vector3D;I)Lcom/motorola/graphics/j3d/AffineTrans;") == "(Lcom/mascotcapsule/micro3d/v3/Vector3D;I)Lcom/mascotcapsule/micro3d/v3/AffineTrans;"
-    // Their Graphics3D is not version 3's class but an interface of Graphics.
     assert older("com/jblend/graphics/j3d/Graphics3D") == "jasm/J3D"
     assert older("Lcom/vodafone/v10/graphics/j3d/Graphics3D;") == "Ljasm/J3D;"
     assert older("com/other/graphics/j3d/Figure") == "com/other/graphics/j3d/Figure"
 }
 
-/// The text at `i` of the constants, nothing when there is none.
 @overflow(wrap)
 pub fn pool_bytes(d: [u8], pool: [Const], i: u32) -> [u8] {
     if i.to_u64() >= pool.len() { return d[0..0] }
@@ -440,6 +398,7 @@ pub fn pool_bytes(d: [u8], pool: [Const], i: u32) -> [u8] {
     let end = at + c.b.to_u64()
     if c.tag != 1 || end > d.len() { d[0..0] } else { d[at..end] }
 }
+
 @overflow(wrap)
 pub fn Vm.pool_utf(mut vm: Vm, d: [u8], pool: [Const], i: u32) -> u32 {
     if i.to_u64() >= pool.len() { return vm.sym("") }
@@ -453,7 +412,6 @@ pub fn Vm.pool_utf(mut vm: Vm, d: [u8], pool: [Const], i: u32) -> u32 {
         vm.micro.old = true
         return vm.sym(older(s))
     }
-    // Phones had no StringBuilder, but games compiled by newer tools ask for it.
     if jasm.plain.has(s, "java/lang/StringBuilder") { return vm.sym(jasm.plain.swap(s, "java/lang/StringBuilder", "java/lang/StringBuffer")) }
     vm.sym(s)
 }
@@ -492,7 +450,6 @@ priv fn Vm.load_class(mut vm: Vm, s: u32, move d: Vec<u8>) -> Option<u32> {
         let name = vm.pool_utf(d, pool, at)
         if vm.find_class(name) is .Some(x) { c.ifaces.push(x) }
     }
-    // Loading an ancestor may have added classes.
     index = vm.classes.len().to_u32()
     let n_f = r.u2(d)
     for _ in 0..n_f {
@@ -571,7 +528,6 @@ priv fn is_ref(desc: str) -> bool { desc.starts_with("L") || desc.starts_with("[
 @overflow(wrap)
 priv fn is_wide(desc: str) -> bool { desc == "J" || desc == "D" }
 
-/// Lays out fields, builds the vtable and writes the guest-visible record.
 @overflow(wrap)
 pub fn Vm.link(mut vm: Vm, c: u32) {
     let k = c.to_u64()
@@ -642,8 +598,7 @@ pub fn Vm.link(mut vm: Vm, c: u32) {
     vm.set_u(ptr + C_INDEX, c)
     vm.set_u(ptr + C_SIZE, (size + 7) & 0xFFFFFFF8)
     vm.set_u(ptr + C_FLAGS, vm.classes[k].flags)
-    // Out of range where there are no elements, which tells arrays from other objects.
-    vm.set_u(ptr + C_SHIFT, if vm.classes[k].kind == 0 && vm.classes[k].elem == NONE { 99 } else { kind_shift(vm.classes[k].kind) })
+    vm.set_u(ptr + C_SHIFT, if vm.classes[k].kind == 0 && vm.classes[k].elem == NONE { SHIFT_NOT_AN_ARRAY } else { kind_shift(vm.classes[k].kind) })
     let elem = vm.classes[k].elem
     if elem != NONE { vm.set_u(ptr + C_ELEM, vm.classes[elem.to_u64()].ptr) }
     let depth: u32 = 0
@@ -657,7 +612,7 @@ pub fn Vm.link(mut vm: Vm, c: u32) {
     for i in 0..vmeth.len() {
         vm.set_u(ptr + C_VTABLE + i.to_u32() * 4, vm.methods[vmeth[i].to_u64()].ptr)
     }
-    let settled = vm.classes[k].clinit == NONE && (sup == NONE || vm.classes[sup.to_u64()].state == 2)
+    let settled = vm.classes[k].clinit == NONE && (sup == NONE || vm.classes[sup.to_u64()].state == INIT_DONE)
     vm.classes[k].ptr = ptr
     vm.classes[k].size = size
     vm.classes[k].vsel = move vsel
@@ -665,7 +620,7 @@ pub fn Vm.link(mut vm: Vm, c: u32) {
     vm.classes[k].refs = move refs
     vm.classes[k].all_ifaces = move all
     if settled {
-        vm.classes[k].state = 2
-        vm.set_u(ptr + C_STATE, 2)
+        vm.classes[k].state = INIT_DONE
+        vm.set_u(ptr + C_STATE, INIT_DONE)
     }
 }

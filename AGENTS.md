@@ -55,7 +55,7 @@ JASM plays J2ME phone games in a browser tab. The emulator is written in Blood a
 | Change | Also |
 | --- | --- |
 | `core/`, `wasm/` | `sh tools/emulator/build-wasm.sh` to try it, `node tools/verify.ts release`; then a release of the emulator (README, "The emulator's releases"). Until then the site does not build, on purpose |
-| An opcode, an address in guest memory, a `jm_` function | the same numbers in `web/src/emulator/machine/jit.ts` and `web/src/emulator/machine/machine.ts`. `tests/unit/emulator-constants.test.ts` compares them |
+| An opcode, an address in guest memory, a `jm_` function | the same numbers in `web/src/emulator/machine/translator/opcodes.ts`, `web/src/emulator/machine/translator/guest-layout.ts` and `web/src/emulator/machine/abi.ts`. `tests/unit/emulator-constants.test.ts` compares them |
 | `core/api/*.api` | `python3 tools/emulator/generate_api.py`, never `core/gen_api.blood` itself |
 | A setting (`web/src/player/settings.ts`) | its line in `MAY`, which says what a stored value may be, and `tests/unit/settings.test.ts`. An older value has to become a valid one |
 | What the finder looks for (`web/src/emulator/discovery/preview-finder.ts`, `finder-worker.ts`, `opening.ts`) | raise `V` in `finder.ts`, or browsers keep the old pictures |

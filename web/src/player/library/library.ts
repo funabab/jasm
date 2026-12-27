@@ -2,12 +2,12 @@
 // beside it in dim grey dots. Below it, always in the same place, its name and three keys. The bar
 // at the top (trail.ts) is the map of the whole shelf. The game itself runs in the same page (play.ts).
 import { painted, signSize, RAMP, BAYER } from './covers.ts';
-import { dissolve, wipe } from '../../shared/dither.ts';
-import { brush } from '../../shared/canvas.ts';
-import { shape } from '../../emulator/player/rotation.ts';
+import { dissolve, addHoverWipe } from '../../shared/dither.ts';
+import { getContext2d } from '../../shared/canvas.ts';
+import { turnedSize } from '../../emulator/player/rotation.ts';
 import type { Pair } from '../../emulator/player/rotation.ts';
-import { pair } from '../../emulator/discovery/screen-size-check.ts';
-import { kindOf } from '../../shared/errors.ts';
+import { parseSize } from '../../emulator/discovery/phone-screen-sizes.ts';
+import { errorKind } from '../../shared/errors.ts';
 import { glow } from './cover-glow.ts';
 import { trail } from './shelf-map.ts';
 import type { Mark, Section as Stretch } from './shelf-map.ts';
@@ -15,16 +15,18 @@ import { isAll, panels } from './panels.ts';
 import type { Placed } from './panels.ts';
 import * as E from '../emulator.ts';
 import type { Live, Stage } from '../emulator.ts';
-import { $, $$, find as seen, h, hit, icons, one, ago, reduced, after, sleep } from '../../shared/elements.ts';
+import { $, $$, findElement, getElementOf } from '../../shared/dom.ts';
+import { h, targetOf, setIcons, formatAge, transitionEnd, sleep } from '../../shared/elements.ts';
+import { reducedMotion } from '../../shared/media-queries.ts';
 import * as play from '../game/game-view.ts';
 import { take } from '../file-handover.ts';
 import { keep } from '../install.ts';
 import { pad as answer, ask, asking } from '../interface/dialog.ts';
-import { use } from '../../shared/button-marks.ts';
+import { setController } from '../../shared/button-marks.ts';
 import { steer, steering, focus, push, way } from '../interface/focus-navigation.ts';
 import { short } from '../error-messages.ts';
-import { read, write, lasting, passing } from '../../emulator/storage/web-storage.ts';
-import { isNumber, isRecord, isText, isTexts, oneOf, recordOf } from '../../shared/guards.ts';
+import { readItem, writeItem, localStore, sessionStore } from '../../emulator/storage/web-storage.ts';
+import { isNumber, isRecord, isString, isStringList, oneOf, recordOf } from '../../shared/guards.ts';
 
 /** A game on the shelf. One that was played here has the time, and a picture of where it was left. */
 type Held = E.Game & Partial<Pick<E.Seen, 'last' | 'thumb'>>;
@@ -50,15 +52,15 @@ interface Section extends Stretch {
 }
 type Timer = ReturnType<typeof setTimeout>;
 
-icons($('#play'));
-for (const b of $$('[data-wipe]')) wipe(b);
+setIcons($('#play'));
+for (const b of $$('[data-wipe]')) addHoverWipe(b);
 const params = new URLSearchParams(location.search);
 const forced = import.meta.env.DEV && params.get('state'); // ?state=failed, while developing: see one state without the game
 const main = $('#library');
 const shelfEl = $('#shelf');
-export const prefs = { live: read(lasting, 'jasm.prefs', isRecord)?.live !== false };
+export const prefs = { live: readItem(localStore, 'jasm.prefs', isRecord)?.live !== false };
 export const keepPrefs = (): void => {
-  write(lasting, 'jasm.prefs', prefs);
+  writeItem(localStore, 'jasm.prefs', prefs);
   unsettle();
   settle();
 };
@@ -112,7 +114,9 @@ const letters = (from: number, games: (Shown | undefined)[]) => {
 };
 /** Where a game stands in a section, or -1. */
 const placeIn = ({ games }: Section, { id, nth, title }: At) =>
-  isAll(games) ? games.findIndex((g) => g.id === id) : (games.where?.({ id: id ?? '', nth, title: title ?? '' }) ?? -1);
+  isAll(games)
+    ? games.findIndex((g) => g.id === id)
+    : (games.indexOf?.({ id: id ?? '', position: nth, title: title ?? '' }) ?? -1);
 /** Fills the shelf. `want` is a filter, `onto` the game to stand at, in that section if it is there. */
 export function shelf(want: Filter | null = null, onto: At = {}): void {
   filter = want;
@@ -171,21 +175,22 @@ export function shelf(want: Filter | null = null, onto: At = {}): void {
 }
 export const current = (): At => {
   const g = at(target);
-  return { id: g && !g.pending ? g.id : undefined, nth: g?.nth, section: sectionOf()?.name };
+  return { id: g && !g.pending ? g.id : undefined, nth: g?.position, section: sectionOf()?.name };
 };
 /** Every game by name, at the game that is in focus now. One from another part of the shelf is looked up by its address first. */
 export async function all(
-  g: (Pick<At, 'id' | 'nth'> & Partial<Pick<E.Game, 'source' | 'slug'>>) | null = at(target),
+  g: Partial<Pick<E.Game, 'id' | 'position' | 'source' | 'slug'>> | null = at(target),
 ): Promise<void> {
   const nth =
-    g?.nth ?? (g?.source?.kind === 'catalog' ? (await E.list.find(g.slug).catch(() => null))?.nth : undefined);
+    g?.position ??
+    (g?.source?.kind === 'catalog' ? (await E.list.findBySlug(g.slug).catch(() => null))?.position : undefined);
   shelf(null, { id: g?.id, nth, section: 'All games' });
 }
 /** The games of one maker, those the visitor added first. */
 export async function made(maker: string | undefined, g?: At): Promise<void> {
   const title = maker || 'Unknown maker';
   try {
-    const games = await E.list.of(maker ?? '');
+    const games = await E.list.byMaker(maker ?? '');
     shelf(
       {
         maker: true,
@@ -261,7 +266,7 @@ function missing(e: unknown) {
   if (E.isOld(e)) trouble('There is a newer list of games.', 'Load it', () => location.reload());
   else
     trouble(
-      kindOf(e) === 'offline' || !navigator.onLine ? 'No connection.' : 'The list of games could not be loaded.',
+      errorKind(e) === 'offline' || !navigator.onLine ? 'No connection.' : 'The list of games could not be loaded.',
       'Try again',
       () => {
         name();
@@ -370,7 +375,7 @@ function cover(g: Shown): HTMLCanvasElement {
   if (!g.title) {
     c.width = 60;
     c.height = 80;
-    const x = brush(c);
+    const x = getContext2d(c);
     x.fillStyle = '#242424';
     x.fillRect(0, 0, 60, 80);
     return c;
@@ -387,7 +392,7 @@ function squares(src: HTMLCanvasElement, into: HTMLCanvasElement, width: number)
   const k = Math.max(1, Math.min(8, Math.ceil((width * view.r) / src.width)));
   into.width = src.width * k;
   into.height = src.height * k;
-  const x = brush(into);
+  const x = getContext2d(into);
   x.imageSmoothingEnabled = false;
   x.drawImage(src, 0, 0, into.width, into.height);
 }
@@ -445,7 +450,7 @@ function size(L: Board, gw?: number, gh?: number) {
     L.gh = gh;
   } else if (!L.gw) {
     const { turn = '', screen = '' }: Partial<E.Game> = L.g.pending ? {} : L.g;
-    [L.gw, L.gh] = shape(turn, ...(pair(screen) ?? USUAL));
+    [L.gw, L.gh] = turnedSize(turn, ...(parseSize(screen) ?? USUAL));
   }
   const f = Math.min(view.box / L.gh, view.most / L.gw);
   const r = view.r;
@@ -463,7 +468,7 @@ async function show(L: Board, blob: Blob, now?: boolean, over?: boolean) {
   const bmp = await createImageBitmap(blob).catch(() => null);
   if (!bmp) return;
   const c = h('canvas', { width: bmp.width, height: bmp.height });
-  brush(c).drawImage(bmp, 0, 0);
+  getContext2d(c).drawImage(bmp, 0, 0);
   bmp.close();
   // A picture that is nearly black says less than the cover.
   const t = new OffscreenCanvas(12, 16).getContext('2d');
@@ -492,7 +497,7 @@ function greyed(L: Board, level: number) {
   const c = L.grey;
   c.width = cols;
   c.height = rows;
-  const x = brush(c, { willReadFrequently: true });
+  const x = getContext2d(c, { willReadFrequently: true });
   x.imageSmoothingQuality = 'high';
   x.drawImage(src, 0, 0, cols, rows);
   const d = x.getImageData(0, 0, cols, rows);
@@ -560,7 +565,7 @@ function place() {
 function tick() {
   timer = undefined;
   const gap = target - cam;
-  cam = reduced.matches || Math.abs(gap) < 0.05 ? target : cam + gap * 0.42;
+  cam = reducedMotion.matches || Math.abs(gap) < 0.05 ? target : cam + gap * 0.42;
   place();
   if (cam !== target) timer = setTimeout(tick, 40);
   else settle();
@@ -603,9 +608,9 @@ const letter = (dir: 1 | -1) => {
 };
 
 // ---------------------------------------------------------------- its name
-const ruler = brush(document.createElement('canvas'));
-const prev = one(HTMLButtonElement, '#prev');
-const next = one(HTMLButtonElement, '#next');
+const ruler = getContext2d(document.createElement('canvas'));
+const prev = getElementOf(HTMLButtonElement, '#prev');
+const next = getElementOf(HTMLButtonElement, '#next');
 /** What a key to the game beside this one is called. */
 const beside = (key: HTMLButtonElement, what: string, i: number) => {
   const title = !key.disabled && at(i)?.title;
@@ -633,7 +638,7 @@ function name() {
   beside(prev, 'Previous', target - 1);
   beside(next, 'Next', target + 1);
   map.to(mod(target));
-  write(passing, 'jasm.at', current());
+  writeItem(sessionStore, 'jasm.at', current());
 }
 function sub(g: Shown) {
   const maker = g.maker || 'Unknown maker';
@@ -649,7 +654,7 @@ function sub(g: Shown) {
             maker,
           ),
       g.adult && h('span.adult', { title: 'For adults' }, '18+'),
-      !g.pending && g.last && h('span', null, `Played ${ago(g.last)}`),
+      !g.pending && g.last && h('span', null, `Played ${formatAge(g.last)}`),
     ].filter((x) => x instanceof HTMLElement),
   );
 }
@@ -671,7 +676,7 @@ function trouble(
 }
 
 // ---------------------------------------------------------------- the light, the pictures and the running game
-const shine = glow(one(HTMLCanvasElement, '.glow'), () => {
+const shine = glow(getElementOf(HTMLCanvasElement, '.glow'), () => {
   const L = boards.get(target);
   if (!L || inside) return null;
   const live = L.state === 'playing' && L.screen.querySelector('canvas');
@@ -734,7 +739,7 @@ function settle() {
     const L = boards.get(target);
     if (!L || running || play.open()) return;
     if (forced && forced !== 'playing') {
-      state(L, isStage(forced) ? forced : null, 0.55, params.has('offline') ? 'offline' : 'game');
+      state(L, isStage(forced) ? forced : null, 0.55, params.has('offline') ? 'offline' : 'game-error');
       return;
     }
     // Just back from a game, it keeps the picture of where it was left.
@@ -742,7 +747,7 @@ function settle() {
     running = E.live(L.g, L.screen, (s, part, why) => {
       if (boards.get(target) !== L) return;
       if (s === 'playing' && running?.player) {
-        size(L, ...running.player.shape);
+        size(L, ...running.player.shownSize);
         place();
       }
       state(L, s, part, why);
@@ -801,12 +806,12 @@ async function fly(L: Board, css: string) {
   L.el.classList.add('flying');
   void L.el.offsetWidth;
   L.el.style.transform = css;
-  await after(L.el, reduced.matches ? 0 : 380);
+  await transitionEnd(L.el, reducedMotion.matches ? 0 : 380);
   L.el.classList.remove('flying');
 }
 /** Before a game for adults. Its name is all that tells, so it is said with care. */
 const called = (g: E.Game) => g.slug ?? g.id; // whatever language it is in
-const warned = new Set<string>(read(passing, 'jasm.grown', isTexts));
+const warned = new Set<string>(readItem(sessionStore, 'jasm.grown', isStringList));
 /** Asked once for each game in a tab, wherever it is opened from: the shelf, the search, its own page or a link to it. */
 async function grown(g: E.Game) {
   if (warned.has(called(g))) return true;
@@ -818,7 +823,7 @@ async function grown(g: E.Game) {
   });
   if (yes) {
     warned.add(called(g));
-    write(passing, 'jasm.grown', [...warned]);
+    writeItem(sessionStore, 'jasm.grown', [...warned]);
   }
   return yes;
 }
@@ -857,7 +862,7 @@ async function enter(again?: boolean) {
     let poster: HTMLCanvasElement | undefined;
     const p = running?.player;
     if (p && L.state === 'playing') {
-      const s = await Promise.race([p.ask('shot'), sleep(300)]);
+      const s = await Promise.race([p.request('screenshot'), sleep(300)]);
       if (s) {
         poster = E.frame(s);
         poster.className = 'shot';
@@ -930,9 +935,9 @@ async function leave(fromHistory?: boolean) {
     }
     pushed = false;
     recents = await E.recent();
-    if (recents.length) write(lasting, 'jasm.back', 1);
+    if (recents.length) writeItem(localStore, 'jasm.back', 1);
     inside = false;
-    shelf(filter, { ...was, id: g.id, nth: g.nth });
+    shelf(filter, { ...was, id: g.id, nth: g.position });
     clearTimeout(resting);
     shine(false);
     const L = boards.get(target);
@@ -962,12 +967,12 @@ async function back() {
   if (play.open()) return leave(true);
   const kept: unknown = history.state;
   const id = isRecord(kept) ? kept.play : undefined;
-  if (!isText(id)) return;
+  if (!isString(id)) return;
   const i = indexOf(id);
   const asks = E.asked();
   const g = i < 0 && asks ? await E.named(asks, own).catch(() => null) : null;
   if (i >= 0) jump(i);
-  else if (g) shelf(null, { id: g.id, nth: g.nth });
+  else if (g) shelf(null, { id: g.id, nth: g.position });
   else return;
   void enter(true);
 }
@@ -1022,7 +1027,7 @@ addEventListener('keydown', (e) => {
     }
     return;
   }
-  if (dlg.open || find.el.open || hit(e)?.closest('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey)
+  if (dlg.open || find.el.open || targetOf(e)?.closest('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey)
     return;
   const k = e.key;
   if (k === 'ArrowLeft' || k === 'ArrowRight') {
@@ -1060,7 +1065,7 @@ $('.menu').onclick = () => drawer('menu');
 $('.add').onclick = () => drawer('add');
 main.addEventListener('pointerdown', (e) => {
   dragged = false;
-  if (e.button || inside || hit(e)?.closest('button, a, .way')) return;
+  if (e.button || inside || targetOf(e)?.closest('button, a, .way')) return;
   drag = { x: e.clientX, cam, t: performance.now(), v: 0, lx: e.clientX, on: false };
 });
 addEventListener('pointermove', (e) => {
@@ -1127,7 +1132,7 @@ const pads = new E.Pads(
     if (down) steering();
     if (answer(input, down, again)) return;
     if (play.open()) {
-      if (play.pad(input, down, pad, pads.held, again) === 'leave') void leave();
+      if (play.pad(input, down, pad, pads.heldSince, again) === 'leave') void leave();
       return;
     }
     if (!down) return;
@@ -1144,11 +1149,14 @@ const pads = new E.Pads(
       return;
     }
     if (dir === 'up') {
-      if (!up) focus((!maker && seen('button', under)) || seen('nav [aria-current]', above) || $('.search', above));
+      if (!up)
+        focus(
+          (!maker && findElement('button', under)) || findElement('nav [aria-current]', above) || $('.search', above),
+        );
       return;
     }
     if (dir === 'down') {
-      focus((up && seen('button', under)) || $('#go'));
+      focus((up && findElement('button', under)) || $('#go'));
       return;
     }
     if (dir && up) {
@@ -1173,7 +1181,7 @@ const pads = new E.Pads(
     if (input === 'b2') drawer('menu');
   },
   (pad) => {
-    if (use(pad)) {
+    if (setController(pad)) {
       play.padChanged();
       dispatchEvent(new Event('resize'));
     }
@@ -1208,20 +1216,25 @@ await play.setup({
   turned,
   moved: () => reframe(),
   pads: () => {
-    pads.dead = E.conf.cfg.dead;
+    pads.deadZone = E.conf.cfg.dead;
     const { cfg } = E.conf;
     const eight = (s: 'l' | 'r') => cfg.diagonals !== 'off' || /^\d$/.test(cfg.pad[s + '-up'] ?? '');
-    pads.diagonals = { l: eight('l'), r: eight('r') };
+    pads.hasDiagonals = { l: eight('l'), r: eight('r') };
   },
 });
 /** Where the shelf was left, as far as it makes sense. */
 const isAt = recordOf<At>(
   {},
-  { id: isText, nth: (v): v is number => isNumber(v) && Number.isInteger(v) && v >= 0, title: isText, section: isText },
+  {
+    id: isString,
+    nth: (v): v is number => isNumber(v) && Number.isInteger(v) && v >= 0,
+    title: isString,
+    section: isString,
+  },
 );
 // A link can name a game that is here or on the list and nothing else.
 const address = E.asked();
-const last = read(passing, 'jasm.at', isAt);
+const last = readItem(sessionStore, 'jasm.at', isAt);
 let linked: Held | undefined;
 let lost: unknown;
 if (address)
@@ -1235,7 +1248,7 @@ if (address)
 // Back in the middle of the list, its page comes first, so that nothing changes once it is seen.
 if (!linked && last?.section === 'All games' && last.nth !== undefined && last.nth < E.list.length)
   await Promise.race([E.list.load(last.nth).catch(() => {}), sleep(6000)]);
-shelf(null, linked ? { id: linked.id, nth: linked.nth } : (!params.has('fresh') && last) || {});
+shelf(null, linked ? { id: linked.id, nth: linked.position } : (!params.has('fresh') && last) || {});
 // The warning comes over the library, before anything of the game is fetched or shown; who turns back is there.
 if (linked?.adult && !warned.has(called(linked))) {
   history.replaceState(null, '', E.PLAY);

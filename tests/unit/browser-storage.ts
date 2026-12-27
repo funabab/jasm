@@ -1,113 +1,116 @@
-// Stand-ins for what Node has not and the modules under web/js/ use.
 import { must } from '../../tools/lib/args.ts';
 
-/** localStorage or sessionStorage; `refuses` throws as a browser does that keeps nothing. */
-export function storage(had: Record<string, string> = {}, refuses = false): Storage & { all: Map<string, string> } {
-  const all = new Map(Object.entries(had));
-  const no = () => {
-    if (refuses) throw new DOMException('refused', 'SecurityError');
+interface FakeRequest {
+  result: unknown;
+  onsuccess?: () => void;
+}
+interface KeyRange {
+  low: string;
+  high: string;
+}
+interface FakeStore {
+  get(key: string): FakeRequest;
+  put(value: unknown, key: string): FakeRequest;
+  delete(key: string): FakeRequest;
+  getAllKeys(range?: KeyRange): FakeRequest;
+  getAll(range?: KeyRange): FakeRequest;
+}
+interface FakeTransaction {
+  pendingRequests: number;
+  commit(): void;
+  abort(): void;
+  onabort?: () => void;
+  oncomplete?: () => void;
+  objectStore?: () => FakeStore;
+}
+type ReadDelay = (table: string, key: string) => number;
+
+export function fakeWebStorage(
+  initial: Record<string, string> = {},
+  refusesAccess = false,
+): Storage & { all: Map<string, string> } {
+  const all = new Map(Object.entries(initial));
+  const checkAccess = () => {
+    if (refusesAccess) throw new DOMException('refused', 'SecurityError');
   };
   return {
     all,
     get length() {
       return all.size;
     },
-    key: (n) => [...all.keys()][n] ?? null,
+    key: (index) => [...all.keys()][index] ?? null,
     clear: () => all.clear(),
-    getItem: (k) => {
-      no();
-      return all.get(k) ?? null;
+    getItem: (key) => {
+      checkAccess();
+      return all.get(key) ?? null;
     },
-    setItem: (k, v) => {
-      no();
-      all.set(k, String(v));
+    setItem: (key, value) => {
+      checkAccess();
+      all.set(key, String(value));
     },
-    removeItem: (k) => {
-      no();
-      all.delete(k);
+    removeItem: (key) => {
+      checkAccess();
+      all.delete(key);
     },
   };
 }
-/** What store.ts asked for; it hangs up `onsuccess` and the like itself. */
-interface Asked {
-  result: unknown;
-  onsuccess?: () => void;
-}
-interface Range {
-  low: string;
-  high: string;
-}
-interface Transaction {
-  /** How many answers are still to come. */
-  left: number;
-  commit(): void;
-  abort(): void;
-  onabort?: () => void;
-  oncomplete?: () => void;
-  objectStore?: () => {
-    get(k: string): Asked;
-    put(v: unknown, k: string): Asked;
-    delete(k: string): Asked;
-    getAllKeys(range?: Range): Asked;
-    getAll(range?: Range): Asked;
+
+const clone = (value: unknown) => (value === undefined ? value : structuredClone(value));
+
+function fakeTransaction(tableName: string, table: Map<string, unknown>, readDelayMs: ReadDelay): FakeTransaction {
+  const transaction: FakeTransaction = {
+    pendingRequests: 0,
+    commit() {},
+    abort() {
+      transaction.onabort?.();
+    },
   };
+  const request = (compute: () => unknown, delayMs = 0) => {
+    const pending: FakeRequest = { result: undefined };
+    transaction.pendingRequests++;
+    setTimeout(() => {
+      pending.result = compute();
+      pending.onsuccess?.();
+      if (!--transaction.pendingRequests) setTimeout(() => transaction.oncomplete?.(), 0);
+    }, delayMs);
+    return pending;
+  };
+  const keysIn = (range?: KeyRange) =>
+    [...table.keys()].sort().filter((key) => !range || (key >= range.low && key <= range.high));
+  transaction.objectStore = () => ({
+    get: (key) => request(() => clone(table.get(key)), readDelayMs(tableName, key)),
+    put: (value, key) =>
+      request(() => {
+        table.set(key, clone(value));
+      }),
+    delete: (key) =>
+      request(() => {
+        table.delete(key);
+      }),
+    getAllKeys: (range) => request(() => keysIn(range)),
+    getAll: (range) => request(() => keysIn(range).map((key) => clone(table.get(key)))),
+  });
+  return transaction;
 }
-/**
- * As much of IndexedDB as web/src/emulator/storage/database.ts uses. `late(table, key)` answers how many milliseconds a
- * read takes, so that a test can have two come back in the wrong order.
- */
-export function database(late: (table: string, key: string) => number = () => 0): Map<string, Map<string, unknown>> {
+
+export function installFakeIndexedDb(readDelayMs: ReadDelay = () => 0): Map<string, Map<string, unknown>> {
   const tables = new Map<string, Map<string, unknown>>();
-  const clone = (v: unknown) => (v === undefined ? v : structuredClone(v));
-  const db = {
-    createObjectStore: (t: string) => tables.set(t, new Map()),
-    transaction(name: string) {
-      const t = must(tables.get(name), `the table ${name}`);
-      const tx: Transaction = {
-        left: 0,
-        commit() {},
-        abort() {
-          tx.onabort?.();
-        },
-      };
-      const ask = (value: () => unknown, ms = 0) => {
-        const r: Asked = { result: undefined };
-        tx.left++;
-        setTimeout(() => {
-          r.result = value();
-          r.onsuccess?.();
-          if (!--tx.left) setTimeout(() => tx.oncomplete?.(), 0);
-        }, ms);
-        return r;
-      };
-      const within = (range?: Range) =>
-        [...t.keys()].sort().filter((k) => !range || (k >= range.low && k <= range.high));
-      tx.objectStore = () => ({
-        get: (k) => ask(() => clone(t.get(k)), late(name, k)),
-        put: (v, k) =>
-          ask(() => {
-            t.set(k, clone(v));
-          }),
-        delete: (k) =>
-          ask(() => {
-            t.delete(k);
-          }),
-        getAllKeys: (range) => ask(() => within(range)),
-        getAll: (range) => ask(() => within(range).map((k) => clone(t.get(k)))),
-      });
-      return tx;
-    },
+  const database = {
+    createObjectStore: (name: string) => tables.set(name, new Map()),
+    transaction: (name: string) => fakeTransaction(name, must(tables.get(name), `the table ${name}`), readDelayMs),
   };
   Object.assign(globalThis, {
-    IDBKeyRange: { bound: (low: string, high: string): Range => ({ low, high }) },
+    IDBKeyRange: { bound: (low: string, high: string): KeyRange => ({ low, high }) },
     indexedDB: {
       open() {
-        const r: { result: typeof db; onupgradeneeded?: () => void; onsuccess?: () => void } = { result: db };
+        const opening: { result: typeof database; onupgradeneeded?: () => void; onsuccess?: () => void } = {
+          result: database,
+        };
         setTimeout(() => {
-          r.onupgradeneeded?.();
-          r.onsuccess?.();
+          opening.onupgradeneeded?.();
+          opening.onsuccess?.();
         }, 0);
-        return r;
+        return opening;
       },
     },
   });

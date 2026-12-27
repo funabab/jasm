@@ -1,5 +1,3 @@
-/// The high-level half of javax.microedition.lcdui: alerts, lists, forms and their items.
-/// These only keep state in guest objects; `screen.blood` draws them.
 namespace jasm.nat
 
 pub const A_TEXT: u32 = 24
@@ -10,7 +8,6 @@ pub const A_GAUGE: u32 = 40
 pub const A_NEXT: u32 = 44
 pub const A_DUE: u32 = 48
 
-/// Fills the reference statics of a class, in declaration order, with new objects.
 @overflow(wrap)
 priv fn statics(mut vm: jasm.Vm, cls: str, kind: str, n: u64) -> Vec<u32> {
     let c = (vm.class_named(cls) ?? 0).to_u64()
@@ -42,8 +39,6 @@ pub fn alert_types(mut vm: jasm.Vm, a: u32) {
 pub fn alert_init(mut vm: jasm.Vm, a: u32) { stock_command(mut vm, "javax/microedition/lcdui/Alert", "OK", 4) }
 @overflow(wrap)
 pub fn list_init(mut vm: jasm.Vm, a: u32) { stock_command(mut vm, "javax/microedition/lcdui/List", "Select", 8) }
-
-// Alert.
 
 @overflow(wrap)
 pub fn alert_new(mut vm: jasm.Vm, a: u32) {
@@ -87,9 +82,6 @@ pub fn alert_set_gauge(mut vm: jasm.Vm, a: u32) { alert_put(mut vm, a, A_GAUGE) 
 @overflow(wrap)
 pub fn alert_gauge(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + A_GAUGE)) }
 
-// Choices: type, strings, images, which are picked, and the row in focus. `List` and
-// `ChoiceGroup` each own one; `picked` holds the string itself for a picked row, null otherwise.
-
 pub const C_TYPE: u32 = 8
 pub const C_ITEMS: u32 = 12
 pub const C_IMAGES: u32 = 16
@@ -101,7 +93,6 @@ pub const I_OWN: u32 = 40
 pub fn choices(mut vm: jasm.Vm, o: u32) -> u32 {
     if vm.is_named(o, "javax/microedition/lcdui/List") { vm.u(o + 24) } else { vm.u(o + I_OWN) }
 }
-/// The screen `o` belongs to, itself if it is one, repainted if on show.
 @overflow(wrap)
 priv fn changed(mut vm: jasm.Vm, o: u32) {
     if vm.is_named(o, "javax/microedition/lcdui/Item") { touch(mut vm, vm.u(o + I_SCREEN)) } else { touch(mut vm, o) }
@@ -171,7 +162,6 @@ pub fn choice_insert(mut vm: jasm.Vm, a: u32) {
     choice_put(mut vm, c, vm.u(a + 4), vm.u(a + 8), vm.u(a + 12))
     changed(mut vm, vm.u(a))
 }
-/// Checks the row index in the second argument and answers the choices object, or 0.
 @overflow(wrap)
 priv fn choice_row(mut vm: jasm.Vm, a: u32) -> u32 {
     let c = choices(mut vm, vm.u(a))
@@ -232,7 +222,6 @@ pub fn choice_is_selected(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 pub fn picked_row(vm: jasm.Vm, c: u32) -> i32 {
     if vm.i(c + C_TYPE) == 2 { return -1 }
-    // An implicit list selects whatever row is in focus.
     if vm.i(c + C_TYPE) == 3 { return if vec_count(vm, vm.u(c + C_ITEMS)) == 0 { -1 } else { vm.i(c + C_FOCUS) } }
     for i in 0..vec_count(vm, vm.u(c + C_PICKED)) { if vec_item(vm, vm.u(c + C_PICKED), i) != 0 { return i.to_i32() } }
     -1
@@ -286,8 +275,6 @@ pub fn choice_set_flags(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 pub fn choice_font(mut vm: jasm.Vm, a: u32) { font_default(mut vm, a) }
-
-// Text entry, shared by TextBox and TextField: text, maximum, constraints.
 
 @overflow(wrap)
 priv fn text_base(mut vm: jasm.Vm, o: u32) -> u32 { if vm.is_named(o, "javax/microedition/lcdui/TextBox") { o + 24 } else { o + I_OWN } }
@@ -394,7 +381,6 @@ pub fn text_set_constraints(mut vm: jasm.Vm, a: u32) {
     let b = text_base(mut vm, vm.u(a))
     vm.set_u(b + 8, vm.u(a + 4))
 }
-/// A character typed by the player into text entry `o`; 8 rubs out the last one.
 @overflow(wrap)
 pub fn text_type(mut vm: jasm.Vm, o: u32, c: u32) {
     let b = text_base(mut vm, o)
@@ -407,13 +393,11 @@ pub fn text_type(mut vm: jasm.Vm, o: u32, c: u32) {
     }
     if text_takes(rule, c) && n < vm.i(b + 4) { text_splice(mut vm, o, n, 0, [c.to_u16()]) }
 }
-/// Whether a text entry with constraints `rule` takes the character `c`.
 @overflow(wrap)
 priv fn text_takes(rule: u32, c: u32) -> bool {
     let digit = c >= '0' && c <= '9'
     match rule & 0xFFFF { 2 => digit || c == '-', 3 => digit || c == '+' || c == '*' || c == '#', 5 => digit || c == '-' || c == '.', _ => c >= 32 || c == 10 }
 }
-/// What the player made of the whole text of `o` in an entry of the host's own: as much of it as fits.
 @overflow(wrap)
 pub fn text_enter(mut vm: jasm.Vm, o: u32, u: [u16]) {
     let b = text_base(mut vm, o)
@@ -423,19 +407,15 @@ pub fn text_enter(mut vm: jasm.Vm, o: u32, u: [u16]) {
     for c in u { if out.len() < vm.u(b + 4).to_u64() && text_takes(rule, c.to_u32()) { out.push(c) } }
     text_put(mut vm, o, out)
 }
-/// Constraints of the text entry `o`, and its text.
 @overflow(wrap)
 pub fn text_rule(mut vm: jasm.Vm, o: u32) -> u32 { vm.u(text_base(mut vm, o) + 8) }
 @overflow(wrap)
 pub fn text_now(mut vm: jasm.Vm, o: u32) -> Vec<u16> { vm.units(vm.u(text_base(mut vm, o))) }
 
-// Form: items, state listener, the item in focus, scroll.
-
 pub const F_ITEMS: u32 = 24
 pub const F_STATE: u32 = 28
 pub const F_FOCUS: u32 = 32
 pub const F_SCROLL: u32 = 36
-// Item: label, screen, command listener, commands, default command, layout, preferred size.
 pub const I_SCREEN: u32 = 12
 pub const I_LISTENER: u32 = 16
 pub const I_COMMANDS: u32 = 20
@@ -523,8 +503,6 @@ pub fn form_get(mut vm: jasm.Vm, a: u32) {
 pub fn form_size(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vec_count(vm, vm.u(vm.u(a) + F_ITEMS))) }
 @overflow(wrap)
 pub fn form_set_state(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + F_STATE, vm.u(a + 4)) }
-
-// Items.
 
 @overflow(wrap)
 priv fn item_put(mut vm: jasm.Vm, a: u32, at: u32) {

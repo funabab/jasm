@@ -1,287 +1,248 @@
-"""Tries the JARs of every game until one plays.  play.py WORK JOBS [SECONDS]        WORK/jasm is the command line player, `blood build jasm.cli.main -o WORK/jasm`
-Asks each for its screen, plays it by scripted keys at that size (tools/library/survey.py), and finds the moment for its picture. What is known of a JAR is not asked again."""
-
-import base64
+import collections
 import concurrent.futures as cf
+import functools
 import hashlib
 import json
 import os
-import select
-import subprocess
-import sys
+import re
 import tempfile
 import threading
 import time
-import types
-
-WORK = os.path.abspath(sys.argv[1])
-P, JD, OUT = (WORK + x for x in ("/picks.json", "/jars", "/plays.jsonl"))
-JOBS = int(sys.argv[2])
-END = time.time() + float(sys.argv[3]) if len(sys.argv) > 3 else 9e18
-SAID = json.load(open(WORK + "/attrs.json")) if os.path.exists(WORK + "/attrs.json") else {}  # by jads.py
-H = os.path.dirname(os.path.abspath(__file__))
-sys.path[:0] = [H]
-import resource
-import signal
+from pathlib import Path
 
 import packs
-import survey
+import scripted_play
+from files import (
+    known_facts,
+    looked_at_games,
+    read_json,
+    read_json_lines,
+    showcase_games,
+    step_arguments,
+    write_json,
+)
+from inspector import Inspector, width_and_height
+from ranking import describe_extra_file, score
+from scripted_play import KEY_ORDERS, attribute_options, key_script, play_once, rank, verdict
+from spoken_languages import best_jars_by_language, languages_of
 
-# A limit of processor time in place of the clock's.
-real = subprocess.run
-
-
-def limited(cmd, **k):
-    k["timeout"] = 240
-    r = real(cmd, preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_CPU, (18, 20)), **k)
-    if r.returncode in (-signal.SIGXCPU, -signal.SIGKILL):
-        raise subprocess.TimeoutExpired(cmd, 18, r.stdout, r.stderr)
-    return r
-
-
-survey.subprocess = types.SimpleNamespace(run=limited, TimeoutExpired=subprocess.TimeoutExpired)
-
-
-def run(a, path):
-    # Six ways in at most, and a JAR that never gets to its end in time is not asked over and over.
-    best = None
-    late = 0
-    a.work = 0
-    for i, turn in enumerate(survey.TURNS[:4] + survey.TURNS[:2]):
-        r = survey.once(a, path, turn, i >= 4)
-        r["try"] = i
-        late += r["code"] == "timeout"
-        if best is None or survey.rank(r) > survey.rank(best):
-            best = r
-        if survey.verdict(best) in ("plays", "crash") or late > 1:
-            break
-    if survey.verdict(best) == "timeout":
-        # Games that never pause ask for all the phone has: once more on a slower one, as js/worker.ts does.
-        a.work = 4000
-        for turn in survey.TURNS[:3]:
-            r = survey.once(a, path, turn, False)
-            if survey.rank(r) > survey.rank(best) or best["code"] == "timeout":
-                best = r
-            if survey.verdict(best) == "plays":
-                break
-    return best
-
-
-os.nice(5)
-tmp = tempfile.mkdtemp()
-known = {}
-if os.path.exists(OUT):
-    for l in open(OUT):
-        r = json.loads(l)
-        known[r["sha"]] = r
-out = open(OUT, "a")
-lock = threading.Lock()
-mine = threading.local()
-doing = 0
-
-
-def ask(q, limit=400):
-    mine.n = getattr(mine, "n", 0) + 1
-    if mine.n % 80 == 0 and getattr(mine, "p", None):
-        mine.p.kill()
-        mine.p.wait()
-        mine.p = None  # its memory only grows
-    if getattr(mine, "p", None) is None or mine.p.poll() is not None:
-        mine.p = subprocess.Popen(
-            ["node", H + "/ask.ts"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
-        )
-    try:
-        mine.p.stdin.write((json.dumps(q) + "\n").encode())
-        mine.p.stdin.flush()
-        if not select.select([mine.p.stdout], [], [], limit)[0]:
-            raise TimeoutError
-        l = mine.p.stdout.readline()
-        if l:
-            return json.loads(l)
-    except (TimeoutError, BrokenPipeError):
-        pass
-    mine.p.kill()
-    mine.p.wait()
-    mine.p = None
-    return dict(bad="no answer")
-
-
-def jar(sha):
-    if (
-        sha in known
-        and (sha not in SAID or known[sha].get("said"))
-        and (known[sha]["verdict"] != "timeout" or known[sha].get("slow"))
-    ):
-        return known[sha]
-    p = f"{JD}/{sha}.jar"
-    d = packs.jar(WORK, sha, AT[sha])
-    md5 = hashlib.md5(d).hexdigest()
-    k = survey.KNOWN.get(md5, {})
-    k = dict(k, attrs={**SAID.get(sha, {}), **k.get("attrs", {})})
-    at = "".join(f"{a}: {b}\n" for a, b in k.get("attrs", {}).items())
-    t = time.time()
-    s = (
-        dict(sizes=[list(map(int, k["screen"].split("x")))], how="known")
-        if "screen" in k
-        else ask(dict(size=p, attrs=at))
-    )
-    w, h = (s.get("sizes") or [[240, 320]])[0]
-    survey_known = dict(k, screen=f"{w}x{h}")
-    with lock:
-        survey.KNOWN[md5] = survey_known
-    a = types.SimpleNamespace(
-        jasm=WORK + "/jasm", dir=JD, ms=40000, timeout=20, work=0, frames=None, jads=None, tmp=tmp
-    )
-    r = run(a, p)
-    v = survey.verdict(r)
-    q = dict(
-        sha=sha,
-        md5=md5,
-        slow=1 if a.work else None,
-        said=1 if sha in SAID else None,
-        size=len(d),
-        screen=f"{w}x{h}",
-        how=s.get("how") or s.get("bad"),
-        others=s.get("sizes", [])[1:4],
-        verdict=v,
-        views=r.get("views"),
-        colors=r.get("colors"),
-        frames=r.get("frames"),
-        turn=r.get("try"),
-        log=[l[:140] for l in r["log"][-3:]] if v != "plays" else None,
-    )
-    if v == "plays" or k.get("plays"):
-        q.update(ask(dict(still=p, screen=[w, h], attrs=at)))
-    q["secs"] = round(time.time() - t, 1)
-    with lock:
-        out.write(json.dumps(q) + "\n")
-        out.flush()
-        known[sha] = q
-    return q
-
-
-# What the present list has was tried before.
-SHOW = {
-    base64.urlsafe_b64decode(g["sum"] + "==").hex() for g in json.load(open(H + "/../../web/catalog/showcase.json"))
-}
-LIST = {
-    base64.urlsafe_b64decode(g["sum"] + "==").hex(): g["screen"] for g in json.load(open(H + "/looked.json"))["games"]
-}
-
-
-def plays(j):
-    return j["sha"] in LIST or jar(j["sha"])["verdict"] == "plays"
-
-
-def game(g):
-    if time.time() > END:
-        return
-    try:
-        sizes(g)
-        tongue(g)
-        others(g)
-    except Exception as e:
-        print("not tried:", g["title"], repr(e)[:160], flush=True)
-
-
-def sizes(g):
-    for j in g["jars"]:  # the landing page's own file is the one to be listed
-        if j["sha"] in SHOW and j["sha"] not in LIST:
-            jar(j["sha"])
-    # A small edition is not the last word when another may be larger.
-    got = max((int(LIST[j["sha"]].split("x")[0]) for j in g["jars"] if j["sha"] in LIST), default=None)
-    if got == 240:
-        return
-    for j in [j for j in g["jars"] if j["sha"] not in LIST and not j.get("more")][:3]:
-        w = int(j["said"].split("x")[0])
-        if got and (got >= 200 or 95 <= w < 230 or j.get("less", 0) > 1):
-            continue
-        r = jar(j["sha"])
-        if r["verdict"] == "plays":
-            got = max(got or 0, int(r["screen"].split("x")[0]))
-
-
-def tongue(g):
-    # One that plays in English, and one in each language that it does not have.
-    if any("langs" not in j for j in g["jars"]):
-        return
-    has = set()
-    for l, js in tongues.wanted(g["jars"], lambda j: j["score"] + (1.5 if j["sha"] in LIST else 0)):
-        if l in has:
-            continue
-        for j in js[:4]:
-            if plays(j):
-                has |= set(j["langs"])
-                break
-
-
-def others(g):
-    """When none of its files plays: up to four more that go by its name, which then belong to the ones that were picked."""
-    if any("last" in j or plays(j) for j in g["jars"]):
-        return
-    have = {j["sha"] for j in g["jars"]}
-    more = {
-        j["sha"]: j
-        for s in have
-        for j in GROUP.get(s, ())
-        if j["sha"] not in have and j["classes"] and any(a[2].isascii() for a in j["at"])
-    }
-    for j in sorted(more.values(), key=lambda j: (-pick.score(j), j["sha"]))[:4]:
-        L = tongues.tongues(j, SAY, g["title"], [a[2] for a in j["at"]])
-        x = dict(
-            sha=j["sha"],
-            size=j["size"],
-            at=next(a for a in j["at"] if a[2].isascii()),
-            lang=L[0],
-            langs=L,
-            score=round(pick.score(j), 2),
-            less=0,
-            vendor=j["vendor"],
-            inside=j["inside"],
-            said="%dx%d" % pick.dims(j)[:2],
-            more=1,
-            last=1,
-        )
-        AT[j["sha"]] = x["at"]
-        g["jars"].append(x)
-        if plays(x):
-            break
-
-
-import re
-
-import pick
-import tongues
-
-GROUP = {j["sha"]: g["jars"] for g in json.load(open(WORK + "/groups.json")) for j in g["jars"]}
-SAY = dict(json.loads(l) for l in open(WORK + "/tongues.jsonl")) if os.path.exists(WORK + "/tongues.jsonl") else {}
-G = json.load(open(P))
-ALL = G[:]
-t = time.time()
-AT = {j["sha"]: j["at"] for g in G for j in g["jars"]}
-WISH = re.compile(
-    r"assass?ins?.?s? creed|brothers in arms|\bcops?\b|police|gangsta|^24\b|mission.?imp|die hard|samurai jack|need for speed",
+USUAL_SCREEN = [240, 320]
+WAYS_IN = [(order, False) for order in KEY_ORDERS[:4]] + [(order, True) for order in KEY_ORDERS[:2]]
+WAYS_IN_ON_SLOW_PHONE = KEY_ORDERS[:3]
+MOST_TIMEOUTS = 1
+WORK_OF_SLOW_PHONE = 4000
+FILES_FOR_SCREEN = 3
+FILES_PER_LANGUAGE = 4
+FILES_WHEN_NONE_PLAYS = 4
+LARGE_ENOUGH = 200
+LARGEST = 240
+LOOKED_AT_BONUS = 1.5
+PLAYED_FIRST = re.compile(
+    r"assass?ins?.?s? creed|brothers in arms|\bcops?\b|police|gangsta|^24\b|mission.?imp|die hard|samurai jack"
+    r"|need for speed",
     re.I,
 )
-LETTERS = os.environ.get("LETTERS", "")
 
 
-def loft(g):
-    return any("gameloft" in (j["vendor"] or "").lower() for j in g["jars"])
+class Player:
+    def __init__(self, work, inspector, places, folder):
+        self.work = work
+        self.inspector = inspector
+        self.places = places
+        self.folder = Path(folder)
+        self.results = {result["sha"]: result for result in read_json_lines(work.plays)}
+        self.attributes = read_json(work.attributes, {})
+        self.known = known_facts()
+        self.looked_at = {sha: game["screen"] for sha, game in looked_at_games().items()}
+        self.log = open(work.plays, "a")
+        self.lock = threading.Lock()
+
+    def is_finished(self, sha):
+        if sha not in self.results:
+            return False
+        result = self.results[sha]
+        used_descriptor = sha not in self.attributes or result.get("said")
+        return used_descriptor and (result["verdict"] != "timeout" or result.get("slow"))
+
+    def play_as_scripted(self, sha, screen, attributes):
+        attempt_with = functools.partial(self.attempt, sha, screen, attributes)
+        best = None
+        timeouts = 0
+        for attempt, (order, starts_late) in enumerate(WAYS_IN):
+            result = attempt_with(key_script(scripted_play.GAME_MS, order, starts_late))
+            result["try"] = attempt
+            timeouts += result["code"] == "timeout"
+            if best is None or rank(result) > rank(best):
+                best = result
+            if verdict(best) in ("plays", "crash") or timeouts > MOST_TIMEOUTS:
+                break
+        if verdict(best) != "timeout":
+            return best, False
+        for order in WAYS_IN_ON_SLOW_PHONE:
+            result = attempt_with(key_script(scripted_play.GAME_MS, order, False), WORK_OF_SLOW_PHONE)
+            if rank(result) > rank(best) or best["code"] == "timeout":
+                best = result
+            if verdict(best) == "plays":
+                break
+        return best, True
+
+    def attempt(self, sha, screen, attributes, keys, work_per_ms=None):
+        options = ["--size", screen]
+        options += ["--work", str(work_per_ms)] if work_per_ms else []
+        options += attribute_options(self.folder, sha, attributes)
+        run = scripted_play.run_with_processor_limit
+        return play_once(run, self.work.player, self.work.jar(sha), keys, options, self.folder)[0]
+
+    def play(self, sha):
+        if self.is_finished(sha):
+            return self.results[sha]
+        jar = packs.read_jar(self.work, sha, self.places[sha])
+        md5 = hashlib.md5(jar).hexdigest()
+        known = self.known.get(md5, {})
+        attributes = {**self.attributes.get(sha, {}), **known.get("attrs", {})}
+        began = time.time()
+        if "screen" in known:
+            asked = {"sizes": [width_and_height(known["screen"])], "certainty": "known"}
+        else:
+            asked = self.inspector.ask("screen", self.work.jar(sha), attributes)
+        sizes = asked.get("sizes") or []
+        width, height = sizes[0] if sizes else USUAL_SCREEN
+        screen = f"{width}x{height}"
+        result, on_slow_phone = self.play_as_scripted(sha, screen, attributes)
+        is_playing = verdict(result) == "plays"
+        entry = {
+            "sha": sha,
+            "md5": md5,
+            "slow": 1 if on_slow_phone else None,
+            "said": 1 if sha in self.attributes else None,
+            "size": len(jar),
+            "screen": screen,
+            "how": asked.get("certainty") or asked.get("bad"),
+            "others": sizes[1:4],
+            "verdict": verdict(result),
+            "views": result.get("views"),
+            "colors": result.get("colors"),
+            "frames": result.get("frames"),
+            "turn": result.get("try"),
+            "log": None if is_playing else [line[:140] for line in result["log"][-3:]],
+        }
+        if is_playing or known.get("plays"):
+            entry.update(self.inspector.ask("moment", self.work.jar(sha), attributes, screen=[width, height]))
+        entry["secs"] = round(time.time() - began, 1)
+        with self.lock:
+            self.log.write(json.dumps(entry) + "\n")
+            self.log.flush()
+            self.results[sha] = entry
+        return entry
+
+    def plays(self, sha):
+        return sha in self.looked_at or self.play(sha)["verdict"] == "plays"
 
 
-G.sort(
-    key=lambda g: (
-        0 if WISH.search(g["title"]) else 1 if loft(g) else 2 if g["title"][:1].upper() in LETTERS or not LETTERS else 3
-    )
-)
-if LETTERS:
-    G = [g for g in G if WISH.search(g["title"]) or loft(g) or g["title"][:1].upper() in LETTERS]
-print(len(G), "games to try", flush=True)
-with cf.ThreadPoolExecutor(JOBS) as x:
-    list(x.map(game, G))
-json.dump(ALL, open(P + ".new", "w"), ensure_ascii=False)
-os.replace(P + ".new", P)
-import collections
+class GameTrials:
+    def __init__(self, player, groups, word_counts):
+        self.player = player
+        self.groups = groups
+        self.word_counts = word_counts
+        self.showcase = showcase_games()
 
-print(len(known), "JARs known", collections.Counter(r["verdict"] for r in known.values()), round(time.time() - t), "s")
+    def try_game(self, game):
+        jars = game["jars"]
+        for jar in jars:
+            if jar["sha"] in self.showcase and jar["sha"] not in self.player.looked_at:
+                self.player.play(jar["sha"])
+        self.find_large_edition(jars)
+        self.find_languages(jars)
+        self.find_replacement(game)
+
+    def find_large_edition(self, jars):
+        looked_at = self.player.looked_at
+        widths = [width_and_height(looked_at[jar["sha"]])[0] for jar in jars if jar["sha"] in looked_at]
+        widest = max(widths, default=0)
+        if widest == LARGEST:
+            return
+        for jar in [jar for jar in jars if jar["sha"] not in looked_at and not jar.get("more")][:FILES_FOR_SCREEN]:
+            likely_width = width_and_height(jar["said"])[0]
+            is_no_better = 95 <= likely_width < 230 or jar.get("less", 0) > 1
+            if widest and (widest >= LARGE_ENOUGH or is_no_better):
+                continue
+            result = self.player.play(jar["sha"])
+            if result["verdict"] == "plays":
+                widest = max(widest, width_and_height(result["screen"])[0])
+
+    def find_languages(self, jars):
+        if any("langs" not in jar for jar in jars):
+            return
+
+        def score_with_bonus(jar):
+            return jar["score"] + (LOOKED_AT_BONUS if jar["sha"] in self.player.looked_at else 0)
+
+        found = set()
+        for language, speaking in best_jars_by_language(jars, score_with_bonus):
+            if language in found:
+                continue
+            playing = next((jar for jar in speaking[:FILES_PER_LANGUAGE] if self.player.plays(jar["sha"])), None)
+            if playing:
+                found |= set(playing["langs"])
+
+    def find_replacement(self, game):
+        jars = game["jars"]
+        if any("last" in jar or self.player.plays(jar["sha"]) for jar in jars):
+            return
+        picked = {jar["sha"] for jar in jars}
+        others = {
+            jar["sha"]: jar
+            for sha in picked
+            for jar in self.groups.get(sha, ())
+            if jar["sha"] not in picked and jar["classes"] and packs.ascii_place(jar["at"])
+        }
+        for jar in sorted(others.values(), key=lambda jar: (-score(jar), jar["sha"]))[:FILES_WHEN_NONE_PLAYS]:
+            names = [name for _, _, name in jar["at"]]
+            languages = languages_of(jar, self.word_counts, game["title"], names)
+            replacement = describe_extra_file(jar, languages, last=1)
+            self.player.places[jar["sha"]] = replacement["at"]
+            jars.append(replacement)
+            if self.player.plays(jar["sha"]):
+                break
+
+
+def order_of_trying(game):
+    if PLAYED_FIRST.search(game["title"]):
+        return 0
+    return 1 if any("gameloft" in (jar["vendor"] or "").lower() for jar in game["jars"]) else 2
+
+
+def main():
+    arguments = step_arguments("Tries the files of every game until one plays, and finds its picture.", timed=True)
+    work = arguments.work
+    os.nice(5)
+    began = time.time()
+    games = read_json(work.picks)
+    places = {jar["sha"]: jar["at"] for game in games for jar in game["jars"]}
+    groups = {jar["sha"]: group["jars"] for group in read_json(work.groups) for jar in group["jars"]}
+    print(len(games), "games to try", flush=True)
+    with (
+        tempfile.TemporaryDirectory() as folder,
+        Inspector() as inspector,
+        cf.ThreadPoolExecutor(arguments.jobs) as pool,
+    ):
+        player = Player(work, inspector, places, folder)
+        trials = GameTrials(player, groups, dict(read_json_lines(work.languages)))
+
+        def try_in_time(game):
+            if time.time() > arguments.deadline:
+                return
+            try:
+                trials.try_game(game)
+            except Exception as error:
+                print("not tried:", game["title"], repr(error)[:160], flush=True)
+
+        for _ in pool.map(try_in_time, sorted(games, key=order_of_trying)):
+            pass
+    write_json(work.picks, games)
+    verdicts = collections.Counter(result["verdict"] for result in player.results.values())
+    print(len(player.results), "files known", verdicts, round(time.time() - began), "s")
+
+
+if __name__ == "__main__":
+    main()

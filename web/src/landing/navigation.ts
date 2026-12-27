@@ -3,15 +3,15 @@
 // section begins, and at the page's end it leaps into the button, which goes red from where it
 // went in. Scrolling back brings the runner out again, and the dots. The faster the page goes, the longer its trail.
 // It moves only when the page does; at rest it blinks now and then. On phones there is one trail for the whole page.
-import { reduced } from '../shared/dither.ts';
+import { reducedMotion } from '../shared/media-queries.ts';
 import { $, $$ } from '../shared/dom.ts';
-import { BODY, DOT as SQUARE, TALL as HIGH, Trail, paint } from '../shared/runner.ts';
-import type { Pose } from '../shared/runner.ts';
+import { BODY_WIDTH, SQUARE_SIZE as SQUARE, BODY_HEIGHT as HIGH, RunnerTrail, drawRunner } from '../shared/runner.ts';
+import type { RunnerPose } from '../shared/runner.ts';
 const DOT = 2;
 const TICK = 45;
 const GAP = 5;
 const STEP = 7; // sizes in dots of 2 px
-const WIDE = (BODY * SQUARE) / DOT;
+const WIDE = (BODY_WIDTH * SQUARE) / DOT;
 const TALL = (HIGH * SQUARE) / DOT;
 const RISE = 10; // the runner's body; its trail is behind that
 // The leap, in ticks: it crouches, flies, is in, and the red has filled the button.
@@ -55,7 +55,7 @@ export function start(bar: HTMLElement): void {
   let ground: HTMLElement | undefined;
   let leap = 0;
   let door: [x: number, y: number] = [0, 0];
-  const trail = new Trail();
+  const trail = new RunnerTrail();
   const flood = document.createElement('canvas');
   const f = flood.getContext('2d');
   flood.className = 'wipe flood';
@@ -159,23 +159,29 @@ export function start(bar: HTMLElement): void {
     }
     // Over a word it goes in a hop, by where it is, so a hop can stop, turn and go back. It stays up until its trail is past the word.
     let up = 0;
-    const tail = 5 * trail.long;
+    const tail = 5 * trail.length;
     if (!leap)
       for (const [i, [l, r]] of words.entries()) {
-        const d = Math.min(c - (l - 7 - (trail.back && i ? tail : 0)), r + 7 + (trail.back ? 0 : tail) - c) / 8;
+        const d =
+          Math.min(c - (l - 7 - (trail.isReversed && i ? tail : 0)), r + 7 + (trail.isReversed ? 0 : tail) - c) / 8;
         if (d > 0) up = Math.round(RISE * Math.sin((Math.min(1, d) * Math.PI) / 2));
       }
     let left = x;
-    let top = mid - TALL / 2 - up - (!up && timer && trail.long > 1 && n % 4 > 1 ? 1 : 0);
-    let pose: Pose = { trail: trail.long, n, eye: look * (timer ? 2 / 3 : 1), lids };
+    let top = mid - TALL / 2 - up - (!up && timer && trail.length > 1 && n % 4 > 1 ? 1 : 0);
+    let pose: RunnerPose = {
+      trailLength: trail.length,
+      frame: n,
+      eyeShift: look * (timer ? 2 / 3 : 1),
+      eyesClosed: lids,
+    };
     if (leap) {
       const t = Math.max(0, (leap - CROUCH) / (IN - CROUCH));
       left = x + t * (door[0] - WIDE / 2 - x);
       top = mid - TALL / 2 - 45 * t * (1 - t);
-      pose = { trail: t ? 2 : 0.5, n: leap, eye: 2 / 3, low: t ? 0 : 1 };
+      pose = { trailLength: t ? 2 : 0.5, frame: leap, eyeShift: 2 / 3, crouch: t ? 0 : 1 };
     }
     g.setTransform(1, 0, 0, 1, 0, 0);
-    paint(g, Math.round(left * DOT), Math.round(top * DOT), SQUARE, pose, trail.back);
+    drawRunner(g, Math.round(left * DOT), Math.round(top * DOT), SQUARE, pose, trail.isReversed);
   }
   function step() {
     timer = undefined;
@@ -184,12 +190,12 @@ export function start(bar: HTMLElement): void {
     const goal = aim();
     const far = goal - x;
     const there = trails.length > 1 && goal >= end[1] - WIDE - 2;
-    if (!placed || reduced.matches) {
+    if (!placed || reducedMotion.matches) {
       x = goal;
       placed = true;
       look = face;
       leap = there ? FULL : 0;
-      trail.tick(0, true);
+      trail.advance(0, true);
       draw();
       done();
       return;
@@ -210,7 +216,7 @@ export function start(bar: HTMLElement): void {
       look = Math.sign(far);
       timer = setTimeout(step, TICK);
     } else look = face;
-    if (trail.tick((x - was) * DOT) && !timer) timer = setTimeout(step, TICK);
+    if (trail.advance((x - was) * DOT) && !timer) timer = setTimeout(step, TICK);
     draw();
     done();
   }
@@ -261,7 +267,7 @@ export function start(bar: HTMLElement): void {
   (function blink() {
     setTimeout(
       () => {
-        if (!timer && !document.hidden && !reduced.matches) {
+        if (!timer && !document.hidden && !reducedMotion.matches) {
           lids = true;
           draw();
           setTimeout(() => {
@@ -276,7 +282,7 @@ export function start(bar: HTMLElement): void {
   })();
   addEventListener('scroll', locate, { passive: true });
   new ResizeObserver(fit).observe(row);
-  reduced.addEventListener('change', wake);
+  reducedMotion.addEventListener('change', wake);
   void document.fonts.ready.then(fit);
   fit();
   locate();

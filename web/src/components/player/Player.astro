@@ -1,28 +1,31 @@
 ---
-// The whole player. `game`: the page is that game's, and it is opened at once; without, it is the library.
-import Library from './Library.astro';
-import Sheets from './Panels.astro';
-import Game from './GameView.astro';
-import first from '../../player/early-layout.js?raw';
 import { createHash } from 'node:crypto';
-import type { Entry } from '../../build/catalog-files.ts';
+import Library from './Library.astro';
+import Panels from './Panels.astro';
+import GameView from './GameView.astro';
+import earlyLayoutSource from '../../player/early-layout.js?raw';
+import type { GameEntry } from '../../build/catalog-files.ts';
+
 interface Props {
-  game?: Entry;
+  game?: GameEntry;
 }
+
 const { game } = Astro.props;
-// The one script written into a page as text: the security policy lets it run by its fingerprint.
-const early = first
-  .replace(/^\/\/.*\n/gm, '')
-  .replace(/\/\*\*.*?\*\/ ?/g, '')
-  .replace(/\n\s*/g, '\n')
+const lineComment = /^\s*\/\/.*\n/gm;
+const typeComment = /\/\*\*.*?\*\/ ?/g;
+const lineIndent = /\n\s*/g;
+const earlyLayoutScript = earlyLayoutSource
+  .replace(lineComment, '')
+  .replace(typeComment, '')
+  .replace(lineIndent, '\n')
   .trim();
-Astro.csp?.insertScriptHash(`sha256-${createHash('sha256').update(early).digest('base64')}`);
+Astro.csp?.insertScriptHash(`sha256-${createHash('sha256').update(earlyLayoutScript).digest('base64')}`);
 ---
 
 <Library {game} />
-<script is:inline set:html={early} />
-<Sheets />
-<Game />
+<script is:inline set:html={earlyLayoutScript} />
+<Panels />
+<GameView />
 <script>
   import '../../player/library/library.ts';
 </script>

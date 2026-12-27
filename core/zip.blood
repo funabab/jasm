@@ -1,5 +1,3 @@
-/// A JAR reader. Real-world J2ME archives are often damaged by repackers, so this one trusts
-/// the central directory, ignores checksums and falls back to walking the local headers.
 namespace jasm.zip
 
 pub struct Entry {
@@ -30,7 +28,6 @@ priv fn add(mut j: Jar, move name: str, method: u64, at: u64, packed: u64, size:
     j.entries.push(Entry { name: move name, method: method.to_u16(), at, packed, size })
 }
 
-/// Offset of an entry's data, past its local header.
 @overflow(wrap)
 priv fn body_at(d: [u8], local: u64) -> u64 { local + 30 + u16_at(d, local + 26) + u16_at(d, local + 28) }
 
@@ -47,27 +44,25 @@ priv fn find_end(d: [u8]) -> Option<u64> {
     .None
 }
 
-/// Length of the data at `from`, up to the note that repeats it or to the next entry.
 @overflow(wrap)
-priv fn reach(d: [u8], from: u64) -> u64 {
-    let i = from
+priv fn reach(d: [u8], data_at: u64) -> u64 {
+    let i = data_at
     while i + 4 <= d.len() {
         if d[i] == 'P' && d[i + 1] == 'K' {
             let k = u32_at(d, i)
-            if k == 0x08074b50 && u32_at(d, i + 8) == i - from || k == 0x04034b50 || k == 0x02014b50 { return i - from }
+            if k == 0x08074b50 && u32_at(d, i + 8) == i - data_at || k == 0x04034b50 || k == 0x02014b50 { return i - data_at }
         }
         i += 1
     }
-    d.len() - from
+    d.len() - data_at
 }
+
 @overflow(wrap)
 pub fn Jar.open(move data: Vec<u8>) -> Jar fails { Bad } {
     let j = Jar { data: [], entries: [], index: Map.new() }
     if find_end(data) is .Some(end) {
         let count = u16_at(data, end + 10)
         let at = u32_at(data, end + 16)
-        // Bytes added in front of the archive, or inside it by a careless transfer, move what the
-        // directory points at.
         let size = u32_at(data, end + 12)
         let lead: u64 = if u32_at(data, at) != 0x02014b50 && end >= at + size { end - at - size } else { 0 }
         at += lead
@@ -90,9 +85,7 @@ pub fn Jar.open(move data: Vec<u8>) -> Jar fails { Bad } {
             let packed = u32_at(data, at + 18)
             let from = body_at(data, at)
             if from > data.len() { break }
-            // Written as it was made, an entry says how long it is after its data, not before.
             if packed == 0 && u16_at(data, at + 6) & 8 != 0 { packed = reach(data, from) }
-            // A download that was cut off still has everything before the cut.
             packed = std.num.min(packed, data.len() - from)
             let name = std.text.from_utf8_lossy(data.view_of()[at + 30..at + 30 + n])
             add(mut j, move name, u16_at(data, at + 8), from, packed, u32_at(data, at + 22))
@@ -119,23 +112,20 @@ pub fn Jar.read(j: Jar, i: u32) -> Option<Vec<u8>> {
     out.ok()
 }
 
-/// What the generators packed (raw deflate).
 @overflow(wrap)
 pub fn unpack(d: [u8]) -> Vec<u8> {
     let out = try std.compress.deflate.inflate_raw(d, 0x100000)
     out.ok() ?? []
 }
 
-/// A JAR with nothing in it.
 @overflow(wrap)
 pub fn Jar.empty() -> Jar { Jar { data: [], entries: [], index: Map.new() } }
-/// A file by name, empty when missing.
 @overflow(wrap)
 pub fn Jar.file(j: Jar, name: str) -> Vec<u8> {
     let .Some(i) = j.find(name) else { return [] }
     j.read(i) ?? []
 }
-/// The suite's icon: the one its manifest names, for the suite or for its first MIDlet.
+
 @overflow(wrap)
 pub fn Jar.icon(j: Jar) -> Vec<u8> {
     let text = std.text.from_utf8_lossy(j.file("META-INF/MANIFEST.MF"))
@@ -161,9 +151,13 @@ pub fn Jar.icon(j: Jar) -> Vec<u8> {
     []
 }
 
-/// Screens phones really had, most common first.
 priv const SCREENS: [(i32, i32); 18] = [(240, 320), (176, 220), (176, 208), (128, 160), (128, 128), (320, 240), (240, 400), (360, 640), (132, 176), (208, 208), (240, 260), (352, 416), (240, 432), (480, 800), (320, 480), (101, 80), (96, 65), (120, 160)]
-/// Two numbers from a manifest value like `240,320` or `240x320`.
+priv const SCREEN_128X160: u64 = 3
+priv const SCREEN_128X128: u64 = 4
+priv const SCREEN_101X80: u64 = 15
+priv const SCREEN_96X65: u64 = 16
+priv const SCREEN_120X160: u64 = 17
+
 @overflow(wrap)
 priv fn two(v: str) -> (i32, i32) {
     let n: [i32; 2] = [0; 2]
@@ -181,15 +175,14 @@ priv fn two(v: str) -> (i32, i32) {
     }
     (n[0], n[1])
 }
-/// The screen the game was made for, as far as its manifest and pictures tell; 0 by 0 when they
-/// do not.
+
 @overflow(wrap)
 pub fn Jar.screen(j: Jar) -> (i32, i32) {
     let text = std.text.from_utf8_lossy(j.file("META-INF/MANIFEST.MF"))
-    let old = false
+    let is_midp1 = false
     for raw in jasm.plain.split(text, '\n') {
         let l = jasm.plain.lower(std.text.trim(raw))
-        if l.starts_with("microedition-profile:") && l.ends_with("midp-1.0") { old = true }
+        if l.starts_with("microedition-profile:") && l.ends_with("midp-1.0") { is_midp1 = true }
         for key in ["nokia-midlet-original-display-size:", "nokia-midlet-target-display-size:", "midxlet-screensize:", "midlet-screen-size:", "midlet-screensize:", "lge-midlet-targetlcd-size:"] {
             if !l.starts_with(key) { continue }
             let (w, h) = two(l[key.len()..])
@@ -197,15 +190,14 @@ pub fn Jar.screen(j: Jar) -> (i32, i32) {
         }
     }
     let score: [i32; 18] = [0; 18]
-    let small = j.data.len() < 100000
+    let small_jar = j.data.len() < 100000
     let widest: u32 = 0
     for i in 0..j.entries.len().to_u32() {
         let d = j.read(i) ?? []
         if j.entries[i.to_u64()].name.ends_with(".class") {
-            code_votes(d, old, mut score)
+            code_votes(d, is_midp1, mut score)
             continue
         }
-        // Pictures may sit in the middle of a data file.
         let at: u64 = 0
         while at + 24 <= d.len() {
             if d[at] != 0x89 || std.bytes.load_u32_le(d, at) != 0x474E5089 {
@@ -215,62 +207,54 @@ pub fn Jar.screen(j: Jar) -> (i32, i32) {
             let w = std.bytes.load_u32_be(d, at + 16)
             let h = std.bytes.load_u32_be(d, at + 20)
             at += 24
-            // Powers of two on both sides are mostly textures.
             if w > 2048 || h > 2048 || w & (w - 1) == 0 && h & (h - 1) == 0 && w + h != 256 { continue }
             if w < 400 { widest = std.num.max(widest, w) }
             if w == 128 && h == 128 {
-                score[4] = std.num.max(score[4], 5)
+                score[SCREEN_128X128] = std.num.max(score[SCREEN_128X128], 5)
                 continue
             }
-            if w == 120 && h < 160 { score[if old { 4 } else { 3 }] += 4 }
+            if w == 120 && h < 160 { score[if is_midp1 { SCREEN_128X128 } else { SCREEN_128X160 }] += 4 }
             for k in 0u64..SCREENS.len() {
                 let (sw, sh) = (SCREENS[k].0.to_u32(), SCREENS[k].1.to_u32())
-                if w == sw && h == sh { score[k] += if k < 8 || k == 17 { 40 } else if k > 14 { 12 } else { 3 } } else if w == sw && h < sh { score[k] += if k < 16 { 6 } else { 1 } } else if h == sh && w < sw && k <= 7 { score[k] += 3 } else if (w > sw || h > sh) && w < 600 && h < 600 && w > 40 && h > 40 { score[k] -= 1 }
+                if w == sw && h == sh { score[k] += if k < 8 || k == SCREEN_120X160 { 40 } else if k > 14 { 12 } else { 3 } } else if w == sw && h < sh { score[k] += if k < 16 { 6 } else { 1 } } else if h == sh && w < sw && k <= 7 { score[k] += 3 } else if (w > sw || h > sh) && w < 600 && h < 600 && w > 40 && h > 40 { score[k] -= 1 }
             }
         }
     }
     let best: u64 = 0
     for k in 0u64..SCREENS.len() { if score[k] > score[best] { best = k } }
-    // MIDP 1.0 had no full screen, so on a 128 by 160 phone a game still drew on 128 by 128,
-    // and some refuse anything taller. Pictures that fit both do not say which it was.
-    if best == 3 && old && score[4] >= score[3] { best = 4 }
-    // A big game is not for a small screen, whatever its textures look like.
+    if best == SCREEN_128X160 && is_midp1 && score[SCREEN_128X128] >= score[SCREEN_128X160] { best = SCREEN_128X128 }
     if score[best] >= 3 && (SCREENS[best].0 >= 176 || j.data.len() <= 300000) { return SCREENS[best] }
-    if small && old { return (128, 128) }
-    if small && widest > 0 && widest <= 128 { return (128, 160) }
+    if small_jar && is_midp1 { return (128, 128) }
+    if small_jar && widest > 0 && widest <= 128 { return (128, 160) }
     if widest > 128 && widest <= 176 { (176, 208) } else { (0, 0) }
 }
-/// What a class says of the screen: a width and a height loaded one after the other, as for
-/// `fillRect(0, 0, 176, 208)`, and the packages only phones with one size of screen had.
+
 @overflow(wrap)
-priv fn code_votes(d: [u8], old: bool, mut score: [i32; 18]) {
+priv fn code_votes(d: [u8], is_midp1: bool, mut score: [i32; 18]) {
     let seen: [i32; 18] = [0; 18]
     let siemens = false
     for at in 0..d.len() {
         if at + 6 > d.len() { break }
-        // `bipush` and `sipush`, or the "com/s" of a package name.
         if d[at] == 'c' && at + 25 < d.len() && d[at + 4] == 's' && d[at + 5] == 'i' {
             let name = std.text.from_utf8_lossy(d[at..at + 25])
             if name.starts_with("com/siemens") { siemens = true }
-            if name.ends_with("/mp/color_game") { score[15] += 100 }
+            if name.ends_with("/mp/color_game") { score[SCREEN_101X80] += 100 }
         }
         let (w, p) = pushed(d, at)
         if p == at { continue }
         let (h, q) = pushed(d, p)
         if q == p { continue }
         for k in 0u64..SCREENS.len() {
-            // 96 and 65 are letters as well, and 128 is a colour and a texture's side.
-            if k == 16 || k == 4 && !old { continue }
+            if k == SCREEN_96X65 || k == SCREEN_128X128 && !is_midp1 { continue }
             if SCREENS[k].0 == w && SCREENS[k].1 == h && seen[k] < 4 {
                 seen[k] += 1
                 score[k] += 3
             }
         }
     }
-    if siemens && old { score[15] = std.num.max(score[15], 25) }
+    if siemens && is_midp1 { score[SCREEN_101X80] = std.num.max(score[SCREEN_101X80], 25) }
 }
-/// The number the `bipush` or `sipush` at `at` loads, and where the next instruction starts;
-/// `at` itself when it is neither.
+
 @overflow(wrap)
 priv fn pushed(d: [u8], at: u64) -> (i32, u64) {
     if d[at] == 0x10 && at + 1 < d.len() { return (d[at + 1].to_i32(), at + 2) }

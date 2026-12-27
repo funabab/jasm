@@ -1,8 +1,5 @@
-/// Small versions of what `std` does at length. Its own are built for long texts and lists and
-/// weigh about 50 KB together; here the texts are names and the lists are short or nearly in order.
 namespace jasm.plain
 
-/// Where `what` starts in `s` at or after `from`.
 @overflow(wrap)
 pub fn find(s: [u8], what: [u8], from: u64) -> Option<u64> {
     if what.len() == 0 { return .Some(from) }
@@ -18,9 +15,9 @@ pub fn find(s: [u8], what: [u8], from: u64) -> Option<u64> {
     }
     .None
 }
+
 @overflow(wrap)
 pub fn has(s: str, what: str) -> bool { find(s, what, 0) is .Some(_) }
-/// The last `b` in `s`.
 @overflow(wrap)
 pub fn last(s: [u8], b: u8) -> Option<u64> {
     let i = s.len()
@@ -30,7 +27,7 @@ pub fn last(s: [u8], b: u8) -> Option<u64> {
     }
     .None
 }
-/// `s` with every `from` made `to`.
+
 @overflow(wrap)
 pub fn swap(s: str, from: str, to: str) -> str {
     let out: str = ""
@@ -43,7 +40,7 @@ pub fn swap(s: str, from: str, to: str) -> str {
     out.push(s[at..])
     out
 }
-/// The parts of `s` between the ASCII characters `b`.
+
 @overflow(wrap)
 pub fn split(s: str, b: u8) -> Vec<str> {
     let out: Vec<str> = []
@@ -58,7 +55,7 @@ pub fn split(s: str, b: u8) -> Vec<str> {
     out.push(s[from..].clone())
     out
 }
-/// `s` with A to Z made small.
+
 @overflow(wrap)
 pub fn lower(s: str) -> str {
     let d: [u8] = s
@@ -67,8 +64,6 @@ pub fn lower(s: str) -> str {
     std.text.from_utf8_lossy(out)
 }
 
-/// Sorts by merging the stretches that are in order already, so that lists which nearly are, or
-/// are a few sorted ones in a row like the tracks of a MIDI file, take a pass or two.
 @overflow(wrap)
 pub fn sort(move v: Vec<u64>) -> Vec<u64> {
     let n = v.len()
@@ -114,6 +109,7 @@ test "small text helpers" {
     assert p.len() == 4 && p[0] == "" && p[1] == "a" && p[2] == "" && p[3] == "b" && split("", ',').len() == 1
     assert lower("AZaz[@É") == "azaz[@É"
 }
+
 test "sorting keeps every number" {
     let x: u64 = 12345
     for n in [0u64, 1, 2, 3, 10, 257] {

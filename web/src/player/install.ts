@@ -3,7 +3,7 @@
 // Other browsers have it in a menu, or not at all, and nothing is shown.
 import { h } from '../shared/elements.ts';
 import { TOP } from './address.ts';
-import { settle } from '../emulator/storage/database.ts';
+import { requestPersistence } from '../emulator/storage/database.ts';
 
 let ask: BeforeInstallPromptEvent | null = null;
 let done = false;
@@ -18,11 +18,11 @@ addEventListener('appinstalled', () => {
   ask = null;
   done = true;
   keep();
-  settle();
+  requestPersistence();
   again();
 });
 // An app's saves should last as long as the app.
-if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) settle();
+if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) requestPersistence();
 
 /** Its part of the settings. It changes by itself when the browser is ready to install, or has. */
 export function install(): HTMLElement {

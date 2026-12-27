@@ -1,6 +1,3 @@
-/// The emulator itself: JAR and class loading, the bytecode translator and interpreter,
-/// the Java ME class library, graphics, audio and storage. It performs no I/O of its own,
-/// so the same code runs in a browser, on a desktop and on a phone.
 Package {
     name: "jasm"
     caps: []

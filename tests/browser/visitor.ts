@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { chromium, webkit } from 'playwright-core';
 import type { BrowserContext, BrowserContextOptions, Page, Route } from 'playwright-core';
 import { isRecord } from '../../web/src/shared/guards.ts';
-import { textOf } from '../../web/src/shared/errors.ts';
+import { errorMessage } from '../../web/src/shared/errors.ts';
 import { Args } from '../../tools/lib/args.ts';
 import { inside } from './page-helpers.ts';
 
@@ -286,7 +286,7 @@ async function run({ name, how, f }: Part): Promise<void> {
   try {
     await f(p, ok, c);
   } catch (e) {
-    const what = textOf(e);
+    const what = errorMessage(e);
     // The line of the part it stopped at, not that of the act it was busy with.
     const lines = (e instanceof Error ? (e.stack ?? '') : '').split('\n').filter((l) => !/visit\.ts/.test(l));
     ok(

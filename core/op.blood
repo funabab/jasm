@@ -1,6 +1,3 @@
-/// The register code the interpreter runs. An instruction is 64 bits: a 16-bit opcode, then
-/// three 16-bit operands `a`, `b`, `c`, or `a` and a 32-bit immediate in place of `b` and `c`.
-/// Operands name words of the current frame unless a comment says otherwise.
 namespace jasm.op
 
 @inline
@@ -8,6 +5,7 @@ namespace jasm.op
 pub fn ins(o: u32, a: u32, b: u32, c: u32) -> u64 {
     o.to_u64() | ((a & 0xFFFF).to_u64() << 16) | ((b & 0xFFFF).to_u64() << 32) | ((c & 0xFFFF).to_u64() << 48)
 }
+
 @inline
 @overflow(wrap)
 pub fn imm(o: u32, a: u32, v: u32) -> u64 { o.to_u64() | ((a & 0xFFFF).to_u64() << 16) | (v.to_u64() << 32) }
@@ -17,7 +15,6 @@ pub const MOV: u32 = 1
 pub const MOV2: u32 = 2
 pub const CONST: u32 = 3
 
-// a = b op c
 pub const ADD: u32 = 4
 pub const SUB: u32 = 5
 pub const MUL: u32 = 6
@@ -29,7 +26,6 @@ pub const XOR: u32 = 11
 pub const SHL: u32 = 12
 pub const SHR: u32 = 13
 pub const USHR: u32 = 14
-// a = b op signed c
 pub const ADDI: u32 = 15
 pub const MULI: u32 = 16
 pub const ANDI: u32 = 17
@@ -63,7 +59,6 @@ pub const DDIV: u32 = 43
 pub const DREM: u32 = 44
 pub const DNEG: u32 = 45
 
-// Conversions, in class-file order from i2l (133) to i2s (147).
 pub const I2L: u32 = 46
 pub const I2F: u32 = 47
 pub const I2D: u32 = 48
@@ -86,87 +81,65 @@ pub const FCMPG: u32 = 63
 pub const DCMPL: u32 = 64
 pub const DCMPG: u32 = 65
 
-// Branch when a op b; c is a signed distance in instructions from the next one.
 pub const JEQ: u32 = 66
 pub const JNE: u32 = 67
 pub const JLT: u32 = 68
 pub const JGE: u32 = 69
 pub const JGT: u32 = 70
 pub const JLE: u32 = 71
-// The same against a signed immediate b.
 pub const JEQI: u32 = 72
 pub const JNEI: u32 = 73
 pub const JLTI: u32 = 74
 pub const JGEI: u32 = 75
 pub const JGTI: u32 = 76
 pub const JLEI: u32 = 77
-/// Jump to the absolute address imm. JBACK also spends budget.
 pub const JMP: u32 = 78
 pub const JBACK: u32 = 79
 
-// a = b[c]
 pub const LD8: u32 = 80
 pub const LD16: u32 = 81
 pub const LDU16: u32 = 82
 pub const LD32: u32 = 83
 pub const LD64: u32 = 84
-// b[c] = a
 pub const ST8: u32 = 85
 pub const ST16: u32 = 86
 pub const ST32: u32 = 87
 pub const ST64: u32 = 88
-/// Reference store: checks the element type.
 pub const STA: u32 = 89
 pub const LEN: u32 = 90
 
-/// a = b.field at byte offset c; PUT stores a.
 pub const GET: u32 = 91
 pub const GET2: u32 = 92
 pub const PUT: u32 = 93
 pub const PUT2: u32 = 94
-/// Statics: imm is the absolute address.
 pub const GETS: u32 = 95
 pub const GETS2: u32 = 96
 pub const PUTS: u32 = 97
 pub const PUTS2: u32 = 98
 
-/// a is the first argument, imm the method record.
 pub const CALL: u32 = 99
-/// The same with a null check on the receiver.
 pub const CALLN: u32 = 100
-/// b is the vtable slot, c the argument words and, from bit 8, the result words.
 pub const CALLV: u32 = 101
-/// imm is a selector.
 pub const CALLI: u32 = 102
-/// c is the method's local count.
 pub const RET: u32 = 103
 pub const RET1: u32 = 104
 pub const RET2: u32 = 105
 pub const NATIVE: u32 = 106
 
-/// imm is a class record.
 pub const NEW: u32 = 107
-/// a = new array of class record imm, length in a.
 pub const NEWA: u32 = 108
-/// a is the first of the lengths, b how many, c the register holding the class record.
 pub const MULTI: u32 = 109
 pub const CAST: u32 = 110
 pub const INST: u32 = 111
 pub const THROW: u32 = 112
 pub const ENTER: u32 = 113
 pub const LEAVE: u32 = 114
-/// imm is the address of a table: low, count, default, targets.
 pub const TSWITCH: u32 = 115
-/// imm is the address of a table: count, default, then sorted key and target pairs.
 pub const LSWITCH: u32 = 116
-/// Initialises class index imm, then turns into a NOP.
 pub const INIT: u32 = 117
-/// Raises a link error; imm is a symbol describing it.
 pub const BAD: u32 = 118
 pub const JSUB: u32 = 119
 pub const RSUB: u32 = 120
 pub const EXIT: u32 = 121
 pub const THREAD_END: u32 = 122
-/// Stands in front of code the host has translated; the code itself is at imm. a is 1 at the
-/// start of a method, 0 at a loop.
 pub const HOT: u32 = 123

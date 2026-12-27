@@ -4,22 +4,23 @@
 import { h } from '../../shared/elements.ts';
 import { form } from '../interface/dialog.ts';
 import { sizeList, shown } from '../interface/screen-size-choice.ts';
-import { examine, pair } from '../../emulator/discovery/screen-size-check.ts';
-import type { Examination } from '../../emulator/discovery/screen-size-check.ts';
-import type { Sizes } from '../../emulator/messages.ts';
-import type { Bytes } from '../../emulator/machine/machine.ts';
+import { parseSize } from '../../emulator/discovery/phone-screen-sizes.ts';
+import { checkScreenSize } from '../../emulator/discovery/screen-size-check.ts';
+import type { ScreenSizeCheck } from '../../emulator/discovery/screen-size-check.ts';
+import type { ScreenSizes } from '../../emulator/messages.ts';
+import type { Bytes } from '../../shared/bytes.ts';
 import type { Pair } from '../../emulator/player/rotation.ts';
 import type { Brought } from '../emulator.ts';
 
 const HANDS = 2;
 const USUAL: Pair = [240, 320];
 const px = (s: Pair) => s.join('x');
-const likeliest = ({ sizes }: Sizes) => px(sizes[0] ?? USUAL);
+const likeliest = ({ sizes }: ScreenSizes) => px(sizes[0] ?? USUAL);
 /** What was found out. When nothing can be, the usual size stands there and the visitor may change it: the file is added all the same. */
-const known = (x: Examination): Promise<Sizes> =>
-  x.size.catch((e: unknown): Sizes => {
+const known = (x: ScreenSizeCheck): Promise<ScreenSizes> =>
+  x.sizes.catch((e: unknown): ScreenSizes => {
     console.warn(e);
-    return { how: 'unsure', sizes: [USUAL] };
+    return { certainty: 'unsure', sizes: [USUAL] };
   });
 
 /** Answers a Map from each game to its size as `240x320`, or null when the visitor called it off. */
@@ -27,12 +28,12 @@ export async function fit(games: Brought[]): Promise<Map<Brought, string> | null
   const [only] = games;
   if (!only) return new Map();
   if (games.length === 1) {
-    const s = await one(only, examine(only.jar, only.attrs));
+    const s = await one(only, checkScreenSize(only.jar, only.attrs));
     return s ? new Map([[only, s]]) : null;
   }
   const out = new Map<Brought, string>();
-  const busy = new Set<Examination>();
-  const unsure: [Brought, Sizes][] = [];
+  const busy = new Set<ScreenSizeCheck>();
+  const unsure: [Brought, ScreenSizes][] = [];
   const line = [...games];
   const word = h('p', { role: 'status' });
   const count = () => {
@@ -43,27 +44,32 @@ export async function fit(games: Brought[]): Promise<Map<Brought, string> | null
   const wait = form<true | null>({ title: `Trying ${games.length} games`, body: word, acts: [['Cancel', null]] });
   void wait.then(() => {
     off = true;
-    for (const x of busy) x.end();
+    for (const x of busy) x.close();
   });
   await Promise.all(
     Array.from({ length: HANDS }, async () => {
       for (let g: Brought | undefined; !off && (g = line.shift());) {
-        const x = examine(g.jar, g.attrs);
+        const x = checkScreenSize(g.jar, g.attrs);
         busy.add(x);
         const r = await known(x);
         busy.delete(x);
-        x.end();
+        x.close();
         if (off) return;
         out.set(g, likeliest(r));
         count();
-        if (r.how === 'unsure') unsure.push([g, r]);
+        if (r.certainty === 'unsure') unsure.push([g, r]);
       }
     }),
   );
   if (off) return null;
   wait.end(true);
   for (const [i, [g, r]] of unsure.entries()) {
-    const s = await one(g, examine(g.jar, g.attrs, r), unsure.length > 1 ? `${i + 1} of ${unsure.length}. ` : '', true);
+    const s = await one(
+      g,
+      checkScreenSize(g.jar, g.attrs, r),
+      unsure.length > 1 ? `${i + 1} of ${unsure.length}. ` : '',
+      true,
+    );
     if (s) out.set(g, s);
     else break; // the best guess for the rest
   }
@@ -71,7 +77,7 @@ export async function fit(games: Brought[]): Promise<Map<Brought, string> | null
 }
 
 /** One game's step: its size, or null. */
-async function one(g: Brought, x: Examination, nth = '', many = false): Promise<string | null> {
+async function one(g: Brought, x: ScreenSizeCheck, nth = '', many = false): Promise<string | null> {
   const word = h('p', { role: 'status' }, 'Finding its screen size…');
   const see = h('div.fit-see', { hidden: true });
   const body = h('div.fit', null, word, see);
@@ -90,14 +96,14 @@ async function one(g: Brought, x: Examination, nth = '', many = false): Promise<
   });
   void step.then(() => {
     gone = true;
-    x.end();
+    x.close();
   });
-  void known(x).then(async ({ how, sizes }) => {
+  void known(x).then(async ({ certainty: how, sizes }) => {
     const tried = how === 'unsure' ? sizes.slice(0, 3) : sizes.slice(0, 1);
     const all = tried.map(px);
-    const best = likeliest({ how, sizes });
+    const best = likeliest({ certainty: how, sizes });
     size = best;
-    const films = await x.shots(tried);
+    const films = await x.captureStills(tried);
     if (gone) return;
     word.textContent =
       nth +
@@ -105,7 +111,7 @@ async function one(g: Brought, x: Examination, nth = '', many = false): Promise<
         ? `This game draws at ${shown(best)}.`
         : how === 'any'
           ? `This game fits itself to the screen. Its pictures suit ${shown(best)}.`
-          : films.some((f) => f.px) && all.length > 1
+          : films.some((f) => f.pixels) && all.length > 1
             ? 'The game does not say which screen it was made for. Pick the picture without gaps or cut edges.'
             : 'The game does not say which screen it was made for.');
     const list = sizeList({
@@ -114,7 +120,7 @@ async function one(g: Brought, x: Examination, nth = '', many = false): Promise<
       label: 'Screen size',
       change: (s) => void other(s),
     });
-    picks = films.map((f, i) => [all[i] ?? px(f.size), f.px]);
+    picks = films.map((f, i) => [all[i] ?? px(f.size), f.pixels]);
     draw();
     body.append(h('div.fit-size', null, h('span', null, 'Screen size'), list.el));
     step.ready();
@@ -122,20 +128,20 @@ async function one(g: Brought, x: Examination, nth = '', many = false): Promise<
     async function other(s: string) {
       size = s;
       const t = ++turn;
-      const sides = pair(s);
+      const sides = parseSize(s);
       if (sides && !picks.some(([k]) => k === s)) {
         see.classList.add('busy');
-        const [f] = await x.shots([sides], films[0]?.at);
+        const [f] = await x.captureStills([sides], films[0]?.at);
         if (gone || t !== turn) return;
         see.classList.remove('busy');
-        const its = f?.px ?? null;
+        const its = f?.pixels ?? null;
         picks = how === 'unsure' ? [...picks.slice(0, all.length), [s, its]] : [[s, its]];
       } else see.classList.remove('busy');
       if (how !== 'unsure') picks = picks.filter(([k]) => k === s);
       draw();
     }
     function draw() {
-      const some = picks.flatMap(([s, p]) => (p ? [{ s, p, sides: pair(s) ?? USUAL }] : []));
+      const some = picks.flatMap(([s, p]) => (p ? [{ s, p, sides: parseSize(s) ?? USUAL }] : []));
       const tall = Math.max(1, ...some.map(({ sides }) => sides[1]));
       see.hidden = !some.length;
       see.replaceChildren(

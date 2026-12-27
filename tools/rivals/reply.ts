@@ -1,136 +1,164 @@
-// How long a key takes to change the picture in each web emulator, and how evenly pictures come,
-// with the MIDlet tests/games/Reply.java. While it shows its 30 pictures a second the processor time and the
-// memory of the browser are taken as well, and the watching stops for that. usage: node tools/rivals/reply.ts REPLY.jar OUT.json [--only a,b] [--look pixels]
-import fs from 'node:fs';
 import path from 'node:path';
-import { isRecord } from '../../web/src/shared/guards.ts';
-import { textOf } from '../../web/src/shared/errors.ts';
-import { Args, must } from '../lib/args.ts';
+import { errorMessage } from '../../web/src/shared/errors.ts';
+import { Args } from '../lib/args.ts';
 import { launch } from './chrome.ts';
-import { emulators } from './emulators.ts';
-import type { Place } from './tab.ts';
-const args = new Args();
-const only = (args.value('--only') ?? '').split(',').filter(Boolean);
-const taste = args.value('--look') ?? '';
-const jar = path.resolve(must(args.rest[0], 'REPLY.jar'));
-const out = path.resolve(must(args.rest[1], 'OUT.json'));
-const had: unknown = fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, 'utf8')) : {};
-const all = isRecord(had) ? had : {};
-const at = (a: number[], q: number) =>
-  +([...a].sort((x, y) => x - y)[Math.floor((a.length - 1) * q)]?.toFixed(1) ?? NaN);
+import type { Emulator } from './emulators.ts';
+import { ResultFile, chooseEmulators } from './results.ts';
+import type { GamePlace, LaunchedTab, Tab } from './tab.ts';
+
 declare global {
-  /** When a key went down, the upper half flipped and the bar moved. While it is `off` nobody looks. */
-  var noted: { keys: number[]; flips: number[]; moves: number[]; off?: boolean };
+  var watchedReplies: { keys: number[]; flips: number[]; moves: number[]; isPaused: boolean } | undefined;
 }
 
-/** In the page: notes when a key goes down, when the upper half of the canvas flips, and when the bar moves. */
-const watch = ([view, part]: Place) => {
-  if (window.noted) return;
-  window.keepPictures();
-  const c = new OffscreenCanvas(48, 64);
-  const g = c.getContext('2d', { willReadFrequently: true });
-  if (!g) throw new Error('no canvas to look with');
-  const w: typeof noted = (window.noted = { keys: [], flips: [], moves: [] });
-  addEventListener('keydown', () => w.keys.push(performance.now()), true);
-  let lit: boolean | null = null;
-  let was = -1;
-  const look = () => {
-    if (w.off) {
-      setTimeout(look, 200);
+const USAGE = `usage: node tools/rivals/reply.ts REPLY.jar OUT.json [--only ID,ID] [--look pixels]
+Measures in each web emulator how long a key takes to change the picture, how evenly pictures come, and
+processor time and memory while tests/games/Reply.java shows 30 pictures a second. Make the JAR with
+python3 tests/emulator/class_library.py --reply REPLY.jar.
+  --look ID   the upscaler that Jasm uses`;
+const PRESSES = 30;
+const PICTURES_MS = 10_000;
+const COST_MS = 12_000;
+
+const args = new Args(USAGE);
+const only = args.value('--only');
+const look = args.value('--look') ?? '';
+const [jarFile = '', resultFile = ''] = args.expectRest(2);
+const jar = path.resolve(jarFile);
+const results = new ResultFile(resultFile);
+
+const watchReplies = ([canvasSelector, gameArea]: GamePlace) => {
+  if (window.watchedReplies) return;
+  window.keepWebglPictures();
+  const width = 48;
+  const height = 64;
+  const context = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true });
+  if (!context) throw new Error('no canvas to look with');
+  const watched: NonNullable<typeof watchedReplies> = { keys: [], flips: [], moves: [], isPaused: false };
+  window.watchedReplies = watched;
+  addEventListener('keydown', () => watched.keys.push(performance.now()), true);
+  const isUpperHalfLit = (pixels: Uint8ClampedArray) => (pixels[(12 * width + 24) * 4 + 1] ?? 0) > 128;
+  const placeOfBar = (pixels: Uint8ClampedArray) => {
+    let place = 0;
+    for (let x = 0; x < width; x++) {
+      const at = (42 * width + x) * 4;
+      const brightness = Math.max(pixels[at] ?? 0, pixels[at + 2] ?? 0);
+      if (brightness > 100) place += (brightness - 32) * (x + 1);
+    }
+    return place;
+  };
+  let wasLit: boolean | null = null;
+  let lastBar = -1;
+  const lookAtPicture = () => {
+    if (watched.isPaused) {
+      setTimeout(lookAtPicture, 200);
       return;
     }
-    requestAnimationFrame(look);
-    const v = window.gameCanvas(view);
-    if (!v?.width) return;
+    requestAnimationFrame(lookAtPicture);
+    const canvas = window.gameCanvas(canvasSelector);
+    if (!canvas?.width) return;
     try {
-      const [x, y, width, height] = part ?? [0, 0, v.width, v.height];
-      g.drawImage(v, x, y, width, height, 0, 0, 48, 64);
+      const area = gameArea ?? [0, 0, canvas.width, canvas.height];
+      context.drawImage(canvas, ...area, 0, 0, width, height);
     } catch {
       return;
     }
-    const d = g.getImageData(0, 0, 48, 64).data;
+    const pixels = context.getImageData(0, 0, width, height).data;
     const now = performance.now();
-    const l = (d[(12 * 48 + 24) * 4 + 1] ?? 0) > 128;
-    if (lit !== l) {
-      if (lit !== null) w.flips.push(now);
-      lit = l;
-    }
-    let bar = 0;
-    for (let x = 0; x < 48; x++) {
-      const i = (42 * 48 + x) * 4;
-      const c = Math.max(d[i] ?? 0, d[i + 2] ?? 0);
-      if (c > 100) bar += (c - 32) * (x + 1);
-    }
-    if (bar !== was) {
-      w.moves.push(now);
-      was = bar;
-    }
+    const isLit = isUpperHalfLit(pixels);
+    if (wasLit !== null && isLit !== wasLit) watched.flips.push(now);
+    wasLit = isLit;
+    const bar = placeOfBar(pixels);
+    if (bar !== lastBar) watched.moves.push(now);
+    lastBar = bar;
   };
-  look();
+  lookAtPicture();
 };
-for (const [id, e] of Object.entries(emulators)) {
-  if (only.length && !only.includes(id)) continue;
-  const { page: p, cost, close } = await launch();
-  try {
-    await p.addInitScript(watch, [e.view, e.part]);
-    await p.goto(e.page, { timeout: 90000 });
-    await e.ready?.(p);
-    await e.open(p, jar, { size: '240x320', look: taste });
-    for (let i = 0; i < 1200 && (await p.evaluate(() => window.noted?.moves.length ?? 0).catch(() => 0)) < 60; i++)
-      await p.waitForTimeout(100);
-    await p.waitForTimeout(3000);
-    await e.focus?.(p);
-    const from = await p.evaluate(() => performance.now());
-    await p.waitForTimeout(10000);
-    const moves = await p.evaluate((t) => noted.moves.filter((x) => x > t && x < t + 10000), from);
-    const gaps = moves.slice(1).map((x, i) => x - (moves[i] ?? NaN));
-    await p.evaluate(() => {
-      noted.off = true;
+
+const pauseWatching = (page: Tab, isPaused: boolean): Promise<void> =>
+  page.evaluate(
+    (paused) => {
+      if (window.watchedReplies) window.watchedReplies.isPaused = !!paused;
+    },
+    isPaused ? 1 : 0,
+  );
+
+function quantile(values: number[], part: number): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return Number((sorted[Math.floor((sorted.length - 1) * part)] ?? NaN).toFixed(1));
+}
+
+async function measurePictures(page: Tab) {
+  const from = await page.evaluate(() => performance.now());
+  await page.waitForTimeout(PICTURES_MS);
+  const allMoves = await page.evaluate(() => window.watchedReplies?.moves ?? []);
+  const moves = allMoves.filter((time) => time > from && time < from + PICTURES_MS);
+  const gaps = moves.slice(1).map((time, i) => time - (moves[i] ?? NaN));
+  return {
+    pictures: moves.length / (PICTURES_MS / 1000),
+    gap: quantile(gaps, 0.5),
+    gap99: quantile(gaps, 0.99),
+    longest: quantile(gaps, 1),
+  };
+}
+
+async function measureCost({ page, cost }: LaunchedTab) {
+  await pauseWatching(page, true);
+  await cost();
+  await page.waitForTimeout(1000);
+  const before = await cost();
+  const from = Date.now();
+  await page.waitForTimeout(COST_MS);
+  const after = await cost();
+  const load = (after.cpuSeconds - before.cpuSeconds) / ((Date.now() - from) / 1000);
+  const measured = { load: +load.toFixed(3), memory: after.memory(), page: after.memory(['renderer']) };
+  await pauseWatching(page, false);
+  await page.waitForTimeout(500);
+  return measured;
+}
+
+async function measureKeys(page: Tab, key: string) {
+  const waits: number[] = [];
+  for (let press = 0; press < PRESSES; press++) {
+    await page.evaluate(() => {
+      if (window.watchedReplies) window.watchedReplies.keys.length = window.watchedReplies.flips.length = 0;
     });
-    await cost();
-    await p.waitForTimeout(1000);
-    const a = await cost();
-    const t = Date.now();
-    await p.waitForTimeout(12000);
-    const b = await cost();
-    const load = +((b.cpu - a.cpu) / ((Date.now() - t) / 1000)).toFixed(3);
-    const memory = b.memory();
-    const own = b.memory(['renderer']);
-    await p.evaluate(() => {
-      noted.off = false;
-    });
-    await p.waitForTimeout(500);
-    const waits: number[] = [];
-    for (let i = 0; i < 30; i++) {
-      await p.evaluate(() => {
-        noted.keys.length = noted.flips.length = 0;
-      });
-      await p.keyboard.down(e.keys.five);
-      await p.waitForTimeout(60);
-      await p.keyboard.up(e.keys.five);
-      for (let k = 0; k < 20 && !(await p.evaluate(() => noted.flips.length)); k++) await p.waitForTimeout(25);
-      const w = await p.evaluate(() => (noted.flips[0] ?? NaN) - (noted.keys[0] ?? NaN));
-      if (w > 0) waits.push(w);
-      await p.waitForTimeout(150 + ((i * 7) % 40));
-    }
-    all[id] = {
-      pictures: moves.length / 10,
-      gap: at(gaps, 0.5),
-      gap99: at(gaps, 0.99),
-      longest: at(gaps, 1),
-      key: at(waits, 0.5),
-      key90: at(waits, 0.9),
-      presses: waits.length,
-      load,
-      memory,
-      page: own,
-      when: new Date().toISOString(),
-    };
-    console.log(id.padEnd(9), JSON.stringify(all[id]));
-    fs.writeFileSync(out, JSON.stringify(all, null, 1));
-  } catch (x) {
-    console.log(id, 'failed', textOf(x).slice(0, 200));
+    await page.keyboard.down(key);
+    await page.waitForTimeout(60);
+    await page.keyboard.up(key);
+    for (let i = 0; i < 20 && !(await page.evaluate(() => window.watchedReplies?.flips.length)); i++)
+      await page.waitForTimeout(25);
+    const wait = await page.evaluate(
+      () => (window.watchedReplies?.flips[0] ?? NaN) - (window.watchedReplies?.keys[0] ?? NaN),
+    );
+    if (wait > 0) waits.push(wait);
+    await page.waitForTimeout(150 + ((press * 7) % 40));
   }
-  await p.screenshot({ path: `${out.replace(/\.json$/, '')}-${id}.png` }).catch(() => {});
+  return { key: quantile(waits, 0.5), key90: quantile(waits, 0.9), presses: waits.length };
+}
+
+async function measureReplies(id: string, emulator: Emulator): Promise<void> {
+  const launched = await launch();
+  const { page, close } = launched;
+  try {
+    await page.addInitScript(watchReplies, [emulator.canvas, emulator.gameArea]);
+    await page.goto(emulator.url, { timeout: 90000 });
+    await emulator.ready?.(page);
+    await emulator.open(page, jar, { size: '240x320', look });
+    const countMoves = () => page.evaluate(() => window.watchedReplies?.moves.length ?? 0).catch(() => 0);
+    for (let i = 0; i < 1200 && (await countMoves()) < 60; i++) await page.waitForTimeout(100);
+    await page.waitForTimeout(3000);
+    await emulator.focus?.(page);
+    const pictures = await measurePictures(page);
+    const cost = await measureCost(launched);
+    const keys = await measureKeys(page, emulator.keys.five);
+    const measured = { ...pictures, ...keys, ...cost };
+    console.log(id.padEnd(9), JSON.stringify(measured));
+    results.save(id, measured);
+  } catch (e) {
+    console.log(id, 'failed', errorMessage(e).slice(0, 200));
+  }
+  await page.screenshot({ path: results.screenshotOf(id) }).catch(() => {});
   await close();
 }
+
+for (const [id, emulator] of chooseEmulators(only)) await measureReplies(id, emulator);

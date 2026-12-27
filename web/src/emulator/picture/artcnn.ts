@@ -1,50 +1,63 @@
-// ArtCNN C4F16, Joao Chrisostomo (Artoriuz), MIT: a network of seven layers and sixteen channels
-// that doubles the brightness of a picture; colour is stretched as it is. The original is made of
-// compute shaders. Here a layer is one pass that writes its sixteen channels to four textures, with
-// the weights in a uniform block, which every WebGL 2 has room for.
-// It is loaded by the worker when it is chosen, and imports nothing the worker has: built, that would
-// be an import of the worker's own file, which Safari then runs a second time, without a game.
+// ArtCNN C4F16 by Joao Chrisostomo (Artoriuz), MIT licence, see public/licenses.txt.
 import WEIGHTS from './artcnn-weights.ts';
-import type { head as Head, Pass } from './upscalers.ts';
+import type { shaderHeader as ShaderHeader } from './shader-header.ts';
+import type { Pass, TexturePass } from './upscalers.ts';
 
-const numbers = () => {
-  const raw = Uint8Array.from(atob(WEIGHTS), (c) => c.charCodeAt(0));
-  const view = new DataView(raw.buffer);
-  return Float32Array.from({ length: raw.length / 2 }, (_, i) => {
-    const h = view.getUint16(i * 2, true);
-    const e = (h >> 10) & 31;
-    const m = h & 1023;
-    return (h & 0x8000 ? -1 : 1) * (e ? (1 + m / 1024) * 2 ** (e - 15) : m * 2 ** -24);
-  });
-};
-const four = [0, 1, 2, 3];
-const nine = [...Array(9).keys()];
-const at = (k: number) => `${(k % 3) - 1}, ${((k / 3) | 0) - 1}`;
+type LayerKind = 'plain' | 'rectified' | 'residual';
 
-/** One layer: `ins` groups of four channels in (0 is the picture), `outs` out. */
-function layer(
-  head: typeof Head,
-  ins: number,
-  outs: number,
-  { relu, plus }: { relu?: boolean; plus?: boolean } = {},
+const FOUR = [0, 1, 2, 3];
+const TEXELS_IN_KERNEL = [...Array(9).keys()];
+
+function readWeights(): Float32Array {
+  const bytes = Uint8Array.from(atob(WEIGHTS), (c) => c.charCodeAt(0));
+  const view = new DataView(bytes.buffer);
+  return Float32Array.from({ length: bytes.length / 2 }, (_, i) => halfToNumber(view.getUint16(i * 2, true)));
+}
+
+function halfToNumber(half: number): number {
+  const sign = half & 0x8000 ? -1 : 1;
+  const exponent = (half >> 10) & 31;
+  const mantissa = half & 1023;
+  return sign * (exponent ? (1 + mantissa / 1024) * 2 ** (exponent - 15) : mantissa * 2 ** -24);
+}
+
+const kernelOffset = (texel: number) => `${(texel % 3) - 1}, ${((texel / 3) | 0) - 1}`;
+
+function layerShader(
+  header: typeof ShaderHeader,
+  inputGroups: number,
+  outputGroups: number,
+  kind: LayerKind = 'plain',
 ): string {
-  const o = four.slice(0, outs);
-  const i = four.slice(0, ins);
-  const names = ins ? [...i.map((n) => `a${n}`), ...(plus ? o.map((n) => `z${n}`) : [])] : ['game'];
-  const per = 9 * (ins || 1);
-  return `${head(names, 'mediump')}
-layout(std140) uniform Data { ${ins ? 'mat4' : 'vec4'} w[${per * outs}]; vec4 b[${outs}]; };
-${o.map((n) => `layout(location = ${n}) out vec4 o${n};`).join(' ')}
+  const readsPicture = inputGroups === 0;
+  const isResidual = kind === 'residual';
+  const outputs = FOUR.slice(0, outputGroups);
+  const inputs = FOUR.slice(0, inputGroups);
+  const samplers = readsPicture
+    ? ['game']
+    : [...inputs.map((n) => `a${n}`), ...(isResidual ? outputs.map((n) => `z${n}`) : [])];
+  const weightsPerOutput = TEXELS_IN_KERNEL.length * (inputGroups || 1);
+  const read = (group: number, texel: number) =>
+    readsPicture ? `dot(G(${kernelOffset(texel)}), vec3(0.299, 0.587, 0.114))` : `T(a${group}, ${kernelOffset(texel)})`;
+  const addWeighted = (group: number, texel: number) =>
+    outputs.map((n) => `s${n} += w[${n * weightsPerOutput + group * 9 + texel}] * x;`).join(' ');
+  const sums = (readsPicture ? [0] : inputs).flatMap((group) =>
+    TEXELS_IN_KERNEL.map((texel) => `  x = ${read(group, texel)}; ${addWeighted(group, texel)}`),
+  );
+  const result = (n: number) =>
+    kind === 'rectified' ? `max(s${n}, 0.0)` : `s${n}${isResidual ? ` + T(z${n}, 0, 0)` : ''}`;
+  return `${header(samplers, 'mediump')}
+layout(std140) uniform Data { ${readsPicture ? 'vec4' : 'mat4'} w[${weightsPerOutput * outputGroups}]; vec4 b[${outputGroups}]; };
+${outputs.map((n) => `layout(location = ${n}) out vec4 o${n};`).join(' ')}
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy);
-  ${o.map((n) => `vec4 s${n} = b[${n}];`).join(' ')} ${ins ? 'vec4' : 'float'} x;
-${(ins ? i : [0]).flatMap((g) => nine.map((k) => `  x = ${ins ? `T(a${g}, ${at(k)})` : `dot(G(${at(k)}), vec3(0.299, 0.587, 0.114))`}; ${o.map((n) => `s${n} += w[${n * per + g * 9 + k}] * x;`).join(' ')}`)).join('\n')}
-  ${o.map((n) => `o${n} = ${relu ? `max(s${n}, 0.0)` : `s${n}${plus ? ` + T(z${n}, 0, 0)` : ''}`};`).join(' ')}
+  ${outputs.map((n) => `vec4 s${n} = b[${n}];`).join(' ')} ${readsPicture ? 'float' : 'vec4'} x;
+${sums.join('\n')}
+  ${outputs.map((n) => `o${n} = ${result(n)};`).join(' ')}
 }`;
 }
 
-// The last layer's four channels are the four quarters of each texel.
-const join = (head: typeof Head) => `${head('game, quarters')}out vec4 c;
+const joinQuartersShader = (header: typeof ShaderHeader) => `${header('game, quarters')}out vec4 c;
 void main() {
   ivec2 o = ivec2(gl_FragCoord.xy), p = o >> 1;
   float y = clamp(T(quarters, 0, 0)[(o.y & 1) * 2 + (o.x & 1)], 0.0, 1.0);
@@ -52,30 +65,39 @@ void main() {
   c = vec4(clamp(v + y - dot(v, vec3(0.299, 0.587, 0.114)), 0.0, 1.0), 1.0);
 }`;
 
-/** `head` and `CUBIC` are those of upscalers.ts. */
-export default function artcnn({ head, CUBIC }: { head: typeof Head; CUBIC: string }): Pass[] {
-  const all = numbers();
-  let from = 0;
-  const data = (n: number) => all.subarray(from, (from += n));
-  const set = (s: string) => four.map((n) => s + n);
-  const ins = (s: string, n = 'a'): Record<string, string> => Object.fromEntries(four.map((i) => [n + i, s + i]));
-  const mid = layer(head, 4, 4, { relu: true });
+const channelTextures = (prefix: string) => FOUR.map((n) => prefix + n);
+
+const channelInputs = (textures: string, samplers = 'a'): Record<string, string> =>
+  Object.fromEntries(FOUR.map((n) => [samplers + n, textures + n]));
+
+export function createArtCnnPasses({
+  shaderHeader,
+  enlargeShader,
+}: {
+  shaderHeader: typeof ShaderHeader;
+  enlargeShader: string;
+}): Pass[] {
+  const weights = readWeights();
+  let used = 0;
+  const layer = (code: string, inputs: TexturePass['inputs'], outputs: string[], weightCount: number): Pass => {
+    const uniformData = weights.subarray(used, (used += weightCount));
+    return { code, inputs, outputs, scale: 1, needsFloats: true, uniformData };
+  };
+  const hiddenLayer = layerShader(shaderHeader, 4, 4, 'rectified');
   return [
-    { code: layer(head, 0, 4), in: { game: 'game' }, to: set('z'), at: 1, half: true, data: data(160) },
-    { code: mid, in: ins('z'), to: set('a'), at: 1, half: true, data: data(2320) },
-    { code: mid, in: ins('a'), to: set('b'), at: 1, half: true, data: data(2320) },
-    { code: mid, in: ins('b'), to: set('a'), at: 1, half: true, data: data(2320) },
-    { code: mid, in: ins('a'), to: set('b'), at: 1, half: true, data: data(2320) },
-    {
-      code: layer(head, 4, 4, { plus: true }),
-      in: { ...ins('b'), ...ins('z', 'z') },
-      to: set('a'),
-      at: 1,
-      half: true,
-      data: data(2320),
-    },
-    { code: layer(head, 4, 1), in: ins('a'), to: ['q'], at: 1, half: true, data: data(580) },
-    { code: join(head), in: { game: 'game', quarters: 'q' }, to: ['e'], at: 2 },
-    { code: CUBIC, in: { up: 'e' } },
+    layer(layerShader(shaderHeader, 0, 4), { game: 'game' }, channelTextures('z'), 160),
+    layer(hiddenLayer, channelInputs('z'), channelTextures('a'), 2320),
+    layer(hiddenLayer, channelInputs('a'), channelTextures('b'), 2320),
+    layer(hiddenLayer, channelInputs('b'), channelTextures('a'), 2320),
+    layer(hiddenLayer, channelInputs('a'), channelTextures('b'), 2320),
+    layer(
+      layerShader(shaderHeader, 4, 4, 'residual'),
+      { ...channelInputs('b'), ...channelInputs('z', 'z') },
+      channelTextures('a'),
+      2320,
+    ),
+    layer(layerShader(shaderHeader, 4, 1), channelInputs('a'), ['q'], 580),
+    { code: joinQuartersShader(shaderHeader), inputs: { game: 'game', quarters: 'q' }, outputs: ['e'], scale: 2 },
+    { code: enlargeShader, inputs: { up: 'e' } },
   ];
 }

@@ -1,4 +1,4 @@
-import type { Message, ToGame, ToPage } from '../../web/src/emulator/messages.ts';
+import type { Message, WorkerMessages, PageMessages } from '../../web/src/emulator/messages.ts';
 import type { Pad } from './page-helpers.ts';
 import { part, PHONE, WAIT, WIDE, forms, site, soon } from './visitor.ts';
 
@@ -15,7 +15,7 @@ declare global {
     workers: Heard[];
     keys: string[];
     hold: (i: number, on: boolean) => void;
-    say: (data: Message<ToPage>) => void;
+    say: (data: Message<PageMessages>) => void;
   };
   /** Holds a button of the controller down or lets it go, pushes its right stick, and how often the page has looked at it. */
   var hold: (i: number, on: boolean) => void;
@@ -94,8 +94,8 @@ export const controller = [
     ok('the display stays on', (await p.evaluate(() => test.lit)) === 1);
     await press(0);
     await p.evaluate(() => {
-      test.say({ t: 'buzz', ms: 90 });
-      test.say({ t: 'url', url: 'https://example.com/more' });
+      test.say({ type: 'vibrate', ms: 90 });
+      test.say({ type: 'openUrl', url: 'https://example.com/more' });
     });
     ok('the controller rumbles', (await p.evaluate(() => test.rumbled)) === 90);
     ok(
@@ -161,8 +161,8 @@ export const controller = [
           const w = test.workers.at(-1);
           if (!w) throw new Error('no game is open');
           const own = (w.own ??= w.postMessage);
-          w.postMessage = (m: Message<ToGame>, ...t: unknown[]) => {
-            if (m?.t === 'key') test.keys.push((m.down ? '' : '-') + m.code);
+          w.postMessage = (m: Message<WorkerMessages>, ...t: unknown[]) => {
+            if (m?.type === 'key') test.keys.push((m.down ? '' : '-') + m.code);
             Reflect.apply(own, w, [m, ...t]);
           };
           test.pad.axes[2] = x;

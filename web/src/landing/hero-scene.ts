@@ -4,7 +4,7 @@
 // screen pixels. Without WebGL the finished picture stands there instead.
 import day from './art/day.webp?url';
 import still from './art/day.png?url';
-import { reduced } from '../shared/dither.ts';
+import { reducedMotion } from '../shared/media-queries.ts';
 const W = 880;
 const H = 330;
 const STOP = 590;
@@ -194,7 +194,7 @@ class Scene {
   }
   /** A ring of light from where something was let go. */
   press(e: Spot): void {
-    if (reduced.matches || !this.ready) return;
+    if (reducedMotion.matches || !this.ready) return;
     const r = this.canvas.getBoundingClientRect();
     this.ring = [(e.clientX - r.left) / this.k, (e.clientY - r.top) / this.k, 0];
     this.ringAt = performance.now();
@@ -239,7 +239,7 @@ class Scene {
     this.wakeUp();
   }
   point(e: Spot & { pointerType: string }): void {
-    if (e.pointerType !== 'mouse' || reduced.matches || !this.ready) return;
+    if (e.pointerType !== 'mouse' || reducedMotion.matches || !this.ready) return;
     this.tx = (e.clientX / innerWidth) * 2 - 1;
     const r = this.canvas.getBoundingClientRect();
     const x = (e.clientX - r.left) / this.k;
@@ -257,7 +257,7 @@ class Scene {
     this.frame = 0;
     if (!this.seen || !this.ready || document.hidden) return;
     const top = this.host.getBoundingClientRect().top;
-    const calm = reduced.matches;
+    const calm = reducedMotion.matches;
     const dt = Math.min(100, now - (this.last || now));
     // Thirty pictures a second are enough for water and wind.
     if (this.last && dt < 30 && !calm) {
@@ -302,7 +302,7 @@ export function start(el: HTMLElement): Scene {
   const s = new Scene(el);
   void s.load();
   addEventListener('scroll', () => s.wakeUp(), { passive: true });
-  reduced.addEventListener('change', () => s.wakeUp());
+  reducedMotion.addEventListener('change', () => s.wakeUp());
   document.addEventListener('visibilitychange', () => s.wakeUp());
   return s;
 }

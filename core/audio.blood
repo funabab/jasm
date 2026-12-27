@@ -1,4 +1,3 @@
-/// The mixer: tracks the Java side starts and stops, turned into one stereo stream.
 namespace jasm.audio
 
 pub const RATE: i64 = 44100
@@ -8,28 +7,22 @@ pub enum Kind {
     Empty
     Pcm
     Notes
-    /// A format the host has to decode; it hands samples back through `Mixer.fill`.
     Foreign
 }
-/// Interleaved samples.
+
 pub struct Wave { data: Vec<i16>, channels: u32, rate: i32 }
 pub struct Track {
     live: bool
-    /// Java object told about the end of the track.
     owner: u32
     playing: bool
-    /// How often to play it, -1 without end, and what is left of that.
     loops: i32
     left: i32
-    /// 0 to 100.
     level: i32
     muted: bool
-    /// Position in output frames at normal speed.
     at: f64
     speed: f64
     kind: Kind
     wave: Wave
-    /// The song, its next event and the instruments playing it.
     events: Vec<jasm.midi.Ev>
     frames: i64
     next: u64
@@ -37,33 +30,27 @@ pub struct Track {
     raw: Vec<u8>
     asked: bool
 }
+
 pub struct Mixer {
     tracks: Vec<Track>
-    /// Finished stereo samples the host has not taken yet.
     out: Vec<f32>
-    /// Frames made since `from`, the clock reading the mixer started at.
     made: i64
     from: i64
-    /// Tracks that reached their end, and whether they go round again.
     ended: Vec<(u32, bool)>
     room: Room
-    /// A slow average on each side, taken out so nothing pushes the speaker one way.
     lean: [f32; 2]
-    /// Whether `out` holds anything but silence, and whether the last block made did.
     loud: bool
     busy: bool
-    /// Blocks the room has run on nothing; after `TAIL` of them it has died away.
     rest: u32
 }
-/// Three seconds of blocks: the room loses 60 dB a second.
-priv const TAIL: u32 = 3 * 44100 / 64
 
-/// A little space around the synthesiser: four combs and an all-pass on each side.
+priv const ROOM_TAIL_BLOCKS: u32 = 3 * 44100 / 64
+
 pub struct Room { buf: Vec<f32>, at: Vec<u64>, damp: Vec<f32> }
 priv const COMBS: [u64; 10] = [1557, 1617, 1491, 1422, 1277, 1580, 1640, 1514, 1445, 1300]
-priv const LINE: u64 = 2048
+priv const DELAY_LINE: u64 = 2048
 @overflow(wrap)
-priv fn Room.new() -> Room { Room { buf: std.Vec.filled(LINE * 10, 0.0), at: std.Vec.filled(10, 0), damp: std.Vec.filled(10, 0.0) } }
+priv fn Room.new() -> Room { Room { buf: std.Vec.filled(DELAY_LINE * 10, 0.0), at: std.Vec.filled(10, 0), damp: std.Vec.filled(10, 0.0) } }
 @overflow(wrap)
 priv fn Room.run(mut r: Room, dry: [f32], mut out: [f32], frames: u64) {
     for i in 0u64..frames {
@@ -73,17 +60,17 @@ priv fn Room.run(mut r: Room, dry: [f32], mut out: [f32], frames: u64) {
             for k in 0u64..4 {
                 let c = side * 5 + k
                 let p = r.at[c]
-                let y = r.buf[c * LINE + p]
+                let y = r.buf[c * DELAY_LINE + p]
                 let d = y * 0.72 + r.damp[c] * 0.28
                 r.damp[c] = d
-                r.buf[c * LINE + p] = x + d * 0.8
+                r.buf[c * DELAY_LINE + p] = x + d * 0.8
                 r.at[c] = if p + 1 >= COMBS[c] { 0 } else { p + 1 }
                 sum += y
             }
             let c = side * 5 + 4
             let p = r.at[c]
-            let y = r.buf[c * LINE + p]
-            r.buf[c * LINE + p] = sum + y * 0.5
+            let y = r.buf[c * DELAY_LINE + p]
+            r.buf[c * DELAY_LINE + p] = sum + y * 0.5
             r.at[c] = if p + 1 >= 441 { 0 } else { p + 1 }
             out[i * 2 + side] += y - sum * 0.5
         }
@@ -91,13 +78,11 @@ priv fn Room.run(mut r: Room, dry: [f32], mut out: [f32], frames: u64) {
 }
 
 @overflow(wrap)
-pub fn Mixer.new() -> Mixer { Mixer { tracks: [], out: [], made: 0, from: 0, ended: [], room: Room.new(), lean: [0.0, 0.0], loud: false, busy: false, rest: TAIL } }
+pub fn Mixer.new() -> Mixer { Mixer { tracks: [], out: [], made: 0, from: 0, ended: [], room: Room.new(), lean: [0.0, 0.0], loud: false, busy: false, rest: ROOM_TAIL_BLOCKS } }
 
-/// Recognises a sound by its content. Track numbers start at 1.
 @overflow(wrap)
 pub fn Mixer.add(mut m: Mixer, d: [u8]) -> u32 {
     if jasm.midi.parse(d) is .Some(s) { return m.add_song(s) }
-    // Recordings come out as samples at once: AMR, and those in SMAF files.
     let pcm: Vec<i16> = jasm.amr.decode(d)
     let rate: i32 = jasm.amr.RATE
     if jasm.smaf.read(d) is .Some(s) {
@@ -119,12 +104,14 @@ pub fn Mixer.add(mut m: Mixer, d: [u8]) -> u32 {
     }
     t
 }
+
 @overflow(wrap)
 pub fn Mixer.add_song(mut m: Mixer, s: view jasm.midi.Song) -> u32 {
     let t = m.fresh()
     m.set_song(t, s)
     t
 }
+
 @overflow(wrap)
 priv fn blank() -> Track {
     Track {
@@ -132,6 +119,7 @@ priv fn blank() -> Track {
         wave: Wave { data: [], channels: 1, rate: 8000 }, events: [], frames: 0, next: 0, synth: jasm.synth.Synth.none(), raw: [], asked: false
     }
 }
+
 @overflow(wrap)
 priv fn Mixer.fresh(mut m: Mixer) -> u32 {
     let k = m.tracks.len()
@@ -145,6 +133,7 @@ priv fn Mixer.fresh(mut m: Mixer) -> u32 {
     m.tracks[k].live = true
     k.to_u32() + 1
 }
+
 @overflow(wrap)
 pub fn Mixer.set_song(mut m: Mixer, t: u32, s: view jasm.midi.Song) {
     let i = t.to_u64() - 1
@@ -155,23 +144,24 @@ pub fn Mixer.set_song(mut m: Mixer, t: u32, s: view jasm.midi.Song) {
     m.tracks[i].at = 0.0
     m.tracks[i].synth = jasm.synth.Synth.new()
 }
-/// Samples the host decoded for a Foreign track.
+
 @overflow(wrap)
-pub fn Mixer.fill(mut m: Mixer, t: u32, move data: Vec<i16>, channels: u32, rate: i32) {
-    if t == 0 || t.to_u64() > m.tracks.len() || m.tracks[t.to_u64() - 1].kind != Kind.Foreign { return }
-    let i = t.to_u64() - 1
+pub fn Mixer.fill(mut m: Mixer, track: u32, move data: Vec<i16>, channels: u32, rate: i32) {
+    if track == 0 || track.to_u64() > m.tracks.len() || m.tracks[track.to_u64() - 1].kind != Kind.Foreign { return }
+    let i = track.to_u64() - 1
     m.tracks[i].kind = .Pcm
     m.tracks[i].wave = Wave { data: move data, channels, rate }
     m.tracks[i].raw = []
-    // The game may have started it already. Most are shorter than the wait was, so from the top.
     m.tracks[i].at = 0.0
 }
+
 @overflow(wrap)
 pub fn Mixer.drop(mut m: Mixer, t: u32) {
     if t == 0 || t.to_u64() > m.tracks.len() { return }
     let i = t.to_u64() - 1
     m.tracks[i] = blank()
 }
+
 @overflow(wrap)
 pub fn Mixer.play(mut m: Mixer, t: u32) {
     let i = t.to_u64() - 1
@@ -180,13 +170,14 @@ pub fn Mixer.play(mut m: Mixer, t: u32) {
     m.tracks[i].left = m.tracks[i].loops
     m.tracks[i].playing = true
 }
+
 @overflow(wrap)
 pub fn Mixer.stop(mut m: Mixer, t: u32) {
     let i = t.to_u64() - 1
     m.tracks[i].playing = false
     m.tracks[i].synth.hush()
 }
-/// Length in output frames; a sound nobody can decode counts as a short silence.
+
 @overflow(wrap)
 pub fn Mixer.length(m: Mixer, t: u32) -> i64 {
     let k: view Track = m.tracks[t.to_u64() - 1]
@@ -197,13 +188,13 @@ pub fn Mixer.length(m: Mixer, t: u32) -> i64 {
         .Foreign => RATE
     }
 }
+
 @overflow(wrap)
 pub fn Mixer.is_foreign(m: Mixer, t: u32) -> bool { m.tracks[t.to_u64() - 1].kind == Kind.Foreign }
-/// Moves to a frame. Notes before it are skipped, but not their program and volume changes.
 @overflow(wrap)
-pub fn Mixer.seek(mut m: Mixer, t: u32, frame: i64) {
-    let i = t.to_u64() - 1
-    let to = std.num.clamp(frame, 0, std.num.max(m.length(t), 0))
+pub fn Mixer.seek(mut m: Mixer, track: u32, frame: i64) {
+    let i = track.to_u64() - 1
+    let to = std.num.clamp(frame, 0, std.num.max(m.length(track), 0))
     m.tracks[i].at = to.to_f64()
     if m.tracks[i].kind != Kind.Notes { return }
     m.tracks[i].synth.reset()
@@ -216,15 +207,13 @@ pub fn Mixer.seek(mut m: Mixer, t: u32, frame: i64) {
     m.tracks[i].next = k
 }
 
-/// Makes sound up to `clock` milliseconds.
 @overflow(wrap)
 pub fn Mixer.run(mut m: Mixer, clock: i64) {
-    if m.from == 0 || clock < m.from { 
+    if m.from == 0 || clock < m.from {
         m.from = clock
         m.made = 0
     }
     let due = (clock - m.from) * RATE / 1000 - m.made
-    // After a pause there is no point in catching up.
     if due > RATE / 4 {
         m.from = clock - 20
         m.made = 0
@@ -235,7 +224,6 @@ pub fn Mixer.run(mut m: Mixer, clock: i64) {
     let wet: Vec<f32> = std.Vec.filled(jasm.synth.BLOCK * 2, 0.0)
     for b in 0..n {
         m.made += jasm.synth.BLOCK.to_i64()
-        // Most of a game's life nothing sounds; that costs no arithmetic.
         if m.still() {
             m.busy = false
             for i in 0..wet.len() { m.out.push(0.0) }
@@ -257,7 +245,6 @@ pub fn Mixer.run(mut m: Mixer, clock: i64) {
             }
             let end = m.length(i.to_u32() + 1).to_f64()
             if !block(mut m.tracks[i], mut dry, mut wet, end) { continue }
-            // One pass is over.
             let again = m.tracks[i].left != 1
             m.ended.push((i.to_u32() + 1, again))
             if again {
@@ -268,12 +255,11 @@ pub fn Mixer.run(mut m: Mixer, clock: i64) {
                 m.tracks[i].at = end
             }
         }
-        m.rest = if fed { 0 } else if synth { std.num.min(m.rest + 1, TAIL) } else { m.rest }
+        m.rest = if fed { 0 } else if synth { std.num.min(m.rest + 1, ROOM_TAIL_BLOCKS) } else { m.rest }
         if synth {
             m.room.run(dry, mut wet, jasm.synth.BLOCK)
             for i in 0..wet.len() { wet[i] += dry[i] }
         }
-        // Bends peaks instead of cutting them off.
         for i in 0..wet.len() {
             let raw = wet[i]
             m.lean[i & 1] += (raw - m.lean[i & 1]) * 0.003
@@ -281,15 +267,13 @@ pub fn Mixer.run(mut m: Mixer, clock: i64) {
             m.out.push(if x.abs() < 0.6 { x } else { x.signum() * (0.6 + 0.4 * ((x.abs() - 0.6) / 0.4).tanh()) })
         }
     }
-    // Nobody is listening; keep the newest half second.
     let most = RATE.to_u64()
     if m.out.len() > most * 2 {
         let keep = m.out[m.out.len() - most..].to_vec()
         m.out = move keep
     }
 }
-/// Whether the next block is certain to be silence: nothing plays, no note rings on, the room
-/// has died away and the slow average has come to rest.
+
 @overflow(wrap)
 priv fn Mixer.still(m: Mixer) -> bool {
     if m.lean[0].abs() > 0.0000001 || m.lean[1].abs() > 0.0000001 { return false }
@@ -302,9 +286,9 @@ priv fn Mixer.still(m: Mixer) -> bool {
             notes = true
         }
     }
-    !notes || m.rest >= TAIL
+    !notes || m.rest >= ROOM_TAIL_BLOCKS
 }
-/// Adds one block of a track. True when it reached its end.
+
 @overflow(wrap)
 priv fn block(mut t: Track, mut dry: [f32], mut wet: [f32], end: f64) -> bool {
     let n = jasm.synth.BLOCK
@@ -347,8 +331,6 @@ priv fn block(mut t: Track, mut dry: [f32], mut wet: [f32], end: f64) -> bool {
     playing && t.at >= end
 }
 
-// RIFF WAVE: plain samples, mu-law, A-law and the two common ADPCM kinds.
-
 @overflow(wrap)
 priv fn le16(d: [u8], at: u64) -> i32 { if at + 2 <= d.len() { std.bytes.load_u16_le(d, at).to_i32() } else { 0 } }
 @overflow(wrap)
@@ -359,7 +341,6 @@ priv const STEPS: [i32; 89] = [
 priv const TURNS: [i32; 8] = [-1, -1, -1, -1, 2, 4, 6, 8]
 @overflow(wrap)
 priv fn clip16(v: i32) -> i16 { std.num.clamp(v, -32768, 32767).to_i16() }
-/// One 4-bit IMA code.
 @overflow(wrap)
 priv fn ima(mut last: i32, mut index: i32, code: i32) -> i16 {
     let s = STEPS[index.to_u64()]
@@ -371,6 +352,7 @@ priv fn ima(mut last: i32, mut index: i32, code: i32) -> i16 {
     index = std.num.clamp(index + TURNS[(code & 7).to_u64()], 0, 88)
     last.to_i16()
 }
+
 @overflow(wrap)
 pub fn wav(d: [u8]) -> Option<Wave> {
     if d.len() < 20 || le32(d, 0) != 0x46464952 || le32(d, 8) != 0x45564157 { return .None }
@@ -468,7 +450,6 @@ test "wav samples come out as they went in" {
     assert p.rate == 8000 && p.data.len() == 2 && p.data[0] == 1 && p.data[1] == 32767
 }
 
-/// The next track waiting for the host to decode it, 0 for none. Each is named once.
 @overflow(wrap)
 pub fn Mixer.next_foreign(mut m: Mixer) -> u32 {
     for i in 0..m.tracks.len() {
@@ -479,6 +460,7 @@ pub fn Mixer.next_foreign(mut m: Mixer) -> u32 {
     }
     0
 }
+
 @overflow(wrap)
 pub fn Mixer.raw_of(m: Mixer, t: u32) -> Vec<u8> {
     if t == 0 || t.to_u64() > m.tracks.len() { [] } else { m.tracks[t.to_u64() - 1].raw.clone() }

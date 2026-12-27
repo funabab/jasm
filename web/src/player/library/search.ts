@@ -5,14 +5,14 @@
 import MiniSearch from 'minisearch';
 import type { Options } from 'minisearch';
 import * as E from '../emulator.ts';
-import { tongue } from '../../emulator/games/catalog.ts';
-import type { Names } from '../../emulator/games/catalog.ts';
-import { plain as address } from '../../emulator/games/game-addresses.ts';
+import { preferredLanguage } from '../../emulator/games/game-languages.ts';
+import type { CatalogNames } from '../../emulator/games/catalog.ts';
+import { slugify as address } from '../../emulator/games/game-addresses.ts';
 import { isNumber } from '../../shared/guards.ts';
 
 /** A game of the list, as far as the names tell of it. */
 export interface Named {
-  nth: number;
+  position: number;
   title: string;
   /** Its names in all languages. */
   also?: string;
@@ -75,7 +75,7 @@ const SHORT = new Map(
   }),
 );
 
-let ready: Promise<Names> | null = null;
+let ready: Promise<CatalogNames> | null = null;
 let made: Made | null = null;
 const SMALL = new Set(['the', 'of', 'and', 'for', 'a', 'in', 'to', 'de', 'la']);
 const known: Options<Doc> = {
@@ -92,11 +92,11 @@ const known: Options<Doc> = {
 };
 /** What there is to search in: every game as `{ title, maker }` with `nth` for the list's and all it has for the visitor's `own`. */
 async function open(own: E.Game[]): Promise<Made> {
-  const w = await (ready ??= E.list.names().catch((e: unknown) => {
+  const w = await (ready ??= E.list.loadNames().catch((e: unknown) => {
     ready = null;
     throw e;
   }));
-  if (made?.own === own && made.turns === E.list.turns) return made;
+  if (made?.own === own && made.turns === E.list.revision) return made;
   const grown = new Set(w.adult);
   // A game is found by its name in every language, and shown by the visitor's, or by that of the language chosen for it.
   const all: Made['all'] = [
@@ -104,8 +104,8 @@ async function open(own: E.Game[]): Promise<Made> {
     ...w.titles.map((en, nth): Named => {
       const also = w.also?.[nth];
       return {
-        nth,
-        title: also?.[tongue(address(en))] ?? en,
+        position: nth,
+        title: also?.[preferredLanguage(address(en))] ?? en,
         ...(also && { also: [en, ...Object.values(also)].join(' ') }),
         maker: w.makers[w.by[nth] ?? -1] || undefined,
         adult: grown.has(nth),
@@ -120,7 +120,7 @@ async function open(own: E.Game[]): Promise<Made> {
   for (const g of all) if (g.maker) by.set(g.maker, (by.get(g.maker) ?? 0) + 1);
   return (made = {
     own,
-    turns: E.list.turns,
+    turns: E.list.revision,
     all,
     index,
     plain: all.map((g) => [norm(g.title), norm(g.maker ?? ''), norm(others(g))]),

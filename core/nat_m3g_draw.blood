@@ -1,16 +1,11 @@
-/// javax.microedition.m3g.Graphics3D: walks the scene, lights it and hands triangles to
-/// `jasm.raster`. Also picking.
 namespace jasm.nat
 
-/// What the renderer keeps between calls.
 pub struct Three {
-    /// The one Graphics3D object.
     instance: u32
     depth: Vec<f32>
     w: i32
     h: i32
     clip: jasm.gfx.Clip
-    /// Translation of the Graphics at the time it was bound.
     tx: i32
     ty: i32
     drawn: u64
@@ -61,8 +56,6 @@ pub fn m3_properties(mut vm: jasm.Vm, a: u32) {
     vm.set_u(a, t)
 }
 
-// Binding.
-
 @overflow(wrap)
 priv fn bind(mut vm: jasm.Vm, a: u32, depth: bool, hints: i32) {
     let g = vm.u(a)
@@ -105,7 +98,6 @@ pub fn m3_viewport(mut vm: jasm.Vm, a: u32) {
     if vm.i(a + 12) <= 0 || vm.i(a + 16) <= 0 { return vm.throw_new(IAE, "") }
     copy(mut vm, a + 4, vm.u(a) + jasm.at.GRAPHICS3D_VX, 16)
 }
-/// Takes the pixels to draw on out of the bound object. `put_back` returns them.
 @overflow(wrap)
 priv fn take(mut vm: jasm.Vm) -> Option<jasm.raster.Target> {
     let g = vm.three.instance
@@ -123,7 +115,6 @@ priv fn take(mut vm: jasm.Vm) -> Option<jasm.raster.Target> {
         px = std.mem.replace(mut vm.ui.images[k].px, [])
     }
     if px.len() != (vm.three.w * vm.three.h).to_u64() || px.len() != vm.three.depth.len() {
-        // The picture went away or changed size while bound.
         give(mut vm, t, move px)
         return .None
     }
@@ -164,7 +155,6 @@ pub fn m3_clear(mut vm: jasm.Vm, a: u32) {
         put_back(mut vm, move t)
     }
 }
-/// Clears color and depth the way a Background says.
 @overflow(wrap)
 priv fn wipe(vm: jasm.Vm, mut t: jasm.raster.Target, bg: u32, far: f32) {
     let c = t.clip
@@ -196,8 +186,6 @@ priv fn wipe(vm: jasm.Vm, mut t: jasm.raster.Target, bg: u32, far: f32) {
         }
     }
 }
-
-// Camera and lights of immediate mode.
 
 @overflow(wrap)
 pub fn m3_set_camera(mut vm: jasm.Vm, a: u32) {
@@ -257,11 +245,8 @@ pub fn m3_get_light(mut vm: jasm.Vm, a: u32) {
     vm.set_u(a, vec_item(vm, vm.u(g + jasm.at.GRAPHICS3D_LIGHTS), i))
 }
 
-// The scene, flattened.
-
 @derive(Copy)
 priv struct Lamp { mode: i32, color: [f32; 3], fade: [f32; 3], at: [f32; 3], dir: [f32; 3], edge: f32, exponent: f32, scope: i32 }
-/// A submesh or a sprite waiting to be drawn.
 @derive(Copy)
 priv struct Item { order: i32, node: u32, vb: u32, ib: u32, look: u32, alpha: f32, scope: i32, m: [f32; 16], shape: i32 }
 priv struct Scene { proj: [f32; 16], items: Vec<Item>, lamps: Vec<Lamp>, scope: i32 }
@@ -275,14 +260,12 @@ priv fn lamp(vm: jasm.Vm, o: u32, m: [f32; 16]) -> Lamp {
         color: [((c >> 16) & 255).to_f32() * k, ((c >> 8) & 255).to_f32() * k, (c & 255).to_f32() * k]
         fade: three_at(vm, o + jasm.at.LIGHT_FADE0)
         at: [m[3], m[7], m[11]]
-        // Lights shine along their negative Z axis; this points back at them.
         dir: jasm.m3d.unit(m[2], m[6], m[10])
         edge: std.f32.cos(fl(vm, o + jasm.at.LIGHT_ANGLE) * 0.017453292)
         exponent: fl(vm, o + jasm.at.LIGHT_EXPONENT)
         scope: vm.i(o + jasm.at.NODE_SCOPE)
     }
 }
-/// Layer first, then opaque before blended. Ties keep the order of the scene.
 @overflow(wrap)
 priv fn order_of(vm: jasm.Vm, look: u32) -> i32 {
     if look == 0 { return 0 }
@@ -290,7 +273,6 @@ priv fn order_of(vm: jasm.Vm, look: u32) -> i32 {
     let blended = mix != 0 && vm.i(mix + jasm.at.COMPOSITINGMODE_BLEND) != 68
     vm.i(look + jasm.at.APPEARANCE_LAYER) * 2 + (if blended { 1 } else { 0 })
 }
-/// Adds `o` and what lies below it. `m` takes the node's own space to the eye.
 @overflow(wrap)
 priv fn collect_scene(mut vm: jasm.Vm, mut s: Scene, o: u32, m: [f32; 16], alpha: f32, lights: bool) {
     if vm.i(o + jasm.at.NODE_SHOWN) == 0 { return }
@@ -302,7 +284,6 @@ priv fn collect_scene(mut vm: jasm.Vm, mut s: Scene, o: u32, m: [f32; 16], alpha
         if seen {
             let parts = vm.u(o + jasm.at.MESH_PARTS)
             let looks = vm.u(o + jasm.at.MESH_LOOKS)
-            // Submeshes of one mesh share their vertices, which `shape` numbers.
             for i in 0..vm.len(parts) {
                 let look = slot(vm, looks, i)
                 if look == 0 { continue }
@@ -327,10 +308,8 @@ priv fn collect_scene(mut vm: jasm.Vm, mut s: Scene, o: u32, m: [f32; 16], alpha
     }
 }
 
-/// The vertices of a mesh: skinned, morphed and moved in front of the eye.
 priv struct Shape { n: u64, pos: Vec<f32>, normal: Vec<f32>, clip: Vec<[f32; 4]> }
 
-/// Reads a vertex array as floats, three per vertex.
 @overflow(wrap)
 priv fn read_array(vm: jasm.Vm, va: u32, scale: f32, bias: [f32; 3]) -> Vec<f32> {
     let out: Vec<f32> = []
@@ -362,7 +341,6 @@ priv fn morph(mut vm: jasm.Vm, node: u32, field: u32, scale: f32, mut v: Vec<f32
         for k in 0..std.num.min(t.len(), v.len()) { v[k] += (t[k] - base[k]) * w }
     }
 }
-/// The matrix from a node below `mesh` up to it.
 @overflow(wrap)
 priv fn up_to(vm: jasm.Vm, node: u32, mesh: u32) -> [f32; 16] {
     let m = jasm.m3d.identity()
@@ -374,7 +352,6 @@ priv fn up_to(vm: jasm.Vm, node: u32, mesh: u32) -> [f32; 16] {
     }
     m
 }
-/// Bends vertices along with their bones.
 @overflow(wrap)
 priv fn skin(vm: jasm.Vm, node: u32, mut pos: Vec<f32>, mut normal: Vec<f32>) {
     let v = vm.u(node + jasm.at.SKINNEDMESH_BONES)
@@ -418,7 +395,6 @@ priv fn skin(vm: jasm.Vm, node: u32, mut pos: Vec<f32>, mut normal: Vec<f32>) {
         }
     }
 }
-/// Vertices in the mesh's own space.
 @overflow(wrap)
 priv fn model(mut vm: jasm.Vm, node: u32, vb: u32, lit: bool) -> (Vec<f32>, Vec<f32>) {
     let scale = fl(vm, vb + jasm.at.VERTEXBUFFER_SCALE)
@@ -452,7 +428,6 @@ priv fn shape_of(mut vm: jasm.Vm, node: u32, vb: u32, m: [f32; 16], proj: [f32; 
     }
     Shape { n, pos: move pos, normal: move normal, clip: move clip }
 }
-/// Whether every vertex lies beyond one side of the view.
 @overflow(wrap)
 priv fn outside(s: Shape) -> bool {
     let all: u32 = 63
@@ -472,13 +447,11 @@ priv fn outside(s: Shape) -> bool {
 
 @overflow(wrap)
 priv fn rgb_of(c: u32) -> [f32; 3] { [((c >> 16) & 255).to_f32() / 255.0, ((c >> 8) & 255).to_f32() / 255.0, (c & 255).to_f32() / 255.0] }
-/// The parts of a Material, ready for use.
 @derive(Copy)
 priv struct Stuff { ambient: [f32; 3], diffuse: [f32; 3], emissive: [f32; 3], specular: [f32; 3], shine: f32, alpha: f32, tracking: bool, local: bool, shiny: bool }
 
 @overflow(wrap)
 priv fn power(x: f32, n: f32) -> f32 { if n == 0.0 { 1.0 } else if x <= 0.0 { 0.0 } else { (x.log2() * n).exp2() } }
-/// The color of a lit vertex, 0 to 255.
 @overflow(wrap)
 priv fn light_up(lamps: [Lamp], s: Stuff, scope: i32, tint: [f32; 4], p: [f32; 3], n: [f32; 3]) -> [f32; 4] {
     let ambient = if s.tracking { [tint[0], tint[1], tint[2]] } else { s.ambient }
@@ -530,7 +503,6 @@ priv fn tex_of(vm: jasm.Vm, t: u32) -> jasm.raster.Tex {
         wrap_s: vm.i(t + jasm.at.TEXTURE2D_WRAPS) == 241, wrap_t: vm.i(t + jasm.at.TEXTURE2D_WRAPT) == 241, smooth: vm.i(t + jasm.at.TEXTURE2D_FILTER) == 209
     }
 }
-/// Fills in what the appearance alone decides.
 @overflow(wrap)
 priv fn paint_of(vm: jasm.Vm, look: u32) -> jasm.raster.Paint {
     let p = jasm.raster.Paint {
@@ -563,7 +535,6 @@ priv fn paint_of(vm: jasm.Vm, look: u32) -> jasm.raster.Paint {
     }
     p
 }
-/// How much of a color survives the fog at a distance.
 @overflow(wrap)
 priv fn clear_at(vm: jasm.Vm, fog: u32, z: f32) -> f32 {
     if vm.i(fog + jasm.at.FOG_MODE) == 80 { return (0.0 - fl(vm, fog + jasm.at.FOG_DENSITY) * std.num.max(z, 0.0)).exp() }
@@ -572,7 +543,6 @@ priv fn clear_at(vm: jasm.Vm, fog: u32, z: f32) -> f32 {
     if far == near { return if z < far { 1.0 } else { 0.0 } }
     std.num.clamp((far - z) / (far - near), 0.0, 1.0)
 }
-/// Texture coordinates in texels: the array, its scale and the texture's own transform.
 @overflow(wrap)
 priv fn texels(vm: jasm.Vm, vb: u32, unit: u32, t: u32, x: jasm.raster.Tex) -> Vec<f32> {
     let at = vb + uv_field(unit)
@@ -589,7 +559,6 @@ priv fn texels(vm: jasm.Vm, vb: u32, unit: u32, t: u32, x: jasm.raster.Tex) -> V
     }
     out
 }
-/// Draws one submesh whose vertices are in `s`.
 @overflow(wrap)
 priv fn draw_part(vm: jasm.Vm, mut t: jasm.raster.Target, lamps: [Lamp], it: Item, s: Shape) -> u64 {
     let p = paint_of(vm, it.look)
@@ -626,7 +595,6 @@ priv fn draw_part(vm: jasm.Vm, mut t: jasm.raster.Target, lamps: [Lamp], it: Ite
     let backs: Vec<[f32; 4]> = if both && lit { std.Vec.filled(s.n, [0.0; 4]) } else { [] }
     let plain = mat == 0 && colors == 0 && base == 0xFFFFFFFF && it.alpha == 1.0
     p.tinted = !plain
-    // Vertices are worked out when a triangle first needs them.
     for j in 0..ix.len() / 3 {
         let (i0, i1, i2) = (ix[j * 3].to_u64(), ix[j * 3 + 1].to_u64(), ix[j * 3 + 2].to_u64())
         if i0 >= s.n || i1 >= s.n || i2 >= s.n { continue }
@@ -655,7 +623,6 @@ priv fn draw_part(vm: jasm.Vm, mut t: jasm.raster.Target, lamps: [Lamp], it: Ite
                 }
                 let r = [tint[0] * 255.0, tint[1] * 255.0, tint[2] * 255.0, tint[3] * 255.0]
                 if mat != 0 {
-                    // Without tracking the vertex color has no say, not even in alpha.
                     if !stuff.tracking { tint = [1.0, 1.0, 1.0, 1.0] } else { stuff.alpha = 1.0 }
                     let n = if lit { [s.normal[i * 3], s.normal[i * 3 + 1], s.normal[i * 3 + 2]] } else { [0.0f32, 0.0, 0.0] }
                     r = light_up(lamps, stuff, it.scope, tint, eye, n)
@@ -692,7 +659,6 @@ priv fn draw_part(vm: jasm.Vm, mut t: jasm.raster.Target, lamps: [Lamp], it: Ite
 }
 @overflow(wrap)
 priv fn corner(x: f32, y: f32, u: f32, v: f32, z: f32, a: f32, f: f32) -> jasm.raster.Vert { jasm.raster.Vert { x, y, z, w: 1.0, at: [u, v, 0.0, 0.0, 255.0, 255.0, 255.0, a, f] } }
-/// Draws a sprite: a picture that always faces the viewer.
 @overflow(wrap)
 priv fn draw_sprite(vm: jasm.Vm, mut t: jasm.raster.Target, it: Item, proj: [f32; 16]) {
     let o = it.node
@@ -704,7 +670,6 @@ priv fn draw_sprite(vm: jasm.Vm, mut t: jasm.raster.Target, it: Item, proj: [f32
     if c[3] <= 0.0 { return }
     let (hw, hh) = (0.0f32, 0.0f32)
     if vm.i(o + jasm.at.SPRITE3D_SCALED) != 0 {
-        // A unit square, sized by how far the node's axes reach in eye space.
         let m = it.m
         let sx = (m[0] * m[0] + m[4] * m[4] + m[8] * m[8]).sqrt() * 0.5
         let sy = (m[1] * m[1] + m[5] * m[5] + m[9] * m[9]).sqrt() * 0.5
@@ -725,7 +690,6 @@ priv fn draw_sprite(vm: jasm.Vm, mut t: jasm.raster.Target, it: Item, proj: [f32
     p.tex0 = jasm.raster.Tex { base: vm.u(im + jasm.at.IMAGE2D_PX) + ARR, w: iw, h: ih, format: vm.i(im + jasm.at.IMAGE2D_FORMAT), func: 227, color: 0, wrap_s: false, wrap_t: false, smooth: false }
     let u0 = vm.i(o + jasm.at.SPRITE3D_CROPX).to_f32()
     let v0 = vm.i(o + jasm.at.SPRITE3D_CROPY).to_f32()
-    // A negative size mirrors the picture.
     let (ul, ur) = if cw < 0 { (u0 - cw.to_f32(), u0) } else { (u0, u0 + cw.to_f32()) }
     let (vt, vb) = if ch < 0 { (v0 - ch.to_f32(), v0) } else { (v0, v0 + ch.to_f32()) }
     let fog = vm.u(it.look + jasm.at.APPEARANCE_FOG)
@@ -739,7 +703,6 @@ priv fn draw_sprite(vm: jasm.Vm, mut t: jasm.raster.Target, it: Item, proj: [f32
 }
 @overflow(wrap)
 priv fn show(mut vm: jasm.Vm, mut t: jasm.raster.Target, move s: Scene) {
-    // Sorting by number and position keeps ties in place.
     let keys: Vec<u64> = Vec.with_capacity(s.items.len())
     for i in 0..s.items.len() { keys.push((s.items[i].order.to_u32() ^ 0x80000000).to_u64() << 32 | i) }
     keys = jasm.plain.sort(move keys)
@@ -755,7 +718,6 @@ priv fn show(mut vm: jasm.Vm, mut t: jasm.raster.Target, move s: Scene) {
             continue
         }
         if it.vb == 0 || it.ib == 0 || vm.u(it.vb + jasm.at.VERTEXBUFFER_POS) == 0 { continue }
-        // Neighbours from one mesh reuse its vertices.
         let same = made != 0 && made == it.node && m0 == i - 1
         m0 = i
         if !same {
@@ -781,7 +743,6 @@ pub fn m3_render_world(mut vm: jasm.Vm, a: u32) {
     show(mut vm, mut t, move s)
     put_back(mut vm, move t)
 }
-/// The scene of immediate mode: the camera and lights set beforehand.
 @overflow(wrap)
 priv fn direct(mut vm: jasm.Vm) -> Option<(Scene, [f32; 16])> {
     let g = vm.three.instance
@@ -827,11 +788,8 @@ pub fn m3_render_part(mut vm: jasm.Vm, a: u32) { render_part(mut vm, a, -1) }
 @overflow(wrap)
 pub fn m3_render_part_scope(mut vm: jasm.Vm, a: u32) { render_part(mut vm, a, vm.i(a + 20)) }
 
-// Picking.
-
 @derive(Copy)
 priv struct Hit { node: u32, part: u32, far: f32, u: f32, v: f32, ix: [u64; 3], n: [f32; 3] }
-/// The nearest triangle the ray from `o` along `d` meets at or below `node`.
 @overflow(wrap)
 priv fn trace(mut vm: jasm.Vm, node: u32, m: [f32; 16], scope: i32, o: [f32; 3], d: [f32; 3], mut best: Option<Hit>) {
     if vm.i(node + jasm.at.NODE_PICKABLE) == 0 { return }
@@ -919,7 +877,6 @@ pub fn m3_pick_camera(mut vm: jasm.Vm, a: u32) {
     let .Some(m) = path_between(vm, cam, vm.u(a)) else { return vm.throw_new(ISE, "") }
     let .Some(back) = jasm.m3d.inverse(projection(vm, cam)) else { return vm.throw_new(ISE, "") }
     let full = jasm.m3d.mul(m, back)
-    // From the near plane to the far one, so a distance of 1 is the far plane.
     let p = jasm.m3d.apply(full, x, y, -1.0, 1.0)
     let q = jasm.m3d.apply(full, x, y, 1.0, 1.0)
     let o = [p[0] / p[3], p[1] / p[3], p[2] / p[3]]

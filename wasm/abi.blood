@@ -1,36 +1,23 @@
-/// The emulator as plain functions over a handle and caller-owned memory. Browsers call it as
-/// WebAssembly, native hosts as a C library; both get the same calls.
-///
-/// Times are milliseconds as doubles, which JavaScript has without BigInt. Functions that fill a
-/// buffer answer how many bytes they have, which may be more than fit; ask again with more room.
 namespace jasm.abi
 
-/// Keeps the exports alive when the library is built from this function.
 @export("jm_root")
 pub fn root() -> u32 { 1 }
 
-// Every call takes the machine out of its handle and puts it back. The machine has a few thousand
-// bytes of its own, so a handle holds it at one remove, as the only element of a Vec, and KEY keeps
-// Blood from working out again each time what kind of handle this is: translated code comes through
-// here millions of times a second.
 priv const KEY: std.hot.BoxKey<Vec<jasm.Vm>> = std.hot.box_key<Vec<jasm.Vm>>()
 priv fn take(h: u64) -> (std.hot.BoxLease<Vec<jasm.Vm>>, Vec<jasm.Vm>) {
     let claim = std.hot.try_box_ticket<Vec<jasm.Vm>>(h, KEY)
     match move claim {
         .Claimed(ticket) => std.hot.box_open<Vec<jasm.Vm>>(move ticket)
-        // Not a machine, or one that a trap ended.
         .Invalid | .Busy => {
             assert false
             take(h)
         }
     }
 }
+
 @inline
 priv fn back(move lease: std.hot.BoxLease<Vec<jasm.Vm>>, move vm: Vec<jasm.Vm>) { std.hot.box_restore<Vec<jasm.Vm>>(move lease, move vm) }
 
-/// Opens a JAR for a screen of `w` by `h`. `save` is an earlier `jm_save`, `attrs` a JAD file or
-/// other `Name: value` lines; a line `@name: value` sets a system property instead, such as
-/// `@microedition.locale: de-DE`. The handle is always good; `jm_text(h, 0)` tells what went wrong.
 @export("jm_open")
 pub fn open(jar: [u8], w: i32, h: i32, now: f64, zone: i32, save: [u8], attrs: [u8]) -> u64 {
     let made = try jasm.zip.Jar.open(jar.to_vec())
@@ -51,11 +38,10 @@ pub fn open(jar: [u8], w: i32, h: i32, now: f64, zone: i32, save: [u8], attrs: [
     one.push(move vm)
     std.hot.box_new(move one)
 }
+
 @export("jm_close")
 pub fn close(h: u64) { std.hot.box_drop<Vec<jasm.Vm>>(h) }
 
-/// Runs the game up to `now` for at most about `budget` calls and loops. Answers how long the
-/// host may wait: 0 when there is more to do right away.
 @export("jm_advance")
 pub fn advance(h: u64, now: f64, budget: u32) -> i32 {
     let (lease, vm) = take(h)
@@ -63,12 +49,12 @@ pub fn advance(h: u64, now: f64, budget: u32) -> i32 {
     back(move lease, move vm)
     r
 }
+
 @overflow(wrap)
 priv fn advance_of(mut vm: jasm.Vm, now: f64, budget: u32) -> i32 {
     if vm.fault.len() > 0 || vm.host.done { 1000 } else { vm.advance(now.to_i64(), budget) }
 }
-/// For a host that translates code that runs often (jm_set 4), as web/js/jit.js does. Carries on
-/// after `jm_advance` or this answered -1 and the host ran what was asked for.
+
 @export("jm_go")
 pub fn go(h: u64) -> i32 {
     let (lease, vm) = take(h)
@@ -76,12 +62,14 @@ pub fn go(h: u64) -> i32 {
     back(move lease, move vm)
     r
 }
+
 @export("jm_hook")
 pub fn hook(h: u64, at: u32, mp: u32) {
     let (lease, vm) = take(h)
     vm[0].hook(at, mp)
     back(move lease, move vm)
 }
+
 @export("jm_native")
 pub fn native(h: u64, id: u32) -> u32 {
     let (lease, vm) = take(h)
@@ -89,6 +77,7 @@ pub fn native(h: u64, id: u32) -> u32 {
     back(move lease, move vm)
     r
 }
+
 @export("jm_about")
 pub fn about(h: u64, what: u32, x: u32, y: u32) -> u32 {
     let (lease, vm) = take(h)
@@ -96,13 +85,10 @@ pub fn about(h: u64, what: u32, x: u32, y: u32) -> u32 {
     back(move lease, move vm)
     r
 }
-/// The remainder of x / y as Java has it.
+
 @export("jm_rem")
 pub fn rem(x: f64, y: f64) -> f64 { jasm.num.rem(x, y) }
 
-/// Brings `out`, the BGRA picture the host showed last, up to date. Answers 1 when that changed
-/// anything, 0 when the picture is the same or `out` has the wrong size. Many games repaint the
-/// same picture over and over; a host that keeps `out` between calls then has nothing to draw.
 @export("jm_frame")
 pub fn frame(h: u64, mut out: [u8]) -> u32 {
     let (lease, vm) = take(h)
@@ -110,11 +96,11 @@ pub fn frame(h: u64, mut out: [u8]) -> u32 {
     back(move lease, move vm)
     r
 }
+
 @overflow(wrap)
 priv fn frame_of(mut vm: jasm.Vm, mut out: [u8]) -> u32 {
     let n = vm.ui.front.len()
     if out.len() != n * 4 { return 0 }
-    // Skips what is the same, then copies the rest.
     let i: u64 = 0
     while i < n && std.bytes.load_u32_le(out, i * 4) == vm.ui.front[i] { i += 1 }
     if i == n { return 0 }
@@ -124,7 +110,7 @@ priv fn frame_of(mut vm: jasm.Vm, mut out: [u8]) -> u32 {
     }
     1
 }
-/// Copies the screen out as BGRA bytes.
+
 @export("jm_pixels")
 pub fn pixels(h: u64, mut out: [u8]) -> u32 {
     let (lease, vm) = take(h)
@@ -132,23 +118,21 @@ pub fn pixels(h: u64, mut out: [u8]) -> u32 {
     back(move lease, move vm)
     r
 }
+
 @overflow(wrap)
 priv fn pixels_of(mut vm: jasm.Vm, mut out: [u8]) -> u32 {
     let n = std.num.min(out.len() / 4, vm.ui.front.len())
     for i in 0u64..n { std.bytes.store_u32_le_slice(mut out, i * 4, vm.ui.front[i]) }
     (vm.ui.front.len() * 4).to_u32()
 }
-/// A key by its MIDP code: digits, * and # as characters, -1 to -4 for the arrows, -5 for fire,
-/// -6 and -7 for the soft keys, -8 to erase. `down` is 1 when it goes down and 0 when it comes up.
-/// Where text goes in, the digits are the phone's own keys, which give letters when pressed again
-/// and again; 2 instead says that `code` is a character typed on a real keyboard.
+
 @export("jm_key")
 pub fn key(h: u64, code: i32, down: i32) {
     let (lease, vm) = take(h)
     if down == 2 { vm[0].post(jasm.Kind.Type, code, 0, 0, 0) } else { vm[0].key(code, down != 0) }
     back(move lease, move vm)
 }
-/// A finger or mouse: 0 down, 1 up, 2 moved.
+
 @export("jm_pointer")
 pub fn pointer(h: u64, x: i32, y: i32, what: i32) {
     let (lease, vm) = take(h)
@@ -156,8 +140,6 @@ pub fn pointer(h: u64, x: i32, y: i32, what: i32) {
     back(move lease, move vm)
 }
 
-/// Takes finished sound as interleaved stereo 32-bit floats at 44100 Hz. Answers the bytes written:
-/// none while the game makes no sound, so that a host can let its output run dry and sleep.
 @export("jm_audio")
 pub fn audio(h: u64, mut out: [u8]) -> u32 {
     let (lease, vm) = take(h)
@@ -165,6 +147,7 @@ pub fn audio(h: u64, mut out: [u8]) -> u32 {
     back(move lease, move vm)
     r
 }
+
 @overflow(wrap)
 priv fn audio_of(mut vm: jasm.Vm, mut out: [u8]) -> u32 {
     let n = if vm.audio.loud { std.num.min(out.len() / 4, vm.audio.out.len()) } else { 0 }
@@ -174,13 +157,6 @@ priv fn audio_of(mut vm: jasm.Vm, mut out: [u8]) -> u32 {
     (n * 4).to_u32()
 }
 
-/// A number the host may want: 0 frames so far, 1 whether the game ended, 2 milliseconds to
-/// vibrate (reading clears it), 3 whether typing goes into a text field, 4 whether saves changed
-/// since `jm_save`, 5 KB of live objects, 6 collections, 7 the next track the host must decode,
-/// 8 whether the game is making sound, 9 how many asks wait for `jm_ask`, 10 what this build can do
-/// with a host's help (the bits of `jm_set` 3), 11 for a host that shows the phone's own screens:
-/// 0 while there is none, else a number that changes when `jm_screen` may have something new, 12 how
-/// many numbers `jm_set` 6 has gathered; from 1000 on those numbers.
 @export("jm_state")
 pub fn state(h: u64, what: u32) -> i32 {
     let (lease, vm) = take(h)
@@ -188,6 +164,7 @@ pub fn state(h: u64, what: u32) -> i32 {
     back(move lease, move vm)
     r
 }
+
 @overflow(wrap)
 priv fn state_of(mut vm: jasm.Vm, what: u32) -> i32 {
     match what {
@@ -211,20 +188,14 @@ priv fn state_of(mut vm: jasm.Vm, what: u32) -> i32 {
         _ => if what >= 1000 && what.to_u64() - 1000 < vm.ui.sizes_seen.len() { vm.ui.sizes_seen[what.to_u64() - 1000] } else { 0 }
     }
 }
-/// Settings: 0 the shortest time between frames in milliseconds, 1 whose key codes to send
-/// (0 those the game was written for, 1 Siemens, 2 and 3 Motorola, 4 Nokia), 2 whether the player has put the game aside (1) or come
-/// back to it (0), which pauses and resumes it as a phone call would, 3 what the host can do for
-/// the game, as bits: 1 HTTP, 2 sockets, 4 files, 8 a camera, 16 Bluetooth, 32 show the phone's
-/// own screens. A host sets 3 once
-/// after `jm_open` and again after bringing a machine back from a snapshot. 4 says whether the
-/// host translates code, as web/js/jit.js does; `jm_advance` may then answer -1.
-/// 6 set to 1 gathers the sizes a game draws at (`note` in core/nat_lcdui.blood), for finding out its screen.
+
 @export("jm_set")
 pub fn set(h: u64, what: u32, value: i32) {
     let (lease, vm) = take(h)
     set_of(mut vm[0], what, value)
     back(move lease, move vm)
 }
+
 @overflow(wrap)
 priv fn set_of(mut vm: jasm.Vm, what: u32, value: i32) {
     if what == 0 { vm.ui.frame_ms = std.num.clamp(value, 0, 1000) }
@@ -233,15 +204,14 @@ priv fn set_of(mut vm: jasm.Vm, what: u32, value: i32) {
     if what == 3 { vm.set_host(value.to_u32()) }
     if what == 4 { vm.set_hot(value) }
     if what == 6 { vm.ui.watch = value != 0 }
-    // Marks guest memory, so that a host can find where in its own memory it lies.
     if what == 5 { vm.set_i(jasm.mem.R_LEFT, value) }
 }
+
 priv fn give(s: [u8], mut out: [u8]) -> u32 {
     for i in 0u64..std.num.min(s.len(), out.len()) { out[i] = s[i] }
     s.len().to_u32()
 }
-/// Text as UTF-8: 0 what went wrong, 1 the log since last asked, 2 a page the game wants opened,
-/// 3 and 4 the left and right soft-key labels, 5 the title.
+
 @export("jm_text")
 pub fn text(h: u64, what: u32, mut out: [u8]) -> u32 {
     let room = out.len()
@@ -250,6 +220,7 @@ pub fn text(h: u64, what: u32, mut out: [u8]) -> u32 {
     back(move lease, move vm)
     give(s, mut out)
 }
+
 @overflow(wrap)
 priv fn text_of(mut vm: jasm.Vm, what: u32, room: u64) -> str {
     match what {
@@ -274,10 +245,7 @@ priv fn text_of(mut vm: jasm.Vm, what: u32, room: u64) -> str {
         _ => ""
     }
 }
-/// The next thing the game asks of its host: four little-endian 32-bit words (an id, what is
-/// asked, and two numbers), the length of a name as a fifth, the name, then data to the end.
-/// 0 when nothing is asked. An ask that fits `out` is the host's from then on; it answers one
-/// with an id other than 0 through `jm_answer`, at once or much later. docs/ports.md lists them.
+
 @export("jm_ask")
 pub fn ask(h: u64, mut out: [u8]) -> u32 {
     let room = out.len()
@@ -286,22 +254,21 @@ pub fn ask(h: u64, mut out: [u8]) -> u32 {
     back(move lease, move vm)
     give(d, mut out)
 }
+
 @overflow(wrap)
 priv fn ask_of(mut vm: jasm.Vm, room: u64) -> Vec<u8> {
     let d = vm.next_ask()
     if d.len() <= room { vm.asked() }
     d
 }
-/// The host's answer to ask `id`: a status, below zero when it failed (-1), there is no such
-/// thing (-2) or the player refused (-3), and bytes.
+
 @export("jm_answer")
 pub fn answer(h: u64, id: u32, status: i32, data: [u8]) {
     let (lease, vm) = take(h)
     vm[0].answer(id, status, data)
     back(move lease, move vm)
 }
-/// The phone's own screen (a form, a list, an alert, text entry or a command menu) as JSON, for a
-/// host that said it shows those itself; empty when there is none. docs/ports.md has the format.
+
 @export("jm_screen")
 pub fn screen(h: u64, mut out: [u8]) -> u32 {
     let (lease, vm) = take(h)
@@ -309,7 +276,7 @@ pub fn screen(h: u64, mut out: [u8]) -> u32 {
     back(move lease, move vm)
     give(s, mut out)
 }
-/// The pixels of an image `jm_screen` named, as BGRA bytes.
+
 @export("jm_image")
 pub fn image(h: u64, i: u32, mut out: [u8]) -> u32 {
     let (lease, vm) = take(h)
@@ -317,14 +284,14 @@ pub fn image(h: u64, i: u32, mut out: [u8]) -> u32 {
     back(move lease, move vm)
     n
 }
-/// What the player did on the screen with that id: `Vm.act` in core/face.blood lists it.
+
 @export("jm_act")
 pub fn act(h: u64, id: u32, what: u32, item: i32, value: f64, data: [u8]) {
     let (lease, vm) = take(h)
     vm[0].act(id, what, item, value, data)
     back(move lease, move vm)
 }
-/// The record stores as one block, to hand to `jm_open` next time.
+
 @export("jm_save")
 pub fn save(h: u64, mut out: [u8]) -> u32 {
     let room = out.len()
@@ -333,13 +300,14 @@ pub fn save(h: u64, mut out: [u8]) -> u32 {
     back(move lease, move vm)
     give(d, mut out)
 }
+
 @overflow(wrap)
 priv fn save_of(mut vm: jasm.Vm, room: u64) -> Vec<u8> {
     let d = vm.rms.save()
     if d.len() <= room { vm.rms.changed = false }
     d
 }
-/// The encoded bytes of a track only the host can decode.
+
 @export("jm_track")
 pub fn track(h: u64, t: u32, mut out: [u8]) -> u32 {
     let (lease, vm) = take(h)
@@ -347,13 +315,14 @@ pub fn track(h: u64, t: u32, mut out: [u8]) -> u32 {
     back(move lease, move vm)
     give(d, mut out)
 }
-/// Hands back a decoded track as interleaved 16-bit samples; no samples give up on it.
+
 @export("jm_track_fill")
 pub fn track_fill(h: u64, t: u32, samples: [u8], channels: u32, rate: i32) {
     let (lease, vm) = take(h)
     track_fill_of(mut vm[0], t, samples, channels, rate)
     back(move lease, move vm)
 }
+
 @overflow(wrap)
 priv fn track_fill_of(mut vm: jasm.Vm, t: u32, samples: [u8], channels: u32, rate: i32) {
     let v: Vec<i16> = Vec.with_capacity(samples.len() / 2)
@@ -365,8 +334,6 @@ priv fn track_fill_of(mut vm: jasm.Vm, t: u32, samples: [u8], channels: u32, rat
     vm.audio.fill(t, move v, std.num.clamp(channels, 1, 2), std.num.clamp(rate, 1000, 192000))
 }
 
-/// Reads a JAR without running it: 0 answers its manifest, 1 its icon file, 2 the screen it was made for as
-/// `240x320`, empty when nothing tells.
 @export("jm_probe")
 pub fn probe(jar: [u8], what: u32, mut out: [u8]) -> u32 {
     let made = try jasm.zip.Jar.open(jar.to_vec())

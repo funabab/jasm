@@ -2,12 +2,20 @@
 // after "Recent" and "Popular" there is a dot for every game, after "All games" one for every
 // letter. It eats the dots on the way and hops over the names between, as on the landing page.
 // A dot can be clicked or dragged along: under the pointer the last trail shows its letters.
-import { $, $$, h, reduced } from '../../shared/elements.ts';
-import { brush } from '../../shared/canvas.ts';
-import { BODY, DOT as SQUARE, TALL as HIGH, Trail, paint } from '../../shared/runner.ts';
+import { $, $$ } from '../../shared/dom.ts';
+import { h } from '../../shared/elements.ts';
+import { reducedMotion } from '../../shared/media-queries.ts';
+import { getContext2d } from '../../shared/canvas.ts';
+import {
+  BODY_WIDTH,
+  SQUARE_SIZE as SQUARE,
+  BODY_HEIGHT as HIGH,
+  RunnerTrail,
+  drawRunner,
+} from '../../shared/runner.ts';
 const DOT = 2;
 const TICK = 45;
-const WIDE = (BODY * SQUARE) / DOT;
+const WIDE = (BODY_WIDTH * SQUARE) / DOT;
 const TALL = (HIGH * SQUARE) / DOT;
 const RISE = 10;
 const PAD = 12;
@@ -45,7 +53,7 @@ export function trail(bar: HTMLElement, { jump, home }: { jump: (i: number) => v
   const row = $('.bar-in', bar);
   const nav = $('nav', row);
   const canvas = h('canvas', { 'aria-hidden': 'true' });
-  const g = brush(canvas);
+  const g = getContext2d(canvas);
   const tag = h('span.tag', { 'aria-hidden': 'true' });
   row.append(canvas, tag);
   let ways: Path[] = [];
@@ -63,7 +71,7 @@ export function trail(bar: HTMLElement, { jump, home }: { jump: (i: number) => v
   let narrow = false;
   let given: Section[] | null = null;
   let filter: string | undefined;
-  const tail = new Trail();
+  const tail = new RunnerTrail();
 
   function set(sections: Section[], filtered?: string) {
     given = sections;
@@ -239,20 +247,20 @@ export function trail(bar: HTMLElement, { jump, home }: { jump: (i: number) => v
     }
     // Over a name it goes in a hop, by where it is, so a hop can stop, turn and go back. It stays up until its trail is past the word.
     let up = 0;
-    const behind = 5 * tail.long;
+    const behind = 5 * tail.length;
     for (const [l, r] of words) {
-      const d = Math.min(c - (l - 7 - (tail.back ? behind : 0)), r + 7 + (tail.back ? 0 : behind) - c) / 8;
+      const d = Math.min(c - (l - 7 - (tail.isReversed ? behind : 0)), r + 7 + (tail.isReversed ? 0 : behind) - c) / 8;
       if (d > 0) up = Math.max(up, Math.round(RISE * Math.sin((Math.min(1, d) * Math.PI) / 2)));
     }
-    const hop = !up && timer && tail.long > 1 && n % 4 > 1 ? 1 : 0;
+    const hop = !up && timer && tail.length > 1 && n % 4 > 1 ? 1 : 0;
     g.setTransform(1, 0, 0, 1, 0, 0);
-    paint(
+    drawRunner(
       g,
       Math.round((c - WIDE / 2) * DOT),
       Math.round((mid - TALL / 2 - up - hop) * DOT),
       SQUARE,
-      { trail: tail.long, n, eye: (look * 2) / 3, lids },
-      tail.back,
+      { trailLength: tail.length, frame: n, eyeShift: (look * 2) / 3, eyesClosed: lids },
+      tail.isReversed,
     );
     // The letter it stands on, or what the pointer is on.
     const w = hover?.w ?? wayOf(index);
@@ -276,7 +284,7 @@ export function trail(bar: HTMLElement, { jump, home }: { jump: (i: number) => v
     const goal = aim();
     const far = goal - (x ?? goal);
     const was = x ?? goal;
-    if (x === null || reduced.matches) {
+    if (x === null || reducedMotion.matches) {
       x = goal;
       look = 0;
     } else if (Math.abs(far) >= 1) {
@@ -290,7 +298,7 @@ export function trail(bar: HTMLElement, { jump, home }: { jump: (i: number) => v
       x = goal;
       look = 0;
     }
-    if (tail.tick((x - was) * DOT, reduced.matches) && !timer) timer = setTimeout(step, TICK);
+    if (tail.advance((x - was) * DOT, reducedMotion.matches) && !timer) timer = setTimeout(step, TICK);
     draw();
   }
   const wake = () => {
@@ -313,7 +321,7 @@ export function trail(bar: HTMLElement, { jump, home }: { jump: (i: number) => v
   (function blink() {
     setTimeout(
       () => {
-        if (!timer && !document.hidden && !reduced.matches && ways.length) {
+        if (!timer && !document.hidden && !reducedMotion.matches && ways.length) {
           lids = true;
           draw();
           setTimeout(() => {

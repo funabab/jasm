@@ -1,5 +1,3 @@
-# Record stores, media, connections and Nokia's additions.
-
 throwable javax/microedition/rms/RecordStoreException java/lang/Exception
 throwable javax/microedition/rms/RecordStoreNotFoundException javax/microedition/rms/RecordStoreException
 throwable javax/microedition/rms/RecordStoreNotOpenException javax/microedition/rms/RecordStoreException
@@ -455,7 +453,6 @@ interface javax/wireless/messaging/MessageConnection javax/microedition/io/Conne
   abstract send(Ljavax/wireless/messaging/Message;)V
   abstract receive()Ljavax/wireless/messaging/Message;
   abstract numberOfSegments(Ljavax/wireless/messaging/Message;)I
-# What `resource:` opens: a file in the JAR. `Lenient` is the stream of Siemens' spelling.
 class jasm/Res java/lang/Object javax/microedition/io/InputConnection
   f path Ljava/lang/String;
   f siemens I
@@ -467,7 +464,6 @@ class jasm/Lenient java/io/InputStream
   f in Ljava/io/InputStream;
   read()I din_read
   read([BII)I lenient_part
-# What `sms://` opens. As in J2ME-Loader nothing is sent, and the game is handed one message.
 class jasm/Sms java/lang/Object javax/wireless/messaging/MessageConnection
   f address Ljava/lang/String;
   f listener Ljavax/wireless/messaging/MessageListener;

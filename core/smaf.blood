@@ -1,12 +1,8 @@
-/// Yamaha's SMAF (.mmf): ringing tones for the sound chips of phones. Holds note sequences, which
-/// the synthesiser plays, or recordings in ADPCM. A file's own FM voices are not computed; their
-/// notes sound with the General MIDI instrument of the same number.
 namespace jasm.smaf
 
 pub struct Sound {
     events: Vec<jasm.midi.Ev>
     frames: i64
-    /// A recording, when there is one and no notes; one channel.
     samples: Vec<i16>
     rate: i32
 }
@@ -21,12 +17,13 @@ priv fn Cur.byte(mut c: Cur, d: [u8]) -> u32 {
     c.at += 1
     if c.at <= d.len() { d[c.at - 1].to_u32() } else { 0 }
 }
-/// One byte, or two when the first has its top bit: 128 and up.
+
 @overflow(wrap)
 priv fn Cur.span(mut c: Cur, d: [u8]) -> i64 {
     let v = c.byte(d)
     (if v < 128 { v } else { ((v & 127) + 1 << 7) + c.byte(d) }).to_i64()
 }
+
 @overflow(wrap)
 priv fn Cur.vlq(mut c: Cur, d: [u8]) -> i64 {
     let v: u32 = 0
@@ -37,12 +34,10 @@ priv fn Cur.vlq(mut c: Cur, d: [u8]) -> i64 {
     }
     v.to_i64()
 }
-/// Milliseconds of a time base code.
+
 @overflow(wrap)
 priv fn base(code: u8) -> i64 { match code { 0 => 1, 1 => 2, 2 => 4, 3 => 5, 16 => 10, 17 => 20, 18 => 40, _ => 50 } }
 
-/// Where the first chunk of a kind lies between two places: `id` without its lowest byte when
-/// that is 0, which for tracks and recordings counts them.
 @overflow(wrap)
 priv fn find(d: [u8], start: u64, end: u64, id: u32) -> (u64, u64) {
     let at = start
@@ -56,11 +51,9 @@ priv fn find(d: [u8], start: u64, end: u64, id: u32) -> (u64, u64) {
     (end, end)
 }
 
-/// The instruments and pitches of four channels, or sixteen.
 @derive(Copy)
 priv struct Part { bank: u32, program: u32, shift: i32, loud: u32 }
 
-/// Reads a file; nothing when it is none or has nothing the emulator can play.
 @overflow(wrap)
 pub fn read(d: [u8]) -> Option<Sound> {
     if be(d, 0) != MMMD { return .None }
@@ -75,7 +68,6 @@ pub fn read(d: [u8]) -> Option<Sound> {
         at = to
         if to < from + 6 { continue }
         if id == 0x4D4D4D47 {
-            // A phrase of Vodafone's: its voices by number, then one sequence.
             let (a, b) = find(d, from + 2, to, 0x53455155)
             let voices: Vec<u32> = []
             let (v, last) = find(d, from + 2, to, 0x564F4943)
@@ -88,7 +80,6 @@ pub fn read(d: [u8]) -> Option<Sound> {
         } else if id & 0xFFFFFF00 == 0x4D545200 {
             let format = d[from]
             let (a, b) = find(d, from + (if format == 0 { 6u64 } else { 20u64 }), to, 0x4D747371)
-            // Packed sequences (format 1) are not unpacked.
             if format != 1 { s.notes(d[a..b], format.to_u32(), first, [], base(d[from + 2]), base(d[from + 3])) }
             first += 4
         } else if id & 0xFFFFFF00 == 0x41545200 && s.events.len() == 0 {
@@ -97,7 +88,6 @@ pub fn read(d: [u8]) -> Option<Sound> {
     }
     if s.events.len() > 0 {
         s.samples = []
-        // By time, and by place where that is the same.
         let keys: Vec<u64> = Vec.with_capacity(s.events.len())
         for i in 0..s.events.len() { keys.push(s.events[i].at.to_u64() << 28 | i) }
         let events: Vec<jasm.midi.Ev> = Vec.with_capacity(keys.len())
@@ -106,20 +96,19 @@ pub fn read(d: [u8]) -> Option<Sound> {
     }
     if s.events.len() == 0 && s.samples.len() == 0 { .None } else { .Some(move s) }
 }
+
 @overflow(wrap)
 priv fn Sound.put(mut s: Sound, ms: i64, status: u32, a: u32, b: u32) { s.events.push(jasm.midi.Ev { at: ms * 441 / 10, status: status.to_u8(), a: (a & 127).to_u8(), b: (b & 127).to_u8() }) }
 
-/// A sequence of notes. Those of simple phones (`format` 0) have four channels, those of the
-/// later kind sixteen and nearly MIDI's messages.
 @overflow(wrap)
-priv fn Sound.notes(mut s: Sound, d: [u8], format: u32, first: u32, voices: [u32], step: i64, gate: i64) {
+priv fn Sound.notes(mut s: Sound, d: [u8], format: u32, first: u32, voices: [u32], tick_ms: i64, gate_ms: i64) {
     let parts: [Part; 16] = [Part { bank: 0, program: 0, shift: 0, loud: 100 }; 16]
     let c = Cur { at: 0, tick: 0 }
     let ringing: i64 = 0
     while c.at < d.len() {
         c.tick += if format == 0 { c.span(d) } else { c.vlq(d) }
         let e = c.byte(d)
-        let ms = c.tick * step
+        let ms = c.tick * tick_ms
         if e == 0xFF || format != 0 && e == 0xF0 {
             let k = if e == 0xF0 { e } else { c.byte(d) }
             if k == 0xF0 {
@@ -154,12 +143,10 @@ priv fn Sound.notes(mut s: Sound, d: [u8], format: u32, first: u32, voices: [u32
                 _ => break
             }
         } else if e != 0 {
-            // Two bits of octave, then 1 for C sharp up to 12 for the next C.
             kind = 9
             key = (36 + (e >> 4 & 3) * 12 + (e & 15)).to_i32()
         } else {
             let b = c.byte(d)
-            // Four zeros and a third byte: the end.
             if b == 0 { break }
             n = (b >> 6).to_u64()
             value = b & 15
@@ -183,7 +170,6 @@ priv fn Sound.notes(mut s: Sound, d: [u8], format: u32, first: u32, voices: [u32
             }
         }
         let ch = first + n.to_u32() & 15
-        // Channel 9 is the drums of the synthesiser.
         if ch == 9 { ch = 15 }
         match kind {
             0 => {
@@ -196,10 +182,9 @@ priv fn Sound.notes(mut s: Sound, d: [u8], format: u32, first: u32, voices: [u32
             4 => s.put(ms, 0xE0 | ch, 0, value)
             7 | 10 | 11 => s.put(ms, 0xB0 | ch, kind, value)
             9 => {
-                let long = (if format == 0 { c.span(d) } else { c.vlq(d) }) * gate
+                let long = (if format == 0 { c.span(d) } else { c.vlq(d) }) * gate_ms
                 let p = parts[n]
                 key += p.shift
-                // In the drum bank the program is the drum.
                 if p.bank == 128 || p.bank == 125 {
                     ch = 9
                     if format == 0 { key = p.program.to_i32() }
@@ -213,10 +198,9 @@ priv fn Sound.notes(mut s: Sound, d: [u8], format: u32, first: u32, voices: [u32
             _ => {}
         }
     }
-    s.frames = std.num.max(s.frames, std.num.max(ringing, c.tick * step) * 441 / 10)
+    s.frames = std.num.max(s.frames, std.num.max(ringing, c.tick * tick_ms) * 441 / 10)
 }
 
-/// Recordings played one after another at the times a sequence gives.
 @overflow(wrap)
 priv fn Sound.recording(mut s: Sound, d: [u8], from: u64, to: u64) {
     let kind = d[from + 2]
@@ -252,7 +236,7 @@ priv fn Sound.recording(mut s: Sound, d: [u8], from: u64, to: u64) {
         } else { adpcm(d[w..last], mut s.samples) }
     }
 }
-/// Yamaha's ADPCM: 4 bits a sample, the low ones first.
+
 @overflow(wrap)
 priv fn adpcm(d: [u8], mut out: Vec<i16>) {
     let step: i32 = 127
@@ -269,7 +253,6 @@ priv fn adpcm(d: [u8], mut out: Vec<i16>) {
 }
 
 test "a phone's sequence of notes" {
-    // Channel 0: program 7, up an octave, a C for ten steps of 4 ms, then a drum on channel 1.
     let q: Vec<u8> = [0, 0xFF, 0xF0, 3, 0x43, 0, 0xF7, 0, 0, 0x30, 7, 0, 0, 0x32, 1, 0, 0x1C, 10, 0, 0, 0x71, 128, 0, 0, 0x70, 38, 0x80, 2, 0x51, 1, 0, 0, 0, 0]
     let d: Vec<u8> = ['M', 'M', 'M', 'D', 0, 0, 0, 0, 'M', 'T', 'R', 1, 0, 0, 0, 0, 0, 0, 2, 2, 0, 0, 'M', 't', 's', 'q', 0, 0, 0, 0]
     d[29] = q.len().to_u8()

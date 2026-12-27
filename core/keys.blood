@@ -1,51 +1,55 @@
-/// Which phone's key codes a game was written for. Arrows, fire and the soft keys sent different
-/// numbers on a Nokia, a Siemens and a Motorola, and a game made for one of them hears nothing
-/// from another. J2ME-Loader has the player choose; here the game's own code tells: the numbers
-/// that `keyPressed`, and what it calls, compare with.
 namespace jasm
 
 pub const SIEMENS: u32 = 1
 pub const MOTOROLA: u32 = 2
-/// Motorolas that send the same numbers without the minus sign.
 pub const MOTOROLA_PLUS: u32 = 3
-/// What a host says for Nokia; 0 leaves it to the game.
 pub const NOKIA: u32 = 4
 
-/// The keys in use: 0 for Nokia's.
 @overflow(wrap)
 pub fn Vm.keys_of(vm: Vm) -> u32 {
-    match vm.ui.maker { 0 => vm.ui.phone, 4 => 0, _ => vm.ui.maker }
+    match vm.ui.maker { 0 => vm.ui.phone, NOKIA => 0, _ => vm.ui.maker }
 }
-/// What a key sends on the phone the game was made for. Hosts always speak Nokia's codes.
+
 @overflow(wrap)
 pub fn Vm.code_on_phone(vm: Vm, code: i32) -> i32 {
     match vm.keys_of() {
-        1 => match code { -1 => -59, -2 => -60, -3 => -61, -4 => -62, -5 => -26, -6 => -1, -7 => -4, -8 => -12, _ => code }
-        2 => motorola(code)
-        3 => if code < 0 && code > -8 { 0 - motorola(code) } else { code }
+        SIEMENS => match code { -1 => -59, -2 => -60, -3 => -61, -4 => -62, -5 => -26, -6 => -1, -7 => -4, -8 => -12, _ => code }
+        MOTOROLA => motorola(code)
+        MOTOROLA_PLUS => if code < 0 && code > -8 { 0 - motorola(code) } else { code }
         _ => code
     }
 }
+
 @overflow(wrap)
 priv fn motorola(code: i32) -> i32 {
     match code { -2 => -6, -3 => -2, -4 => -5, -5 => -20, -6 => -21, -7 => -22, _ => code }
 }
-/// The game action of a code as the game knows it, 0 for none.
+
 @overflow(wrap)
 pub fn Vm.action_on_phone(vm: Vm, code: i32) -> i32 {
     let k = vm.keys_of()
-    if k == 1 && (code == -1 || code == -4) { return 0 }
-    if k < 2 || code > 32 { return action_of(code) }
-    for c in 1i32..6 { if motorola(0 - c) == (if k == 2 { code } else { 0 - code }) { return action_of(0 - c) } }
+    if k == SIEMENS && (code == -1 || code == -4) { return 0 }
+    if k < MOTOROLA || code > 32 { return action_of(code) }
+    for c in 1i32..6 { if motorola(0 - c) == (if k == MOTOROLA { code } else { 0 - code }) { return action_of(0 - c) } }
     0
 }
 
 priv const TELLING: [i32; 18] = [-6, -7, -59, -60, -61, -62, -4, -12, -11, -2, -3, -20, -21, -22, 20, 21, 22, -5]
+priv const NOKIA_SOFT_KEYS: u32 = 0x3
+priv const SIEMENS_ARROWS: u32 = 0x3C
+priv const SIEMENS_RIGHT_SOFT_KEY: u32 = 0x40
+priv const NOKIA_DOWN_AND_LEFT: u32 = 0x600
+priv const SIEMENS_OTHER_KEYS: u32 = 0x180
+priv const MOTOROLA_NEGATIVE: u32 = 0x3800
+priv const MOTOROLA_POSITIVE: u32 = 0x1C000
+priv const NEGATIVE_OF_OTHERS: u32 = 0x20643
+
 @overflow(wrap)
 priv fn telling(v: i32) -> u32 {
     for i in 0u64..18 { if TELLING[i] == v { return 1 << i.to_u32() } }
     0
 }
+
 @overflow(wrap)
 priv fn count(bits: u32, mask: u32) -> u32 {
     let n: u32 = 0
@@ -53,16 +57,14 @@ priv fn count(bits: u32, mask: u32) -> u32 {
     n
 }
 
-/// Reads the key family out of the classes loaded so far, when there are new ones.
 @overflow(wrap)
 pub fn Vm.learn_keys(mut vm: Vm) {
     if vm.ui.learned == vm.classes.len() { return }
     vm.ui.learned = vm.classes.len()
-    // Methods to read: class, name, descriptor. Any class will do for the two that start it.
-    let turn = vm.sym("(I)V")
-    let list: Vec<(u32, u32, u32)> = [(NONE, vm.sym("keyPressed"), turn), (NONE, vm.sym("keyReleased"), turn)]
+    let takes_int = vm.sym("(I)V")
+    let list: Vec<(u32, u32, u32)> = [(NONE, vm.sym("keyPressed"), takes_int), (NONE, vm.sym("keyReleased"), takes_int)]
     let bits: u32 = 0
-    let refuses = false
+    let ignores_negative = false
     let at: u64 = 0
     for depth in 0u32..3 {
         let end = list.len()
@@ -75,10 +77,9 @@ pub fn Vm.learn_keys(mut vm: Vm) {
                 if c != NONE && vm.classes[own.to_u64()].name != c { continue }
                 let (from, size) = (vm.methods[k].code_at, vm.methods[k].code_len)
                 let body = vm.classes[own.to_u64()].data.view_of()[from..from + size].to_vec()
-                // `if (code < 0) return` ahead of all else.
                 if c == NONE && size > 3 && body[0] == 27 && body[1] == 155 {
                     let to = std.bytes.load_u16_be(body, 2).to_u64() + 1
-                    if to < size.to_u64() && body[to] == 177 { refuses = true }
+                    if to < size.to_u64() && body[to] == 177 { ignores_negative = true }
                 }
                 let calls: Vec<u32> = []
                 bits |= compared(body, mut calls)
@@ -94,26 +95,23 @@ pub fn Vm.learn_keys(mut vm: Vm) {
             }
         }
     }
-    if refuses {
+    if ignores_negative {
         vm.ui.phone = MOTOROLA_PLUS
         return
     }
-    // Both of Nokia's soft keys settle it: such a game knows Nokias, whatever else it knows.
-    if bits & 3 == 3 {
+    if bits & NOKIA_SOFT_KEYS == NOKIA_SOFT_KEYS {
         vm.ui.phone = 0
         return
     }
-    let siemens = 2 * count(bits, 0x3C) + (if bits & 0x640 == 0x40 { 1 } else { 0 }) + (if bits & 0x180 != 0 { 1 } else { 0 })
-    let minus = count(bits, 0x3800)
-    let plus = count(bits, 0x1C000)
-    // The last family has no codes below nought, so a game that knows some is another's.
+    let siemens = 2 * count(bits, SIEMENS_ARROWS) + (if bits & (SIEMENS_RIGHT_SOFT_KEY | NOKIA_DOWN_AND_LEFT) == SIEMENS_RIGHT_SOFT_KEY { 1 } else { 0 }) + (if bits & SIEMENS_OTHER_KEYS != 0 { 1 } else { 0 })
+    let minus = count(bits, MOTOROLA_NEGATIVE)
+    let plus = count(bits, MOTOROLA_POSITIVE)
     if siemens >= 2 && siemens >= minus && siemens >= plus { vm.ui.phone = SIEMENS }
     else if minus >= 2 && minus >= plus { vm.ui.phone = MOTOROLA }
-    else if plus >= 2 && bits & 0x20643 == 0 { vm.ui.phone = MOTOROLA_PLUS }
-    else if bits & 3 != 0 { vm.ui.phone = 0 }
+    else if plus >= 2 && bits & NEGATIVE_OF_OTHERS == 0 { vm.ui.phone = MOTOROLA_PLUS }
+    else if bits & NOKIA_SOFT_KEYS != 0 { vm.ui.phone = 0 }
 }
 
-/// Where the pool of class `c` names the class, name and descriptor of the method at `i`.
 @overflow(wrap)
 priv fn Vm.callee(vm: Vm, c: u32, i: u32) -> Option<(u32, u32, u32)> {
     let pool: view Vec<Const> = vm.classes[c.to_u64()].pool
@@ -124,7 +122,6 @@ priv fn Vm.callee(vm: Vm, c: u32, i: u32) -> Option<(u32, u32, u32)> {
     .Some((m.a, sig.a, sig.b))
 }
 
-/// The telling numbers a method body compares something with, and the methods it calls.
 @overflow(wrap)
 priv fn compared(b: [u8], mut calls: Vec<u32>) -> u32 {
     let bits: u32 = 0
@@ -141,22 +138,20 @@ priv fn compared(b: [u8], mut calls: Vec<u32>) -> u32 {
         if o == 170 {
             let other = s32(b, p)
             let low = s32(b, p + 4)
-            // A switch that counts up from nought is over the game's states, not over keys.
             for k in 0u64..(n + i - p - 12) / 4 {
                 let v = low + k.to_i32()
                 if (v < 0 || low > 14) && s32(b, p + 12 + k * 4) != other { bits |= telling(v) }
             }
         }
         if o == 171 {
-            let found: u32 = 0
-            let strangers: u32 = 0
+            let of_this_switch: u32 = 0
+            let numbers_no_key_sends: u32 = 0
             for k in 0u64..(n + i - p - 8) / 8 {
                 let v = s32(b, p + 8 + k * 8)
-                found |= telling(v)
-                if v > 6 && !(v >= 20 && v <= 22) && v != 35 && v != 42 && !(v >= 48 && v <= 57) { strangers += 1 }
+                of_this_switch |= telling(v)
+                if v > 6 && !(v >= 20 && v <= 22) && v != 35 && v != 42 && !(v >= 48 && v <= 57) { numbers_no_key_sends += 1 }
             }
-            // Numbers no key sends: this one is over the game's states too.
-            if strangers < 2 { bits |= found }
+            if numbers_no_key_sends < 2 { bits |= of_this_switch }
         }
         i += n
     }

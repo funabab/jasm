@@ -1,6 +1,4 @@
-// Every pictogram of the site, drawn on a small board of dots: [columns, rows, path]. Only whole
-// numbers, no curves; `h1v1h-1z` is one dot. components/Icon.astro puts one into a page.
-const ICONS = {
+export const DOT_ICONS = {
   play: [7, 9, 'M0 0h2v1h2v1h1v1h1v1h1v1H6v1H5v1H4v1H2v1H0z'],
   keypad: [
     11,
@@ -30,5 +28,4 @@ const ICONS = {
     'M3 1h2v1h-2zM4 2h2v1h-2zM5 3h2v1h-2zM6 4h2v1h-2zM7 5h2v1h-2zM3 9h2v1h-2zM4 8h2v1h-2zM5 7h2v1h-2zM6 6h2v1h-2z',
   ],
 } satisfies Record<string, [columns: number, rows: number, path: string]>;
-export type Pictogram = keyof typeof ICONS;
-export default ICONS;
+export type IconName = keyof typeof DOT_ICONS;

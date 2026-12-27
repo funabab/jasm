@@ -1,33 +1,27 @@
-/// Host-side state behind the Java API, and the loader for the built-in classes.
 namespace jasm
 
 pub struct Host {
-    /// When a thread last waited of its own accord.
     slept: i64
-   
-    /// Made at start-up, since there may be no room when it is needed.
+
     oom: u32
     yielded: bool
-    /// Clock reads since the host last moved it; a busy-waiting game must let go of the CPU.
     spins: u32
     ui: u32
     thread_no: u32
     done: bool
     seed: i64
-    /// Local time minus UTC, in milliseconds.
     zone: i32
-    /// The unfinished line of `System.out`.
     out: str
     jobs: Vec<Job>
 }
 
-/// A scheduled TimerTask, and the thread it last ran on.
 pub struct Job { timer: u32, task: u32, at: i64, period: i64, slot: u32, serial: u32 }
 
 @overflow(wrap)
 pub fn Host.new() -> Host {
     Host { slept: 0, oom: 0, yielded: false, spins: 0, ui: NONE, thread_no: 0, done: false, seed: 0x2545F4914F6CDD1D, zone: 0, out: "", jobs: [] }
 }
+
 @overflow(wrap)
 pub fn Host.is_ui(h: Host, slot: u32) -> bool { h.ui == slot }
 
@@ -53,13 +47,11 @@ pub fn Vm.host_roots(vm: Vm) -> Vec<u32> {
     v
 }
 
-/// Keeps one attribute. A name that starts with `@` is a system property, which the game reads
-/// with `System.getProperty` and which comes before the emulator's own answer.
 @overflow(wrap)
 priv fn Vm.attribute(mut vm: Vm, name: str, move value: str) {
     if name.starts_with("@") { vm.props.insert(name[1..].clone(), move value) } else { vm.manifest.insert(name.clone(), move value) }
 }
-/// Reads `Name: value` lines, joining the ones a leading space continues.
+
 @overflow(wrap)
 pub fn Vm.read_attributes(mut vm: Vm, d: [u8]) {
     let text = std.text.from_utf8_lossy(d)
@@ -79,7 +71,6 @@ pub fn Vm.read_attributes(mut vm: Vm, d: [u8]) {
         }
     }
     if name.len() > 0 { vm.attribute(name, std.text.trim(value)) }
-    // MIDlet-1: title, icon, class. A descriptor's comes later than the manifest's and wins.
     if vm.manifest.lookup_str("MIDlet-1") is .Some(v) {
         let n: u64 = 0
         for p in jasm.plain.split(v, ',') {
@@ -88,13 +79,13 @@ pub fn Vm.read_attributes(mut vm: Vm, d: [u8]) {
         }
     }
 }
+
 @overflow(wrap)
 pub fn Vm.read_manifest(mut vm: Vm) {
     if vm.resource("META-INF/MANIFEST.MF") is .Some(d) { vm.read_attributes(d) }
-    // System properties are the host's to set, not the game's.
     vm.props = Map.new()
 }
-/// Starts whatever the host side has due. Runs between thread switches.
+
 @overflow(wrap)
 pub fn Vm.pump(mut vm: Vm) {
     vm.serve()
@@ -104,7 +95,6 @@ pub fn Vm.pump(mut vm: Vm) {
             i += 1
             continue
         }
-        // One timer runs one task at a time.
         let timer = vm.host.jobs[i].timer
         let busy = false
         for j in vm.host.jobs {
@@ -136,14 +126,13 @@ pub fn Vm.pump(mut vm: Vm) {
     }
 }
 
-/// Ends the game.
 @overflow(wrap)
 pub fn Vm.quit(mut vm: Vm) {
     vm.host.done = true
     vm.host.yielded = true
     vm.park = true
 }
-/// `a\\b//c` and `/a/b/c` as `a/b/c`.
+
 @overflow(wrap)
 pub fn tidy_path(name: [u8]) -> str {
     let out: Vec<u8> = []
@@ -156,9 +145,7 @@ pub fn tidy_path(name: [u8]) -> str {
     }
     std.text.from_utf8_lossy(out)
 }
-/// A file from the JAR. As on the phones and in J2ME-Loader a backslash is a slash, several
-/// slashes are one and a leading one is dropped. Names are tried as given and then without
-/// regard to case.
+
 @overflow(wrap)
 pub fn Vm.resource(vm: Vm, name: str) -> Option<Vec<u8>> {
     let key: str = jasm.tidy_path(name)
@@ -173,6 +160,7 @@ pub fn Vm.resource(vm: Vm, name: str) -> Option<Vec<u8>> {
     }
     if hit is .Some(i) { vm.jar.read(i) } else { .None }
 }
+
 @overflow(wrap)
 pub fn Vm.system_property(vm: Vm, name: str) -> Option<str> {
     if vm.props.lookup_str(name) is .Some(v) { return .Some(v) }
@@ -186,8 +174,6 @@ pub fn Vm.system_property(vm: Vm, name: str) -> Option<str> {
         "microedition.media.version" => .Some("1.0")
         "supports.mixing" => .Some("true")
         "microedition.io.file.FileConnection.version" => if vm.can(CAN_FILE) { .Some("1.0") } else { .None }
-        // J2ME-Loader says true to all of these, having a microphone and a camera. Here the
-        // camera is the host's to give, and there is no microphone.
         "supports.video.capture" => .Some(if vm.can(CAN_CAMERA) { "true" } else { "false" })
         "video.snapshot.encodings" => if vm.can(CAN_CAMERA) { .Some("encoding=png encoding=jpeg") } else { .None }
         "supports.audio.capture" | "supports.recording" => .Some("false")
@@ -207,8 +193,6 @@ pub fn Vm.system_property(vm: Vm, name: str) -> Option<str> {
 @overflow(wrap)
 pub fn Vm.unfinished(mut vm: Vm, name: str) { vm.say("unfinished native ${name}") }
 
-/// Unpacks the table of built-in classes and finds the rows of each: where they start in the low
-/// half of the number, where they end in the high half.
 @overflow(wrap)
 pub fn Vm.index_api(mut vm: Vm) {
     for part in 0..API_PARTS { vm.table.append_copy(api_part(part)) }
@@ -218,7 +202,6 @@ pub fn Vm.index_api(mut vm: Vm) {
         let w = Words { at: i + 2, end: d.len() }
         let _ = w.next(d)
         let name = w.next(d)
-        // The rows of a class last until the next line that begins with C.
         let end = w.at
         while end < d.len() && !(d[end] == 'C' && d[end - 1] == 10) { end += 1 }
         vm.api.insert(move name, end << 32 | i)
@@ -235,6 +218,7 @@ priv fn Words.next(mut w: Words, d: [u8]) -> str {
     w.at += 1
     s
 }
+
 @overflow(wrap)
 priv fn number(s: str) -> i64 { std.text.parse_i64(s) ?? 0 }
 
@@ -270,13 +254,11 @@ pub fn Vm.load_api(mut vm: Vm, s: u32, place: u64) -> Option<u32> {
         let ns = vm.sym(mname)
         let ds = vm.sym(mdesc)
         if d[i] == 'F' {
-            // `konst` indexes the pool, which here is just the list of constants.
             let konst: u32 = 0
             if value != "-" {
                 if c.pool.len() == 0 { c.pool.push(Const { tag: 0, a: 0, b: 0 }) }
                 konst = c.pool.len().to_u32()
                 if value.starts_with("\"") {
-                    // Text goes in as a string constant whose bytes follow in the class data.
                     let b: [u8] = value
                     let from = c.data.len().to_u32()
                     for k in 1..b.len() { c.data.push(b[k]) }

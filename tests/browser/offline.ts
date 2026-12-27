@@ -19,7 +19,7 @@ export const offline = [
     const cdp = await c.newCDPSession(p);
     const { errors, url } = await cdp.send('Page.getAppManifest');
     const m = await p.evaluate(async (u) => {
-      const { isText, listOf, recordOf } = await import('/raw/src/shared/guards.ts');
+      const { isString: isText, listOf, recordOf } = await import('/raw/src/shared/guards.ts');
       const isManifest = recordOf<Manifest>(
         {
           start_url: isText,

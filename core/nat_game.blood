@@ -1,15 +1,11 @@
-/// javax.microedition.lcdui.game: layers, sprites and tile maps.
 namespace jasm.nat
 
-// Layer.
 priv const L_X: u32 = 8
 priv const L_Y: u32 = 12
 priv const L_W: u32 = 16
 priv const L_H: u32 = 20
 priv const L_SHOWN: u32 = 24
 priv const L_IMAGE: u32 = 28
-// Sprite: frame size, sheet columns, sheet frames, sequence, position in it, transform,
-// reference pixel and collision rectangle, the last two in untransformed frame space.
 priv const S_FW: u32 = 32
 priv const S_FH: u32 = 36
 priv const S_COLS: u32 = 40
@@ -20,7 +16,6 @@ priv const S_TURN: u32 = 56
 priv const S_RX: u32 = 60
 priv const S_RY: u32 = 64
 priv const S_BX: u32 = 68
-// TiledLayer: tile size, map size, cells, animated tiles, number of static tiles.
 priv const T_TW: u32 = 32
 priv const T_TH: u32 = 36
 priv const T_COLS: u32 = 40
@@ -29,7 +24,6 @@ priv const T_CELLS: u32 = 48
 priv const T_ANIM: u32 = 52
 priv const T_TILES: u32 = 56
 
-/// Siemens let games make layers of their own, of a size or of a picture's.
 @overflow(wrap)
 pub fn layer_new(mut vm: jasm.Vm, a: u32) {
     layer_size(mut vm, vm.u(a), vm.i(a + 4), vm.i(a + 8))
@@ -71,9 +65,6 @@ pub fn layer_move(mut vm: jasm.Vm, a: u32) {
     vm.set_i(o + L_Y, vm.i(o + L_Y).wrapping_add(vm.i(a + 8)))
 }
 
-// Sprite.
-
-/// Where frame pixel (x, y) lands once a `w` by `h` frame is turned.
 @overflow(wrap)
 priv fn turned(t: u32, w: i32, h: i32, x: i32, y: i32) -> (i32, i32) {
     match t {
@@ -87,7 +78,6 @@ priv fn turned(t: u32, w: i32, h: i32, x: i32, y: i32) -> (i32, i32) {
         _ => (x, y)
     }
 }
-/// The frame pixel drawn at (i, j) of the turned frame.
 @overflow(wrap)
 priv fn unturned(t: u32, w: i32, h: i32, i: i32, j: i32) -> (i32, i32) {
     match t {
@@ -174,7 +164,6 @@ pub fn sprite_set_image(mut vm: jasm.Vm, a: u32) {
     if fw != vm.i(o + S_FW) || fh != vm.i(o + S_FH) {
         whole_box(mut vm, o)
         sprite_size(mut vm, o)
-        // The reference pixel keeps its place on screen.
         let (nx, ny) = sprite_ref(vm, o)
         vm.set_i(o + L_X, vm.i(o + L_X) + rx - nx)
         vm.set_i(o + L_Y, vm.i(o + L_Y) + ry - ny)
@@ -271,7 +260,6 @@ priv fn paint_sprite(mut vm: jasm.Vm, o: u32, g: u32) {
     stamp(mut vm, g, vm.u(im + HDR), f % cols * fw, f / cols * fh, fw, fh, vm.u(o + S_TURN), vm.i(o + L_X) + vm.i(g + G_TX), vm.i(o + L_Y) + vm.i(g + G_TY))
 }
 
-/// A sprite's collision box on screen, exclusive at its far end.
 @overflow(wrap)
 priv fn sprite_box(vm: jasm.Vm, o: u32) -> jasm.gfx.Clip {
     let t = vm.u(o + S_TURN)
@@ -287,7 +275,6 @@ priv fn sprite_box(vm: jasm.Vm, o: u32) -> jasm.gfx.Clip {
     let y = vm.i(o + L_Y)
     jasm.gfx.Clip { x0: x + std.num.min(x0, x1), y0: y + std.num.min(y0, y1), x1: x + std.num.max(x0, x1) + 1, y1: y + std.num.max(y0, y1) + 1 }
 }
-/// Whether the sprite has a solid pixel at a screen position.
 @overflow(wrap)
 priv fn sprite_solid(vm: jasm.Vm, o: u32, x: i32, y: i32) -> bool {
     let fw = vm.i(o + S_FW)
@@ -299,7 +286,6 @@ priv fn sprite_solid(vm: jasm.Vm, o: u32, x: i32, y: i32) -> bool {
     let im: view jasm.Image = vm.ui.images[image_id(vm, vm.u(o + L_IMAGE))]
     im.px[((f / cols * fh + fy) * im.w + f % cols * fw + fx).to_u64()] >> 24 != 0
 }
-/// The part of a pixel test both kinds of layer share: only the frames themselves count.
 @overflow(wrap)
 priv fn frame_box(vm: jasm.Vm, o: u32) -> jasm.gfx.Clip {
     let x = vm.i(o + L_X)
@@ -380,9 +366,6 @@ pub fn sprite_hits_tiles(mut vm: jasm.Vm, a: u32) {
     vm.set_i(a, 0)
 }
 
-// TiledLayer.
-
-/// The static tile shown in a cell, 0 for none.
 @overflow(wrap)
 priv fn tile_at(vm: jasm.Vm, o: u32, col: i32, row: i32) -> i32 {
     let v = vm.i(vm.u(o + T_CELLS) + ARR + (row * vm.i(o + T_COLS) + col).to_u32() * 4)
@@ -415,7 +398,6 @@ priv fn tile_sheet(mut vm: jasm.Vm, o: u32, im: u32, tw: i32, th: i32) {
     if tw < 1 || th < 1 || w % tw != 0 || h % th != 0 { return vm.throw_new(IAE, "tile size") }
     let n = (w / tw) * (h / th)
     if n < vm.i(o + T_TILES) {
-        // Fewer tiles than before wipes the map, as the specification has it.
         let cells = vm.u(o + T_CELLS)
         for i in 0..vm.len(cells) { vm.set_u(cells + ARR + i * 4, 0) }
         vm.set_u(o + T_ANIM, 0)
@@ -433,7 +415,6 @@ pub fn tiles_set_image(mut vm: jasm.Vm, a: u32) { tile_sheet(mut vm, vm.u(a), vm
 pub fn tiles_animate(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     if vm.u(a + 4) > vm.u(o + T_TILES) { return vm.throw_new(IOOB, "") }
-    // The vector holds plain numbers; the collector ignores anything that is not an object.
     list_add(mut vm, o + T_ANIM, vm.u(a + 4))
     vm.set_i(a, 0 - vm.i(vm.u(o + T_ANIM) + HDR + 4))
 }
@@ -524,8 +505,6 @@ priv fn paint_tiles(mut vm: jasm.Vm, o: u32, g: u32) {
     }
 }
 
-// LayerManager: a vector of layers, the top one first, and the view window.
-
 @overflow(wrap)
 pub fn manager_new(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
@@ -586,7 +565,6 @@ pub fn manager_paint(mut vm: jasm.Vm, a: u32) {
         let l = vm.u(vm.u(v + HDR) + ARR + i * 4)
         if vm.u(l + L_SHOWN) == 0 { continue }
         let m = vm.find_virtual(vm.class_of(l), sel) ?? 0
-        // Straight to the native unless the game overrides paint.
         let kind = vm.class_name(vm.methods[m.to_u64()].cls)
         if kind == "javax/microedition/lcdui/game/Sprite" { paint_sprite(mut vm, l, g) }
         else if kind == "javax/microedition/lcdui/game/TiledLayer" { paint_tiles(mut vm, l, g) }

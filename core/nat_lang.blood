@@ -1,4 +1,3 @@
-/// java.lang. Every native gets the address `a` of its first argument and writes its result there.
 namespace jasm.nat
 
 priv const HDR: u32 = 8
@@ -7,14 +6,11 @@ priv const ARR: u32 = 12
 @overflow(wrap)
 pub fn yes(mut vm: jasm.Vm, a: u32) { vm.set_i(a, 1) }
 
-// Object and Class.
-
 @overflow(wrap)
 pub fn obj_class(mut vm: jasm.Vm, a: u32) {
     let c = vm.class_of(vm.u(a))
     vm.set_u(a, vm.mirror(c))
 }
-/// Address-based, but scrambled: games use hash codes as random numbers.
 @overflow(wrap)
 pub fn obj_hash(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
@@ -40,7 +36,6 @@ priv fn owns(mut vm: jasm.Vm, o: u32) -> bool {
     vm.throw_new("java/lang/IllegalMonitorStateException", "")
     false
 }
-/// Phones let a thread notify without holding the monitor, and some games never took it.
 @overflow(wrap)
 pub fn obj_notify(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
@@ -128,13 +123,11 @@ pub fn class_resource(mut vm: jasm.Vm, a: u32) {
     if vm.u(a + 4) == 0 { return vm.npe() }
     let name = vm.text(vm.u(a + 4))
     if !name.starts_with("/") && !name.starts_with("\\") {
-        // A relative name is looked up beside the class.
         let cls: str = vm.class_name(mirrored(vm, a)).to_owned()
         if jasm.plain.last(cls, '/') is .Some(i) { name = "${cls[0..i]}/${name}" }
     }
     vm.set_u(a, open_resource(mut vm, name))
 }
-/// A stream over a file in the JAR, or null.
 @overflow(wrap)
 pub fn open_resource(mut vm: jasm.Vm, name: str) -> u32 {
     let .Some(d) = vm.resource(name) else { return 0 }
@@ -147,8 +140,6 @@ pub fn open_resource(mut vm: jasm.Vm, name: str) -> u32 {
     o
 }
 
-// String. A constructor finds its arguments after an empty receiver slot and answers there.
-
 @overflow(wrap)
 pub fn str_new(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.new_string([])) }
 @overflow(wrap)
@@ -157,7 +148,6 @@ pub fn str_new_copy(mut vm: jasm.Vm, a: u32) {
     if s == 0 { return vm.npe() }
     vm.set_u(a, sub(mut vm, s, 0, vm.len(s)))
 }
-/// Whether `[from, from + n)` lies inside an array of `len`; throws when it does not.
 @overflow(wrap)
 priv fn span(mut vm: jasm.Vm, len: u32, from: i32, n: i32, what: str) -> bool {
     if from >= 0 && n >= 0 && from.to_i64() + n.to_i64() <= len.to_i64() { return true }
@@ -168,7 +158,6 @@ priv const SIOOB: str = "java/lang/StringIndexOutOfBoundsException"
 priv const AIOOB: str = "java/lang/ArrayIndexOutOfBoundsException"
 priv const IOOB: str = "java/lang/IndexOutOfBoundsException"
 
-/// Copies `n` UTF-16 units of `s`, a string or char array, into a new string.
 @overflow(wrap)
 pub fn sub(mut vm: jasm.Vm, s: u32, from: u32, n: u32) -> u32 {
     let c = vm.known.string
@@ -176,7 +165,6 @@ pub fn sub(mut vm: jasm.Vm, s: u32, from: u32, n: u32) -> u32 {
     if o != 0 { copy(mut vm, s + ARR + from * 2, o + ARR, n * 2) }
     o
 }
-/// Moves `n` bytes, which may overlap, by sixteens where there are that many.
 @overflow(wrap)
 priv fn shift(mut m: [u8], from: u64, to: u64, n: u64) {
     if to <= from || to >= from + n {
@@ -215,7 +203,6 @@ pub fn str_new_chars_part(mut vm: jasm.Vm, a: u32) {
         vm.set_u(a, sub(mut vm, s, vm.u(a + 8), vm.u(a + 12)))
     }
 }
-/// Decodes bytes the way phones did: UTF-8 when asked for, otherwise one byte per character.
 @overflow(wrap)
 pub fn decode(mut vm: jasm.Vm, arr: u32, from: u32, n: u32, enc: str) -> u32 {
     let at = (arr + ARR + from).to_u64()
@@ -246,7 +233,6 @@ pub fn decode(mut vm: jasm.Vm, arr: u32, from: u32, n: u32, enc: str) -> u32 {
     }
     vm.new_string(u)
 }
-/// The platform encoding reads as UTF-8 when the bytes are valid UTF-8.
 @overflow(wrap)
 priv fn default_enc(vm: jasm.Vm, arr: u32, from: u32, n: u32) -> str {
     let at = (arr + ARR + from).to_u64()
@@ -446,7 +432,6 @@ pub fn str_concat(mut vm: jasm.Vm, a: u32) {
     copy(mut vm, t + ARR, o + ARR + n * 2, vm.len(t) * 2)
     vm.set_u(a, o)
 }
-/// Replaces the receiver by a copy with `f` applied to every unit.
 @overflow(wrap)
 priv fn mapped(mut vm: jasm.Vm, a: u32, f: |u16| -> u16) {
     let s = vm.u(a)
@@ -468,7 +453,6 @@ pub fn str_replace(mut vm: jasm.Vm, a: u32) {
 pub fn str_lower(mut vm: jasm.Vm, a: u32) { mapped(mut vm, a, { c => lower(c) }) }
 @overflow(wrap)
 pub fn str_upper(mut vm: jasm.Vm, a: u32) {
-    // Siemens phones left umlauts as they were, and a game there looks its letters up that way.
     let last: u16 = if vm.keys_of() == jasm.SIEMENS { 127 } else { 0xFFFF }
     mapped(mut vm, a, { c => if c > last { c } else { upper(c) } })
 }
@@ -493,7 +477,6 @@ pub fn str_chars(mut vm: jasm.Vm, a: u32) {
     if o != 0 { copy(mut vm, s + ARR, o + ARR, vm.len(s) * 2) }
     vm.set_u(a, o)
 }
-/// getChars(srcBegin, srcEnd, dst, dstBegin) out of `n` units at `src`.
 @overflow(wrap)
 priv fn get_chars(mut vm: jasm.Vm, a: u32, src: u32, n: u32) {
     let from = vm.i(a + 4)
@@ -539,9 +522,6 @@ pub fn str_bytes_enc(mut vm: jasm.Vm, a: u32) {
     encode(mut vm, a, vm.text(vm.u(a + 4)))
 }
 
-// Text of values.
-
-/// `toString()` of any object, as a guest string.
 @overflow(wrap)
 pub fn string_of(mut vm: jasm.Vm, o: u32) -> u32 {
     if o == 0 { return vm.string("null") }
@@ -567,7 +547,6 @@ pub fn radix(v: i64, base: u32) -> str {
     d.reverse()
     std.text.from_utf8_lossy(d)
 }
-/// Rewrites a shortest decimal into Java's form: `1.0`, `0.001`, `1.0E7`, `1.5E-7`.
 @overflow(wrap)
 priv fn java_float(s: str) -> str {
     let d: [u8] = s
@@ -590,7 +569,6 @@ priv fn java_float(s: str) -> str {
             if !seen && digits.len() > 0 { exp += 1 }
         }
     }
-    // Now the value is 0.d1d2d3... times ten to the `exp`.
     while digits.len() > 0 && digits[digits.len() - 1] == '0' { digits.truncate(digits.len() - 1) }
     let out: str = if neg { "-" } else { "" }
     if digits.len() == 0 {
@@ -663,8 +641,6 @@ pub fn str_of_float(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.string(text_f(vm.f
 @overflow(wrap)
 pub fn str_of_double(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.string(text_d(vm.d(a)))) }
 
-// StringBuffer: `value` is the char array at HDR, `count` the units in use at HDR + 4.
-
 @overflow(wrap)
 priv fn sb_make(mut vm: jasm.Vm, o: u32, cap: u32) {
     let c = vm.known.chars
@@ -687,7 +663,6 @@ pub fn sb_new_str(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 priv fn sb_text(mut vm: jasm.Vm, o: u32) -> u32 { sub(mut vm, vm.u(o + HDR), 0, vm.u(o + HDR + 4)) }
-/// Makes room for `n` more units.
 @overflow(wrap)
 priv fn sb_room(mut vm: jasm.Vm, o: u32, n: u32) -> bool {
     let v = vm.u(o + HDR)
@@ -715,7 +690,6 @@ priv fn sb_unit(mut vm: jasm.Vm, o: u32, c: i32) {
     jasm.mem.w16(mut vm.mem, at, c)
     vm.set_u(o + HDR + 4, used + 1)
 }
-/// Appends ASCII text without making a string object.
 @overflow(wrap)
 priv fn sb_ascii(mut vm: jasm.Vm, o: u32, s: str) {
     let d: [u8] = s
@@ -804,7 +778,6 @@ pub fn sb_add_float(mut vm: jasm.Vm, a: u32) { sb_ascii(mut vm, vm.u(a), text_f(
 @overflow(wrap)
 pub fn sb_add_double(mut vm: jasm.Vm, a: u32) { sb_ascii(mut vm, vm.u(a), text_d(vm.d(a + 4))) }
 
-/// Inserts string `s` at the index in the second argument.
 @overflow(wrap)
 priv fn sb_insert(mut vm: jasm.Vm, a: u32, s: u32) {
     if vm.pending != 0 || s == 0 { return }
@@ -872,8 +845,6 @@ pub fn sb_reverse(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 pub fn sb_string(mut vm: jasm.Vm, a: u32) { vm.set_u(a, sb_text(mut vm, vm.u(a))) }
 
-// Math.
-
 @overflow(wrap)
 pub fn m_abs_i(mut vm: jasm.Vm, a: u32) { if vm.i(a) < 0 { vm.set_i(a, 0i32.wrapping_sub(vm.i(a))) } }
 @overflow(wrap)
@@ -914,8 +885,6 @@ pub fn m_floor(mut vm: jasm.Vm, a: u32) { vm.set_d(a, vm.d(a).floor()) }
 pub fn m_degrees(mut vm: jasm.Vm, a: u32) { vm.set_d(a, vm.d(a) * 180.0 / 3.141592653589793) }
 @overflow(wrap)
 pub fn m_radians(mut vm: jasm.Vm, a: u32) { vm.set_d(a, vm.d(a) / 180.0 * 3.141592653589793) }
-
-// Boxes. One-word values sit at HDR and compare by bits; two-word ones likewise.
 
 @overflow(wrap)
 pub fn box_i_new(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + HDR, vm.u(a + 4)) }
@@ -1038,7 +1007,6 @@ priv fn parse(mut vm: jasm.Vm, s: u32, base: u32, low: i64, high: i64) -> i64 {
         let neg = u[0] == '-'
         let i: u64 = if neg { 1 } else { 0 }
         if i == u.len() { ok = false }
-        // Accumulate below zero, where the range is one larger.
         while ok && i < u.len() {
             let d = digit(u[i], base)
             if d < 0 { ok = false } else {
@@ -1125,8 +1093,6 @@ pub fn char_upper(mut vm: jasm.Vm, a: u32) { vm.set_i(a, upper(vm.i(a).to_u16())
 @overflow(wrap)
 pub fn char_digit(mut vm: jasm.Vm, a: u32) { vm.set_i(a, digit(vm.i(a).to_u16(), vm.u(a + 4))) }
 
-// System and Runtime.
-
 @overflow(wrap)
 pub fn sys_init(mut vm: jasm.Vm, a: u32) {
     let c = vm.class_named("java/lang/System") ?? 0
@@ -1147,14 +1113,11 @@ pub fn sys_gc(mut vm: jasm.Vm, a: u32) {}
 pub fn sys_exit(mut vm: jasm.Vm, a: u32) { vm.quit() }
 @overflow(wrap)
 pub fn runtime_exit(mut vm: jasm.Vm, a: u32) { vm.quit() }
-/// Whether the class that called the one-argument native at `a` has `t` among its constants.
 @overflow(wrap)
 priv fn asker_mentions(vm: jasm.Vm, a: u32, t: str) -> bool {
     let .Some(m) = vm.method_at(vm.u(a + 4) - 8) else { return false }
     vm.mentions(vm.methods[m.to_u64()].cls, t)
 }
-/// The locale in a form the class asking for it knows: games look up `en`, `en-US` or `en_US` in
-/// a list of their own, and many have no answer for what is not there.
 @overflow(wrap)
 priv fn known_locale(vm: jasm.Vm, a: u32, l: str) -> Option<str> {
     let short: str = if l.len() > 2 { l[0..2].clone() } else { l.clone() }
@@ -1169,7 +1132,6 @@ pub fn sys_property(mut vm: jasm.Vm, a: u32) {
     let v = vm.system_property(name)
     if name == "microedition.locale" { v = known_locale(vm, a, v ?? "") }
     if name == "microedition.platform" && !vm.props.contains("microedition.platform") {
-        // These run on the phones they name and no other.
         if asker_mentions(vm, a, "SL4") || asker_mentions(vm, a, "SL45") { v = .Some("SL45i") }
         if asker_mentions(vm, a, "Nokia7210") { v = .Some("Nokia7210/1.0") }
     }
@@ -1206,7 +1168,6 @@ pub fn sys_copy(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 pub fn runtime_get(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.new_named("java/lang/Runtime")) }
-/// Games size their caches by these, so they describe a roomy phone and not the real heap.
 @overflow(wrap)
 pub fn runtime_total(mut vm: jasm.Vm, a: u32) { vm.set_l(a, 0x1000000) }
 @overflow(wrap)
@@ -1214,8 +1175,6 @@ pub fn runtime_free(mut vm: jasm.Vm, a: u32) {
     let used = (vm.live + vm.used).to_i64()
     vm.set_l(a, std.num.max(0x400000, 0x1000000 - used))
 }
-
-// Thread: slot + 1 at HDR while running, target at +4, name at +8, priority at +12, interrupted at +16.
 
 @overflow(wrap)
 priv fn thread_make(mut vm: jasm.Vm, o: u32, target: u32, name: u32) {
@@ -1246,8 +1205,6 @@ pub fn thread_run(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 pub fn thread_start(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    // A phone's VM forgets a thread that has ended, so games start the same one again. Starting
-    // one that runs is a slip, made where two threads load a game; it is better let pass.
     if running(vm, o) { return }
     let .Some(m) = run_method(mut vm, o) else { return }
     if vm.spawn(o, m, [o]) is .Some(slot) { vm.set_u(o + HDR, slot + 1) } else { vm.throw_new("java/lang/OutOfMemoryError", "too many threads") }
@@ -1328,8 +1285,6 @@ pub fn thread_yield(mut vm: jasm.Vm, a: u32) {
     vm.park = true
     spin(mut vm, 8)
 }
-/// Counts a sign of busy waiting. The clock only moves between slices, so a thread that waits
-/// for it by going round and round is put to sleep until it does.
 @overflow(wrap)
 priv fn spin(mut vm: jasm.Vm, weight: u32) {
     vm.host.spins += weight
@@ -1341,8 +1296,6 @@ priv fn spin(mut vm: jasm.Vm, weight: u32) {
     vm.park = true
 }
 
-// Throwable: message at HDR, trace at +4.
-
 @overflow(wrap)
 pub fn throw_init(mut vm: jasm.Vm, a: u32) { vm.fill_trace(vm.u(a)) }
 @overflow(wrap)
@@ -1350,7 +1303,6 @@ pub fn throw_init_msg(mut vm: jasm.Vm, a: u32) {
     vm.set_u(vm.u(a) + HDR, vm.u(a + 4))
     vm.fill_trace(vm.u(a))
 }
-/// `ArrayIndexOutOfBoundsException(int)`: the index is the message.
 @overflow(wrap)
 pub fn throw_init_index(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)

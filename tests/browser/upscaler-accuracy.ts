@@ -9,9 +9,9 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
-import { plain } from '../../tools/lib/strip-types.ts';
-import type { Look } from '../../web/src/emulator/picture/upscaler-options.ts';
-import type { Screen } from '../../web/src/emulator/picture/game-picture.ts';
+import { readForBrowser } from '../../tools/lib/browser-files.ts';
+import type { UpscalerId } from '../../web/src/emulator/picture/upscaler-options.ts';
+import type { GamePicture } from '../../web/src/emulator/picture/game-picture.ts';
 
 /** How far two pictures are apart: the most of 255, how much of them by more than 8; and what WebGL says. */
 interface Apart {
@@ -23,19 +23,18 @@ type Theirs = 'scalefx' | 'xbr' | 'superxbr' | 'omniscale';
 // What the page keeps between two calls from here.
 declare global {
   var apart: (look: Theirs, n: number, k: number) => Promise<Apart>;
-  var cost: (look: Look) => Promise<{ ms: number; mb: number }>;
+  var cost: (look: UpscalerId) => Promise<{ ms: number; mb: number }>;
   var behaves: () => Promise<[name: string, ok: boolean][]>;
 }
 
-/** What a screen drawn by the graphics card has inside, which is looked at here and nowhere else. */
-interface Card extends Screen {
+interface WebGlPicture extends GamePicture {
   canvas: OffscreenCanvas;
   gl: WebGL2RenderingContext;
-  drawn: string | null;
-  lost: boolean;
-  textures: Record<string, { w: number; h: number; format: number }>;
-  slow: Partial<Record<Look, { rest: number; until: number }>>;
-  time: () => void;
+  drawnFor: string | null;
+  isContextLost: boolean;
+  textures: Record<string, { width: number; height: number; format: number }>;
+  tooSlow: Partial<Record<UpscalerId, { restMs: number; until: number }>>;
+  timeDrawing: () => void;
 }
 /** A picture: `px` blue first, as the emulator gives it. */
 interface Frame {
@@ -109,7 +108,7 @@ const server = http
   .createServer((q, r) => {
     const url = q.url ?? '';
     const n = url.match(/^\/picture\/(\d+)$/);
-    const file = n ? pictures[Number(n[1])] : path.join(top, 'web/src/emulator/picture', path.basename(url));
+    const file = n ? pictures[Number(n[1])] : path.join(top, 'web', path.normalize(url.replace(/^\/raw/, '')));
     if (url === '/') {
       r.writeHead(200, { 'content-type': 'text/html' });
       r.end('<!doctype html><title>upscalers</title>');
@@ -121,7 +120,7 @@ const server = http
       return;
     }
     r.writeHead(200, { 'content-type': type[n ? '.png' : path.extname(file)] ?? 'text/plain' });
-    r.end(plain(file));
+    r.end(readForBrowser(file));
   })
   .listen(0);
 const mac = process.platform === 'darwin' ? ['--use-angle=metal'] : [];
@@ -140,14 +139,14 @@ await page.goto(`http://localhost:${address.port}/`);
 
 /* Everything in here runs in the page. */
 await page.evaluate(async (texts) => {
-  const { openScreen } = await import('/raw/src/emulator/picture/game-picture.ts');
+  const { openGamePicture: openScreen } = await import('/raw/src/emulator/picture/game-picture.ts');
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const need = <T>(x: T | null | undefined, what: string): T => {
     if (x === null || x === undefined) throw new Error(`missing: ${what}`);
     return x;
   };
-  const isCard = (s: Screen): s is Card => 'gl' in s && s.gl instanceof WebGL2RenderingContext;
-  const card = (s: Screen): Card => {
+  const isCard = (s: GamePicture): s is WebGlPicture => 'gl' in s && s.gl instanceof WebGL2RenderingContext;
+  const card = (s: GamePicture): WebGlPicture => {
     if (!isCard(s)) throw new Error('this screen is drawn without WebGL 2');
     return s;
   };
@@ -177,14 +176,14 @@ await page.evaluate(async (texts) => {
     }
     return false;
   };
-  const open = async (look: Look, f: Frame, W: number, H: number) => {
+  const open = async (look: UpscalerId, f: Frame, W: number, H: number) => {
     const s = card(openScreen(new OffscreenCanvas(W, H), look));
-    s.frame(f.px, f.w, f.h);
-    if (!(await until(() => s.using === look))) throw new Error(`${look} did not come: ${s.using}`);
+    s.showFrame(f.px, f.w, f.h);
+    if (!(await until(() => s.upscaler === look))) throw new Error(`${look} did not come: ${s.upscaler}`);
     return s;
   };
-  const now = (s: Card) => {
-    s.drawn = null;
+  const now = (s: WebGlPicture) => {
+    s.drawnFor = null;
     s.draw();
     return read(s.gl, s.canvas.width, s.canvas.height);
   };
@@ -419,16 +418,17 @@ await page.evaluate(async (texts) => {
     const s = await open(look, f, 1080, 1440);
     const q = new Uint8Array(4);
     const t: number[] = [];
-    s.time = () => {};
+    s.timeDrawing = () => {};
     // Reading a dot back waits for the picture; without it a hidden one may never be drawn.
     for (let i = 0; i < 40; i++) {
       const from = performance.now();
-      s.frame(f.px, f.w, f.h);
+      s.showFrame(f.px, f.w, f.h);
       s.gl.readPixels(0, 0, 1, 1, s.gl.RGBA, s.gl.UNSIGNED_BYTE, q);
       if (i > 9) t.push(performance.now() - from);
     }
     const mb =
-      Object.values(s.textures).reduce((n, t) => n + t.w * t.h * (t.format === s.gl.RGBA16F ? 8 : 4), 0) / 1048576;
+      Object.values(s.textures).reduce((n, t) => n + t.width * t.height * (t.format === s.gl.RGBA16F ? 8 : 4), 0) /
+      1048576;
     s.close();
     return { ms: need(t.sort((a, b) => a - b)[15], 'thirty times'), mb };
   };
@@ -444,11 +444,11 @@ await page.evaluate(async (texts) => {
     s.gl.getSyncParameter = (y: WebGLSync, p: number) => {
       const from = since.get(y) ?? performance.now();
       since.set(y, from);
-      return s.using === 'artcnn' && performance.now() - from < 40 ? s.gl.UNSIGNALED : real(y, p);
+      return s.upscaler === 'artcnn' && performance.now() - from < 40 ? s.gl.UNSIGNALED : real(y, p);
     };
     const play = async (ok: () => boolean, ms = 6000) => {
       for (const end = performance.now() + ms; performance.now() < end;) {
-        s.frame(f.px, f.w, f.h);
+        s.showFrame(f.px, f.w, f.h);
         if (ok()) return true;
         await wait(16);
       }
@@ -456,39 +456,39 @@ await page.evaluate(async (texts) => {
     };
     ok(
       'a look too slow gives way to a lighter one',
-      (await play(() => s.using === 'scalefx' && told.at(-1) === 'scalefx slow')) && told.includes('artcnn '),
+      (await play(() => s.upscaler === 'scalefx' && told.at(-1) === 'scalefx slow')) && told.includes('artcnn '),
     );
-    ok('and stays away', !(await play(() => s.using === 'artcnn', 500)));
-    need(s.slow.artcnn, 'what was too slow').until = 0;
-    ok('is tried again after a rest', await play(() => s.using === 'artcnn'));
+    ok('and stays away', !(await play(() => s.upscaler === 'artcnn', 500)));
+    need(s.tooSlow.artcnn, 'what was too slow').until = 0;
+    ok('is tried again after a rest', await play(() => s.upscaler === 'artcnn'));
     ok(
       'and rests longer if it is still too slow',
-      (await play(() => s.using === 'scalefx')) && s.slow.artcnn?.rest === 240000,
+      (await play(() => s.upscaler === 'scalefx')) && s.tooSlow.artcnn?.restMs === 240000,
     );
-    s.set({ look: 'xbr' });
+    s.setOptions({ upscaler: 'xbr' });
     ok(
       'another look is drawn without a new frame',
-      (await until(() => s.using === 'xbr')) && Object.keys(s.textures).join() === 'game,a',
+      (await until(() => s.upscaler === 'xbr')) && Object.keys(s.textures).join() === 'game,a',
     );
     // Interrupted: the card is reset.
     const was = now(s).join();
     const lose = need(s.gl.getExtension('WEBGL_lose_context'), 'WEBGL_lose_context');
     lose.loseContext();
-    await until(() => s.lost);
-    s.frame(f.px, f.w, f.h);
+    await until(() => s.isContextLost);
+    s.showFrame(f.px, f.w, f.h);
     lose.restoreContext();
     ok(
       'the picture comes back after the graphics card was reset',
-      (await until(() => !s.lost && s.using === 'xbr')) && now(s).join() === was,
+      (await until(() => !s.isContextLost && s.upscaler === 'xbr')) && now(s).join() === was,
     );
     // Half and half, and another size.
     s.resize(720, 960);
     const all = now(s);
-    s.set({ look: 'pixels' });
-    await until(() => s.using === 'pixels');
+    s.setOptions({ upscaler: 'pixels' });
+    await until(() => s.upscaler === 'pixels');
     const own = now(s);
-    s.set({ look: 'xbr', split: 0.5 });
-    await until(() => s.using === 'xbr');
+    s.setOptions({ upscaler: 'xbr', originalShare: 0.5 });
+    await until(() => s.upscaler === 'xbr');
     const half = now(s);
     let left = true;
     let right = true;
@@ -497,11 +497,11 @@ await page.evaluate(async (texts) => {
       if (x < 360 ? half[i] !== own[i] : half[i] !== all[i]) x < 360 ? (left = false) : (right = false);
     }
     ok('compare: the game\u2019s own pixels left of the line, the look right of it', left && right);
-    s.frame(f.px.subarray(0, 128 * 128 * 4), 128, 128);
-    ok('a game of another size', s.textures.game?.w === 128 && s.gl.getError() === 0);
+    s.showFrame(f.px.subarray(0, 128 * 128 * 4), 128, 128);
+    ok('a game of another size', s.textures.game?.width === 128 && s.gl.getError() === 0);
     s.close();
     // Impossible: no drawing into floats, or no WebGL 2.
-    const bare = (hide: 'floats' | 'webgl2', look: Look): [Screen, string[]] => {
+    const bare = (hide: 'floats' | 'webgl2', look: UpscalerId): [GamePicture, string[]] => {
       const c = new OffscreenCanvas(480, 640);
       const get = c.getContext.bind(c);
       const heard: string[] = [];
@@ -517,7 +517,7 @@ await page.evaluate(async (texts) => {
         },
       });
       const x = openScreen(c, look, (u, w) => heard.push(`${u} ${w}`));
-      x.frame(f.px, f.w, f.h);
+      x.showFrame(f.px, f.w, f.h);
       return [x, heard];
     };
     const [a, ha] = bare('floats', 'artcnn');

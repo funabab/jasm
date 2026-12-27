@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { isText, mapOf } from '../web/src/shared/guards.ts';
+import { isString, mapOf } from '../web/src/shared/guards.ts';
 import { Args } from './lib/args.ts';
 import { inRoot, root } from './lib/paths.ts';
 import { readJson } from './library/list.ts';
@@ -167,7 +167,7 @@ const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard', ...w
       !/\.(?:md|txt|png|json|woff2|webp|jar|svg|ico|git-blame-ignore-revs)$/.test(file),
   )
   .concat(wanted.length ? [] : ['tsconfig.base.json']);
-const exempt = readJson(inRoot(EXEMPT_FILES), mapOf(isText));
+const exempt = readJson(inRoot(EXEMPT_FILES), mapOf(isString));
 
 let problems = 0;
 const report = (message: string) => {

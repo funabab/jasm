@@ -2,11 +2,13 @@
 // (js/letters.ts). A button in the bar says whether keys are letters. It comes on by itself when the
 // game takes letters, and brings what the visitor has: the keyboard of a computer, that of a phone,
 // which opens only for a tap, or with a controller letters to choose from in the keypad's place.
-import { $, h, coarse } from '../../shared/elements.ts';
+import { $ } from '../../shared/dom.ts';
+import { h } from '../../shared/elements.ts';
+import { coarsePointer } from '../../shared/media-queries.ts';
 import { Typer } from '../interface/letter-picker.ts';
 import { way } from '../interface/focus-navigation.ts';
-import { isKey } from '../../emulator/player/keys.ts';
-import type { Player, PlayerNews } from '../../emulator/player/player.ts';
+import { isPhoneKey } from '../../emulator/player/keys.ts';
+import type { Player, PlayerEvents } from '../../emulator/player/player.ts';
 
 export class Typing {
   private readonly root: HTMLElement;
@@ -54,7 +56,7 @@ export class Typing {
       if (e.key !== 'Enter' && !/^Arrow/.test(e.code)) return;
       e.preventDefault();
       const k = e.key === 'Enter' ? 'fire' : e.code.slice(5).toLowerCase();
-      if (!isKey(k)) return;
+      if (!isPhoneKey(k)) return;
       const p = this.player();
       p?.press(k, 'field', true);
       setTimeout(() => p?.press(k, 'field', false), 100);
@@ -85,11 +87,11 @@ export class Typing {
     return document.documentElement.classList.contains('by-pad');
   }
   /** What the worker found out: whether the game has such letters at all, and whether it takes them now. */
-  heard({ able, on }: PlayerNews['letters']): void {
+  heard({ isAvailable: able, isActive: on }: PlayerEvents['letterTyping']): void {
     this.button.hidden = !able;
     if (on && !this.asks) {
       if (!this.on && !this.refused) {
-        if (coarse.matches && !this.byPad) this.ask(true);
+        if (coarsePointer.matches && !this.byPad) this.ask(true);
         else this.set(true);
       }
     } else if (!on) {
@@ -108,8 +110,8 @@ export class Typing {
     this.on = on;
     this.chosen = chosen && on && !this.asks;
     this.refused = !on && this.asks;
-    this.ask(!on && this.asks && coarse.matches);
-    this.touch = on && coarse.matches && !this.byPad;
+    this.ask(!on && this.asks && coarsePointer.matches);
+    this.touch = on && coarsePointer.matches && !this.byPad;
     this.opened = false;
     this.button.setAttribute('aria-pressed', String(on));
     this.button.title = on ? 'Back to game keys' : 'Type letters (T)';
@@ -129,7 +131,7 @@ export class Typing {
   }
   private send(ch: string) {
     const p = this.player();
-    if (p && !p.paused) p.letter(ch);
+    if (p && !p.isPaused) p.typeLetter(ch);
   }
   /** What the phone's keyboard changed: suggestions and corrections replace whole words. */
   private wrote() {

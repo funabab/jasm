@@ -1,10 +1,8 @@
-/// Threads, calls and exceptions: everything that happens around the interpreter loop.
 namespace jasm
 
 @derive(Copy, Eq)
 pub enum Stop { Budget, Parked, Exit, Ended, Hot }
 
-/// Budget one thread gets before the next one runs.
 priv const QUANTUM: u32 = 30000
 
 @overflow(wrap)
@@ -21,6 +19,7 @@ pub fn Vm.is_a(vm: Vm, c: u32, target: u32) -> bool {
     if cls.elem != NONE && t.elem != NONE { return vm.is_a(cls.elem, t.elem) }
     false
 }
+
 @overflow(wrap)
 pub fn Vm.is_named(mut vm: Vm, o: u32, name: str) -> bool {
     if o == 0 { return false }
@@ -28,7 +27,6 @@ pub fn Vm.is_named(mut vm: Vm, o: u32, name: str) -> bool {
     if vm.class_named(name) is .Some(t) { vm.is_a(c, t) } else { false }
 }
 
-/// Makes `name(message)` the pending exception. Natives call this and return.
 @overflow(wrap)
 pub fn Vm.throw_new(mut vm: Vm, name: str, message: str) {
     if vm.pending != 0 { return }
@@ -39,11 +37,10 @@ pub fn Vm.throw_new(mut vm: Vm, name: str, message: str) {
     vm.pending = o
     vm.fill_trace(o)
 }
+
 @overflow(wrap)
 pub fn Vm.npe(mut vm: Vm) { vm.throw_new("java/lang/NullPointerException", "") }
 
-/// Records where a throwable was made, as text in its second field.
-/// Where each thread stands, for finding out why a game does not go on.
 @overflow(wrap)
 pub fn Vm.dump(mut vm: Vm) {
     vm.say("keys ${vm.keys_of()}")
@@ -66,6 +63,7 @@ pub fn Vm.dump(mut vm: Vm) {
         vm.say(move line)
     }
 }
+
 @overflow(wrap)
 pub fn Vm.fill_trace(mut vm: Vm, o: u32) {
     let out: str = ""
@@ -105,12 +103,11 @@ pub fn Vm.unlock(mut vm: Vm, o: u32) {
     }
 }
 
-/// Transfers control to the handler for `exc`. False when it left the outermost frame.
 @overflow(wrap)
 priv fn Vm.unwind(mut vm: Vm, exc: u32) -> bool {
     let pc = vm.u(jasm.mem.R_PC)
     let fp = vm.u(jasm.mem.R_FP)
-    let c = vm.class_of(exc)
+    let exception_class = vm.class_of(exc)
     while true {
         if pc == vm.stub_exit || pc == vm.stub_end {
             vm.set_u(jasm.mem.R_PC, pc)
@@ -129,7 +126,7 @@ priv fn Vm.unwind(mut vm: Vm, exc: u32) -> bool {
         let here = pc - 8
         for i in 0..vm.methods[k].traps.len() {
             let t = vm.methods[k].traps[i]
-            if here >= t.from && here < t.to && (t.kind == NONE || vm.is_a(c, t.kind)) {
+            if here >= t.from && here < t.to && (t.kind == NONE || vm.is_a(exception_class, t.kind)) {
                 vm.set_u(jasm.mem.R_PC, t.target)
                 vm.set_u(jasm.mem.R_FP, fp)
                 vm.set_u(fp + locals + 12, exc)
@@ -141,33 +138,29 @@ priv fn Vm.unwind(mut vm: Vm, exc: u32) -> bool {
             vm.unlock(lock)
         }
         pc = vm.u(fp + locals)
-        // An initialiser returns to the instruction that triggered it, not past it.
         if vm.classes[vm.methods[k].cls.to_u64()].clinit == m { pc += 8 }
-        // Callers lie below what they call; anything else is a damaged stack, which might go in a circle.
-        let up = vm.u(fp + locals + 4)
-        if up >= fp && pc != vm.stub_exit && pc != vm.stub_end {
+        let caller_fp = vm.u(fp + locals + 4)
+        if caller_fp >= fp && pc != vm.stub_exit && pc != vm.stub_end {
             vm.fault = "lost frame"
             vm.pending = exc
             return false
         }
-        fp = up
+        fp = caller_fp
     }
     false
 }
 
-/// Lays a frame for `m` at `at` that returns to `back`, and points the interpreter at it.
-/// The arguments must already be there.
 @overflow(wrap)
-pub fn Vm.frame(mut vm: Vm, m: u32, at: u32, back: u32, up: u32) {
-    vm.compile(m)
-    let ptr = vm.methods[m.to_u64()].ptr
-    let sv = at + vm.u(ptr + M_LOCALS)
-    vm.set_u(sv, back)
-    vm.set_u(sv + 4, up)
-    vm.set_u(jasm.mem.R_PC, vm.methods[m.to_u64()].from)
+pub fn Vm.frame(mut vm: Vm, method: u32, at: u32, return_pc: u32, caller_fp: u32) {
+    vm.compile(method)
+    let record = vm.methods[method.to_u64()].ptr
+    let links = at + vm.u(record + M_LOCALS)
+    vm.set_u(links, return_pc)
+    vm.set_u(links + 4, caller_fp)
+    vm.set_u(jasm.mem.R_PC, vm.methods[method.to_u64()].from)
     vm.set_u(jasm.mem.R_FP, at)
 }
-/// First free address above the running frame.
+
 @overflow(wrap)
 pub fn Vm.above(vm: Vm) -> u32 {
     let fp = vm.u(jasm.mem.R_FP)
@@ -178,20 +171,17 @@ pub fn Vm.above(vm: Vm) -> u32 {
     }
 }
 
-/// From a native: has `m` run on this thread once the native returns. Its result is dropped.
 @overflow(wrap)
-pub fn Vm.inject(mut vm: Vm, m: u32, args: [u32]) {
+pub fn Vm.inject(mut vm: Vm, method: u32, args: [u32]) {
     let at = vm.above()
     for i in 0..args.len() { vm.set_u(at + i.to_u32() * 4, args[i]) }
-    let back = vm.u(jasm.mem.R_PC)
-    let up = vm.u(jasm.mem.R_FP)
-    vm.frame(m, at, back, up)
+    let return_pc = vm.u(jasm.mem.R_PC)
+    let caller_fp = vm.u(jasm.mem.R_FP)
+    vm.frame(method, at, return_pc, caller_fp)
 }
 
-/// From a native: runs `m` to completion and answers the address of its result. An exception
-/// stays pending. Other threads do not run meanwhile, so this is for short callbacks.
 @overflow(wrap)
-pub fn Vm.call(mut vm: Vm, m: u32, args: [u32]) -> u32 {
+pub fn Vm.call(mut vm: Vm, method: u32, args: [u32]) -> u32 {
     let at = vm.above()
     let pc = vm.u(jasm.mem.R_PC)
     let fp = vm.u(jasm.mem.R_FP)
@@ -201,7 +191,7 @@ pub fn Vm.call(mut vm: Vm, m: u32, args: [u32]) -> u32 {
     }
     for i in 0..args.len() { vm.set_u(at + i.to_u32() * 4, args[i]) }
     let exit = vm.stub_exit
-    vm.frame(m, at, exit, fp)
+    vm.frame(method, at, exit, fp)
     vm.nested += 1
     let tries: u32 = 0
     while true {
@@ -220,27 +210,27 @@ pub fn Vm.call(mut vm: Vm, m: u32, args: [u32]) -> u32 {
     vm.set_u(jasm.mem.R_FP, fp)
     at
 }
-/// Runs any static initialisers `c` still needs, right now.
+
 @overflow(wrap)
 pub fn Vm.ensure_init(mut vm: Vm, c: u32) {
     let chain: Vec<u32> = []
     let k = c
     while k != NONE {
-        if vm.classes[k.to_u64()].state == 0 { chain.push(k) }
+        if vm.classes[k.to_u64()].state == INIT_UNTOUCHED { chain.push(k) }
         k = vm.classes[k.to_u64()].sup
     }
     let i = chain.len()
     while i > 0 {
         i -= 1
         let n = chain[i].to_u64()
-        vm.classes[n].state = 2
+        vm.classes[n].state = INIT_DONE
         vm.const_fields(chain[i])
         let init = vm.classes[n].clinit
         if init != NONE { let _ = vm.call(init, []) }
         if vm.pending != 0 { return }
     }
 }
-/// `new C()` from a native. Answers 0 when it threw.
+
 pub fn Vm.construct(mut vm: Vm, c: u32) -> u32 {
     vm.ensure_init(c)
     if vm.pending != 0 { return 0 }
@@ -253,13 +243,12 @@ pub fn Vm.construct(mut vm: Vm, c: u32) -> u32 {
     }
     let o = vm.new_object(c)
     if o == 0 { return 0 }
-    // Keep it reachable while its constructor runs.
     vm.pins.push(o)
     let _ = vm.call(init ?? 0, [o])
     vm.pins.retain({ p => p != o })
     if vm.pending != 0 { 0 } else { o }
 }
-/// Calls the method of `o` that `sel` selects.
+
 @overflow(wrap)
 pub fn Vm.call_virtual(mut vm: Vm, o: u32, sel: u32, args: [u32]) -> u32 {
     if vm.find_virtual(vm.class_of(o), sel) is .Some(m) { return vm.call(m, args) }
@@ -277,12 +266,10 @@ priv fn Vm.missing_type(vm: Vm, what: str) -> str {
     else { "java/lang/IncompatibleClassChangeError" }
 }
 
-/// After a native that cannot go on yet. Answers whether the thread gives way.
 @overflow(wrap)
 priv fn Vm.parked(mut vm: Vm) -> bool {
     vm.park = false
     if vm.rerun {
-        // The native runs again and must find its arguments as they were.
         vm.rerun = false
         let fp = vm.u(jasm.mem.R_FP)
         vm.set_u(fp, vm.kept.0)
@@ -291,85 +278,78 @@ priv fn Vm.parked(mut vm: Vm) -> bool {
     vm.nested == 0
 }
 
-/// Budget between two looks at what is running, and how often the same must be seen.
 priv const PART: u32 = 1500
 priv const WARM: u32 = 6
-/// The shortest part in which a call still gets done, for trying translated code out.
 priv const KEEN: u32 = 2
 priv const HEAT: u32 = 256
-/// The method about to be called at R_PC and its record.
 @overflow(wrap)
 priv fn Vm.running(vm: Vm) -> (u32, u32) {
     let pc = vm.u(jasm.mem.R_PC)
     let w = vm.l(pc).to_u64()
-    let im = (w >> 32).to_u32()
+    let operand = (w >> 32).to_u32()
     let op = w.to_u32() & 0xFFFF
     let o = vm.u(vm.u(jasm.mem.R_FP) + ((w.to_u32() >> 16) << 2))
-    // A call on null: the game gets its exception when the call is made.
     if o == 0 && (op == jasm.op.CALLV || op == jasm.op.CALLI) { return (NONE, 0) }
-    let mp = match op {
-        jasm.op.CALL | jasm.op.CALLN => im
-        jasm.op.CALLV => vm.u(vm.u(o) + C_VTABLE + ((im & 0xFFFF) << 2))
-        jasm.op.CALLI => if vm.find_virtual(vm.u(vm.u(o)), im) is .Some(m) { vm.methods[m.to_u64()].ptr } else { return (NONE, 0) }
+    let record = match op {
+        jasm.op.CALL | jasm.op.CALLN => operand
+        jasm.op.CALLV => vm.u(vm.u(o) + C_VTABLE + ((operand & 0xFFFF) << 2))
+        jasm.op.CALLI => if vm.find_virtual(vm.u(vm.u(o)), operand) is .Some(m) { vm.methods[m.to_u64()].ptr } else { return (NONE, 0) }
         _ => return (NONE, 0)
     }
-    let m = vm.u(mp + M_INDEX)
-    (vm.methods[m.to_u64()].from, mp)
+    let m = vm.u(record + M_INDEX)
+    (vm.methods[m.to_u64()].from, record)
 }
-/// Notes that the code at `at` was running. Answers whether it is worth translating.
+
 @overflow(wrap)
-priv fn Vm.warm(mut vm: Vm, at: u32, mp: u32) -> bool {
+priv fn Vm.warm(mut vm: Vm, code_at: u32, record: u32) -> bool {
     if vm.heat.len() == 0 { vm.heat = std.Vec.filled(HEAT.to_u64(), (0, 0)) }
-    if at == NONE || mp != 0 && vm.l(vm.u(mp + M_CODE)).to_u32() & 0xFFFF == jasm.op.HOT { return false }
-    let key = at | (if mp != 0 { 1 } else { 0 })
-    let i = ((at >> 3) & (HEAT - 1)).to_u64()
-    let (who, n) = vm.heat[i]
-    if who != key {
-        // A place that keeps coming up takes over from one that no longer does.
-        if n > 1 && n < WARM && vm.hot > KEEN { vm.heat[i] = (who, n - 1) } else { vm.heat[i] = (key, 1) }
-        n = 0
+    if code_at == NONE || record != 0 && vm.l(vm.u(record + M_CODE)).to_u32() & 0xFFFF == jasm.op.HOT { return false }
+    let key = code_at | (if record != 0 { 1 } else { 0 })
+    let slot = ((code_at >> 3) & (HEAT - 1)).to_u64()
+    let (seen, times) = vm.heat[slot]
+    if seen != key {
+        if times > 1 && times < WARM && vm.hot > KEEN { vm.heat[slot] = (seen, times - 1) } else { vm.heat[slot] = (key, 1) }
+        times = 0
         if vm.hot > KEEN { return false }
     }
-    vm.heat[i] = (who, n + 1)
-    if n + 1 != (if vm.hot > KEEN { WARM } else { 1 }) { return false }
-    vm.set_u(jasm.mem.R_A, at)
-    vm.set_u(jasm.mem.R_B, mp)
+    vm.heat[slot] = (seen, times + 1)
+    if times + 1 != (if vm.hot > KEEN { WARM } else { 1 }) { return false }
+    vm.set_u(jasm.mem.R_A, code_at)
+    vm.set_u(jasm.mem.R_B, record)
     true
 }
-/// Has the interpreter hand over to the host wherever it comes to `at`, the start of the method
-/// with record `mp` or, with 0, the head of a loop.
+
 @overflow(wrap)
-pub fn Vm.hook(mut vm: Vm, at: u32, mp: u32) {
-    if mp != 0 {
-        if vm.l(vm.u(mp + M_CODE)).to_u32() & 0xFFFF == jasm.op.HOT { return }
+pub fn Vm.hook(mut vm: Vm, code_at: u32, record: u32) {
+    if record != 0 {
+        if vm.l(vm.u(record + M_CODE)).to_u32() & 0xFFFF == jasm.op.HOT { return }
         let door = vm.perm_alloc(8)
-        vm.put_code(door, jasm.op.imm(jasm.op.HOT, 1, at))
-        vm.set_u(mp + M_CODE, door)
+        vm.put_code(door, jasm.op.imm(jasm.op.HOT, 1, code_at))
+        vm.set_u(record + M_CODE, door)
         return
     }
-    let .Some(m) = vm.method_at(at) else { return }
+    let .Some(m) = vm.method_at(code_at) else { return }
     let door = vm.perm_alloc(8)
-    vm.put_code(door, jasm.op.imm(jasm.op.HOT, 0, at))
+    vm.put_code(door, jasm.op.imm(jasm.op.HOT, 0, code_at))
     let i = vm.methods[m.to_u64()].from
     while i < vm.methods[m.to_u64()].to {
         let w = vm.l(i).to_u64()
-        if w.to_u32() & 0xFFFF == jasm.op.JBACK && (w >> 32).to_u32() == at { vm.set_u(i + 4, door) }
+        if w.to_u32() & 0xFFFF == jasm.op.JBACK && (w >> 32).to_u32() == code_at { vm.set_u(i + 4, door) }
         i += 8
     }
 }
-/// Says whether the host translates code: 0 no, 1 what runs often, 2 all that has a loop or is
-/// called, as soon as it runs. Whatever it had translated is forgotten.
+
 @overflow(wrap)
-pub fn Vm.set_hot(mut vm: Vm, how: i32) {
-    vm.hot = match how { 0 => 0, 2 => KEEN, _ => PART }
+pub fn Vm.set_hot(mut vm: Vm, mode: i32) {
+    vm.hot = match mode { 0 => 0, 2 => KEEN, _ => PART }
     vm.part = std.num.max(vm.hot, 1)
     vm.heat.clear()
     for i in 0..vm.methods.len() {
-        let p = vm.methods[i].ptr
-        if p != 0 { vm.set_u(p + M_HOT, 0) }
+        let record = vm.methods[i].ptr
+        if record != 0 { vm.set_u(record + M_HOT, 0) }
     }
 }
-/// Runs a native for translated code. Answers 0 when the code can go straight on.
+
 @overflow(wrap)
 pub fn Vm.quick_native(mut vm: Vm, id: u32) -> u32 {
     let pc = vm.u(jasm.mem.R_PC)
@@ -377,9 +357,7 @@ pub fn Vm.quick_native(mut vm: Vm, id: u32) -> u32 {
     vm.native_at(id, fp)
     if vm.pending == 0 && !vm.park && !vm.want_gc && vm.debt == 0 && vm.u(jasm.mem.R_PC) == pc && vm.u(jasm.mem.R_FP) == fp { 0 } else { 1 }
 }
-/// What the host needs to translate code: 0 the shape (M_SHAPE) of what selector `x` calls, 1 the
-/// record of the method around address `x`, 2 whether object `x` belongs to class record `y`,
-/// 3 which of its own shortcuts does what native `x` does.
+
 @overflow(wrap)
 pub fn Vm.about(vm: Vm, what: u32, x: u32, y: u32) -> u32 {
     match what {
@@ -394,7 +372,6 @@ pub fn Vm.about(vm: Vm, what: u32, x: u32, y: u32) -> u32 {
     }
 }
 
-/// Runs the current thread until it blocks, ends or uses up `left`.
 @overflow(wrap)
 pub fn Vm.drive(mut vm: Vm, mut left: u32) -> Stop {
     while true {
@@ -409,24 +386,21 @@ pub fn Vm.drive(mut vm: Vm, mut left: u32) -> Stop {
         }
         if left == 0 { return Stop.Budget }
         if vm.want_gc && vm.nested == 0 { vm.collect() }
-        // Where a host translates code, work is done in short parts: what is running at the end of
-        // most of them is where the time goes.
         let part = if vm.hot > 0 && vm.nested == 0 { std.num.min(left, vm.part) } else { left }
         let rest = part
-        let why = jasm.exec.run(mut vm.mem, mut rest)
+        let reason = jasm.exec.run(mut vm.mem, mut rest)
         left -= part - rest
         vm.part -= std.num.min(part - rest, vm.part)
         if vm.part == 0 { vm.part = std.num.max(vm.hot, 1) }
         let a = vm.u(jasm.mem.R_A)
         let b = vm.u(jasm.mem.R_B)
         let pc = vm.u(jasm.mem.R_PC)
-        match why {
+        match reason {
             .Budget => {
                 if left == 0 { return Stop.Budget }
-                let (at, mp): (u32, u32) = if a == 1 { vm.running() } else if vm.u(pc) & 0xFFFF == jasm.op.HOT { (NONE, 0) } else { (pc, 0) }
-                // A call that ran out starts over, and is paid for then.
+                let (at, record): (u32, u32) = if a == 1 { vm.running() } else if vm.u(pc) & 0xFFFF == jasm.op.HOT { (NONE, 0) } else { (pc, 0) }
                 left += a
-                if vm.warm(at, mp) { return Stop.Hot }
+                if vm.warm(at, record) { return Stop.Hot }
             }
             .Hot => if vm.hot > 0 && vm.nested == 0 { return Stop.Hot }
             .Native => {
@@ -436,7 +410,6 @@ pub fn Vm.drive(mut vm: Vm, mut left: u32) -> Stop {
             }
             .Compile => {
                 let m = vm.u(a + M_INDEX)
-                // Once a game's memory is damaged, what it calls may be no method; it would be asked for again for ever.
                 if m.to_u64() >= vm.methods.len() || vm.methods[m.to_u64()].ptr != a {
                     vm.throw_new("java/lang/LinkageError", "damaged code")
                     continue
@@ -447,15 +420,13 @@ pub fn Vm.drive(mut vm: Vm, mut left: u32) -> Stop {
             .Alloc => {
                 vm.set_u(jasm.mem.R_PC, pc - 8)
                 if vm.used > vm.limit && vm.nested == 0 { vm.collect() }
-                if b > 0x3000000 || !vm.next_chunk(b) {
+                if b > LARGEST_OBJECT || !vm.next_chunk(b) {
                     if vm.nested == 0 { vm.collect() }
-                    if b > 0x3000000 || !vm.next_chunk(b) {
+                    if b > LARGEST_OBJECT || !vm.next_chunk(b) {
                         vm.set_u(jasm.mem.R_PC, pc)
                         vm.pending = vm.host.oom
                     }
                 }
-                // Collecting now would take the new run away before the object is in it, for ever
-                // when the object alone is over the limit. The next run that is asked for collects.
                 vm.want_gc = false
             }
             .Lookup => vm.lookup_line(a, b, pc)
@@ -527,6 +498,7 @@ priv fn Vm.multi(mut vm: Vm, c: u32, at: u32, dims: u32) -> u32 {
     }
     vm.multi_level(c, at, dims)
 }
+
 @overflow(wrap)
 priv fn Vm.multi_level(mut vm: Vm, c: u32, at: u32, dims: u32) -> u32 {
     let n = vm.u(at)
@@ -560,24 +532,22 @@ priv fn Vm.lookup_line(mut vm: Vm, k: u32, sel: u32, pc: u32) {
     }
 }
 
-/// Runs the static initialisers `c` still needs, superclass first, one per visit.
 @overflow(wrap)
 priv fn Vm.init_class(mut vm: Vm, c: u32, pc: u32) {
     let k = c
     let next = NONE
     while k != NONE {
-        if vm.classes[k.to_u64()].state == 0 { next = k }
+        if vm.classes[k.to_u64()].state == INIT_UNTOUCHED { next = k }
         k = vm.classes[k.to_u64()].sup
     }
     if next == NONE {
-        if vm.classes[c.to_u64()].state == 2 { vm.put_code(pc - 8, jasm.op.ins(jasm.op.NOP, 0, 0, 0)) }
+        if vm.classes[c.to_u64()].state == INIT_DONE { vm.put_code(pc - 8, jasm.op.ins(jasm.op.NOP, 0, 0, 0)) }
         return
     }
     let n = next.to_u64()
-    vm.classes[n].state = 1
+    vm.classes[n].state = INIT_RUNNING
     vm.const_fields(next)
     let init = vm.classes[n].clinit
-    // Come back here afterwards for the rest of the chain.
     vm.set_u(jasm.mem.R_PC, pc - 8)
     if init != NONE {
         let up = vm.u(jasm.mem.R_FP)
@@ -585,10 +555,9 @@ priv fn Vm.init_class(mut vm: Vm, c: u32, pc: u32) {
         if vm.method_at(pc - 8) is .Some(m) { at = up + vm.u(vm.methods[m.to_u64()].ptr + M_FRAME) }
         vm.frame(init, at, pc - 8, up)
     }
-    vm.classes[n].state = 2
+    vm.classes[n].state = INIT_DONE
 }
 
-/// Applies `ConstantValue` attributes.
 @overflow(wrap)
 pub fn Vm.const_fields(mut vm: Vm, c: u32) {
     let k = c.to_u64()
@@ -609,9 +578,6 @@ pub fn Vm.const_fields(mut vm: Vm, c: u32) {
     }
 }
 
-// Threads.
-
-/// Starts a thread at `m`. Its first argument, if any, is `obj` when `obj` is not null.
 @overflow(wrap)
 pub fn Vm.spawn(mut vm: Vm, obj: u32, m: u32, args: [u32]) -> Option<u32> {
     let stack: u32 = 0
@@ -629,7 +595,7 @@ pub fn Vm.spawn(mut vm: Vm, obj: u32, m: u32, args: [u32]) -> Option<u32> {
     vm.enter_thread(slot, m, args)
     .Some(slot.to_u32())
 }
-/// Whether a thread of the game's was started and has not run yet.
+
 @overflow(wrap)
 pub fn Vm.has_new_thread(vm: Vm) -> bool {
     for t in vm.threads {
@@ -638,7 +604,7 @@ pub fn Vm.has_new_thread(vm: Vm) -> bool {
     }
     false
 }
-/// Points an idle thread at a new call.
+
 @overflow(wrap)
 pub fn Vm.enter_thread(mut vm: Vm, slot: u64, m: u32, args: [u32]) {
     let pc = vm.u(jasm.mem.R_PC)
@@ -654,7 +620,6 @@ pub fn Vm.enter_thread(mut vm: Vm, slot: u64, m: u32, args: [u32]) {
     vm.set_u(jasm.mem.R_FP, fp)
 }
 
-/// Whether thread `i` can run now; wakes it when its wait is over.
 @overflow(wrap)
 priv fn Vm.ready(mut vm: Vm, i: u64) -> bool {
     match vm.threads[i].state {
@@ -667,7 +632,6 @@ priv fn Vm.ready(mut vm: Vm, i: u64) -> bool {
         .Blocked => {
             let l = vm.u(vm.threads[i].on + 4)
             if l != 0 && l & 0xFF != i.to_u32() + 1 { return false }
-            // A thread coming out of `wait` takes its monitor back at the depth it had.
             if vm.threads[i].depth > 0 {
                 vm.set_u(vm.threads[i].on + 4, (i.to_u32() + 1) | (vm.threads[i].depth << 8))
                 vm.threads[i].depth = 0
@@ -685,21 +649,20 @@ priv fn Vm.ready(mut vm: Vm, i: u64) -> bool {
     }
 }
 
-/// Tells of an exception that nothing in the game caught.
 @overflow(wrap)
 pub fn Vm.report(mut vm: Vm, e: u32) {
     let what = vm.describe(e)
     vm.say("uncaught ${what}${vm.text(vm.u(e + HDR + 4))}")
     if vm.fault.len() == 0 && jasm.plain.has(what, "damaged code") { vm.fault = "part of its code is damaged" }
 }
-/// A game that fell over before it showed anything, with nothing left that could: the player is told
-/// why instead of looking at an empty screen.
+
 @overflow(wrap)
 priv fn Vm.stillborn(vm: Vm) -> bool {
     if vm.fault.len() > 0 || vm.ui.current != 0 || vm.ui.queue.len() > 0 { return false }
     for t in vm.threads { if t.state != Run.Dead && t.state != Run.Parked { return false } }
     true
 }
+
 @overflow(wrap)
 priv fn Vm.finish_thread(mut vm: Vm, i: u64) {
     let e = vm.pending
@@ -715,7 +678,7 @@ priv fn Vm.finish_thread(mut vm: Vm, i: u64) {
     }
     if e != 0 && vm.stillborn() { vm.fault = vm.describe(e) }
 }
-/// Moves every waiter on `o` to its monitor queue.
+
 @overflow(wrap)
 pub fn Vm.wake_all(mut vm: Vm, o: u32) {
     for i in 0..vm.threads.len() {
@@ -723,9 +686,6 @@ pub fn Vm.wake_all(mut vm: Vm, o: u32) {
     }
 }
 
-/// Runs guest threads for about `budget` calls and loops. Answers the milliseconds until
-/// something is due: 0 when work is left, a large number when only the host can wake it. Where the
-/// host translates code, HOT asks it to run what is at R_A and to come back through `go_on`.
 @overflow(wrap)
 pub fn Vm.advance(mut vm: Vm, now: i64, budget: u32) -> i32 {
     vm.left = budget
@@ -737,15 +697,12 @@ pub fn Vm.advance(mut vm: Vm, now: i64, budget: u32) -> i32 {
     if BUILT & CAN_CAMERA != 0 && vm.port.cam.o != 0 { jasm.nat.cam_look(mut vm) }
     vm.turns(false)
 }
+
 pub const HOT: i32 = -1
-/// Carries on with the running thread after translated code left at R_PC and R_FP with R_LEFT to go.
 pub fn Vm.go_on(mut vm: Vm) -> i32 { vm.turns(true) }
 
-/// Has a native that did as much work as `n` calls paid for like them. Decoding a picture takes a
-/// phone milliseconds; at the price of one call, a game that decodes in a loop without a pause
-/// would have thousands of them done every millisecond.
 @overflow(wrap)
-pub fn Vm.charge(mut vm: Vm, n: u32) { vm.debt += n }
+pub fn Vm.charge(mut vm: Vm, calls: u32) { vm.debt += calls }
 priv fn Vm.owes(vm: Vm) -> bool { vm.debt > 0 && vm.pending == 0 && !vm.park && vm.nested == 0 }
 @overflow(wrap)
 priv fn Vm.pay(mut vm: Vm) {
@@ -793,10 +750,8 @@ priv fn Vm.turns(mut vm: Vm, more: bool) -> i32 {
             vm.set_u(jasm.mem.R_LEFT, rest)
             return HOT
         }
-        // Only now: where a thread stood before tells whether it is new (has_new_thread).
         vm.threads[i].pc = vm.u(jasm.mem.R_PC)
         vm.threads[i].fp = vm.u(jasm.mem.R_FP)
-        // Leaving the loop costs something too, so a thread that only yields still ends the slice.
         let spent = vm.slice - rest + 20
         vm.left = if spent >= vm.left { 0 } else { vm.left - spent }
         vm.pay()
@@ -810,7 +765,6 @@ priv fn Vm.turns(mut vm: Vm, more: bool) -> i32 {
     vm.due()
 }
 
-/// Milliseconds until the next sleeper wakes.
 @overflow(wrap)
 priv fn Vm.due(vm: Vm) -> i32 {
     let best: i64 = 1000

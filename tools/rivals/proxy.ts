@@ -1,90 +1,95 @@
-// An HTTP proxy that gives every emulator the same line (20 Mbit/s down, 50 ms there and back)
-// and counts what comes in over it, whatever a page loads and from wherever.
 import http from 'node:http';
 import net from 'node:net';
 import type { Duplex, Readable, Writable } from 'node:stream';
 import { must } from '../lib/args.ts';
-/** `url` is where it listens. `seen`: how many bytes came in, and when the last did. */
-export interface Line {
+
+interface SlowLine {
   url: string;
-  seen: { bytes: number; last: number };
+  received: { bytes: number };
   close(): void;
 }
-export async function proxy({ rate = 20e6 / 8, delay = 50 } = {}): Promise<Line> {
-  const seen = { bytes: 0, last: 0 };
-  let free = 0; // when the line has carried all it was given
-  /** Hands on what `from` gives, in order, each piece `when()` milliseconds from now at the earliest. */
-  const pass = (from: Readable, to: Writable, when: (d: Buffer | null) => number) => {
-    const queue: [at: number, d: Buffer | null][] = [];
-    let timer: NodeJS.Timeout | null = null;
-    const pump = () => {
-      timer = null;
-      let next = queue[0];
-      while (next && next[0] <= performance.now() + 0.5) {
-        const [, d] = next;
-        queue.shift();
-        if (!to.destroyed) {
-          if (d) to.write(d);
-          else to.end();
-        }
-        next = queue[0];
-      }
-      if (next) timer = setTimeout(pump, Math.max(next[0] - performance.now(), 1));
-    };
-    const put = (d: Buffer | null) => {
-      const at = performance.now() + when(d);
-      queue.push([Math.max(at, queue.at(-1)?.[0] ?? 0), d]);
-      timer ??= setTimeout(pump, 0);
-    };
-    from.on('data', put);
-    from.on('end', () => put(null));
+
+const BYTES_PER_SECOND = 20e6 / 8;
+const ROUND_TRIP_MS = 50;
+const MOST_WAITING_MS = 100;
+
+function passOnLater(from: Readable, to: Writable, delayOf: (piece: Buffer | null) => number): void {
+  const queue: { due: number; piece: Buffer | null }[] = [];
+  let timer: NodeJS.Timeout | null = null;
+  const sendDue = () => {
+    timer = null;
+    for (let next = queue[0]; next && next.due <= performance.now() + 0.5; next = queue[0]) {
+      queue.shift();
+      if (to.destroyed) continue;
+      if (next.piece) to.write(next.piece);
+      else to.end();
+    }
+    if (queue[0]) timer = setTimeout(sendDue, Math.max(queue[0].due - performance.now(), 1));
   };
-  const carry = (from: Readable, to: Writable) =>
-    pass(from, to, (d) => {
+  const enqueue = (piece: Buffer | null) => {
+    const due = Math.max(performance.now() + delayOf(piece), queue.at(-1)?.due ?? 0);
+    queue.push({ due, piece });
+    timer ??= setTimeout(sendDue, 0);
+  };
+  from.on('data', enqueue);
+  from.on('end', () => enqueue(null));
+}
+
+const sendUp = (from: Readable, to: Writable): void => passOnLater(from, to, () => ROUND_TRIP_MS / 2);
+
+function destroyAllOnError(...streams: Duplex[]): void {
+  for (const stream of streams) stream.on('error', () => streams.forEach((other) => other.destroy()));
+}
+
+export async function startSlowProxy(): Promise<SlowLine> {
+  const received = { bytes: 0 };
+  let lineIsFreeAt = 0;
+  const sendDown = (from: Readable, to: Writable) =>
+    passOnLater(from, to, (piece) => {
+      if (!piece) return ROUND_TRIP_MS / 2;
       const now = performance.now();
-      if (!d) return delay / 2;
-      seen.bytes += d.length;
-      seen.last = Date.now();
-      free = Math.max(free, now) + (d.length / rate) * 1000;
-      if (free - now > 100) {
+      received.bytes += piece.length;
+      lineIsFreeAt = Math.max(lineIsFreeAt, now) + (piece.length / BYTES_PER_SECOND) * 1000;
+      const waiting = lineIsFreeAt - now;
+      if (waiting > MOST_WAITING_MS) {
         from.pause();
-        setTimeout(() => from.resume(), free - now - 50);
-      } // no more is taken in than the line can carry
-      return free - now + delay / 2;
+        setTimeout(() => from.resume(), waiting - MOST_WAITING_MS / 2);
+      }
+      return waiting + ROUND_TRIP_MS / 2;
     });
-  const up = (from: Readable, to: Writable) => pass(from, to, () => delay / 2);
-  const quiet = (...s: Duplex[]) => s.forEach((x) => x.on('error', () => s.forEach((y) => y.destroy())));
-  const server = http.createServer((q, a) => {
-    const u = new URL(must(q.url, 'an address'));
-    const r = http.request(
-      { host: u.hostname, port: u.port || 80, path: u.pathname + u.search, method: q.method, headers: q.headers },
-      (s) => {
+
+  const server = http.createServer((request, response) => {
+    const { hostname, port, pathname, search } = new URL(must(request.url, 'an address'));
+    const { method, headers } = request;
+    const onward = http.request(
+      { host: hostname, port: port || 80, path: pathname + search, method, headers },
+      (answer) => {
         setTimeout(() => {
-          a.writeHead(must(s.statusCode, 'a status'), s.headers);
-          carry(s, a);
-        }, delay);
+          response.writeHead(must(answer.statusCode, 'a status'), answer.headers);
+          sendDown(answer, response);
+        }, ROUND_TRIP_MS);
       },
     );
-    r.on('error', () => a.destroy());
-    q.pipe(r);
+    onward.on('error', () => response.destroy());
+    request.pipe(onward);
   });
-  server.on('connect', (q, client, head) => {
-    const to = must(q.url, 'an address');
-    const i = to.lastIndexOf(':');
-    const s = net.connect(+to.slice(i + 1), to.slice(0, i), () => {
-      setTimeout(() => client.write('HTTP/1.1 200 OK\r\n\r\n'), delay);
-      if (head.length) s.write(head);
-      carry(s, client);
-      up(client, s);
+  server.on('connect', (request, client, firstBytes) => {
+    const address = must(request.url, 'an address');
+    const colon = address.lastIndexOf(':');
+    const remote = net.connect(+address.slice(colon + 1), address.slice(0, colon), () => {
+      setTimeout(() => client.write('HTTP/1.1 200 OK\r\n\r\n'), ROUND_TRIP_MS);
+      if (firstBytes.length) remote.write(firstBytes);
+      sendDown(remote, client);
+      sendUp(client, remote);
     });
-    quiet(client, s);
+    destroyAllOnError(client, remote);
   });
-  await new Promise<void>((f) => server.listen(0, '127.0.0.1', f));
-  const at = server.address();
-  if (!at || typeof at === 'string') throw new Error('the proxy has no port');
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('the proxy has no port');
   return {
-    url: `http://127.0.0.1:${at.port}`,
-    seen,
+    url: `http://127.0.0.1:${address.port}`,
+    received,
     close: () => {
       server.closeAllConnections();
       server.close();

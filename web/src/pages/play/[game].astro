@@ -1,36 +1,44 @@
 ---
-// The page of each game: the player, which opens the game at once, with a title, a description and a
-// picture of the game's own for search engines and for links in chats. There are thousands, so what
-// they have in common, styles and the start of the list, is in files they share.
 import Page from '../../layouts/Page.astro';
 import Player from '../../components/player/Player.astro';
-import sans from '../../fonts/dmsans.woff2?url';
-import { name } from '../../build/player-styles.ts';
-import { games, index } from '../../build/catalog-files.ts';
-import { pictures } from '../../build/share-pictures.ts';
-import { title, says, listed, facts } from '../../build/game-page.ts';
-export const getStaticPaths = () => games.map((g) => ({ params: { game: g.slug }, props: { g } }));
-import type { Entry } from '../../build/catalog-files.ts';
+import bodyFont from '../../fonts/dmsans.woff2?url';
+import { playerCssName } from '../../build/player-styles.ts';
+import { catalogIndex, games } from '../../build/catalog-files.ts';
+import type { GameEntry } from '../../build/catalog-files.ts';
+import { sharePictures } from '../../build/share-pictures.ts';
+import { isForSearchEngines, pageDescription, pageTitle, structuredData } from '../../build/game-page.ts';
+
 interface Props {
-  g: Entry;
+  game: GameEntry;
 }
-const { g } = Astro.props;
-const picture = pictures.has(g.card) ? `og/${g.card}.png` : 'og-play.png';
-const top = import.meta.env.BASE_URL;
+
+export const getStaticPaths = () => games.map((game) => ({ params: { game: game.slug }, props: { game } }));
+
+const { game } = Astro.props;
+const picture = sharePictures.has(game.sharePicture) ? `og/${game.sharePicture}.png` : 'og-play.png';
+const siteRoot = import.meta.env.BASE_URL;
 ---
 
 <Page
-  title={title(g)}
-  description={says(g)}
+  title={pageTitle(game)}
+  description={pageDescription(game)}
   {picture}
-  pictureSays={`${g.title}: play it in your browser`}
-  quiet={!listed(g)}
-  facts={listed(g) && ((at, here) => [facts(g, at, here, at(picture))])}
+  pictureAlt={`${game.title}: play it in your browser`}
+  noindex={!isForSearchEngines(game)}
+  structuredData={
+    isForSearchEngines(game) && ((toUrl, pageUrl) => [structuredData(game, toUrl, pageUrl, toUrl(picture))])
+  }
 >
   <Fragment slot="head">
-    <link rel="stylesheet" href={`${top}look/${name}.css`} />
-    <link rel="preload" as="font" type="font/woff2" href={sans} crossorigin />
-    <link rel="preload" as="fetch" href={`${top}catalog/${index.version}/index.json`} crossorigin id="list" />
+    <link rel="stylesheet" href={`${siteRoot}look/${playerCssName}.css`} />
+    <link rel="preload" as="font" type="font/woff2" href={bodyFont} crossorigin />
+    <link
+      rel="preload"
+      as="fetch"
+      href={`${siteRoot}catalog/${catalogIndex.version}/index.json`}
+      crossorigin
+      id="list"
+    />
   </Fragment>
-  <Player game={g} />
+  <Player {game} />
 </Page>

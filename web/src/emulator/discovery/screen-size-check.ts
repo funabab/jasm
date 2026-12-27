@@ -1,116 +1,114 @@
-// The page's side of size.ts: which screen a game was made for, found out of sight.
-//
-//   const x = examine(jar, attrs)
-//   await x.size          { how: 'own' | 'any' | 'unsure', sizes: [[w, h], ...] }, the likeliest first
-//   await x.shots(sizes, at)  [{ size, at, px }], the same moment of the game at each size, RGBA; px may be null
-//   x.end()               lets go of it, at any time
-import * as store from '../storage/database.ts';
-import { loaded, probe } from '../machine/machine.ts';
-import { ready as emulator } from '../machine/module.ts';
-import type { SizeJob, SizeResult, Sizes, Still } from '../messages.ts';
+import { isString } from '../../shared/guards.ts';
+import { loadedCore, probeJar } from '../machine/machine.ts';
+import { emulatorReady } from '../machine/core-file.ts';
+import type { ScreenSizeJob, ScreenSizeResult, ScreenSizes, SizePreview } from '../messages.ts';
 import type { Pair } from '../player/rotation.ts';
-import { isText } from '../../shared/guards.ts';
+import * as store from '../storage/database.ts';
+import { DEFAULT_SCREEN, formatSize, parseSize } from './phone-screen-sizes.ts';
 
-/** `240x320` as numbers, or undefined for something else. */
-export function pair(s: string): Pair | undefined {
-  const [w = 0, h = 0] = s.split('x').map(Number);
-  return w > 0 && h > 0 ? [w, h] : undefined;
-}
-const USUAL: Pair[] = [
-  [240, 320],
-  [176, 208],
-  [128, 128],
-];
-export interface Examination {
-  size: Promise<Sizes>;
-  shots(sizes: Pair[], at?: number): Promise<Still[]>;
-  end(): void;
+export interface ScreenSizeCheck {
+  sizes: Promise<ScreenSizes>;
+  captureStills(sizes: Pair[], at?: number): Promise<SizePreview[]>;
+  close(): void;
 }
 
-const LIMIT = 10000; // ms; a game that says nothing by then is given the usual guess
-const guess = (jar: ArrayBuffer): Sizes => {
-  let s: Pair | undefined;
+const ANSWER_TIMEOUT_MS = 10000;
+const LIKELY_SCREENS: Pair[] = [DEFAULT_SCREEN, [176, 208], [128, 128]];
+
+function screenNamedByFile(jar: ArrayBuffer): Pair | undefined {
   try {
-    s = pair(probe(jar).screen);
+    return parseSize(probeJar(jar).screen);
   } catch {
-    /* not a game after all */
+    return undefined;
   }
-  const same = (a: Pair, b?: Pair) => a[0] === b?.[0] && a[1] === b[1];
-  return { how: 'unsure', sizes: s ? [s, ...USUAL.filter((u) => !same(u, s))] : USUAL };
-};
+}
 
-/** `had` is an answer from before, when only pictures are wanted. */
-export function examine(jar: ArrayBuffer, attrs = '', had?: Sizes): Examination {
-  let w: Worker | null = null;
-  let n = 0;
-  let over = false;
-  const waits = new Map<number, (r: SizeResult | null) => void>();
-  const none = () => {
-    for (const f of waits.values()) f(null);
-    waits.clear();
+function guessScreenSizes(jar: ArrayBuffer): ScreenSizes {
+  const named = screenNamedByFile(jar);
+  if (!named) return { certainty: 'unsure', sizes: LIKELY_SCREENS };
+  const others = LIKELY_SCREENS.filter((size) => formatSize(size) !== formatSize(named));
+  return { certainty: 'unsure', sizes: [named, ...others] };
+}
+
+export function checkScreenSize(jar: ArrayBuffer, attrs = '', knownSizes?: ScreenSizes): ScreenSizeCheck {
+  let worker: Worker | null = null;
+  let lastRequestId = 0;
+  let isClosed = false;
+  const pendingAnswers = new Map<number, (answer: ScreenSizeResult | null) => void>();
+
+  const close = () => {
+    isClosed = true;
+    worker?.terminate();
+    worker = null;
+    for (const answer of pendingAnswers.values()) answer(null);
+    pendingAnswers.clear();
   };
-  const end = () => {
-    over = true;
-    w?.terminate();
-    w = null;
-    none();
-  };
-  const call = (job: (id: number) => SizeJob) =>
-    new Promise<SizeResult | null>((ok) => {
-      if (!w) return ok(null);
-      const id = ++n;
-      const t = setTimeout(end, LIMIT);
-      waits.set(id, (v) => {
-        clearTimeout(t);
-        ok(v);
+
+  const ask = (createJob: (id: number) => ScreenSizeJob) =>
+    new Promise<ScreenSizeResult | null>((resolve) => {
+      if (!worker) return resolve(null);
+      const id = ++lastRequestId;
+      const timeout = setTimeout(close, ANSWER_TIMEOUT_MS);
+      pendingAnswers.set(id, (answer) => {
+        clearTimeout(timeout);
+        resolve(answer);
       });
-      w.postMessage(job(id));
+      worker.postMessage(createJob(id));
     });
-  const ready = emulator().then(() => {
-    if (over) return;
-    w = new Worker(new URL('../workers/screen-size-worker.ts', import.meta.url), { type: 'module' });
-    w.onmessage = ({ data }: MessageEvent<SizeResult>) => {
-      const f = waits.get(data.id);
-      waits.delete(data.id);
-      f?.(data);
+
+  const startWorker = async () => {
+    await emulatorReady();
+    if (isClosed) return;
+    worker = new Worker(new URL('../workers/screen-size-worker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = ({ data }: MessageEvent<ScreenSizeResult>) => {
+      const answer = pendingAnswers.get(data.id);
+      pendingAnswers.delete(data.id);
+      answer?.(data);
     };
-    w.onerror = end;
-  });
-  const size = ready
-    .then(() => call((id) => ({ id, what: 'game', core: loaded(), jar, attrs, had })))
-    .then((r) => (r?.what === 'game' && r.ok?.sizes.length ? r.ok : guess(jar)));
+    worker.onerror = close;
+  };
+
+  const detectSizes = async () => {
+    await startWorker();
+    const answer = await ask((id) => ({ id, what: 'game', core: loadedCore(), jar, attrs, had: knownSizes }));
+    return answer?.what === 'game' && answer.ok?.sizes.length ? answer.ok : guessScreenSizes(jar);
+  };
+  const sizes = detectSizes();
+
   return {
-    size,
-    shots: (sizes, at) =>
-      size
-        .catch(() => null) // without the emulator there are no pictures, and the rest goes on
-        .then(() => call((id) => ({ id, what: 'shots', sizes, at })))
-        .then((r) => (r?.what === 'shots' && r.ok) || sizes.map((s) => ({ size: s, px: null }))),
-    end,
+    sizes,
+    async captureStills(wantedSizes, at) {
+      await sizes.catch(() => null);
+      const answer = await ask((id) => ({ id, what: 'shots', sizes: wantedSizes, at }));
+      return (answer?.what === 'shots' && answer.ok) || wantedSizes.map((size) => ({ size, pixels: null }));
+    },
+    close,
   };
 }
 
-const asked = new Map<string, Promise<string>>();
-/** The size to run a game at that came without one, as `240x320`: asked once and kept. */
-export function sizeFor(g: { id: string; screen?: string }, jar: ArrayBuffer, attrs: string): Promise<string> {
-  if (g.screen) return Promise.resolve(g.screen);
-  const key = `size/${g.id}/${jar.byteLength}`;
-  let a = asked.get(key);
-  if (!a) {
-    a = (async () => {
-      const had = await store.get('kv', key, isText).catch(() => null);
-      if (had) return had;
-      const x = examine(jar, attrs);
-      const { sizes } = await x.size;
-      const s = (sizes[0] ?? [240, 320]).join('x');
-      x.end();
-      store.put('kv', key, s).catch(() => {});
-      return s;
-    })().catch((e: unknown) => {
-      asked.delete(key);
+const runningChecks = new Map<string, Promise<string>>();
+
+export function screenSizeFor(game: { id: string; screen?: string }, jar: ArrayBuffer, attrs: string): Promise<string> {
+  if (game.screen) return Promise.resolve(game.screen);
+  const key = `size/${game.id}/${jar.byteLength}`;
+  let check = runningChecks.get(key);
+  if (!check) {
+    check = findScreenSize(key, jar, attrs).catch((e: unknown) => {
+      runningChecks.delete(key);
       throw e;
     });
-    asked.set(key, a);
+    runningChecks.set(key, check);
   }
-  return a;
+  return check;
+}
+
+async function findScreenSize(key: string, jar: ArrayBuffer, attrs: string): Promise<string> {
+  const stored = await store.get('kv', key, isString).catch(() => null);
+  if (stored) return stored;
+  const check = checkScreenSize(jar, attrs);
+  const { sizes } = await check.sizes;
+  const size = formatSize(sizes[0] ?? DEFAULT_SCREEN);
+  check.close();
+  store.put('kv', key, size).catch(() => {});
+  return size;
 }

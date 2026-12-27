@@ -27,20 +27,15 @@
     "import/no-cycle": "error",
     "import/no-self-import": "error",
     "promise/no-callback-in-promise": "off",
-    // Its repair is not the same: /^x/ takes undefined, undefined.startsWith throws.
     "unicorn/prefer-string-starts-ends-with": "off",
-    // Methods are handed on in objects here, and none of those uses `this`.
     "typescript/unbound-method": "off",
-    // A drawing written as text is taken apart by `[...]`; it has no letters beyond ASCII.
     "typescript/no-misused-spread": "off",
-    // `void el.offsetWidth` has the browser lay out the page, `void m.vibrate` takes what is there.
     "typescript/no-meaningless-void-operator": "off",
     "typescript/restrict-template-expressions": "off",
     "typescript/no-base-to-string": "off",
   },
   "overrides": [
     {
-      // The rules of AGENTS.md: the browser host knows nothing of the pages.
       "files": ["web/src/emulator/**", "web/src/shared/**"],
       "rules": {
         "eslint/no-restricted-imports": [
@@ -74,7 +69,6 @@
       },
     },
     {
-      // The two that are meant to, and the one that runs before any module does.
       "files": [
         "web/src/emulator/storage/web-storage.ts",
         "web/src/emulator/storage/database.ts",
@@ -83,8 +77,6 @@
       "rules": { "eslint/no-restricted-globals": "off" },
     },
     {
-      // Everything has its type, and nothing gets one by being told so. What comes from outside is `unknown`
-      // until web/src/shared/guards.ts has looked at it.
       "files": ["**/*.ts", "**/*.astro"],
       "rules": {
         "typescript/no-explicit-any": "error",
@@ -102,8 +94,6 @@
         "typescript/no-import-type-side-effects": "error",
         "typescript/explicit-module-boundary-types": "error",
         "typescript/restrict-template-expressions": "error",
-        // A promise nobody waits for says so with `void`, by somebody who looked at what happens when it fails.
-        // `dissolve` only draws and never fails; Node waits for each `test` itself.
         "typescript/no-floating-promises": [
           "error",
           { "allowForKnownSafeCalls": ["dissolve", { "from": "package", "package": "node:test", "name": "test" }] },
@@ -116,17 +106,11 @@
       },
     },
     {
-      // Loops over pixels, samples and the emulator's memory, where an index is known to be inside and
-      // `?? 0` would cost time at every step. There, and only for that, `x[i]!`.
       "files": [
         "web/src/shared/dither.ts",
-        "web/src/emulator/workers/preview-finder-worker.ts",
-        "web/src/emulator/machine/jit.ts",
-        "web/src/emulator/player/text-entry.ts",
-        "web/src/emulator/picture/game-picture.ts",
+        "web/src/emulator/machine/translator/**",
         "tests/browser/landing.ts",
         "tests/emulator/damaged-games.ts",
-        "tools/library/ask.ts",
         "tests/browser/upscaler-accuracy.ts",
         "web/src/landing/features-board.ts",
         "web/src/landing/feature-drawings.ts",
@@ -144,7 +128,6 @@
       ],
       "rules": { "typescript/no-non-null-assertion": "off" },
     },
-    // Astro takes their type from what they give.
     { "files": ["web/src/pages/**"], "rules": { "typescript/explicit-module-boundary-types": "off" } },
     { "files": ["**/*.astro"], "globals": { "Astro": "readonly" } },
     {
@@ -153,20 +136,9 @@
     },
     { "files": ["web/src/service-worker/service-worker.js"], "env": { "serviceworker": true } },
     {
-      // Every opcode and register has its name here, used or not: tests/unit/emulator-constants.test.ts compares them with the core's.
-      "files": ["web/src/emulator/machine/jit.ts"],
-      "rules": { "eslint/no-unused-vars": ["error", { "varsIgnorePattern": "^[A-Z][A-Z0-9]+$" }] },
-    },
-    {
-      // They hand functions to a page, where a name of their own surroundings may be taken again.
       "files": ["tools/**", "tests/**"],
       "rules": { "eslint/no-shadow": "off" },
     },
-    // What there is and what is not, TypeScript knows better: also what is only there inside a page.
     { "files": ["tools/**/*.ts", "tests/**/*.ts"], "rules": { "eslint/no-undef": "off" } },
-    {
-      "files": ["tools/rivals/phone.ts"],
-      "rules": { "eslint/no-new-func": "off", "typescript/no-implied-eval": "off" },
-    },
   ],
 }

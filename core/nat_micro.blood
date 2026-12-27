@@ -1,7 +1,4 @@
-/// com.mascotcapsule.micro3d.v3, and under other names com.vodafone.v10.graphics.j3d,
-/// com.motorola.graphics.j3d and com.jblend.graphics.j3d: everything but the drawing, after
-/// J2ME-Loader (Copyright 2020-2024 Yury Kharchenko, Apache-2.0). The maths and the file
-/// formats are in `jasm.micro`.
+/// After J2ME-Loader's micro3d, Copyright 2020-2024 Yury Kharchenko, Apache-2.0.
 namespace jasm.nat
 
 priv const MC: str = "com/mascotcapsule/micro3d/v3/"
@@ -13,7 +10,6 @@ priv fn vec_of(vm: jasm.Vm, o: u32) -> [i32; 3] { [vm.i(o + 8), vm.i(o + 12), vm
 priv fn put_vec(mut vm: jasm.Vm, o: u32, v: [i32; 3]) { for i in 0u32..3 { vm.set_i(o + 8 + i * 4, v[i.to_u64()]) } }
 @overflow(wrap)
 priv fn new_vec(mut vm: jasm.Vm, v: [i32; 3]) -> u32 {
-    // Games transform point after point, so the class is looked up by name only once.
     if vm.micro.vector == jasm.NONE { vm.micro.vector = vm.class_named("${MC}Vector3D") ?? jasm.NONE }
     if vm.micro.vector == jasm.NONE { return 0 }
     let o = vm.new_object(vm.micro.vector)
@@ -29,11 +25,8 @@ priv fn mat_of(vm: jasm.Vm, o: u32) -> [i32; 12] {
 @overflow(wrap)
 priv fn put_mat(mut vm: jasm.Vm, o: u32, m: [i32; 12]) { for i in 0u32..12 { vm.set_i(o + 8 + i * 4, m[i.to_u64()]) } }
 
-// Util3D and Vector3D.
-
 @overflow(wrap)
 pub fn mc_sqrt(mut vm: jasm.Vm, a: u32) {
-    // The older packages refuse a negative number; v3 reads it as unsigned.
     if vm.micro.old && vm.i(a) < 0 { return vm.throw_new(IAE, "") }
     vm.set_i(a, jasm.micro.sqrt(vm.i(a)))
 }
@@ -66,14 +59,11 @@ pub fn mc_vec_crossed(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 pub fn mc_vec_unit(mut vm: jasm.Vm, a: u32) { put_vec(mut vm, vm.u(a), jasm.micro.unit(vec_of(vm, vm.u(a)))) }
 
-// AffineTrans: twelve public ints, three rows of four.
-
 @overflow(wrap)
 pub fn mc_at_copy(mut vm: jasm.Vm, a: u32) {
     if vm.u(a + 4) == 0 { return vm.npe() }
     copy(mut vm, vm.u(a + 4) + 8, vm.u(a) + 8, 48)
 }
-/// Copies twelve ints between the matrix and `arr` from `off`; `out` says which way.
 @overflow(wrap)
 priv fn at_ints(mut vm: jasm.Vm, a: u32, off: i32, out: bool) {
     let arr = vm.u(a + 4)
@@ -139,11 +129,8 @@ priv fn at_apply(mut vm: jasm.Vm, a: u32, round: i32) {
 }
 @overflow(wrap)
 pub fn mc_at_transform(mut vm: jasm.Vm, a: u32) { at_apply(mut vm, a, 2048) }
-/// In the older packages this one does not round.
 @overflow(wrap)
 pub fn mc_at_point(mut vm: jasm.Vm, a: u32) { at_apply(mut vm, a, if vm.micro.old { 0 } else { 2048 }) }
-
-// Light and Effect3D.
 
 @overflow(wrap)
 pub fn mc_light_new(mut vm: jasm.Vm, a: u32) {
@@ -193,8 +180,6 @@ pub fn mc_effect_toon(mut vm: jasm.Vm, a: u32) {
     vm.set_i(o + jasm.at.MC_EFFECT3D_TOONLOW, vm.i(a + 12))
 }
 
-// FigureLayout. `projection` is the top byte of the command that names it, 0x90 to 0x93.
-
 @overflow(wrap)
 priv fn layout_affine(mut vm: jasm.Vm, o: u32, given: u32) {
     let t = given
@@ -203,7 +188,6 @@ priv fn layout_affine(mut vm: jasm.Vm, o: u32, given: u32) {
         if t == 0 { return }
         put_mat(mut vm, t, SAME)
     }
-    // Stored before the array is made, so that making it cannot collect a new matrix.
     vm.set_u(o + jasm.at.MC_FIGURELAYOUT_AFFINE, t)
     if vm.u(o + jasm.at.MC_FIGURELAYOUT_AFFINEARRAY) != 0 { return }
     let k = vm.array_of(vm.class_of(t))
@@ -252,7 +236,6 @@ pub fn mc_layout_parallel(mut vm: jasm.Vm, a: u32) {
     copy(mut vm, a + 4, vm.u(a) + jasm.at.MC_FIGURELAYOUT_PARALLELWIDTH, 8)
     vm.set_i(vm.u(a) + jasm.at.MC_FIGURELAYOUT_PROJECTION, 0x91)
 }
-/// Near and far for either perspective, or false with the exception thrown.
 @overflow(wrap)
 priv fn layout_depth(mut vm: jasm.Vm, a: u32, ok: bool) -> bool {
     if !ok || vm.i(a + 4) >= vm.i(a + 8) || vm.i(a + 4) < 1 || vm.i(a + 8) > 32767 {
@@ -275,9 +258,6 @@ pub fn mc_layout_size(mut vm: jasm.Vm, a: u32) {
     vm.set_i(vm.u(a) + jasm.at.MC_FIGURELAYOUT_PROJECTION, 0x93)
 }
 
-// Texture: ARGB texels in an int array.
-
-/// The bytes of resource `name`, or nothing with the exception thrown.
 @overflow(wrap)
 priv fn mc_file(mut vm: jasm.Vm, name: u32) -> Option<Vec<u8>> {
     if name == 0 {
@@ -314,7 +294,6 @@ pub fn mc_tex_named(mut vm: jasm.Vm, a: u32) {
     vm.set_b(vm.u(a) + jasm.at.MC_TEXTURE_ISFORMODEL, vm.i(a + 8) != 0)
     if mc_file(mut vm, vm.u(a + 4)) is .Some(d) { tex_fill(mut vm, vm.u(a), d) }
 }
-/// com.jblend's texture from part of an Image, alpha and all.
 @overflow(wrap)
 pub fn mc_tex_image(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
@@ -335,8 +314,6 @@ pub fn mc_tex_image(mut vm: jasm.Vm, a: u32) {
     vm.set_b(o + jasm.at.MC_TEXTURE_ISFORMODEL, vm.i(a + 24) != 0)
 }
 
-// ActionTable: the file as it came, and where its actions are.
-
 @overflow(wrap)
 priv fn act_fill(mut vm: jasm.Vm, o: u32, d: [u8]) {
     let .Some((bones, index)) = jasm.micro.actions(d) else { return vm.throw_new(RTE, "") }
@@ -345,7 +322,6 @@ priv fn act_fill(mut vm: jasm.Vm, o: u32, d: [u8]) {
     let ix = ints_of(mut vm, index)
     vm.set_u(o + jasm.at.MC_ACTIONTABLE_INDEX, ix)
     vm.set_u(o + jasm.at.MC_ACTIONTABLE_BONES, bones)
-    // Half made is disposed.
     if ix == 0 { vm.set_u(o + jasm.at.MC_ACTIONTABLE_DATA, 0) }
 }
 @overflow(wrap)
@@ -359,7 +335,6 @@ pub fn mc_act_named(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 pub fn mc_act_dispose(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + jasm.at.MC_ACTIONTABLE_DATA, 0) }
-/// How many actions table `o` has, or -1 with the exception thrown when it was disposed.
 @overflow(wrap)
 priv fn act_count(mut vm: jasm.Vm, o: u32) -> i32 {
     if vm.u(o + jasm.at.MC_ACTIONTABLE_DATA) == 0 {
@@ -381,16 +356,12 @@ pub fn mc_act_frames(mut vm: jasm.Vm, a: u32) {
     vm.set_i(a, vm.i(vm.u(vm.u(a) + jasm.at.MC_ACTIONTABLE_INDEX) + ARR + vm.u(a + 4) * 16) << 16)
 }
 
-// Figure: `src` holds the vertices and then the normals as the file has them, `bones` and
-// `tris` what jasm.micro.figure made of the rest, and `verts` where they stand now.
-
 @overflow(wrap)
 priv fn shorts_of(mut vm: jasm.Vm, v: [i32]) -> u32 {
     let arr = vm.new_array(vm.known.shorts, v.len().to_u32())
     if arr != 0 { for i in 0..v.len() { jasm.mem.w16(mut vm.mem, arr + ARR + i.to_u32() * 2, v[i]) } }
     arr
 }
-/// Moves the vertices of figure `o` to where the bones put them, in action `act` if any.
 @overflow(wrap)
 priv fn fig_skin(mut vm: jasm.Vm, o: u32, act: [f32]) {
     let from = vm.u(o + jasm.at.MC_FIGURE_SRC)
@@ -401,7 +372,6 @@ priv fn fig_skin(mut vm: jasm.Vm, o: u32, act: [f32]) {
     for i in 0..vm.len(from) { src.push(jasm.mem.r16(vm.mem, from + ARR + i * 2)) }
     let bones: Vec<i32> = Vec.with_capacity(vm.len(joints).to_u64())
     for i in 0..vm.len(joints) {
-        // A bone's vertex count is unsigned.
         bones.push(if i % 14 == 0 { jasm.mem.ru16(vm.mem, joints + ARR + i * 2) } else { jasm.mem.r16(vm.mem, joints + ARR + i * 2) })
     }
     let lit = vm.i(o + jasm.at.MC_FIGURE_LIT) != 0
@@ -414,7 +384,6 @@ priv fn fig_fill(mut vm: jasm.Vm, o: u32, d: [u8]) {
     vm.set_i(o + jasm.at.MC_FIGURE_TEXTUREINDEX, -1)
     vm.set_i(o + jasm.at.MC_FIGURE_PATTERNS, m.patterns)
     vm.set_b(o + jasm.at.MC_FIGURE_LIT, m.lit)
-    // Each array is stored as soon as it exists, so that making the next cannot collect it.
     let src = shorts_of(mut vm, m.src)
     vm.set_u(o + jasm.at.MC_FIGURE_SRC, src)
     let bones = shorts_of(mut vm, m.bones)
@@ -423,7 +392,6 @@ priv fn fig_fill(mut vm: jasm.Vm, o: u32, d: [u8]) {
     vm.set_u(o + jasm.at.MC_FIGURE_VERTS, verts)
     let tris = ints_of(mut vm, m.tris)
     if src == 0 || bones == 0 || verts == 0 { return }
-    // The triangles mark a figure that is whole and not disposed.
     vm.set_u(o + jasm.at.MC_FIGURE_TRIS, tris)
     let none: Vec<f32> = []
     fig_skin(mut vm, o, none)

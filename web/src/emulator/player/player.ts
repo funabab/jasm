@@ -1,299 +1,189 @@
-// One running game: a worker, a canvas, sound and keys.
-import { CODE, Presser } from './keys.ts';
-import { Camera, hasCamera } from './camera.ts';
-import { loaded } from '../machine/machine.ts';
-import type { Bytes } from '../machine/machine.ts';
-import type { Deed } from './phone-screen-state.ts';
-import type { Key } from './keys.ts';
+import type { ErrorKind } from '../../shared/errors.ts';
+import { Emitter } from '../../shared/events.ts';
+import { copyBgraAsRgba } from '../../shared/pixels.ts';
+import { positionWithin } from '../../shared/pointer.ts';
+import { isSafari } from '../../shared/safari.ts';
+import type { Opening } from '../discovery/game-opening.ts';
 import { localeOf } from '../machine/locale.ts';
-import type { Look } from '../picture/upscaler-options.ts';
+import { loadedCore } from '../machine/machine.ts';
+import type { Bytes } from '../../shared/bytes.ts';
+import { CORE_URL } from '../machine/core-file.ts';
+import { CHARACTER_TYPED } from '../messages.ts';
 import type {
-  Answer,
-  Answers,
-  Drawing,
-  GameNews,
+  GameEvents,
+  HostReply,
+  HostRequest,
   Message,
   Moment,
-  Reply,
-  Shot,
-  ToGame,
-  ToPage,
-  Tuning,
+  PageMessages,
+  PictureOptions,
+  RunOptions,
+  Screenshot,
+  WorkerAnswer,
+  WorkerAnswers,
+  WorkerMessages,
 } from '../messages.ts';
-import type { Opening } from '../discovery/game-opening.ts';
-import { Teller } from '../../shared/events.ts';
-import type { Kind } from '../../shared/errors.ts';
-import { within } from '../../shared/pointer.ts';
-import { keyed, shape, spot } from './rotation.ts';
+import type { UpscalerId } from '../picture/upscaler-options.ts';
+import { Camera, hasCamera } from './camera.ts';
+import { KEY_CODES, KeyPresser } from './keys.ts';
+import type { PhoneKey } from './keys.ts';
+import type { PhoneScreenAction } from './phone-screen-state.ts';
+import { toPhoneKey, toPhonePosition, turnedSize } from './rotation.ts';
 import type { Pair, Turn } from './rotation.ts';
-import { CORE } from '../machine/module.ts';
+import { decodeSound, followSpeaker, openSpeakerPort, resumeSpeaker, wakeIdleSpeaker } from './speaker.ts';
 
-const DIGIT: Partial<Record<Key, Key>> = { up: '2', down: '8', left: '4', right: '6', fire: '5' };
-// The file the speaker needs; written out so that a bundler finds it.
-const SPEAKER = new URL('../audio/audio-worklet.js', import.meta.url).href;
-const HUNG = 12;
-const OPENS = 40; // seconds without a sign of life: while it plays, and while it opens, which takes a slow phone a while
-const players = new Set<Player>(); // every game on the page, to tell them when the speaker goes and comes
-// Safari takes each piece of sound from the game's worker to the speaker by way of the page. While the
-// page is busy none arrives, and opening the settings alone keeps it busy for 70 ms, so the speaker
-// holds 120 ms there. Other browsers hand it over directly. Only WebKit knows a GestureEvent.
-const SAFARI = 'GestureEvent' in window;
-const LEAST = SAFARI ? 5300 : 2600;
-// It also loses what a worker drew on a canvas of the page as soon as something beside it changes:
-// Pause left the screen black, and so did a key now and then, until the game drew again (17.5). So
-// there the worker draws on a canvas of its own and hands each finished picture to the page.
-let audio: Audio | null = null; // one context for the page: browsers cap them, and it must start from a key or click
-interface Audio {
-  /** Null where there is no way to make sound. */
-  out: { ctx: AudioContext; gain: GainNode; node: Promise<AudioWorkletNode> } | null;
-  /** Switched off for want of anything to play, and when it came on again last. */
-  idle: boolean;
-  since: number;
-  /** Whether the browser has let the page be heard. */
-  free: boolean;
-  wake(): void;
-  loud(): void;
-}
-
-// A computer may have no way to make sound, or no more of it to give. Games then play without.
-const MUTE: Audio = { out: null, idle: false, since: 0, free: true, wake() {}, loud() {} };
-function speaker(): Audio {
-  let ctx: AudioContext;
-  try {
-    ctx = new AudioContext({ sampleRate: 44100, latencyHint: 'interactive' });
-    if (!ctx.audioWorklet) throw new Error('no worklet');
-  } catch (e) {
-    console.warn('No sound:', e);
-    return MUTE;
-  }
-  const gain = ctx.createGain();
-  gain.connect(ctx.destination);
-  // Sound that is on costs a phone a fifth of a processor, heard or not. So it goes off when
-  // nothing has played for a while, and a game that has something to play again says so.
-  const rest = () => {
-    a.idle = true;
-    ctx.suspend().catch(() => {});
-    for (const p of players) p.post('sound', { idle: true });
-  };
-  const node = ctx.audioWorklet.addModule(SPEAKER).then(() => {
-    const n = new AudioWorkletNode(ctx, 'speaker', { outputChannelCount: [2], processorOptions: { least: LEAST } });
-    n.connect(gain);
-    n.port.onmessage = rest;
-    return n;
-  });
-  node.catch((e: unknown) => console.warn('No sound:', e));
-  // A phone takes the speaker away for a call, an alarm or another app (Safari says
-  // `interrupted`); it comes back on the next touch, or by itself on returning to the page.
-  const wake = () => {
-    if (ctx.state !== 'running' && !a.idle && !document.hidden) ctx.resume().catch(() => {});
-  };
-  const a: Audio = {
-    out: { ctx, gain, node },
-    idle: false,
-    since: 0,
-    free: false,
-    wake,
-    loud() {
-      if (!a.idle) return;
-      a.idle = false;
-      a.since = performance.now();
-      ctx.resume().catch(() => {});
-    },
-  };
-  // A page may make no sound before its visitor has done something on it, and a game taken up where it was
-  // left plays on by itself. It is played silently until then, and its sound joins in where it is. Browsers
-  // differ in what counts, a controller's button for one, so it is also looked at whether anything has.
-  for (const e of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(e, wake, true);
-  const look = setInterval(() => {
-    if (ctx.state === 'running') {
-      clearInterval(look);
-      return;
-    }
-    if (navigator.userActivation?.hasBeenActive) wake();
-  }, 250);
-  document.addEventListener('visibilitychange', wake);
-  // While nothing plays, games stop sending sound; what was queued before is old by then.
-  ctx.addEventListener('statechange', () => {
-    const on = ctx.state === 'running';
-    if (on) a.free = true;
-    for (const f of hears) f();
-    if (a.idle) return;
-    if (on && performance.now() - a.since > 500)
-      node.then(
-        (n) => n.port.postMessage('flush'),
-        () => {},
-      );
-    for (const p of players) p.post('sound', { on });
-  });
-  return a;
-}
-export function sound(): Audio {
-  audio ??= speaker();
-  audio.wake();
-  return audio;
-}
-/** Whether the browser still keeps the page silent, and who wants to know when that changes. */
-export const hushed = (): boolean => !!audio?.out && !audio.free && audio.out.ctx.state !== 'running';
-const hears = new Set<() => void>();
-export const heard = (f: () => void): void => void hears.add(f);
-export function volume(v: number): void {
-  const { out } = sound();
-  out?.gain.gain.setTargetAtTime(v * v, out.ctx.currentTime, 0.02);
-}
-
-/** What a Player tells: what the worker says of the game, and what is done with it here. */
-export interface PlayerNews extends GameNews {
-  press: { name: Key; down: boolean };
-  pause: { on: boolean };
-  close: undefined;
-}
-/** What is known of a game that runs, from the last of each kind of news. */
-export type Info = Partial<
-  GameNews['state'] & GameNews['letters'] & GameNews['stats'] & Pick<GameNews['drawn'], 'why'>
->;
-/** A game to be played; `Player` says what the fields mean. */
-export interface Play {
+export interface PlayerOptions {
   jar: ArrayBuffer;
   width: number;
   height: number;
   attrs?: string;
   save?: Bytes;
-  state?: Moment;
+  moment?: Moment;
   opening?: Opening;
-  digits?: boolean;
-  /** Properties of the phone, and the language it is in; the browser's if none is given. */
-  props?: Record<string, string>;
+  arrowsAsDigits?: boolean;
+  systemProperties?: Record<string, string>;
   language?: string;
   maker?: number;
   frameMs?: number;
-  look?: Look;
+  upscaler?: UpscalerId;
   turn?: Turn;
-  still?: boolean;
-  screens?: boolean;
-  can?: number;
-  files?: string;
-  aside?: boolean;
+  keepsKeysUpright?: boolean;
+  showsPhoneScreens?: boolean;
+  abilities?: number;
+  filesFolder?: string;
+  notifiesWhenHidden?: boolean;
   silent?: boolean;
-  background?: boolean;
-  swift?: boolean;
+  runsInBackground?: boolean;
+  mayUseFullCpu?: boolean;
 }
-type Asks = { [K in keyof Answers]: Map<number, (v?: Answers[K]) => void> };
 
-export class Player extends Teller<PlayerNews> {
-  readonly game: Play;
+export interface PlayerEvents extends GameEvents {
+  press: { name: PhoneKey; down: boolean };
+  pause: { on: boolean };
+  close: undefined;
+}
+
+export type GameInfo = Partial<
+  GameEvents['state'] &
+    GameEvents['letterTyping'] &
+    GameEvents['stats'] &
+    Pick<GameEvents['upscaler'], 'fallbackReason'>
+>;
+
+type PendingRequests = { [K in keyof WorkerAnswers]: Map<number, (answer?: WorkerAnswers[K]) => void> };
+
+const ARROW_DIGITS: Partial<Record<PhoneKey, PhoneKey>> = { up: '2', down: '8', left: '4', right: '6', fire: '5' };
+const BACKSPACE_CODE = -8;
+const POINTER_DOWN = 0;
+const POINTER_UP = 1;
+const POINTER_DRAG = 2;
+const CAN_KEEP_FILES = 4;
+const CAN_USE_CAMERA = 8;
+const SHOWS_PHONE_SCREENS = 32;
+const ALL_BROWSER_ABILITIES = 31;
+const PLAYING_TIMEOUT_CHECKS = 12;
+const OPENING_TIMEOUT_CHECKS = 40;
+const CHECK_INTERVAL_MS = 1000;
+const REQUEST_TIMEOUT_MS = 10000;
+const CLOSE_TIMEOUT_MS = 800;
+const SILENT_WORKER_TIMEOUT_MS = 500;
+const CHECKS_UNTIL_SILENT = 2;
+
+function phoneAttributes({ jar, attrs, opening, language, systemProperties }: PlayerOptions): string {
+  const properties = {
+    'microedition.locale': opening ? 'en-US' : localeOf(jar, language ?? navigator.language),
+    ...systemProperties,
+  };
+  const propertyLines = Object.entries(properties).map(
+    ([name, value]) => `@${name}: ${value.replace(/[\r\n]+/g, ' ')}\n`,
+  );
+  return (attrs ? attrs.replace(/\s*$/, '\n') : '') + propertyLines.join('');
+}
+
+async function grantedAbilities({ abilities = ALL_BROWSER_ABILITIES, showsPhoneScreens }: PlayerOptions) {
+  const wantsCamera = abilities & CAN_USE_CAMERA;
+  const offered = wantsCamera && (await hasCamera()) ? CAN_KEEP_FILES | CAN_USE_CAMERA : CAN_KEEP_FILES;
+  return (abilities & offered) | (showsPhoneScreens ? SHOWS_PHONE_SCREENS : 0);
+}
+
+export class Player extends Emitter<PlayerEvents> {
+  readonly game: PlayerOptions;
+  readonly keyPresser: KeyPresser;
+  canvas: HTMLCanvasElement;
   width: number;
   height: number;
   turn: Turn;
-  paused = false;
-  /** What the game said of itself last. */
-  info: Info = {};
-  canvas: HTMLCanvasElement;
-  /** Set by the page: it shows the game itself now; there is something to look at; the game is over. */
-  drawn = false;
-  lively = false;
-  over = false;
-  private still: boolean;
-  private readonly fit: ResizeObserver;
-  private readonly asks: Asks = {
+  info: GameInfo = {};
+  isPaused = false;
+  isShownByPage = false;
+  hasPicture = false;
+  hasDetailedPicture = false;
+  isOver = false;
+  private readonly worker: Worker;
+  private readonly canvasSize: ResizeObserver;
+  private stopFollowingSpeaker: () => void = () => {};
+  private readonly tellVisibility = () => this.post('setHidden', { isHidden: document.hidden });
+  private readonly pendingRequests: PendingRequests = {
     snapshot: new Map(),
-    shot: new Map(),
+    screenshot: new Map(),
     ping: new Map(),
     log: new Map(),
     close: new Map(),
   };
-  private n = 0;
-  readonly presser: Presser;
-  private readonly worker: Worker;
-  /** In Safari: where finished pictures are put. */
-  private glass: ImageBitmapRenderingContext | null = null;
-  /** What is said before the game is opened waits here. */
-  private held: [object, Transferable[]][] | null = null;
+  private lastRequestId = 0;
+  private bitmapCanvas: ImageBitmapRenderingContext | null = null;
+  private messagesBehindOpen: [object, Transferable[]][] | null = null;
   private camera: Camera | null = null;
-  private pulse: ReturnType<typeof setInterval> | undefined;
-  /** Seconds without an answer, whether the game was opened, and whether there is something of it to be seen. */
-  private missed = 0;
-  private up = false;
-  begun = false;
-  /** One of the phone's own screens is there. */
-  private faced = false;
-  private failed = false;
-  private shut = false;
-  private readonly sight = () => this.post('hide', { on: document.hidden });
-  /**
-   * `can` limits what the game may ask of the browser, as bits: 4 files of its own, 8 the camera;
-   * left out, it may have whatever the browser has, but nothing while its `opening` runs. `files` names the folder its files are kept
-   * in, which games share when they name none. `background` keeps it running while the page is
-   * out of sight; `tune({ background })` changes that later. `swift` lets a game use nearly all
-   * of a processor, which costs battery; without it a tenth is the limit.
-   * `opening` is the way into play (opening.ts), run through out of sight before the first
-   * picture: `opening` events tell how far it is. With `again` and `span` it goes on to show the
-   * game off until somebody presses a key, which is a `taken` event. `digits` turns the arrows
-   * and fire into 2 4 6 8 and 5, for games that know nothing else. With `screens` the phone's own
-   * screens come as `screen` events for a Screens (screens.ts) to show; without it the core draws them.
-   * `turn` is how a game drawn sideways is turned to stand upright (turn.ts), and its keys and touches with
-   * it; with `still` the keys stay as they are. `bend` changes both later.
-   */
-  constructor(holder: Element, game: Play) {
+  private responseCheck: ReturnType<typeof setInterval> | undefined;
+  private unansweredChecks = 0;
+  private keepsKeysUpright: boolean;
+  private showsPhoneScreen = false;
+  private isOpened = false;
+  private hasFailed = false;
+  private isClosed = false;
+
+  constructor(holder: Element, game: PlayerOptions) {
     super();
     this.game = game;
     this.width = game.width;
     this.height = game.height;
     this.turn = game.turn ?? '';
-    this.still = !!game.still;
-    this.fit = new ResizeObserver(([e]) => {
-      if (!e) return;
-      const box = e.devicePixelContentBoxSize?.[0];
-      const r = devicePixelRatio;
-      const w = box ? box.inlineSize : Math.round(e.contentRect.width * r);
-      const h = box ? box.blockSize : Math.round(e.contentRect.height * r);
-      if (w && h) this.post('size', { w, h });
+    this.keepsKeysUpright = !!game.keepsKeysUpright;
+    this.canvasSize = new ResizeObserver(([entry]) => {
+      if (entry) this.resizePicture(entry);
     });
-    const canvas = (this.canvas = this.surface());
-    holder.replaceChildren(canvas);
-    // What a key was when it went down it is when it comes up, whatever has changed since.
-    const sent = new Map<Key, Key>();
-    this.presser = new Presser((name, down) => {
-      if (down) {
-        if (!game.silent) audio?.wake();
-        sent.set(name, this.keysTurn ? keyed(this.turn, name, this.info.on) : name);
-      }
-      const key = sent.get(name) ?? name;
-      this.post('key', { code: CODE[(game.digits && DIGIT[key]) || key], down });
-      this.tell('press', { name, down });
-    });
+    this.canvas = this.createCanvas();
+    holder.replaceChildren(this.canvas);
+    this.keyPresser = this.createKeyPresser();
     this.worker = new Worker(new URL('../workers/player-worker.ts', import.meta.url), { type: 'module' });
-    this.worker.onmessage = ({ data }: MessageEvent<Message<ToPage> | Answer>) => this.hear(data);
-    // Without a message its script did not come.
+    this.worker.onmessage = ({ data }: MessageEvent<Message<PageMessages> | WorkerAnswer>) => this.receive(data);
     this.worker.onerror = (e) => {
       e.preventDefault?.();
-      this.fail(e.message ? 'crash' : 'part', e.message || 'worker.ts did not come');
+      const isScriptMissing = !e.message;
+      this.fail(isScriptMissing ? 'site-file-missing' : 'emulator-crash', e.message || 'worker.ts did not come');
     };
-    // Drawing happens in the worker. Browsers without that (before Safari 16.4) cannot run the emulator either.
-    if (!canvas.transferControlToOffscreen) {
-      setTimeout(() => this.fail('old'));
+    if (!this.canvas.transferControlToOffscreen) {
+      setTimeout(() => this.fail('browser-too-old'));
       return;
     }
-    if (SAFARI) this.glass = canvas.getContext('bitmaprenderer');
-    const off = this.glass ? null : canvas.transferControlToOffscreen();
-    this.post('init', { canvas: off, core: loaded() ?? CORE, look: game.look }, off ? [off] : []);
+    if (isSafari) this.bitmapCanvas = this.canvas.getContext('bitmaprenderer');
+    const canvas = this.bitmapCanvas ? null : this.canvas.transferControlToOffscreen();
+    this.post('init', { canvas, core: loadedCore() ?? CORE_URL, upscaler: game.upscaler }, canvas ? [canvas] : []);
     if (!game.silent) void this.listen();
-    // System properties the game may ask for. Its language is the browser's unless told otherwise,
-    // as J2ME-Loader gives it the phone's.
-    const props = {
-      'microedition.locale': game.opening ? 'en-US' : localeOf(game.jar, game.language ?? navigator.language),
-      ...game.props,
-    };
-    const attrs =
-      (game.attrs ? game.attrs.replace(/\s*$/, '\n') : '') +
-      Object.entries(props)
-        .map(([k, v]) => `@${k}: ${v.replace(/[\r\n]+/g, ' ')}\n`)
-        .join('');
-    // Whether there is a camera takes the browser a moment to say, and the game has to know
-    // from its first instruction. What is posted meanwhile waits behind `open`.
-    this.held = [];
-    void this.able(game).then((can) => {
-      const held = this.held ?? [];
-      this.held = null;
+    this.openGame();
+    document.addEventListener('visibilitychange', this.tellVisibility);
+    if (document.hidden) this.tellVisibility();
+    this.stopFollowingSpeaker = followSpeaker((state) => this.post('setSpeaker', state));
+    this.watchWorker();
+  }
+
+  private openGame() {
+    const { game } = this;
+    const attrs = phoneAttributes(game);
+    this.messagesBehindOpen = [];
+    void grantedAbilities(game).then((abilities) => {
+      const messages = this.messagesBehindOpen ?? [];
+      this.messagesBehindOpen = null;
       this.post('open', {
         jar: game.jar,
         save: game.save,
@@ -302,324 +192,324 @@ export class Player extends Teller<PlayerNews> {
         height: game.height,
         maker: game.maker,
         frameMs: game.frameMs,
-        swift: game.swift,
-        aside: game.aside,
-        state: game.state,
+        mayUseFullCpu: game.mayUseFullCpu,
+        notifiesWhenHidden: game.notifiesWhenHidden,
+        moment: game.moment,
         opening: game.opening,
-        zone: -new Date().getTimezoneOffset() * 60000,
-        can,
+        timeZoneOffset: -new Date().getTimezoneOffset() * 60000,
+        abilities,
         turn: this.turn,
-        files: game.files,
-        background: game.background,
+        filesFolder: game.filesFolder,
+        runsInBackground: game.runsInBackground,
       });
-      for (const [m, move] of held) this.worker.postMessage(m, move);
+      for (const [message, transfer] of messages) this.worker.postMessage(message, transfer);
     });
-    // Out of sight a game stands still: no work, and what it saved is written out first.
-    document.addEventListener('visibilitychange', this.sight);
-    if (document.hidden) this.sight();
-    players.add(this);
-    this.watch();
   }
-  /** It is over, and nothing of the worker is waited for any more. */
-  private fail(kind: Kind, fault: string = kind) {
-    if (this.failed) return;
-    this.failed = true;
-    this.drop();
-    this.tell('state', { fault, kind });
-  }
-  /** Asks the worker every second whether it is there. A game that goes round in circles for good would otherwise stand on the page as if it played. The seconds are counted, not measured: a computer that slept proves nothing. */
-  private watch() {
-    let asked = false;
-    this.pulse = setInterval(() => {
-      if (document.hidden || this.failed) return;
-      if (asked && ++this.missed >= (this.up ? HUNG : OPENS)) {
-        this.worker.terminate();
-        this.fail('hung');
+
+  private createKeyPresser() {
+    const { game } = this;
+    const meaningWhenPressed = new Map<PhoneKey, PhoneKey>();
+    return new KeyPresser((name, down) => {
+      if (down) {
+        if (!game.silent) resumeSpeaker();
+        meaningWhenPressed.set(name, this.turnsKeys ? toPhoneKey(this.turn, name, this.info.isActive) : name);
       }
-      if (!asked) {
-        asked = true;
-        void this.ask('ping', 1e9).then(() => {
-          asked = false;
-          this.missed = 0;
+      const key = meaningWhenPressed.get(name) ?? name;
+      this.post('key', { code: KEY_CODES[(game.arrowsAsDigits && ARROW_DIGITS[key]) || key], down });
+      this.emit('press', { name, down });
+    });
+  }
+
+  private createCanvas() {
+    const canvas = document.createElement('canvas');
+    canvas.tabIndex = -1;
+    try {
+      this.canvasSize.observe(canvas, { box: 'device-pixel-content-box' });
+    } catch {
+      this.canvasSize.observe(canvas);
+    }
+    this.sendTouches(canvas);
+    return canvas;
+  }
+
+  private resizePicture({ devicePixelContentBoxSize, contentRect }: ResizeObserverEntry) {
+    const box = devicePixelContentBoxSize?.[0];
+    const width = box ? box.inlineSize : Math.round(contentRect.width * devicePixelRatio);
+    const height = box ? box.blockSize : Math.round(contentRect.height * devicePixelRatio);
+    if (width && height) this.post('resize', { width, height });
+  }
+
+  private sendTouches(canvas: HTMLCanvasElement) {
+    let isDown = false;
+    const send = (e: PointerEvent, what: number) => {
+      const [x, y] = toPhonePosition(this.turn, ...positionWithin(e, canvas));
+      this.post('pointer', { x: x * this.width, y: y * this.height, what });
+    };
+    const release = (e: PointerEvent) => {
+      if (!isDown) return;
+      isDown = false;
+      send(e, POINTER_UP);
+    };
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.button) return;
+      isDown = true;
+      canvas.setPointerCapture(e.pointerId);
+      send(e, POINTER_DOWN);
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (isDown) send(e, POINTER_DRAG);
+    });
+    canvas.addEventListener('pointerup', release);
+    canvas.addEventListener('pointercancel', release);
+  }
+
+  private fail(errorKind: ErrorKind, fault: string = errorKind) {
+    if (this.hasFailed) return;
+    this.hasFailed = true;
+    this.stopWaiting();
+    this.emit('state', { fault, errorKind });
+  }
+
+  private watchWorker() {
+    let isWaiting = false;
+    this.responseCheck = setInterval(() => {
+      if (document.hidden || this.hasFailed) return;
+      const mostChecks = this.isOpened ? PLAYING_TIMEOUT_CHECKS : OPENING_TIMEOUT_CHECKS;
+      if (isWaiting && ++this.unansweredChecks >= mostChecks) {
+        this.worker.terminate();
+        this.fail('not-responding');
+      }
+      if (!isWaiting) {
+        isWaiting = true;
+        void this.request('ping', 1e9).then(() => {
+          isWaiting = false;
+          this.unansweredChecks = 0;
         });
       }
-    }, 1000);
+    }, CHECK_INTERVAL_MS);
   }
-  /** Nobody answers any more: those who wait get nothing. */
-  private drop() {
-    clearInterval(this.pulse);
-    for (const all of Object.values(this.asks)) {
-      for (const ok of all.values()) ok(undefined);
-      all.clear();
+
+  private stopWaiting() {
+    clearInterval(this.responseCheck);
+    for (const requests of Object.values(this.pendingRequests)) {
+      for (const resolve of requests.values()) resolve(undefined);
+      requests.clear();
     }
   }
-  /** A canvas for the game, watched for its size and for touches. */
-  private surface() {
-    const c = document.createElement('canvas');
-    c.tabIndex = -1;
-    try {
-      this.fit.observe(c, { box: 'device-pixel-content-box' });
-    } catch {
-      this.fit.observe(c);
-    }
-    this.touch(c);
-    return c;
+
+  post<K extends keyof WorkerMessages>(type: K, content: WorkerMessages[K], transfer: Transferable[] = []): void {
+    const message = { type, ...content };
+    if (this.messagesBehindOpen) this.messagesBehindOpen.push([message, transfer]);
+    else this.worker.postMessage(message, transfer);
   }
-  post<K extends keyof ToGame>(t: K, o: ToGame[K], move: Transferable[] = []): void {
-    const m = { t, ...o };
-    if (this.held) this.held.push([m, move]);
-    else this.worker.postMessage(m, move);
-  }
-  /** Lets a game that was started `silent` be heard from now on. */
-  async listen(): Promise<void> {
-    const a = sound();
-    const n = await a.out?.node.catch(() => null);
-    if (!a.out || !n) return;
-    const ch = new MessageChannel();
-    n.port.postMessage('flush');
-    n.port.postMessage({ port: ch.port1 }, [ch.port1]);
-    const on = a.out.ctx.state === 'running' || a.idle;
-    this.post('sound', { port: ch.port2, on, idle: a.idle }, [ch.port2]);
-  }
-  /** What the worker answers; undefined when it cannot, or not within `ms`. */
-  ask<K extends keyof Answers>(t: K, ms = 10000): Promise<Answers[K] | undefined> {
-    if (this.failed || this.shut) return Promise.resolve(undefined);
-    if (this.missed > 2) ms = Math.min(ms, 500); // it has been silent for a while: whoever leaves is not kept waiting
-    const id = ++this.n;
-    return new Promise((ok) => {
-      const all = this.asks[t];
-      const late = setTimeout(() => {
-        all.delete(id);
-        ok(undefined);
-      }, ms);
-      all.set(id, (v) => {
-        clearTimeout(late);
-        ok(v);
+
+  request<K extends keyof WorkerAnswers>(
+    type: K,
+    timeoutMs = REQUEST_TIMEOUT_MS,
+  ): Promise<WorkerAnswers[K] | undefined> {
+    if (this.hasFailed || this.isClosed) return Promise.resolve(undefined);
+    const isWorkerSilent = this.unansweredChecks > CHECKS_UNTIL_SILENT;
+    const limit = isWorkerSilent ? Math.min(timeoutMs, SILENT_WORKER_TIMEOUT_MS) : timeoutMs;
+    const id = ++this.lastRequestId;
+    return new Promise((resolve) => {
+      const requests = this.pendingRequests[type];
+      const timeout = setTimeout(() => {
+        requests.delete(id);
+        resolve(undefined);
+      }, limit);
+      requests.set(id, (answer) => {
+        clearTimeout(timeout);
+        resolve(answer);
       });
-      this.post(t, { id });
+      this.post(type, { id });
     });
   }
-  private answered<K extends keyof Answers>(m: Answer<K>) {
-    const all = this.asks[m.to];
-    all.get(m.id)?.(m.value);
-    all.delete(m.id);
+
+  private resolveRequest<K extends keyof WorkerAnswers>({ to, id, value }: WorkerAnswer<K>) {
+    const requests = this.pendingRequests[to];
+    requests.get(id)?.(value);
+    requests.delete(id);
   }
-  private hear(m: Message<ToPage> | Answer) {
-    switch (m.t) {
+
+  private receive(message: Message<PageMessages> | WorkerAnswer) {
+    switch (message.type) {
       case 'answer':
-        this.answered(m);
+        this.resolveRequest(message);
         return;
-      case 'decode':
-        void this.decode(m);
+      case 'decodeSound':
+        void this.decodeSound(message);
         return;
-      case 'put':
-        this.put(m.picture);
+      case 'showPicture':
+        this.showPicture(message.picture);
         return;
-      case 'loud':
-        audio?.loud();
+      case 'soundNeeded':
+        wakeIdleSpeaker();
         return;
-      case 'ask': {
-        // The game asks for the camera, which only the page has.
-        const { q, of } = m;
-        this.camera ??= new Camera();
-        void this.camera
-          .serve(q)
-          .catch((): Reply => [-1])
-          .then(([status, data]) => {
-            if (q.id) this.post('told', { id: q.id, of, status, data }, data ? [data.buffer] : []);
-          });
+      case 'hostRequest':
+        this.serveCameraRequest(message.request);
         return;
-      }
       case 'state':
-        Object.assign(this.info, m);
-        this.tell('state', m);
+        Object.assign(this.info, message);
+        this.emit('state', message);
         return;
-      case 'letters':
-        Object.assign(this.info, m);
-        this.tell('letters', m);
+      case 'letterTyping':
+        Object.assign(this.info, message);
+        this.emit('letterTyping', message);
         return;
       case 'stats':
-        Object.assign(this.info, m);
-        this.tell('stats', m);
+        Object.assign(this.info, message);
+        this.emit('stats', message);
         return;
-      case 'drawn':
-        Object.assign(this.info, m);
-        this.tell('drawn', m);
+      case 'upscaler':
+        Object.assign(this.info, message);
+        this.emit('upscaler', message);
         return;
       case 'opened':
-        this.width = m.width;
-        this.height = m.height;
-        this.up = true;
-        this.tell('opened', m);
+        this.width = message.width;
+        this.height = message.height;
+        this.isOpened = true;
+        this.emit('opened', message);
         return;
-      case 'begun':
-        this.begun = true; // there is something of the game to be seen
-        this.tell('begun', m);
+      case 'firstPicture':
+        this.hasPicture = true;
+        this.emit('firstPicture', message);
         return;
-      case 'screen':
-        // The phone's own screens stand upright whichever way the game is drawn, so their keys do too.
-        this.faced = !!m.face && (m.face.kind !== 'canvas' || m.face.menu != null);
-        this.begun = true;
-        this.tell('screen', m);
+      case 'phoneScreen': {
+        const { screen } = message;
+        this.showsPhoneScreen = !!screen && (screen.kind !== 'canvas' || screen.menu != null);
+        this.hasPicture = true;
+        this.emit('phoneScreen', message);
         return;
+      }
       case 'opening':
-        this.tell('opening', m);
+        this.emit('opening', message);
         return;
-      case 'lively':
-        this.tell('lively', m);
+      case 'detailedPicture':
+        this.emit('detailedPicture', message);
         return;
-      case 'taken':
-        this.tell('taken', m);
+      case 'takenOver':
+        this.emit('takenOver', message);
         return;
       case 'save':
-        this.tell('save', m);
+        this.emit('save', message);
         return;
-      case 'buzz':
-        this.tell('buzz', m);
+      case 'vibrate':
+        this.emit('vibrate', message);
         return;
-      case 'url':
-        this.tell('url', m);
+      case 'openUrl':
+        this.emit('openUrl', message);
         return;
       case 'ready':
-        this.tell('ready', m);
+        this.emit('ready', message);
     }
   }
-  /** Shows a picture the worker finished, where it cannot do so itself. */
-  private put(drawn: ImageBitmap) {
-    const c = this.canvas;
-    if (c.width !== drawn.width || c.height !== drawn.height) {
-      c.width = drawn.width;
-      c.height = drawn.height;
+
+  private serveCameraRequest(request: HostRequest) {
+    this.camera ??= new Camera();
+    void this.camera
+      .serve(request)
+      .catch((): HostReply => [-1])
+      .then(([status, data]) => {
+        const { id } = request;
+        if (id) this.post('hostReply', { id, status, data }, data ? [data.buffer] : []);
+      });
+  }
+
+  private showPicture(picture: ImageBitmap) {
+    const { canvas } = this;
+    if (canvas.width !== picture.width || canvas.height !== picture.height) {
+      canvas.width = picture.width;
+      canvas.height = picture.height;
     }
-    this.glass?.transferFromImageBitmap(drawn);
-    this.post('got', {});
+    this.bitmapCanvas?.transferFromImageBitmap(picture);
+    this.post('pictureShown', {});
   }
-  /** MP3, AAC and the like: the browser has decoders for them. */
-  private async decode({ track, data }: ToPage['decode']) {
-    let samples = new Int16Array(0);
-    let channels = 1;
-    let rate = 44100;
-    try {
-      const b = await sound().out?.ctx.decodeAudioData(data.buffer);
-      if (!b) throw new Error('no sound');
-      channels = Math.min(b.numberOfChannels, 2);
-      rate = b.sampleRate;
-      const ch = Array.from({ length: channels }, (_, i) => b.getChannelData(i));
-      samples = new Int16Array(b.length * channels);
-      for (let i = 0; i < b.length; i++)
-        for (let c = 0; c < channels; c++)
-          samples[i * channels + c] = Math.max(-1, Math.min(1, ch[c]?.[i] ?? 0)) * 32767;
-    } catch {
-      /* silence: AMR and others no browser plays */
-    }
-    this.post('fill', { track, samples, channels, rate }, [samples.buffer]);
+
+  private async decodeSound({ track, data }: PageMessages['decodeSound']) {
+    const sound = await decodeSound(data);
+    this.post('decodedSound', { track, ...sound }, [sound.samples.buffer]);
   }
-  /** The size of the picture as it is shown. */
-  get shape(): Pair {
-    return shape(this.turn, this.width, this.height);
+
+  async listen(): Promise<void> {
+    const speaker = await openSpeakerPort();
+    if (speaker) this.post('setSpeaker', speaker, [speaker.port]);
   }
-  /** Whether the keys are turned with the picture now. */
-  get keysTurn(): boolean {
-    return !!this.turn && !this.still && !this.faced;
+
+  get shownSize(): Pair {
+    return turnedSize(this.turn, this.width, this.height);
   }
-  bend(turn: Turn, still?: boolean): void {
-    this.presser.clear();
-    this.still = !!still;
+
+  get turnsKeys(): boolean {
+    return !!this.turn && !this.keepsKeysUpright && !this.showsPhoneScreen;
+  }
+
+  setTurn(turn: Turn, keepsKeysUpright?: boolean): void {
+    this.keyPresser.releaseAll();
+    this.keepsKeysUpright = !!keepsKeysUpright;
     if (turn !== this.turn) {
       this.turn = turn;
-      this.post('bend', { turn });
+      this.post('setTurn', { turn });
     }
   }
-  press(name: Key, by: string, down: boolean): void {
-    if (!this.paused || !down) this.presser.set(name, by, down);
+
+  setPicture(options: PictureOptions): void {
+    this.post('setPicture', options);
   }
-  /** Typed characters, for text fields. */
-  type(ch: string): void {
-    if (ch !== '\b') {
-      this.post('key', { code: ch.codePointAt(0) ?? 0, down: 2 });
+
+  configure(options: RunOptions): void {
+    this.post('configure', options);
+  }
+
+  press(name: PhoneKey, source: string, down: boolean): void {
+    if (!this.isPaused || !down) this.keyPresser.set(name, source, down);
+  }
+
+  typeCharacter(character: string): void {
+    if (character !== '\b') {
+      this.post('key', { code: character.codePointAt(0) ?? 0, down: CHARACTER_TYPED });
       return;
     }
-    this.post('key', { code: -8, down: true });
-    this.post('key', { code: -8, down: false });
+    this.post('key', { code: BACKSPACE_CODE, down: true });
+    this.post('key', { code: BACKSPACE_CODE, down: false });
   }
-  /** A character, or '\b', for a game that has letters on its number keys: a `letters` event says whether it has, `able`, and takes them now, `on`. */
-  letter(ch: string): void {
-    this.post('letter', { ch });
+
+  typeLetter(character: string): void {
+    this.post('typeLetter', { character });
   }
-  /** What the player did on one of the phone's own screens, from Screens. */
-  act(o: Deed): void {
-    if (!this.paused) this.post('act', o);
+
+  actOnPhoneScreen(action: PhoneScreenAction): void {
+    if (!this.isPaused) this.post('phoneScreenAction', action);
   }
-  private touch(c: HTMLCanvasElement) {
-    const at = (e: PointerEvent) => {
-      const [x, y] = spot(this.turn, ...within(e, c));
-      return { x: x * this.width, y: y * this.height };
-    };
-    let down = false;
-    c.addEventListener('pointerdown', (e) => {
-      if (e.button) return;
-      down = true;
-      c.setPointerCapture(e.pointerId);
-      this.post('pointer', { ...at(e), what: 0 });
-    });
-    c.addEventListener('pointermove', (e) => {
-      if (down) this.post('pointer', { ...at(e), what: 2 });
-    });
-    const up = (e: PointerEvent) => {
-      if (down) {
-        down = false;
-        this.post('pointer', { ...at(e), what: 1 });
-      }
-    };
-    c.addEventListener('pointerup', up);
-    c.addEventListener('pointercancel', up);
-  }
-  /** `look` is how to draw the game large (looks.ts), `split` how much of it, from the left, to leave as
-   *  it is. A `drawn` event tells what came of it: `using`, and `why` if that is another look, `slow`
-   *  or `cannot`. */
-  look(o: Drawing): void {
-    this.post('look', { look: o });
-  }
-  tune(o: Tuning): void {
-    this.post('tune', o);
-  }
-  private async able({ can = 31, screens }: Play) {
-    return (can & (can & 8 && (await hasCamera()) ? 12 : 4)) | (screens ? 32 : 0);
-  }
+
   pause(on: boolean): void {
-    if (this.paused === on) return;
-    this.paused = on;
-    if (on) this.presser.clear();
+    if (this.isPaused === on) return;
+    this.isPaused = on;
+    if (on) this.keyPresser.releaseAll();
     this.post('pause', { on });
-    this.tell('pause', { on });
+    this.emit('pause', { on });
   }
+
   async close(): Promise<void> {
-    players.delete(this);
-    this.tell('close', undefined);
-    document.removeEventListener('visibilitychange', this.sight);
-    this.fit.disconnect();
-    this.presser.clear();
+    this.stopFollowingSpeaker();
+    this.emit('close', undefined);
+    document.removeEventListener('visibilitychange', this.tellVisibility);
+    this.canvasSize.disconnect();
+    this.keyPresser.releaseAll();
     this.camera?.close();
-    await this.ask('close', 800);
-    this.shut = true;
-    this.drop();
+    await this.request('close', CLOSE_TIMEOUT_MS);
+    this.isClosed = true;
+    this.stopWaiting();
     this.worker.terminate();
     this.canvas.remove();
   }
 }
-/** A frame from `shot` as a canvas. */
-export function picture({ px, w, h }: Shot): HTMLCanvasElement {
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  const im = new ImageData(w, h);
-  const d = im.data;
-  for (let i = 0; i < px.length; i += 4) {
-    d[i] = px[i + 2] ?? 0;
-    d[i + 1] = px[i + 1] ?? 0;
-    d[i + 2] = px[i] ?? 0;
-    d[i + 3] = 255;
-  }
-  c.getContext('2d')?.putImageData(im, 0, 0);
-  return c;
+
+export function screenshotToCanvas({ pixels, width, height }: Screenshot): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const image = new ImageData(width, height);
+  copyBgraAsRgba(pixels, image.data);
+  canvas.getContext('2d')?.putImageData(image, 0, 0);
+  return canvas;
 }

@@ -1,13 +1,13 @@
-// The ways to draw a small picture large, best first. The player's settings and the landing page
-// both read this list; upscalers.ts holds the shaders, by the same names.
-export type Look = 'scalefx' | 'xbr' | 'artcnn' | 'superxbr' | 'omniscale' | 'crisp' | 'lcd' | 'pixels';
-export interface LookInfo {
-  id: Look;
+export type UpscalerId = 'scalefx' | 'xbr' | 'artcnn' | 'superxbr' | 'omniscale' | 'crisp' | 'lcd' | 'pixels';
+
+export interface UpscalerInfo {
+  id: UpscalerId;
   name: string;
   by?: string;
   short: string;
 }
-export const LOOKS: readonly [LookInfo, ...LookInfo[]] = [
+
+export const UPSCALER_OPTIONS: readonly [UpscalerInfo, ...UpscalerInfo[]] = [
   {
     id: 'scalefx',
     name: 'ScaleFX-Hybrid',
@@ -53,7 +53,9 @@ export const LOOKS: readonly [LookInfo, ...LookInfo[]] = [
       'The pixels the game drew. Where they do not fit your screen exactly, some come out a pixel wider than others.',
   },
 ];
-export const FIRST = LOOKS[0].id;
-export const named = (id: unknown): LookInfo | undefined => LOOKS.find((l) => l.id === id);
-/** A look this version has; settings kept from an earlier one may name another. */
-export const known = (id: unknown): Look => named(id)?.id ?? FIRST;
+
+export const DEFAULT_UPSCALER = UPSCALER_OPTIONS[0].id;
+export const findUpscaler = (id: unknown): UpscalerInfo | undefined =>
+  UPSCALER_OPTIONS.find((option) => option.id === id);
+
+export const toUpscalerId = (id: unknown): UpscalerId => findUpscaler(id)?.id ?? DEFAULT_UPSCALER;

@@ -1,45 +1,45 @@
-// The phone's own screens as the page shows them, without a page: what the emulator is told.
-import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Screens } from '../../web/src/emulator/player/phone-screens.ts';
-import type { Deed, FaceItem } from '../../web/src/emulator/player/phone-screen-state.ts';
-import type { ToPage } from '../../web/src/emulator/messages.ts';
+import test from 'node:test';
+import type { GameEvents } from '../../web/src/emulator/messages.ts';
+import type { PhoneScreenAction, PhoneScreenItem } from '../../web/src/emulator/player/phone-screen-state.ts';
+import { PhoneScreens } from '../../web/src/emulator/player/phone-screens.ts';
 
-/** The part that hears from the emulator; what it draws is left out. */
-function screens() {
-  const told: Deed[] = [];
-  const s: unknown = Object.create(Screens.prototype);
-  assert.ok(s instanceof Screens);
-  Object.assign(s, {
-    sent: 0,
+function phoneScreensWithoutPage() {
+  const actions: PhoneScreenAction[] = [];
+  const screens: unknown = Object.create(PhoneScreens.prototype);
+  assert.ok(screens instanceof PhoneScreens);
+  Object.assign(screens, {
+    textRevision: 0,
+    images: { add() {} },
     root: { hidden: true, style: { setProperty() {} } },
-    player: { shape: [240, 320], act: (a: Deed) => told.push(a) },
+    player: { shownSize: [240, 320], actOnPhoneScreen: (action: PhoneScreenAction) => actions.push(action) },
     build() {},
-    fill() {},
+    update() {},
   });
-  return { s, told };
+  return { screens, actions };
 }
-const form = (focus: number, ...items: FaceItem[]): ToPage['screen'] => ({
-  face: { id: 7, kind: 'form', focus, items },
+
+const form = (focus: number, ...items: PhoneScreenItem[]): GameEvents['phoneScreen'] => ({
+  screen: { id: 7, kind: 'form', focus, items },
   images: [],
-  n: 0,
+  textRevision: 0,
 });
-const text: FaceItem = { kind: 'text' };
-const field: FaceItem = { kind: 'field' };
+const text: PhoneScreenItem = { kind: 'text' };
+const field: PhoneScreenItem = { kind: 'field' };
 
 test('a form that has no focus yet gets one, and the emulator is told, or it would drop the first letter', () => {
-  const { s, told } = screens();
-  s.show(form(-1, text, field, field));
-  assert.equal(s.now?.focus, 1);
+  const { screens, actions } = phoneScreensWithoutPage();
+  screens.show(form(-1, text, field, field));
+  assert.equal(screens.screen?.focus, 1);
   assert.deepEqual(
-    told.map(({ id, what, item }) => ({ id, what, item })),
+    actions.map(({ id, what, item }) => ({ id, what, item })),
     [{ id: 7, what: 0, item: 1 }],
   );
 });
 
 test('a focus that is there, or a form with nothing to go to, is left alone', () => {
-  const { s, told } = screens();
-  s.show(form(2, text, field, field));
-  s.show(form(-1, text, text));
-  assert.deepEqual(told, []);
+  const { screens, actions } = phoneScreensWithoutPage();
+  screens.show(form(2, text, field, field));
+  screens.show(form(-1, text, text));
+  assert.deepEqual(actions, []);
 });

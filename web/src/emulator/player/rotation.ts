@@ -1,43 +1,48 @@
-// Games drawn sideways, for a phone held on its side. `turn` says how their picture is turned to
-// stand upright: 'ccw' against the clock, 'cw' with it, '' for all others. The keys turn with it:
-// on a phone held so, its right key points up. All of this is outside the game, which knows nothing of it.
-import type { Key } from './keys.ts';
-import type { Bytes } from '../machine/machine.ts';
+import type { Bytes } from '../../shared/bytes.ts';
+import type { PhoneKey } from './keys.ts';
 
-/** How a game is turned; '' for one that stands upright. */
 export type Turn = '' | 'ccw' | 'cw';
 export type Pair = [number, number];
+type KeyMap = Partial<Record<PhoneKey, PhoneKey>>;
 
-/** The size of the picture as it is shown. */
-export const shape = (turn: Turn, w: number, h: number): Pair => (turn ? [h, w] : [w, h]);
+const ARROWS_CLOCKWISE: PhoneKey[] = ['up', 'right', 'down', 'left'];
+const SIDE_DIGITS_CLOCKWISE: PhoneKey[] = ['2', '6', '8', '4'];
+const CORNER_DIGITS_CLOCKWISE: PhoneKey[] = ['1', '3', '9', '7'];
 
-/** The picture turned: one 32-bit number for each dot, w by h, into `out` or a new array. */
-export function spin(turn: Turn, px: Bytes, w: number, h: number, out?: Bytes): Bytes {
-  const from = new Uint32Array(px.buffer, px.byteOffset, w * h);
-  if (out?.length !== px.length) out = new Uint8Array(px.length);
-  const to = new Uint32Array(out.buffer, out.byteOffset, w * h);
-  // Row by row of what is read, so that both stay near each other in memory.
-  for (let y = 0, i = 0; y < h; y++) {
-    if (turn === 'ccw') for (let at = (w - 1) * h + y, x = 0; x < w; x++, at -= h) to[at] = from[i++] ?? 0;
-    else for (let at = h - 1 - y, x = 0; x < w; x++, at += h) to[at] = from[i++] ?? 0;
+const turnedClockwise = (quarters: number): KeyMap =>
+  Object.fromEntries(
+    [ARROWS_CLOCKWISE, SIDE_DIGITS_CLOCKWISE, CORNER_DIGITS_CLOCKWISE].flatMap((circle) =>
+      circle.map((key, i) => [key, circle[(i + quarters) % 4]]),
+    ),
+  );
+const SWAPPED_SOFT_KEYS: KeyMap = { softl: 'softr', softr: 'softl' };
+const PHONE_KEY_OF_SHOWN_KEY: Record<Exclude<Turn, ''>, KeyMap> = {
+  ccw: { ...turnedClockwise(1), ...SWAPPED_SOFT_KEYS },
+  cw: { ...turnedClockwise(3), ...SWAPPED_SOFT_KEYS },
+};
+
+export const turnedSize = (turn: Turn, width: number, height: number): Pair =>
+  turn ? [height, width] : [width, height];
+
+export function turnPixels(turn: Turn, pixels: Bytes, width: number, height: number, reused?: Bytes): Bytes {
+  const turned = reused?.length === pixels.length ? reused : new Uint8Array(pixels.length);
+  const from = new Uint32Array(pixels.buffer, pixels.byteOffset, width * height);
+  const to = new Uint32Array(turned.buffer, turned.byteOffset, width * height);
+  for (let y = 0, i = 0; y < height; y++) {
+    if (turn === 'ccw')
+      for (let at = (width - 1) * height + y, x = 0; x < width; x++, at -= height) to[at] = from[i++] ?? 0;
+    else for (let at = height - 1 - y, x = 0; x < width; x++, at += height) to[at] = from[i++] ?? 0;
   }
-  return out;
+  return turned;
 }
-/** A place on the picture as shown, from 0 to 1 both ways, as a place on the phone's screen. */
-export const spot = (turn: Turn, x: number, y: number): Pair =>
-  turn === 'ccw' ? [1 - y, x] : turn === 'cw' ? [y, 1 - x] : [x, y];
 
-type Turned = Partial<Record<Key, Key>>;
-const ROUND: Key[] = ['up', 'right', 'down', 'left'];
-const DIGITS: Key[] = ['2', '6', '8', '4'];
-const CORNERS: Key[] = ['1', '3', '9', '7'];
-const by = (n: number): Turned =>
-  Object.fromEntries([ROUND, DIGITS, CORNERS].flatMap((all) => all.map((k, i) => [k, all[(i + n) % 4]])));
-// The soft keys lie at the phone's foot, which is on one side now, and the game writes beside them what
-// they do. That of the left one is in the lower right corner then (`ccw`), that of the right one in the
-// lower left (`cw`), so the key of our row in that corner has to be that one: they change places.
-const SOFT: Turned = { softl: 'softr', softr: 'softl' };
-const MAP: Record<Exclude<Turn, ''>, Turned> = { ccw: { ...by(1), ...SOFT }, cw: { ...by(3), ...SOFT } };
-/** The phone's key for one pressed on a picture that was turned. `text`: the digits write now, and stay what is on them. */
-export const keyed = (turn: Turn, name: Key, text?: boolean): Key =>
-  !turn || (text && /^\d$/.test(name)) ? name : (MAP[turn][name] ?? name);
+export const toPhonePosition = (turn: Turn, x: number, y: number): Pair => {
+  if (turn === 'ccw') return [1 - y, x];
+  if (turn === 'cw') return [y, 1 - x];
+  return [x, y];
+};
+
+export const toPhoneKey = (turn: Turn, shownKey: PhoneKey, digitsAreWriting?: boolean): PhoneKey => {
+  const keepsItsMeaning = !turn || (digitsAreWriting && /^\d$/.test(shownKey));
+  return keepsItsMeaning ? shownKey : (PHONE_KEY_OF_SHOWN_KEY[turn][shownKey] ?? shownKey);
+};

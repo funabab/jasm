@@ -1,32 +1,32 @@
-// Something that tells others what happens to it, as an EventTarget does, but each kind of news has a
-// type of its own: `class Player extends Teller<{ pause: { on: boolean } }>`, and then
-//
-//   player.on('pause', ({ on }) => …, { signal })
-
-export interface Hearing {
+export interface ListenOptions {
   once?: boolean;
   signal?: AbortSignal;
 }
-export class Teller<News extends object> {
-  #hears: { [K in keyof News]?: ((news: News[K]) => void)[] } = {};
-  /** `f` hears of every `what` from now on; with `once` of the next one only, with `signal` until that is given. */
-  on<K extends keyof News>(what: K, f: (news: News[K]) => void, { once = false, signal }: Hearing = {}): void {
+
+export class Emitter<Events extends object> {
+  #listeners: { [K in keyof Events]?: ((event: Events[K]) => void)[] } = {};
+
+  on<K extends keyof Events>(
+    name: K,
+    listener: (event: Events[K]) => void,
+    { once = false, signal }: ListenOptions = {},
+  ): void {
     if (signal?.aborted) return;
-    const end = () => {
-      this.#hears[what] = this.#hears[what]?.filter((x) => x !== hear);
+    const remove = () => {
+      this.#listeners[name] = this.#listeners[name]?.filter((x) => x !== added);
     };
-    const hear = (news: News[K]) => {
-      if (once) end();
-      f(news);
+    const added = (event: Events[K]) => {
+      if (once) remove();
+      listener(event);
     };
-    this.#hears[what] = [...(this.#hears[what] ?? []), hear];
-    signal?.addEventListener('abort', end, { once: true });
+    this.#listeners[name] = [...(this.#listeners[name] ?? []), added];
+    signal?.addEventListener('abort', remove, { once: true });
   }
-  /** Tells everybody who hears of `what` now. One that fails does not keep it from the others. */
-  tell<K extends keyof News>(what: K, news: News[K]): void {
-    for (const f of this.#hears[what] ?? [])
+
+  emit<K extends keyof Events>(name: K, event: Events[K]): void {
+    for (const listener of this.#listeners[name] ?? [])
       try {
-        f(news);
+        listener(event);
       } catch (e) {
         reportError(e);
       }

@@ -4,31 +4,41 @@
 import * as E from '../emulator.ts';
 import * as words from '../../build/game-page.ts';
 import type { Game, Spoken } from '../emulator.ts';
-import { $, $$, find, h, hit, icon, icons, one, coarse } from '../../shared/elements.ts';
-import type { Kid } from '../../shared/elements.ts';
+import { $, $$, findElement, getElementOf } from '../../shared/dom.ts';
+import { h, targetOf, setIcon, setIcons } from '../../shared/elements.ts';
+import { coarsePointer } from '../../shared/media-queries.ts';
+import type { Child } from '../../shared/elements.ts';
 import { steer, way, reach, push, focus, box } from '../interface/focus-navigation.ts';
 import type { Way } from '../interface/focus-navigation.ts';
 import { dissolve } from '../../shared/dither.ts';
-import { shape } from '../../emulator/player/rotation.ts';
+import { turnedSize } from '../../emulator/player/rotation.ts';
 import type { Pair, Turn } from '../../emulator/player/rotation.ts';
-import { within } from '../../shared/pointer.ts';
-import { LOOKS, named } from '../../emulator/picture/upscaler-options.ts';
-import type { Act, Key } from '../../emulator/player/keys.ts';
-import { isBlob, isFlag, isNumber, isRecord, isText, oneOf, recordOf } from '../../shared/guards.ts';
-import type { Bytes } from '../../emulator/machine/machine.ts';
-import type { Moment, State, Stats } from '../../emulator/messages.ts';
-import type { ListGame, Seen } from '../../emulator/games/game.ts';
-import type { Speech } from '../../emulator/games/catalog.ts';
-import { pair } from '../../emulator/discovery/screen-size-check.ts';
-import { kindOf, nameOf, textOf } from '../../shared/errors.ts';
-import type { Kind } from '../../shared/errors.ts';
+import { positionWithin } from '../../shared/pointer.ts';
+import { UPSCALER_OPTIONS, findUpscaler } from '../../emulator/picture/upscaler-options.ts';
+import type { ControllerAction, PhoneKey } from '../../emulator/player/keys.ts';
+import { isBlob, isBoolean, isNumber, isRecord, isString, oneOf, recordOf } from '../../shared/guards.ts';
+import type { Bytes } from '../../shared/bytes.ts';
+import type { Moment, GameState, GameStats } from '../../emulator/messages.ts';
+import type { CatalogGame, PlayedGame } from '../../emulator/games/game.ts';
+import type { LanguageChoice } from '../../emulator/games/game-languages.ts';
+import { parseSize } from '../../emulator/discovery/phone-screen-sizes.ts';
+import { errorKind, errorName, errorMessage } from '../../shared/errors.ts';
+import type { ErrorKind } from '../../shared/errors.ts';
 import type { Setting, Settings } from '../settings.ts';
 import { ask, tell, form, press as catchKey } from '../interface/dialog.ts';
 import type { Form } from '../interface/dialog.ts';
-import { called, hint, rehint, mark, padId, padName, standard } from '../../shared/button-marks.ts';
-import { drawing } from '../../shared/controller-drawing.ts';
+import {
+  inputLabel,
+  createButtonHint,
+  setButtonHint,
+  createButtonMark,
+  controllerId,
+  controllerName,
+  hasStandardLayout,
+} from '../../shared/button-marks.ts';
+import { createControllerDrawing } from '../../shared/controller-drawing.ts';
 import { sizeList, shown } from '../interface/screen-size-choice.ts';
-import { chooser, divider } from '../../shared/comparison.ts';
+import { createChooser, createDivider } from '../../shared/comparison.ts';
 import { Typer } from '../interface/letter-picker.ts';
 import { Typing } from './text-entry-mode.ts';
 import { fault } from '../error-messages.ts';
@@ -41,14 +51,20 @@ export interface Hooks {
   leave(): void;
   rumble(ms: number): void;
   /** The game goes on as another file of it, for its language. Answers its cover. */
-  turned(old: Game, now: ListGame): Poster;
+  turned(old: Game, now: CatalogGame): Poster;
   /** The game's glass may stand somewhere else now. */
   moved(): void;
   /** The settings of the controller's sticks may be others now. */
   pads(): void;
 }
 const { conf, store } = E;
-const { KEYS, LABEL, codeName, isAct, isKey } = E.keys;
+const {
+  PHONE_KEYS: KEYS,
+  KEY_LABELS: LABEL,
+  keyboardKeyName: codeName,
+  isControllerAction: isAct,
+  isPhoneKey: isKey,
+} = E.keys;
 const cfg = conf.cfg;
 export const TITLE = 'Play J2ME games in your browser · JASM';
 export const root = $('#play');
@@ -101,14 +117,14 @@ const say = (t: string) => {
 export const open = (): boolean => isOpen;
 /** Holds a running game while something is asked, and lets it go on. */
 export const rest = (on: boolean): void => {
-  if (isOpen && player && !player.over && panelEl.hidden) player.pause(on);
+  if (isOpen && player && !player.isOver && panelEl.hidden) player.pause(on);
 };
 export const game0 = (): Game | null => game;
 export { game0 as game };
 export const glassRect = (): DOMRect => $('.glass', root).getBoundingClientRect();
 
 // ---------------------------------------------------------------- the keys
-const LETTERS: Partial<Record<Key, string>> = {
+const LETTERS: Partial<Record<PhoneKey, string>> = {
   2: 'abc',
   3: 'def',
   4: 'ghi',
@@ -121,13 +137,13 @@ const LETTERS: Partial<Record<Key, string>> = {
 };
 /** A key answers under the finger: it lights, and the phone gives a short tick unless that is off. */
 const tick = () => {
-  if (cfg.tick && coarse.matches && performance.now() > buzzing) navigator.vibrate?.(cfg.tick);
+  if (cfg.tick && coarsePointer.matches && performance.now() > buzzing) navigator.vibrate?.(cfg.tick);
 };
-const light = (name: Key, on: boolean) => {
+const light = (name: PhoneKey, on: boolean) => {
   for (const b of $$(`[data-key="${name}"]`, root)) b.classList.toggle('on', on);
 };
 let usedTimer: Timer | undefined;
-const press = (name: Key, by: string, down: boolean) => {
+const press = (name: PhoneKey, by: string, down: boolean) => {
   light(name, down);
   if (down) tick();
   player?.press(name, by, down);
@@ -153,12 +169,12 @@ function hold(el: HTMLElement) {
 }
 /** The ring: a thumb can roll from one direction to the next, and between two for a diagonal. */
 function thumb(ring: HTMLElement) {
-  const on = new Map<number, Key[]>();
-  const ALL: [Key, Key, Key, Key] = ['right', 'down', 'left', 'up'];
+  const on = new Map<number, PhoneKey[]>();
+  const ALL: [PhoneKey, PhoneKey, PhoneKey, PhoneKey] = ['right', 'down', 'left', 'up'];
   const dir = (n: number) => ALL[(n + 4) % 4] ?? 'right';
-  const DIAGONAL: Record<string, Key> = { 'up-left': '1', 'up-right': '3', 'down-left': '7', 'down-right': '9' };
-  const point = (e: PointerEvent): Key[] => {
-    const [left, top] = within(e, ring);
+  const DIAGONAL: Record<string, PhoneKey> = { 'up-left': '1', 'up-right': '3', 'down-left': '7', 'down-right': '9' };
+  const point = (e: PointerEvent): PhoneKey[] => {
+    const [left, top] = positionWithin(e, ring);
     const x = left - 0.5;
     const y = top - 0.5;
     if (Math.hypot(x, y) < 0.17) return ['fire'];
@@ -171,7 +187,7 @@ function thumb(ring: HTMLElement) {
     const digit = DIAGONAL[`${dirs.find((d) => /up|down/.test(d))}-${dirs.find((d) => /left|right/.test(d))}`];
     return digit ? [digit] : dirs;
   };
-  const put = (id: number, dirs: Key[]) => {
+  const put = (id: number, dirs: PhoneKey[]) => {
     const was = on.get(id) ?? [];
     for (const d of was) if (!dirs.includes(d)) press(d, 'ring' + id, false);
     for (const d of dirs) if (!was.includes(d)) press(d, 'ring' + id, true);
@@ -196,8 +212,8 @@ function thumb(ring: HTMLElement) {
 }
 /** The digits: sliding onto the next key presses it. */
 function glide(keysEl: HTMLElement) {
-  const on = new Map<number, Key | undefined>();
-  const put = (id: number, to?: Key) => {
+  const on = new Map<number, PhoneKey | undefined>();
+  const put = (id: number, to?: PhoneKey) => {
     const was = on.get(id);
     if (was === to) return;
     if (was) press(was, 'glide' + id, false);
@@ -240,23 +256,23 @@ export async function setup(given: Hooks): Promise<void> {
         { type: 'button', tabIndex: -1, 'aria-label': LABEL[n], dataset: { key: n } },
         h('b', null, n === 'star' ? '*' : n === 'hash' ? '#' : n),
         h('small', null, LETTERS[n] ?? ''),
-        hint(),
+        createButtonHint(),
       ),
     ),
   );
   for (const b of $$('.ring button', root)) b.tabIndex = -1;
-  $('.ring .ok', root).append(hint());
+  $('.ring .ok', root).append(createButtonHint());
   for (const b of $$('.sill .soft', root)) {
     b.tabIndex = -1;
     hold(b);
   }
   thumb($('.ring', root));
   glide(digits);
-  icons(root);
+  setIcons(root);
   $('#leave').onclick = () => given.leave();
   $('#pause').onclick = () => {
     if (!panelEl.hidden) panel(false);
-    else if (player && !player.over) player.pause(!player.paused);
+    else if (player && !player.isOver) player.pause(!player.isPaused);
   };
   $('#keep').onclick = () => keep();
   // Silent until the browser lets it play, the button starts the sound; it does not switch off what nobody heard.
@@ -295,7 +311,7 @@ export async function setup(given: Hooks): Promise<void> {
       if (onSide) setTimeout(layout);
     });
   const away = () => {
-    if (player && !player.over) {
+    if (player && !player.isOver) {
       void remember();
       void autosave();
     }
@@ -305,7 +321,7 @@ export async function setup(given: Hooks): Promise<void> {
     if (document.hidden) away();
     else void awake(lit);
   });
-  coarse.addEventListener('change', layout);
+  coarsePointer.addEventListener('change', layout);
   root.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'touch' && padded) {
       padded = false;
@@ -353,7 +369,7 @@ function hideBar() {
   const held =
     !panelEl.hidden ||
     typing.on ||
-    player?.paused ||
+    player?.isPaused ||
     !$('#wait').classList.contains('gone') ||
     bar.contains(document.activeElement);
   if (held) {
@@ -378,7 +394,7 @@ function near(e: PointerEvent) {
   padEl.classList.toggle('near', far < 120);
 }
 /** The picture's size as it is shown, turned upright. */
-const picture = (): Pair => player?.shape ?? shape(bent(), ...size);
+const picture = (): Pair => player?.shownSize ?? turnedSize(bent(), ...size);
 const wide = () => {
   const [w, high] = picture();
   return w > high;
@@ -392,7 +408,7 @@ async function full() {
     await upright();
     return;
   }
-  const across = coarse.matches && wide();
+  const across = coarsePointer.matches && wide();
   if (document.fullscreenEnabled)
     try {
       await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
@@ -426,7 +442,7 @@ export async function upright(): Promise<void> {
 function loud() {
   const on = cfg.volume && !E.hushed();
   const does = on ? 'Mute' : 'Sound on';
-  icon($('#loud'), on ? 'loud' : 'muted');
+  setIcon($('#loud'), on ? 'loud' : 'muted');
   $('#loud').setAttribute('aria-label', does);
   $('#loud').title = does + ' (M)';
 }
@@ -452,9 +468,9 @@ export function prepare(g: Game, poster: Poster, there = false): DOMRect {
   root.hidden = false;
   if (!there) root.classList.remove('shown');
   $('#game-title').textContent = g.title;
-  document.title = g.source.kind === 'catalog' ? words.title(g) : `${g.title} · JASM`;
-  size = pair(g.screen || '240x320') ?? [240, 320];
-  const c = one(HTMLCanvasElement, '#poster');
+  document.title = g.source.kind === 'catalog' ? words.pageTitle(g) : `${g.title} · JASM`;
+  size = parseSize(g.screen || '240x320') ?? [240, 320];
+  const c = getElementOf(HTMLCanvasElement, '#poster');
   const image = poster instanceof HTMLImageElement;
   const pw = (image && poster.naturalWidth) || poster.width;
   const ph = (image && poster.naturalHeight) || poster.height;
@@ -506,7 +522,7 @@ export async function start(g: Game, forced?: string | false | null): Promise<vo
     if (!panelEl.hidden && tab === 'Game') fill();
   });
   if (forced && forced !== 'playing') {
-    if (isWaiting(forced)) wait(forced, 0.55, { kind: offline ? 'offline' : 'game', message: 'It stopped' });
+    if (isWaiting(forced)) wait(forced, 0.55, { kind: offline ? 'offline' : 'game-error', message: 'It stopped' });
     return;
   }
   try {
@@ -584,26 +600,26 @@ async function run(state?: Moment, mine = visit): Promise<boolean> {
     attrs: chosen ? `${attrs}\nMIDlet-1: ${chosen[1]}\n` : attrs,
     width,
     height,
-    state,
+    moment: state,
     save,
-    screens: true,
-    background: cfg.background,
-    swift: cfg.swift,
+    showsPhoneScreens: true,
+    runsInBackground: cfg.background,
+    mayUseFullCpu: cfg.swift,
     maker: cfg.maker,
     frameMs: cfg.frameMs,
-    look: cfg.look,
+    upscaler: cfg.look,
     turn: bent(),
-    still: !cfg.bend,
+    keepsKeysUpright: !cfg.bend,
     language: E.told(g),
   }));
   uncovered = false;
   typing.clear();
-  p.on('letters', (now) => {
+  p.on('letterTyping', (now) => {
     if (p === player) typing.heard(now);
   });
   // The phone's own screens (forms, lists, menus) are part of the page.
   const its = (faces = new E.Screens(holder, p));
-  p.on('screen', () => {
+  p.on('phoneScreen', () => {
     if (its === faces) {
       capital();
       softs();
@@ -612,12 +628,12 @@ async function run(state?: Moment, mine = visit): Promise<boolean> {
   E.volume(cfg.volume);
   loud();
   void awake(true);
-  p.tune({ speed: cfg.speed });
+  p.configure({ speed: cfg.speed });
   started = performance.now();
   played = 0;
   touched = false;
   root.classList.remove('held');
-  icon($('#pause'), 'pause');
+  setIcon($('#pause'), 'pause');
   $('#pause').setAttribute('aria-label', 'Pause');
   let told = false;
   const unkept = (text: string) => {
@@ -630,11 +646,11 @@ async function run(state?: Moment, mine = visit): Promise<boolean> {
     p.on('opened', () => unkept('This browser gives no access to its storage. What you do in this game is not kept.'));
   p.on('save', ({ data }) => {
     if (!safe) return;
-    E.keep.precious('saves', g.id, data).then(
-      () => store.settle(),
+    E.keep.putUserData('saves', g.id, data).then(
+      () => store.requestPersistence(),
       (x: unknown) =>
         unkept(
-          nameOf(x) === 'QuotaExceededError'
+          errorName(x) === 'QuotaExceededError'
             ? 'This browser has no room left, so the game’s own save is not kept.'
             : 'The game’s own save could not be kept.',
         ),
@@ -646,17 +662,17 @@ async function run(state?: Moment, mine = visit): Promise<boolean> {
     layout();
     setTimeout(() => seen(p), 400);
   });
-  p.on('begun', () => seen(p), { once: true });
-  p.on('screen', () => seen(p), { once: true });
+  p.on('firstPicture', () => seen(p), { once: true });
+  p.on('phoneScreen', () => seen(p), { once: true });
   p.on(
-    'lively',
+    'detailedPicture',
     () =>
       void E.shown(p).then(() => {
-        p.drawn = true;
+        p.isShownByPage = true;
       }),
     { once: true },
   );
-  p.on('drawn', () => {
+  p.on('upscaler', () => {
     if (p === player && !panelEl.hidden && tab === 'Picture') {
       $('#said').textContent = looked();
       compare();
@@ -669,7 +685,7 @@ async function run(state?: Moment, mine = visit): Promise<boolean> {
   p.on('pause', ({ on }) => {
     if (p === player) void awake(!on);
     root.classList.toggle('held', on);
-    icon($('#pause'), on ? 'play' : 'pause');
+    setIcon($('#pause'), on ? 'play' : 'pause');
     $('#pause').setAttribute('aria-label', on ? 'Resume' : 'Pause');
     $('#pause').title = (on ? 'Resume' : 'Pause') + ' (P)';
     if (panelEl.hidden) {
@@ -682,24 +698,24 @@ async function run(state?: Moment, mine = visit): Promise<boolean> {
   p.on('press', ({ name, down: goes }) => {
     touched = true;
     light(name, goes);
-    if (goes && !p.paused && $('.sill-mark', root).classList.contains('on') && !noteStays)
+    if (goes && !p.isPaused && $('.sill-mark', root).classList.contains('on') && !noteStays)
       setTimeout(() => note(''), 1500);
   });
-  p.on('buzz', ({ ms }) => {
+  p.on('vibrate', ({ ms }) => {
     if (!cfg.rumble) return;
     hooks?.rumble(ms);
-    if (coarse.matches && navigator.vibrate?.(ms)) buzzing = performance.now() + ms;
+    if (coarsePointer.matches && navigator.vibrate?.(ms)) buzzing = performance.now() + ms;
   });
   // Only told, never offered as a link: these addresses are twenty years old, and somebody else may own them now.
-  p.on('url', ({ url }) => {
+  p.on('openUrl', ({ url }) => {
     if (!/^https?:/.test(url) || !URL.canParse(url)) return;
     const u = new URL(url);
     note(`The game wanted to open ${u.hostname}.`);
     say(`The game wanted to open ${u.hostname}`);
   });
   p.on('state', (s) => {
-    softs([s.left, s.right]);
-    if (s.fault || s.ended) void over(s);
+    softs([s.leftSoftKey, s.rightSoftKey]);
+    if (s.fault || s.hasEnded) void over(s);
   });
   layout();
   return true;
@@ -732,13 +748,13 @@ const seen = (p: E.Player): void =>
 /** Until the game has drawn its first frame worth seeing, or a few seconds for games that start dark. */
 const drawn = (p: E.Player | null) =>
   new Promise<void>((ok) => {
-    if (!p || p.drawn) {
+    if (!p || p.isShownByPage) {
       ok();
       return;
     }
     const t = setTimeout(ok, 4000);
     p.on(
-      'lively',
+      'detailedPicture',
       () =>
         void E.shown(p, 3000).then(() => {
           clearTimeout(t);
@@ -748,36 +764,36 @@ const drawn = (p: E.Player | null) =>
     );
   });
 /** Frames a second and how busy the machine is, at the glass's foot, if asked for. */
-function stats(s: Stats | null) {
+function stats(s: GameStats | null) {
   const el = $('#stats');
   el.hidden = !cfg.stats;
   if (cfg.stats)
     el.textContent = s
-      ? `${Math.round(s.fps)} fps · ${Math.round(s.load * 100)}% busy${s.cost ? ` · ${named(s.using)?.name} ${s.cost < 5 ? 'under 5' : Math.round(s.cost)} ms` : ''}`
+      ? `${Math.round(s.fps)} fps · ${Math.round(s.load * 100)}% busy${s.upscalerMs ? ` · ${findUpscaler(s.upscaler)?.name} ${s.upscalerMs < 5 ? 'under 5' : Math.round(s.upscalerMs)} ms` : ''}`
       : '…';
 }
 /** The screen size the game runs at: its own, unless the visitor chose one for it. */
 const bent = (): Turn => (cfg.turn === 'auto' ? natural : cfg.turn === 'none' ? '' : cfg.turn);
-const screen = (): Pair => pair(cfg.screen !== 'auto' ? cfg.screen : fitted) ?? [240, 320];
-async function over(s: State) {
+const screen = (): Pair => parseSize(cfg.screen !== 'auto' ? cfg.screen : fitted) ?? [240, 320];
+async function over(s: GameState) {
   const p = player;
-  if (!p || p.over) return;
-  p.over = true;
+  if (!p || p.isOver) return;
+  p.isOver = true;
   // One that goes before it showed anything of itself was hardly left by its menu.
   const early = performance.now() - started < 5000 && !touched;
-  if (s.kind !== 'part' && s.kind !== 'old') await remember();
+  if (s.errorKind !== 'site-file-missing' && s.errorKind !== 'browser-too-old') await remember();
   if (p !== player || !isOpen) return;
   void awake(false);
   typing.clear();
   await p.close();
   if (p !== player || !isOpen) return;
   player = null;
-  wait('failed', 0, { kind: s.kind ?? (s.ended ? 'ended' : 'game'), message: s.fault, early });
+  wait('failed', 0, { kind: s.errorKind ?? (s.hasEnded ? 'game-ended' : 'game-error'), message: s.fault, early });
 }
 /** An error on the way to the game: said in the visitor's words, and as it is for whoever looks into the console. */
 function broken(e: unknown) {
   console.warn(e);
-  wait('failed', 0, { kind: kindOf(e), message: textOf(e) });
+  wait('failed', 0, { kind: errorKind(e), message: errorMessage(e) });
 }
 async function restart() {
   const mine = visit;
@@ -797,7 +813,7 @@ export async function close(): Promise<Blob | null> {
   panel(false);
   typing.clear();
   let small: Blob | null = null;
-  if (player && !player.over) {
+  if (player && !player.isOver) {
     small = await remember();
     await autosave();
   }
@@ -806,7 +822,7 @@ export async function close(): Promise<Blob | null> {
   if (small && player)
     await createImageBitmap(small)
       .then((b) => {
-        const c = one(HTMLCanvasElement, '#poster');
+        const c = getElementOf(HTMLCanvasElement, '#poster');
         c.width = b.width;
         c.height = b.height;
         c.getContext('2d')?.drawImage(b, 0, 0);
@@ -844,11 +860,11 @@ const isWaiting = oneOf('fetching', 'starting', 'failed', 'leaving');
 type Waiting = 'fetching' | 'starting' | 'failed' | 'leaving';
 /** What went wrong, for the words in faults.ts. */
 interface Why {
-  kind?: Kind;
+  kind?: ErrorKind;
   message?: string;
   early?: boolean;
 }
-const isRan = oneOf<Kind>('game', 'ended', 'crash', 'hung');
+const isRan = oneOf<ErrorKind>('game-error', 'game-ended', 'emulator-crash', 'not-responding');
 function wait(state: Waiting | null, part = 0, why?: Why, now = false) {
   const w = $('#wait');
   const line = $('#line');
@@ -913,8 +929,8 @@ function wait(state: Waiting | null, part = 0, why?: Why, now = false) {
                   else void start(g);
                 },
               },
-              icon(h('button.inner'), 'retry').firstChild,
-              f.act === 'reload' ? 'Load again' : why?.kind === 'ended' ? 'Start again' : 'Try again',
+              setIcon(h('button.inner'), 'retry').firstChild,
+              f.act === 'reload' ? 'Load again' : why?.kind === 'game-ended' ? 'Start again' : 'Try again',
             ),
           ]
         : []),
@@ -959,7 +975,7 @@ function note(text: string, action?: string, fn?: () => void, lasts = false) {
 let does: (string | undefined)[] = [];
 function softs(now = does) {
   does = now;
-  const [l, r] = player?.keysTurn ? [now[1], now[0]] : now;
+  const [l, r] = player?.turnsKeys ? [now[1], now[0]] : now;
   for (const [k, t] of [
     ['softl', l],
     ['softr', r],
@@ -980,22 +996,22 @@ export function layout(): void {
   root.style.height = eye ? eye.height + 'px' : '';
   root.style.top = eye ? eye.offsetTop + 'px' : '';
   // On its side, the page's length is the game's width.
-  const spun = onSide && innerHeight > innerWidth && !(typing.on && typing.touch) && !faces?.writing;
+  const spun = onSide && innerHeight > innerWidth && !(typing.on && typing.touch) && !faces?.isWriting;
   const html = document.documentElement;
   html.classList.toggle('spun', spun);
   root.style.setProperty('--long', innerHeight + 'px');
   root.style.setProperty('--short', innerWidth + 'px');
   const W = spun ? innerHeight : innerWidth;
   const H = spun ? innerWidth : (eye?.height ?? innerHeight);
-  const phone = coarse.matches || W < 700 || H < 480;
+  const phone = coarsePointer.matches || W < 700 || H < 480;
   const tall = !spun && innerHeight >= W;
   const cl = root.classList;
   const on = onSide || !!document.fullscreenElement;
   const button = $('#full');
-  button.hidden = !document.fullscreenEnabled && !(coarse.matches && wide()) && !on;
+  button.hidden = !document.fullscreenEnabled && !(coarsePointer.matches && wide()) && !on;
   if (button.classList.contains('in') !== on) {
     button.classList.toggle('in', on);
-    icon(button, on ? 'small' : 'full');
+    setIcon(button, on ? 'small' : 'full');
     button.setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen');
   }
   cl.toggle('phone', phone);
@@ -1104,9 +1120,9 @@ const isSaved = recordOf<Saved>(
   {
     when: isNumber,
     thumb: isBlob,
-    build: isText,
-    auto: isFlag,
-    size: isText,
+    build: isString,
+    auto: isBoolean,
+    size: isString,
     data: isBlob,
     width: isNumber,
     height: isNumber,
@@ -1120,9 +1136,9 @@ const isSave = (v: unknown): v is Bytes => v instanceof Uint8Array;
 const anything = (_v: unknown): _v is unknown => true;
 /** The moments of a game, oldest first, by their keys. Of a damaged one there is what is left of it, if only its key: it is still shown, and can be deleted. */
 const kept = async (g: Game): Promise<[string, Saved][]> =>
-  (await store.under('states', g.id + '/', anything)).map(([k, v]) => [k, isSaved(v) ? v : {}]);
+  (await store.getByPrefix('states', g.id + '/', anything)).map(([k, v]) => [k, isSaved(v) ? v : {}]);
 async function keep() {
-  if (!player || player.over) return;
+  if (!player || player.isOver) return;
   try {
     await moment(false);
   } catch (e) {
@@ -1130,7 +1146,7 @@ async function keep() {
     await tell({
       title: 'The moment was not saved',
       text:
-        nameOf(e) === 'QuotaExceededError'
+        errorName(e) === 'QuotaExceededError'
           ? 'This browser has no room left. Delete older moments or downloaded games, then try again.'
           : 'Something went wrong. Try again.',
     });
@@ -1149,12 +1165,12 @@ async function moment(auto: boolean) {
   const g = game; // both may be others by the time it is packed
   if (!p || !g) throw new Error('the game is over');
   const ms = auto ? 4000 : 10000;
-  const [shot, s, b] = await Promise.all([p.ask('shot', ms), p.ask('snapshot', ms), E.buildId()]);
+  const [shot, s, b] = await Promise.all([p.request('screenshot', ms), p.request('snapshot', ms), E.buildId()]);
   if (!shot || !s) throw new Error('the game does not answer');
   const small = await new Promise<Blob | null>((ok) => E.frame(shot).toBlob(ok, 'image/webp', 0.85));
   const { memory, ...state } = s;
   const id = `${g.id}/${Date.now()}`;
-  await E.keep.precious('states', id, {
+  await E.keep.putUserData('states', id, {
     when: Date.now(),
     thumb: small,
     build: b,
@@ -1164,16 +1180,16 @@ async function moment(auto: boolean) {
     data: await zip(memory),
   } satisfies Saved);
   if (auto) await clearAuto(g, id); // only now, so that there always is one
-  store.settle();
+  store.requestPersistence();
 }
 const autosave = () => moment(true).catch(() => {});
 async function clearAuto(g = game, but?: string) {
   if (!g) return;
-  for (const [k, s] of await kept(g)) if (s.auto && k !== but) await store.del('states', k);
+  for (const [k, s] of await kept(g)) if (s.auto && k !== but) await store.remove('states', k);
 }
 /** Makes the place left off a moment like any other, so that the next one does not replace it. */
 async function stay(g: Game) {
-  for (const [k, s] of await store.under('states', g.id + '/', isRecord))
+  for (const [k, s] of await store.getByPrefix('states', g.id + '/', isRecord))
     if (s.auto) await store.put('states', k, { ...s, auto: false });
 }
 async function lastMoment(auto: boolean, g = game): Promise<Saved | undefined> {
@@ -1221,7 +1237,7 @@ async function goTo(s: Saved) {
   }
 }
 /** Notes the game for the Recent street, with a picture of where it was left. */
-const isBefore = recordOf<Pick<Seen, 'secs' | 'thumb'>>({}, { secs: isNumber, thumb: isBlob });
+const isBefore = recordOf<Pick<PlayedGame, 'secs' | 'thumb'>>({}, { secs: isNumber, thumb: isBlob });
 async function remember(): Promise<Blob | null> {
   const p = player;
   const g = game; // it may be over while this waits
@@ -1230,12 +1246,12 @@ async function remember(): Promise<Blob | null> {
   played += secs;
   const was = await store.get('games', 'seen/' + g.id, isBefore).catch(() => null);
   let small: Blob | null = was?.thumb ?? null;
-  const s = await p.ask('shot', 500);
-  if (s && new Set(new Uint32Array(s.px.buffer).filter((_, i) => i % 37 === 0)).size > 12)
+  const s = await p.request('screenshot', 500);
+  if (s && new Set(new Uint32Array(s.pixels.buffer).filter((_, i) => i % 37 === 0)).size > 12)
     small = await new Promise<Blob | null>((ok) => E.frame(s).toBlob(ok, 'image/webp', 0.9));
   // Without room for it the game is not among the recent ones, and that is all.
   await E.keep
-    .precious('games', 'seen/' + g.id, {
+    .putUserData('games', 'seen/' + g.id, {
       ...E.record({ ...g, turn: bent() }),
       last: Date.now(),
       secs: (was?.secs || 0) + secs,
@@ -1258,12 +1274,12 @@ function panel(on: boolean) {
   });
   letGo();
   if (on) fill();
-  if (player && !player.over) player.pause(on);
+  if (player && !player.isOver) player.pause(on);
   if (on) note('');
   layout();
   showBar();
   compare();
-  if (on) focus(find('[aria-selected=true]', panelEl));
+  if (on) focus(findElement('[aria-selected=true]', panelEl));
   else $('.glass', root).focus({ preventScroll: true, focusVisible: false });
 }
 /** These change the phone the game believes it runs on, or the program: it starts again. */
@@ -1273,7 +1289,7 @@ async function change<K extends Setting>(k: K, v: Settings[K]): Promise<void> {
   if (
     AGAIN.includes(k) &&
     player &&
-    !player.over &&
+    !player.isOver &&
     String(cfg[k]) !== String(v) &&
     !(await ask({ title: 'Start the game again?', text: `This change needs it. ${LOST}`, yes: 'Start again' }))
   )
@@ -1295,16 +1311,16 @@ function apply(k: Setting) {
   if (k === 'stats') stats(null);
   if (!player) return;
   if (k === 'turn' || k === 'bend') {
-    player.bend(bent(), !cfg.bend);
+    player.setTurn(bent(), !cfg.bend);
     softs();
     layout();
     compare();
   }
-  if (k === 'look') player.look({ look: cfg.look });
-  if (k === 'speed') player.tune({ speed: cfg.speed });
-  if (k === 'frameMs') player.tune({ frameMs: cfg.frameMs });
-  if (k === 'background') player.tune({ background: cfg.background });
-  if (k === 'swift') player.tune({ swift: cfg.swift });
+  if (k === 'look') player.setPicture({ upscaler: cfg.look });
+  if (k === 'speed') player.configure({ speed: cfg.speed });
+  if (k === 'frameMs') player.configure({ frameMs: cfg.frameMs });
+  if (k === 'background') player.configure({ runsInBackground: cfg.background });
+  if (k === 'swift') player.configure({ mayUseFullCpu: cfg.swift });
   // It shows its first frame before the open settings hold it.
   if (AGAIN.includes(k)) {
     const mine = visit;
@@ -1320,7 +1336,7 @@ function apply(k: Setting) {
       })
       .then(() => drawn(player))
       .then(() => {
-        if (player && !player.over) player.pause(!panelEl.hidden);
+        if (player && !player.isOver) player.pause(!panelEl.hidden);
       });
   }
 }
@@ -1389,7 +1405,7 @@ const slide = (
   return h('fieldset', null, h('legend', null, name, out), bar);
 };
 /** The rarer settings of a group, behind "More" at its end; it stays open while the panel is redrawn. */
-const rarer = (group: Tab, ...kids: Kid[]) => {
+const rarer = (group: Tab, ...kids: Child[]) => {
   kids = kids.filter(Boolean);
   if (!kids.length) return null;
   const d: HTMLDetailsElement = h(
@@ -1434,12 +1450,14 @@ function screens() {
 // ---------------------------------------------------------------- the language of a game
 const EITHER = new Intl.ListFormat('en', { type: 'disjunction' });
 const EVERY = new Intl.ListFormat('en');
-const inWords = (o: Speech) => EITHER.format(o.all.map((l) => words.tongue(l)));
+const inWords = (o: LanguageChoice) => EITHER.format(o.languages.map((l) => words.languageName(l)));
 /** The same for the list, which has room for three. */
-const short = (o: Speech) =>
-  o.all.length < 4 ? inWords(o) : `${words.tongue(o.all[0] ?? '')} and ${o.all.length - 1} more`;
+const short = (o: LanguageChoice) =>
+  o.languages.length < 4
+    ? inWords(o)
+    : `${words.languageName(o.languages[0] ?? '')} and ${o.languages.length - 1} more`;
 /** The languages this game can be had in: chosen first, then used, like the screen's size. */
-function tongues(): Kid[] {
+function tongues(): Child[] {
   const g = game;
   const now = speech.find((o) => o.now);
   if (!g || !now) return []; // a file the list has no more is in none of its languages
@@ -1463,14 +1481,14 @@ function tongues(): Kid[] {
     const o = at(list.value);
     if (!o) return;
     use.hidden = o === now;
-    use.textContent = o.all.length > 1 ? 'Play this copy' : `Play in ${inWords(o)}`;
+    use.textContent = o.languages.length > 1 ? 'Play this copy' : `Play in ${inWords(o)}`;
     about.textContent =
-      o.all.length > 1
-        ? `This copy is in ${EVERY.format(o.all.map((l) => words.tongue(l)))}. Choose in the game, at its start or in its options.`
+      o.languages.length > 1
+        ? `This copy is in ${EVERY.format(o.languages.map((l) => words.languageName(l)))}. Choose in the game, at its start or in its options.`
         : o === now
           ? E.told(g)
             ? 'You chose this for the game.'
-            : o.all.includes(E.tongue())
+            : o.languages.includes(E.tongue())
               ? 'Chosen to match your browser.'
               : 'There is no copy in your browser’s language.'
           : o.file === now.file
@@ -1490,7 +1508,7 @@ async function speak(o: Spoken, button: HTMLButtonElement) {
   if (!g || !hooks) return;
   const next = E.inLanguage(o);
   const same = next.id === g.id;
-  const name = o.all.length > 1 ? 'the other copy' : `in ${inWords(o)}`;
+  const name = o.languages.length > 1 ? 'the other copy' : `in ${inWords(o)}`;
   const back = !same && (await kept(next).catch(() => [])).some(([, s]) => s.auto);
   if (
     !(await ask({
@@ -1513,7 +1531,7 @@ async function speak(o: Spoken, button: HTMLButtonElement) {
         fill();
         await tell({
           title: 'The other copy did not come',
-          text: `${fault(kindOf(e), { title: next.title, message: textOf(e) }).head}. The game stays as it is.`,
+          text: `${fault(errorKind(e), { title: next.title, message: errorMessage(e) }).head}. The game stays as it is.`,
         });
       }
       return;
@@ -1522,7 +1540,7 @@ async function speak(o: Spoken, button: HTMLButtonElement) {
   const into = E.speak(o);
   if (same) await clearAuto().catch(() => {});
   else {
-    if (player && !player.over) {
+    if (player && !player.isOver) {
       await remember();
       await autosave();
     }
@@ -1569,9 +1587,9 @@ const alone = () =>
   );
 /** What the chosen upscaler does, or that another one stands in for it. */
 function looked() {
-  const { using, why } = player?.info ?? {};
-  const now = named(cfg.look) ?? LOOKS[0];
-  const other = named(using)?.name;
+  const { upscaler: using, fallbackReason: why } = player?.info ?? {};
+  const now = findUpscaler(cfg.look) ?? UPSCALER_OPTIONS[0];
+  const other = findUpscaler(using)?.name;
   if (why && using !== cfg.look)
     return why === 'slow'
       ? `This device cannot keep up with ${now.name}, so ${other} is shown.`
@@ -1580,19 +1598,19 @@ function looked() {
 }
 /** While an upscaler is chosen, a line over the held game: left of it the pixels the game drew. */
 const halves = h('div.halves', { hidden: true });
-const line = divider(halves, 'The line between the original and the upscaled picture', (split) =>
-  player?.look({ split }),
+const line = createDivider(halves, 'The line between the original and the upscaled picture', (split) =>
+  player?.setPicture({ originalShare: split }),
 );
 function compare() {
   const on =
     !panelEl.hidden &&
     tab === 'Picture' &&
     !!player &&
-    !player.over &&
+    !player.isOver &&
     cfg.look !== 'pixels' &&
-    player.info.using !== 'pixels' &&
-    !find('.ps:not([hidden])', holder);
-  const tag = find('#halved');
+    player.info.upscaler !== 'pixels' &&
+    !findElement('.ps:not([hidden])', holder);
+  const tag = findElement('#halved');
   if (tag) tag.hidden = !on;
   if (on !== halves.hidden) return;
   halves.hidden = !on;
@@ -1606,9 +1624,9 @@ function compare() {
     at = ((beside ? Math.min(g.right, p.left) : g.right) - g.left) / 2 / g.width;
     line(at);
   }
-  player?.look({ split: at });
+  player?.setPicture({ originalShare: at });
 }
-const PAGES: Record<Tab, () => Kid[]> = {
+const PAGES: Record<Tab, () => Child[]> = {
   Game: () => [
     ...(speech.length ? tongues() : []),
     suite.length > 1 &&
@@ -1709,13 +1727,13 @@ const PAGES: Record<Tab, () => Kid[]> = {
       h(
         'p.aside',
         null,
-        `The game keeps its own saves without this.${padId() ? '' : ' B saves a moment, L goes back to the latest.'}`,
+        `The game keeps its own saves without this.${controllerId() ? '' : ' B saves a moment, L goes back to the latest.'}`,
       ),
       list,
     ];
   },
   Controls: () => {
-    const cell = (name: Key) => {
+    const cell = (name: PhoneKey) => {
       const has = inputs(name);
       return h(
         'td',
@@ -1772,7 +1790,7 @@ const PAGES: Record<Tab, () => Kid[]> = {
       'Keypad on the screen',
     );
     const which =
-      padId() &&
+      controllerId() &&
       h(
         'div.pick',
         { role: 'group', 'aria-label': 'Controls of' },
@@ -1798,19 +1816,19 @@ const PAGES: Record<Tab, () => Kid[]> = {
         ),
       );
     if (which && board === 'pad') {
-      pic = standard() ? drawing(padId()) : null;
+      pic = hasStandardLayout() ? createControllerDrawing(controllerId()) : null;
       return [
         which,
         h(
           'div.pad-card',
           null,
-          h('p', null, h('b', null, padName())),
+          h('p', null, h('b', null, controllerName())),
           pic?.el,
           h('div.pad-rows', { 'data-grid': '' }, rows().map(row)),
         ),
         toggle(
           'rumble',
-          coarse.matches ? 'Vibrate when the game does' : 'Rumble the controller when the game vibrates',
+          coarsePointer.matches ? 'Vibrate when the game does' : 'Rumble the controller when the game vibrates',
         ),
         diagonals,
         reset,
@@ -1823,7 +1841,7 @@ const PAGES: Record<Tab, () => Kid[]> = {
     }
     return [
       which,
-      coarse.matches &&
+      coarsePointer.matches &&
         'vibrate' in navigator &&
         pick(
           'tick',
@@ -1843,7 +1861,7 @@ const PAGES: Record<Tab, () => Kid[]> = {
         h(
           'tbody',
           null,
-          KEYS.map(([n, , l]) => h('tr', null, h('th', null, l), cell(n))),
+          KEYS.map((n) => h('tr', null, h('th', null, LABEL[n]), cell(n))),
         ),
       ),
       h('p.aside', null, 'Choose a key to change it.'),
@@ -1857,19 +1875,19 @@ const PAGES: Record<Tab, () => Kid[]> = {
       'fieldset',
       null,
       h('legend', null, 'Upscaler'),
-      chooser({
-        items: LOOKS.map((l) => [l.id, l.name, l.by] as const),
+      createChooser({
+        items: UPSCALER_OPTIONS.map((l) => [l.id, l.name, l.by] as const),
         value: cfg.look,
         label: 'Upscaler',
-        mark: 'look',
-        change: (v) => void change('look', v),
+        focusIdPrefix: 'look',
+        onChange: (v) => void change('look', v),
       }),
     ),
     h('p.aside', { id: 'said', role: 'status' }, looked()),
     h(
       'p.aside',
       { id: 'halved', hidden: true },
-      padId()
+      controllerId()
         ? 'Left of the line is the original. Drag the line, or push the right stick sideways, to compare.'
         : 'Left of the line is the original. Drag the line to compare.',
     ),
@@ -1932,11 +1950,11 @@ function fill() {
     h(
       'button.key.done',
       { type: 'button', 'data-f': 'done', onclick: () => panel(false) },
-      hint('b1'),
+      createButtonHint('b1'),
       'Back to the game',
     ),
   );
-  if (f) focus(find(`[data-f="${f}"]`, panelEl));
+  if (f) focus(findElement(`[data-f="${f}"]`, panelEl));
   panelEl.scrollTop = top;
   compare();
 }
@@ -1944,17 +1962,17 @@ function step(t: Tab | 1 | -1) {
   tab = typeof t === 'number' ? (TABS[(TABS.indexOf(tab) + t + TABS.length) % TABS.length] ?? tab) : t;
   fill();
   panelEl.scrollTop = 0;
-  focus(find('[aria-selected=true]', panelEl));
+  focus(findElement('[aria-selected=true]', panelEl));
 }
 /** The keys that work a phone key now, by the names on them. */
-const inputs = (name: Act) =>
+const inputs = (name: ControllerAction) =>
   Object.keys(cfg.keyboard)
     .filter((c) => cfg.keyboard[c] === name)
     .map(codeName);
 /** A phone key in a sentence. */
-const spoken = (name: Key) => (LABEL[name].length === 1 ? `the ${LABEL[name]} key` : LABEL[name]);
+const spoken = (name: PhoneKey) => (LABEL[name].length === 1 ? `the ${LABEL[name]} key` : LABEL[name]);
 /** Asks for another key for a phone key. One that has a job already changes it only after a question. */
-async function rebind(name: Key) {
+async function rebind(name: PhoneKey) {
   const has = inputs(name);
   const code = await catchKey({
     title: `Press a key for ${spoken(name)}`,
@@ -1991,12 +2009,17 @@ const GROUPS = {
 };
 const isGroup = oneOf('d', 'l', 'r');
 const partsOf = (of: string) => (isGroup(of) ? GROUPS[of] : undefined);
-const JOBS: Record<'arrows' | 'digits', Key[]> = {
+const JOBS: Record<'arrows' | 'digits', PhoneKey[]> = {
   arrows: ['up', 'down', 'left', 'right'],
   digits: ['2', '8', '4', '6'],
 };
-type Job = Act | 'arrows' | 'digits' | 'own' | 'none';
-const CORNERS: Partial<Record<Act, string>> = { 1: 'up-left', 3: 'up-right', 7: 'down-left', 9: 'down-right' };
+type Job = ControllerAction | 'arrows' | 'digits' | 'own' | 'none';
+const CORNERS: Partial<Record<ControllerAction, string>> = {
+  1: 'up-left',
+  3: 'up-right',
+  7: 'down-left',
+  9: 'down-right',
+};
 /** The digit in a corner, `up-left`, if there is one. */
 const cornerAt = (dirs: string) =>
   Object.keys(CORNERS)
@@ -2020,10 +2043,10 @@ const SHORT: Partial<Record<Job, string>> = {
   none: 'Nothing',
 };
 let board: 'pad' | 'keyboard' = 'pad';
-let pic: ReturnType<typeof drawing> | null = null;
+let pic: ReturnType<typeof createControllerDrawing> | null = null;
 const axes = new Set<string>(); // what a controller of an unusual kind has besides buttons, once it was moved
 function rows(): string[] {
-  if (standard())
+  if (hasStandardLayout())
     return [
       'b0',
       'b1',
@@ -2040,9 +2063,9 @@ function rows(): string[] {
       'r',
       'b11',
       'b10',
-      ...(/^Touch/.test(called('b17')) ? ['b17'] : []),
+      ...(/^Touch/.test(inputLabel('b17')) ? ['b17'] : []),
     ];
-  const device = navigator.getGamepads().find((p) => p?.id === padId());
+  const device = navigator.getGamepads().find((p) => p?.id === controllerId());
   const mapped = Object.keys(cfg.pad).filter((i) => /^a\d/.test(i));
   return ['l', ...(device?.buttons ?? []).map((_, i) => 'b' + i), ...new Set([...mapped, ...axes])];
 }
@@ -2056,7 +2079,7 @@ const job = (of: string): Job => {
   );
 };
 const pieces: Record<string, string> = { d: 'D-pad', l: 'Left stick', r: 'Right stick' };
-const titled = (of: string) => pieces[of] ?? called(of);
+const titled = (of: string) => pieces[of] ?? inputLabel(of);
 const row = (of: string) =>
   h(
     'button.key',
@@ -2064,11 +2087,11 @@ const row = (of: string) =>
       type: 'button',
       'data-f': 'pad' + of,
       'aria-label': `${titled(of)}: ${SHORT[job(of)] ?? job(of)}`,
-      onfocus: () => pic?.choose(partsOf(of) ?? [of]),
-      onblur: () => pic?.choose([]),
+      onfocus: () => pic?.showFocused(partsOf(of) ?? [of]),
+      onblur: () => pic?.showFocused([]),
       onclick: () => assign(of),
     },
-    mark(of),
+    createButtonMark(of),
     h('span', null, SHORT[job(of)] ?? job(of)),
   );
 /** Asks what a button is to do, on keys that lie as they do on a phone. */
@@ -2102,14 +2125,14 @@ async function assign(of: string) {
   );
   const dialog: Form<Job | null> = form<Job | null>({
     title: [
-      mark(of),
+      createButtonMark(of),
       h('span.sr', null, `${name}: `),
       h('span', null, parts ? 'What should it do?' : 'Which phone key?'),
     ],
     text: conf.alone() ? 'Changes it for this game.' : 'Changes it for every game.',
     body,
     acts: [['Cancel', null]],
-    first: find('.lit', body) ?? $('button', body),
+    first: findElement('.lit', body) ?? $('button', body),
   });
   const to = await dialog;
   if (!to || to === is) return;
@@ -2143,18 +2166,20 @@ const ORDER = [
 ];
 function buttons() {
   const all = [...ORDER, ...Object.keys(cfg.pad).filter((i) => !ORDER.includes(i))];
-  const inputsOf = (name: Act) => [
-    ...all.filter((i) => cfg.pad[i] === name && (standard() || i[0] !== 'r')),
-    ...['r', 'l'].filter((s) => standard() && CORNERS[name] && job(s) === 'digits').map((s) => `${s}-${CORNERS[name]}`),
+  const inputsOf = (name: ControllerAction) => [
+    ...all.filter((i) => cfg.pad[i] === name && (hasStandardLayout() || i[0] !== 'r')),
+    ...['r', 'l']
+      .filter((s) => hasStandardLayout() && CORNERS[name] && job(s) === 'digits')
+      .map((s) => `${s}-${CORNERS[name]}`),
   ];
   for (const b of $$('.digits [data-key], .ring .ok', root)) {
     const name = b.dataset.key;
-    if (isKey(name)) rehint($('.pms', b), inputsOf(name)[0] ?? '');
+    if (isKey(name)) setButtonHint($('.pms', b), inputsOf(name)[0] ?? '');
   }
   for (const b of $$('.sill .soft', root)) {
     const name = b.dataset.key;
     if (!isKey(name)) continue;
-    rehint(
+    setButtonHint(
       $('.pms', b),
       inputsOf(name)
         .filter((i) => i[0] === 'b')
@@ -2162,11 +2187,11 @@ function buttons() {
         .join(' '),
     );
   }
-  rehint($('.tools > .pms', root), inputsOf('pause')[0] ?? '');
+  setButtonHint($('.tools > .pms', root), inputsOf('pause')[0] ?? '');
 }
 /** Another controller, or none any more. */
 export function padChanged(): void {
-  if (!padId()) {
+  if (!controllerId()) {
     padded = false;
     letGo();
   }
@@ -2193,7 +2218,7 @@ async function moments(list: HTMLElement) {
               if (
                 s.build !== (await E.buildId()) ||
                 !player ||
-                player.over ||
+                player.isOver ||
                 (await ask({
                   title: 'Go back to this moment?',
                   text: 'Where you are now is lost, unless you save it first.',
@@ -2229,7 +2254,7 @@ async function moments(list: HTMLElement) {
                   grave: true,
                 })
               ) {
-                await store.del('states', k);
+                await store.remove('states', k);
                 fill();
               }
             },
@@ -2246,7 +2271,7 @@ const ARROWS: Record<string, Way> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLef
 /** A key while the game is open; true when it was used here. */
 export function key(e: KeyboardEvent): boolean {
   if (!isOpen) return true;
-  const at = hit(e);
+  const at = targetOf(e);
   if (e.code === 'Escape') {
     e.preventDefault();
     panel(!!panelEl.hidden);
@@ -2281,9 +2306,9 @@ export function key(e: KeyboardEvent): boolean {
     return true;
   if (e.code === 'Tab') return true;
   const p = player;
-  if (p?.info.typing && (e.key.length === 1 || e.key === 'Backspace')) {
+  if (p?.info.isTyping && (e.key.length === 1 || e.key === 'Backspace')) {
     e.preventDefault();
-    p.type(e.key === 'Backspace' ? '\b' : e.key);
+    p.typeCharacter(e.key === 'Backspace' ? '\b' : e.key);
     return true;
   }
   if (typing.key(e)) return true;
@@ -2321,17 +2346,17 @@ export function blur(): void {
 // Which phone keys the controller holds down. They are worked out from all that is down at once, so
 // that two directions of a stick can be one digit. What went down before `since` was meant for a
 // menu, or for the library.
-let down = new Set<Key>();
+let down = new Set<PhoneKey>();
 let since = 0;
 function letGo() {
   for (const n of down) light(n, false);
   down = new Set();
   since = performance.now();
-  player?.presser.clear();
+  player?.keyPresser.releaseAll();
 }
-function works(held: ReadonlyMap<string, number>): Set<Key> {
+function works(held: ReadonlyMap<string, number>): Set<PhoneKey> {
   const free = new Set([...held].filter(([i, t]) => t >= since && cfg.pad[i]).map(([i]) => i));
-  const out = new Set<Key>();
+  const out = new Set<PhoneKey>();
   for (const g of Object.values(GROUPS)) {
     const on = g.filter((i) => free.has(i));
     const corner = cornerAt(on.map((i) => JOBS.arrows[JOBS.digits.findIndex((d) => d === cfg.pad[i])]).join('-'));
@@ -2364,7 +2389,7 @@ function move(dir: Way) {
   if (!bar.contains(document.activeElement)) {
     if (steer(panelEl, dir) || dir !== 'up') return;
   } else if (dir === 'down') {
-    focus(find('[aria-selected=true]', panelEl));
+    focus(findElement('[aria-selected=true]', panelEl));
     return;
   }
   // On its side a phone has the settings over a part of the bar.
@@ -2379,12 +2404,12 @@ const FIXED = 0x20000;
 const NUMBERS = [2, 3, 5]; // rules of a text, as in js/screens.ts
 /** As on the phone, a capital starts the text and every sentence. An address has none. */
 function capital() {
-  const f = faces?.now?.items?.[typed ?? -1];
+  const f = faces?.screen?.items?.[typed ?? -1];
   if (typer && f) typer.capital(!((f.rule ?? 0) & 0xffff) && /(^|[.!?]\s+)$/.test(f.text ?? ''));
 }
 /** Where a game has text to write, A shows letters under it. True when the button was meant for them. */
 function letters(input: string, on: boolean, again: boolean) {
-  const f = faces?.root.hidden ? null : faces?.now;
+  const f = faces?.root.hidden ? null : faces?.screen;
   const at = f?.items?.[f.focus ?? -1];
   if (f && f.menu != null) return false;
   if (typer && (!typer.el.isConnected || at?.kind !== 'field' || typed !== f?.focus)) {
@@ -2396,10 +2421,14 @@ function letters(input: string, on: boolean, again: boolean) {
   if (!typer) {
     if (input !== 'b0' || again) return false;
     letGo();
-    typer = new Typer(h('div.typer', { role: 'group', 'aria-label': 'Letters to type with' }), (k) => player?.type(k), {
-      signs: true,
-      number: NUMBERS.includes(rule & 0xffff),
-    });
+    typer = new Typer(
+      h('div.typer', { role: 'group', 'aria-label': 'Letters to type with' }),
+      (k) => player?.typeCharacter(k),
+      {
+        signs: true,
+        number: NUMBERS.includes(rule & 0xffff),
+      },
+    );
     typed = f.focus;
     faces.root.append(typer.el);
     capital();
@@ -2421,7 +2450,7 @@ export function pad(
   repeated = false,
 ): 'leave' | void {
   if (!isOpen) return;
-  if (/^a/.test(input) && !standard()) axes.add(input);
+  if (/^a/.test(input) && !hasStandardLayout()) axes.add(input);
   const menu = !panelEl.hidden || !!root.querySelector('.wait:not(.gone) button');
   const work = cfg.pad[input];
   const moves = /^(b[0145]|b1[2-5]|l-.*)$/.test(input); // what a menu is worked with keeps its meaning there
@@ -2432,7 +2461,7 @@ export function pad(
   }
   if (menu) {
     since = performance.now();
-    if (pic && !panelEl.hidden) pic.press(held.keys());
+    if (pic && !panelEl.hidden) pic.showPressed(held.keys());
     if (!on) return;
     const dir = way(input);
     if (dir) {
@@ -2444,15 +2473,16 @@ export function pad(
         1,
         Math.max(
           0,
-          +(find('.divider', halves)?.getAttribute('aria-valuenow') ?? 0) / 100 + (input === 'r-left' ? -0.03 : 0.03),
+          +(findElement('.divider', halves)?.getAttribute('aria-valuenow') ?? 0) / 100 +
+            (input === 'r-left' ? -0.03 : 0.03),
         ),
       );
       line(at);
-      player?.look({ split: at });
+      player?.setPicture({ originalShare: at });
       return;
     }
     if (repeated) return;
-    const list = find('.chooser-now[aria-expanded=true]', panelEl);
+    const list = findElement('.chooser-now[aria-expanded=true]', panelEl);
     const scope = panelEl.hidden ? $('#wait') : root;
     if (input === 'b1' && list && !panelEl.hidden) {
       list.click();
@@ -2466,8 +2496,8 @@ export function pad(
     if ((input === 'b4' || input === 'b5') && !panelEl.hidden) step(input === 'b4' ? -1 : 1);
     // Any other button leads to its own row.
     if (tab === 'Controls' && !moves && !panelEl.hidden) {
-      if (!find(`[data-f="pad${input}"]`, panelEl) && axes.has(input) && board === 'pad') fill();
-      focus(find(`[data-f="pad${/^r-/.test(input) ? 'r' : input}"]`, panelEl));
+      if (!findElement(`[data-f="pad${input}"]`, panelEl) && axes.has(input) && board === 'pad') fill();
+      focus(findElement(`[data-f="pad${/^r-/.test(input) ? 'r' : input}"]`, panelEl));
     }
     return;
   }
@@ -2478,7 +2508,7 @@ export function pad(
   }
   if (letters(input, on, repeated)) return;
   if (repeated) return;
-  if (on && !padded && coarse.matches) {
+  if (on && !padded && coarsePointer.matches) {
     padded = true;
     layout();
   }

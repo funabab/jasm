@@ -1,5 +1,3 @@
-/* The phone's own screens over the game's picture (js/screens.ts). Sizes follow the picture, not
-   the window: text is as large as the phone's was, but never too small to read or press. */
 .ps {
   --ps-paper: #0c0c0c;
   --ps-panel: #1a1a1a;
@@ -37,7 +35,6 @@
 .ps > * {
   font-size: clamp(1rem, var(--w) * 0.05, 1.5rem);
 }
-/* Whatever the page makes of its buttons, these start plain. Load this file after the page's own. */
 :where(.ps) button {
   display: block;
   justify-content: normal;

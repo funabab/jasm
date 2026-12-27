@@ -1,14 +1,14 @@
 // Settings: defaults, then what was changed for all games, then what was changed for this one.
 import * as store from '../emulator/storage/database.ts';
-import { KEYBOARD, PAD, isAct, isKey } from '../emulator/player/keys.ts';
-import type { Act, Key } from '../emulator/player/keys.ts';
-import { FIRST, named } from '../emulator/picture/upscaler-options.ts';
-import type { Look } from '../emulator/picture/upscaler-options.ts';
-import { isFlag, isNumber, isRecord, isText, oneOf } from '../shared/guards.ts';
-import type { Is } from '../shared/guards.ts';
+import { DEFAULT_KEYBOARD, DEFAULT_CONTROLLER, isControllerAction, isPhoneKey } from '../emulator/player/keys.ts';
+import type { ControllerAction, PhoneKey } from '../emulator/player/keys.ts';
+import { DEFAULT_UPSCALER, findUpscaler } from '../emulator/picture/upscaler-options.ts';
+import type { UpscalerId } from '../emulator/picture/upscaler-options.ts';
+import { isBoolean, isNumber, isRecord, isString, oneOf } from '../shared/guards.ts';
+import type { Guard } from '../shared/guards.ts';
 
 export interface Settings {
-  look: Look;
+  look: UpscalerId;
   fit: 'fill' | 'whole' | 'half';
   volume: number;
   rumble: boolean;
@@ -22,8 +22,8 @@ export interface Settings {
   background: boolean;
   swift: boolean;
   /** What a key of the keyboard, or a button of the controller, does. */
-  keyboard: Record<string, Key>;
-  pad: Record<string, Act>;
+  keyboard: Record<string, PhoneKey>;
+  pad: Record<string, ControllerAction>;
   /** `auto`, or a size as `240x320`. */
   screen: string;
   maker: number;
@@ -35,7 +35,7 @@ export interface Settings {
 }
 export type Setting = keyof Settings;
 export const DEFAULTS: Readonly<Settings> = {
-  look: FIRST,
+  look: DEFAULT_UPSCALER,
   fit: 'fill',
   volume: 0.8,
   rumble: true,
@@ -46,8 +46,8 @@ export const DEFAULTS: Readonly<Settings> = {
   stats: false,
   background: false,
   swift: false,
-  keyboard: KEYBOARD,
-  pad: PAD,
+  keyboard: DEFAULT_KEYBOARD,
+  pad: DEFAULT_CONTROLLER,
   screen: 'auto',
   maker: 0,
   frameMs: 0,
@@ -66,7 +66,7 @@ let id: string | null = null;
 export const cfg: Settings = { ...DEFAULTS };
 /** What older versions stored: on or off, where there is a choice now; a network that is no more. */
 const OLD: Partial<Record<Setting, Record<string, unknown>>> = {
-  look: { detail: FIRST },
+  look: { detail: DEFAULT_UPSCALER },
   tick: { true: 12, false: 0 },
   keypad: { true: 'all', false: 'none' },
 };
@@ -75,24 +75,24 @@ export const alone = (): boolean => !!own.alone;
 export const differs = (): boolean => Object.keys(own).some((k) => k !== 'alone' && !OWN.has(k));
 
 const from =
-  (a: number, b: number): Is<number> =>
+  (a: number, b: number): Guard<number> =>
   (v): v is number =>
     isNumber(v) && v >= a && v <= b;
 /** A record of what keys do. A key that does something nobody knows any more does nothing. */
 const jobs =
-  <T>(is: Is<T>): Is<Record<string, T>> =>
+  <T>(is: Guard<T>): Guard<Record<string, T>> =>
   (v): v is Record<string, T> => {
     if (!isRecord(v)) return false;
     for (const [k, x] of Object.entries(v)) if (!is(x)) delete v[k];
     return true;
   };
 /** What a setting may be. One that is not counts as not set. */
-const MAY: { [K in Setting]: Is<Settings[K]> } = {
-  look: (v): v is Look => !!named(v),
+const MAY: { [K in Setting]: Guard<Settings[K]> } = {
+  look: (v): v is UpscalerId => !!findUpscaler(v),
   fit: oneOf('fill', 'whole', 'half'),
   diagonals: oneOf('arrows', 'numbers', 'off'),
   keypad: oneOf('all', 'few', 'none'),
-  screen: (v): v is string => isText(v) && /^(auto|\d{2,3}x\d{2,3})$/.test(v),
+  screen: (v): v is string => isString(v) && /^(auto|\d{2,3}x\d{2,3})$/.test(v),
   turn: oneOf('auto', 'none', 'cw', 'ccw'),
   volume: from(0, 1),
   tick: from(0, 100),
@@ -101,13 +101,13 @@ const MAY: { [K in Setting]: Is<Settings[K]> } = {
   frameMs: from(0, 1000),
   speed: from(0.1, 8),
   midlet: from(0, 999),
-  rumble: isFlag,
-  stats: isFlag,
-  background: isFlag,
-  swift: isFlag,
-  bend: isFlag,
-  keyboard: jobs(isKey),
-  pad: jobs(isAct),
+  rumble: isBoolean,
+  stats: isBoolean,
+  background: isBoolean,
+  swift: isBoolean,
+  bend: isBoolean,
+  keyboard: jobs(isPhoneKey),
+  pad: jobs(isControllerAction),
 };
 const isSetting = (k: string): k is Setting => k in DEFAULTS;
 function good<K extends Setting>(k: K, v: unknown): Settings[K] | undefined {
@@ -136,7 +136,7 @@ export async function choose(game: string | null): Promise<void> {
 /** Another file of the same game begins with the taste this one has of its own, unless it has settings already. */
 export async function follow(old: string, to: string): Promise<void> {
   const had = await changed('settings/' + old);
-  if (had?.alone && !(await store.raw('kv', 'settings/' + to)))
+  if (had?.alone && !(await store.getUnchecked('kv', 'settings/' + to)))
     await store.put('kv', 'settings/' + to, Object.fromEntries(Object.entries(had).filter(([k]) => !OWN.has(k))));
 }
 /** Where the browser keeps nothing a choice still holds until the page goes. */

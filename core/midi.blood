@@ -1,8 +1,5 @@
-/// Reads the note formats games use (MIDI files, tone sequences, Nokia ringing tones) into one
-/// list of timed messages.
 namespace jasm.midi
 
-/// A message and when it is due, in sample frames from the start.
 @derive(Copy)
 pub struct Ev { at: i64, status: u8, a: u8, b: u8 }
 pub struct Song { events: Vec<Ev>, frames: i64 }
@@ -16,6 +13,7 @@ priv fn Cur.byte(mut c: Cur, d: [u8]) -> u32 {
     c.at += 1
     d[c.at - 1].to_u32()
 }
+
 @overflow(wrap)
 priv fn Cur.vlq(mut c: Cur, d: [u8]) -> u32 {
     let v: u32 = 0
@@ -26,6 +24,7 @@ priv fn Cur.vlq(mut c: Cur, d: [u8]) -> u32 {
     }
     v
 }
+
 @overflow(wrap)
 priv fn be(d: [u8], at: u64, n: u64) -> u32 {
     let v: u32 = 0
@@ -38,7 +37,6 @@ priv struct Raw { tick: u32, status: u8, a: u8, b: u8, tempo: u32 }
 
 @overflow(wrap)
 pub fn is_midi(d: [u8]) -> bool { d.len() > 14 && be(d, 0, 4) == 0x4D546864 }
-/// Parses a Standard MIDI File of any type. Files cut short keep what they have.
 @overflow(wrap)
 pub fn parse(d: [u8]) -> Option<Song> {
     if !is_midi(d) { return .None }
@@ -86,10 +84,8 @@ pub fn parse(d: [u8]) -> Option<Song> {
         last = std.num.max(last, tick)
     }
     if raw.len() == 0 { return .None }
-    // By time, and by place where that is the same.
     let keys: Vec<u64> = Vec.with_capacity(raw.len())
     for i in 0..raw.len() { keys.push(raw[i].tick.to_u64() << 32 | i) }
-    // Microseconds per quarter note; or a fixed rate when the division counts video frames.
     let tempo: i64 = 500000
     let ticks = std.num.max(division & 0x7FFF, 1).to_i64()
     if division & 0x8000 != 0 {
@@ -99,7 +95,6 @@ pub fn parse(d: [u8]) -> Option<Song> {
     let events: Vec<Ev> = Vec.with_capacity(raw.len())
     let from: u32 = 0
     let us: i64 = 0
-    // Kept as microseconds times `ticks`, which loses nothing.
     for k in jasm.plain.sort(move keys) {
         let r = raw[k & 0xFFFFFFFF]
         us += (r.tick - from).to_i64() * tempo
@@ -120,7 +115,7 @@ priv fn note(mut v: Vec<Ev>, from: i64, to: i64, key: i32, loud: i32) {
     v.push(Ev { at: from, status: 0x90, a: key.to_u8(), b: loud.to_u8() })
     v.push(Ev { at: to, status: 0x80, a: key.to_u8(), b: 0 })
 }
-/// A single tone, as `Manager.playTone` asks for.
+
 @overflow(wrap)
 pub fn tone(key: i32, ms: i32, volume: i32) -> Song {
     let events: Vec<Ev> = [Ev { at: 0, status: 0xC0, a: 80, b: 0 }]
@@ -129,7 +124,6 @@ pub fn tone(key: i32, ms: i32, volume: i32) -> Song {
     Song { events: move events, frames }
 }
 
-/// One note after another: key, or below 0 for a rest, and milliseconds.
 @overflow(wrap)
 pub fn tune(keys: [(i32, i32)], volume: i32) -> Song {
     let events: Vec<Ev> = [Ev { at: 0, status: 0xC0, a: 80, b: 0 }]
@@ -151,7 +145,6 @@ priv fn Tones.run(mut t: Tones, d: [u8], mut i: u64, end: u64, depth: u32) {
         i += 2
         match k {
             -5 => {
-                // A block is stored here and played where PLAY_BLOCK names it.
                 let from = i
                 while i + 1 < end && !(d[i].to_i8() == -6 && d[i + 1].to_i8().to_i32() == n) { i += 2 }
                 let slot = (n & 127).to_u64()
@@ -179,6 +172,7 @@ priv fn Tones.run(mut t: Tones, d: [u8], mut i: u64, end: u64, depth: u32) {
         }
     }
 }
+
 @overflow(wrap)
 priv fn Tones.beat(mut t: Tones, key: i32, length: i32) {
     if key < -1 || length <= 0 {
@@ -189,7 +183,7 @@ priv fn Tones.beat(mut t: Tones, key: i32, length: i32) {
     note(mut t.events, t.at, t.at + n * 19 / 20, key, t.volume * 127 / 100)
     t.at += n
 }
-/// A `ToneControl` sequence.
+
 @overflow(wrap)
 pub fn sequence(d: [u8]) -> Option<Song> {
     if d.len() < 4 || d[0].to_i8() != -2 || d[1] != 1 { return .None }
@@ -218,9 +212,8 @@ priv fn Bits.take(mut b: Bits, d: [u8], n: u64) -> u32 {
     }
     v
 }
-/// Beats a minute by ringing tone tempo code.
+
 priv const BEATS: [i64; 32] = [25, 28, 31, 35, 40, 45, 50, 56, 63, 70, 80, 90, 100, 112, 125, 140, 160, 180, 200, 225, 250, 285, 320, 355, 400, 450, 500, 565, 635, 715, 800, 900]
-/// A Nokia ringing tone (Smart Messaging over the air format).
 @overflow(wrap)
 pub fn ringtone(d: [u8]) -> Option<Song> {
     if d.len() < 4 { return .None }
@@ -297,7 +290,6 @@ pub fn ringtone(d: [u8]) -> Option<Song> {
 }
 
 test "a tone sequence repeats its blocks" {
-    // Two quarter notes in a block, played twice, at 120 beats a minute.
     let d: Vec<u8> = [0xFE, 1, 0xFD, 30, 0xFB, 0, 60, 16, 62, 16, 0xFA, 0, 0xF9, 0, 0xF9, 0]
     let s = sequence(d) ?? Song { events: [], frames: 0 }
     assert s.events.len() == 9

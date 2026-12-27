@@ -1,18 +1,19 @@
-// Typing into a game's own name entry (web/src/emulator/player/text-entry.ts): that it is found, that it is found only
+// Typing into a game's own name entry (web/src/emulator/player/letter-typing.ts): that it is found, that it is found only
 // there, and that what is typed is what the game gets, for a game that starts with the letter and
 // one that starts with the digit.
 // usage: python3 tests/emulator/class_library.py --letters .blood/letters.jar && node tests/emulator/text-entry.ts .blood/letters.jar
 import fs from 'node:fs';
 import path from 'node:path';
-import { load, Machine } from '../../web/src/emulator/machine/machine.ts';
-import { Letters, has, through } from '../../web/src/emulator/player/text-entry.ts';
+import { loadCore, Machine } from '../../web/src/emulator/machine/machine.ts';
+import { hasLetterTable } from '../../web/src/emulator/player/letter-table.ts';
+import { LetterTyping, runToEnd } from '../../web/src/emulator/player/letter-typing.ts';
 import { must } from '../../tools/lib/args.ts';
 const here = import.meta.dirname;
 /** The bytes of a JAR, as a machine takes them. */
 const read = (file: string) => new Uint8Array(fs.readFileSync(file)).buffer;
 const bytes = read(must(process.argv[2], 'letters.jar'));
 const other = read(path.join(here, '../../web/demo/red-route.jar'));
-await load(fs.readFileSync(path.join(here, '../../web/bin/jasm.wasm')));
+await loadCore(fs.readFileSync(path.join(here, '../../web/bin/jasm.wasm')));
 let good = 0;
 let bad = 0;
 const ok = (name: string, yes: boolean, what: unknown = '') => {
@@ -23,8 +24,8 @@ const ok = (name: string, yes: boolean, what: unknown = '') => {
   }
 };
 
-ok('a game with letters on its keys is known by its files', await has(bytes));
-ok('and one without', !(await has(other)));
+ok('a game with letters on its keys is known by its files', await hasLetterTable(bytes));
+ok('and one without', !(await hasLetterTable(other)));
 const NOW = 1.7e12;
 /** A game at play, the time on its phone, and what it has said so far. */
 interface Playing {
@@ -68,8 +69,8 @@ function open(jar: ArrayBuffer): Playing {
 }
 {
   const g = open(other);
-  const L = new Letters();
-  ok('nothing to type in Red Route', !through(L.look(g.m, g.clock)));
+  const L = new LetterTyping();
+  ok('nothing to type in Red Route', !runToEnd(L.look(g.m, g.clock)));
   L.close();
 }
 for (const [way, key, lead, eraser, cased] of [
@@ -78,8 +79,8 @@ for (const [way, key, lead, eraser, cased] of [
 ] as const)
   for (const late of [0, 37, 71]) {
     const g = open(bytes);
-    const L = new Letters();
-    const look = () => through(L.look(g.m, g.clock));
+    const L = new LetterTyping();
+    const look = () => runToEnd(L.look(g.m, g.clock));
     const type = (s: string) => {
       for (const c of s) g.clock = L.type(g.m, g.clock, c);
       g.run(50);
@@ -90,7 +91,12 @@ for (const [way, key, lead, eraser, cased] of [
     const picture = Buffer.from(g.m.pixels());
     ok(`${way}: found`, look());
     ok(`${way}: the game notices nothing`, g.name() === before && picture.equals(Buffer.from(g.m.pixels())));
-    ok(`${way}: how to type`, L.lead === lead && L.eraser === eraser, [L.lead, L.eraser, L.pause, L.between]);
+    ok(`${way}: how to type`, L.pressesBeforeLetter === lead && L.eraseKey === eraser, [
+      L.pressesBeforeLetter,
+      L.eraseKey,
+      L.sameKeyWaitMs,
+      L.otherKeyWaitMs,
+    ]);
     type('Abba');
     ok(`${way}: letters of one key`, g.name() === 'name ' + cased('Abba'), g.name());
     type('\b\bsz');

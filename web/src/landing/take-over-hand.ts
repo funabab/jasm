@@ -1,10 +1,11 @@
 // "Take it": while the game plays by itself, a large Play key lies over it and a hand of dots taps
 // it, so that nobody has to read anything. Both stay in the middle; a click anywhere on the game
 // takes it. Then a ring of dots runs over the whole picture and key and hand are gone.
-import { reduced, dissolve } from '../shared/dither.ts';
-import { brush } from '../shared/canvas.ts';
+import { dissolve } from '../shared/dither.ts';
+import { reducedMotion } from '../shared/media-queries.ts';
+import { getContext2d } from '../shared/canvas.ts';
 import type { Pair } from '../emulator/player/rotation.ts';
-import { $, one } from '../shared/dom.ts';
+import { $, getElementOf } from '../shared/dom.ts';
 const HAND = [
   '    oo        ',
   '   o##o       ',
@@ -33,11 +34,11 @@ const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 /** `over` covers the game; `take` is called when the visitor wants it. Answers show(on). */
 export function hand(over: HTMLElement, take: () => void): (on: boolean) => void {
   const key = $('.take', over);
-  const rings = one(HTMLCanvasElement, '.rings', over);
-  const pic = one(HTMLCanvasElement, '.hand', over);
+  const rings = getElementOf(HTMLCanvasElement, '.rings', over);
+  const pic = getElementOf(HTMLCanvasElement, '.hand', over);
   const shade = $('.shade', over);
-  const g = brush(rings);
-  const h = brush(pic);
+  const g = getContext2d(rings);
+  const h = getContext2d(pic);
   pic.width = 14;
   pic.height = HAND.length;
   HAND.forEach((r, y) =>
@@ -88,8 +89,8 @@ export function hand(over: HTMLElement, take: () => void): (on: boolean) => void
     const kh = key.offsetHeight / 2;
     // By itself the hand comes, taps twice and draws back.
     const c = n % ROUND;
-    const tap = !reduced.matches && ((c >= 12 && c < 15) || (c >= 18 && c < 21));
-    const away = reduced.matches || tap ? 0 : c > 9 && c < 23 ? 9 : 18;
+    const tap = !reducedMotion.matches && ((c >= 12 && c < 15) || (c >= 18 && c < 21));
+    const away = reducedMotion.matches || tap ? 0 : c > 9 && c < 23 ? 9 : 18;
     if (tap && (c === 12 || c === 18)) ring = 0;
     else if (ring >= 0 && ++ring > 9) ring = -1;
     key.classList.toggle('down', tap || down);
@@ -132,7 +133,7 @@ export function hand(over: HTMLElement, take: () => void): (on: boolean) => void
   }).observe(over);
   new ResizeObserver(size).observe(over);
   document.addEventListener('visibilitychange', wake);
-  reduced.addEventListener('change', wake);
+  reducedMotion.addEventListener('change', wake);
   return (next) => {
     if (next === on) return;
     on = next;
@@ -146,7 +147,7 @@ export function hand(over: HTMLElement, take: () => void): (on: boolean) => void
       dissolve(key, true, 300);
       dissolve(pic, true, 300);
     } else {
-      if (!reduced.matches && at) burst = 0;
+      if (!reducedMotion.matches && at) burst = 0;
       dissolve(shade, false, 420);
       dissolve(key, false, 200);
       dissolve(pic, false, 0);

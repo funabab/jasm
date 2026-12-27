@@ -3,9 +3,9 @@
 // through the bus; the billboards along the road show games, and the one in the middle of the
 // view comes into colour. Pointing at a billboard slows the bus down, a press opens its game.
 // Everything is laid together in tones of grey, one byte a dot, and then turned into dots on one fixed grid.
-import { brush } from '../shared/canvas.ts';
-import { reduced } from '../shared/dither.ts';
-import { $, one } from '../shared/dom.ts';
+import { getContext2d } from '../shared/canvas.ts';
+import { reducedMotion } from '../shared/media-queries.ts';
+import { $, getElementOf } from '../shared/dom.ts';
 import { TABLE } from './art/ride-layout.ts';
 import { GAMES } from './billboard-games.ts';
 import pieces from './art/ride.webp?url';
@@ -54,7 +54,7 @@ const pixels = async (src: string): Promise<ImageData> => {
   const c = document.createElement('canvas');
   c.width = i.width;
   c.height = i.height;
-  const g = brush(c, { willReadFrequently: true });
+  const g = getContext2d(c, { willReadFrequently: true });
   g.drawImage(i, 0, 0);
   return g.getImageData(0, 0, i.width, i.height);
 };
@@ -62,9 +62,9 @@ const pixels = async (src: string): Promise<ImageData> => {
 export async function start(el: HTMLElement): Promise<void> {
   if (!el.parentElement) throw new Error('the ride stands nowhere');
   const host: HTMLElement = el.parentElement;
-  const link = one(HTMLAnchorElement, '.passing', host);
+  const link = getElementOf(HTMLAnchorElement, '.passing', host);
   const canvas = document.createElement('canvas');
-  const g = brush(canvas, { alpha: false });
+  const g = getContext2d(canvas, { alpha: false });
   let atlas: ImageData;
   let shots: ImageData;
   try {
@@ -265,7 +265,7 @@ export async function start(el: HTMLElement): Promise<void> {
         light[u]! += 1.5 * Math.exp(-(((u - x - 58) / 62) ** 2));
     }
     // ---- the bus: it rocks by a dot now and then
-    const rock = reduced.matches ? 0 : noise(Math.floor(t * 5)) > 0.86 ? 1 : 0;
+    const rock = reducedMotion.matches ? 0 : noise(Math.floor(t * 5)) > 0.86 ? 1 : 0;
     const shine = 0.9 + 0.1 * noise(Math.floor(t * 9));
     lay(P.wall, seat + TABLE.wall[0], TABLE.wall[1] + rock, 2, { tile: true, gain: 0.72, lit: light });
     lay(P.rider, seat + TABLE.rider[0], TABLE.rider[1] + rock, 2, { gain: shine, lit: light.map((v) => v * 0.35) });
@@ -334,7 +334,7 @@ export async function start(el: HTMLElement): Promise<void> {
   function wake() {
     if (timer || !seen || !cols) return;
     last = 0;
-    if (reduced.matches) {
+    if (reducedMotion.matches) {
       for (let i = 0; i < 9; i++) {
         draw();
         choose();
@@ -351,7 +351,7 @@ export async function start(el: HTMLElement): Promise<void> {
     }
     const r = canvas.getBoundingClientRect();
     pointer = [(e.clientX - r.left) / k, (e.clientY - r.top) / k];
-    if (reduced.matches) {
+    if (reducedMotion.matches) {
       choose();
       draw();
     }
@@ -376,7 +376,7 @@ export async function start(el: HTMLElement): Promise<void> {
     { rootMargin: '80px 0px' },
   ).observe(host);
   document.addEventListener('visibilitychange', wake);
-  reduced.addEventListener('change', wake);
+  reducedMotion.addEventListener('change', wake);
   let width = 0;
   const coarse = matchMedia('(pointer: coarse)').matches;
   new ResizeObserver(() => {

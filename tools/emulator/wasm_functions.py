@@ -1,56 +1,82 @@
-#!/usr/bin/env python3
-"""Largest functions of a wasm file built with --symbols, and code per namespace."""
-
+import argparse
 import collections
-import sys
+from pathlib import Path
 
-d = open(sys.argv[1], "rb").read()
-
-
-def leb(i):
-    r = s = 0
-    while True:
-        b = d[i]
-        i += 1
-        r |= (b & 127) << s
-        s += 7
-        if b < 128:
-            return r, i
+HEADER_SIZE = 8
+CUSTOM_SECTION = 0
+CODE_SECTION = 10
+FUNCTION_NAMES = 1
+LARGEST_NAMESPACES = 45
 
 
-i, sizes, names, imports = 8, [], {}, 0
-while i < len(d):
-    k = d[i]
-    n, j = leb(i + 1)
-    if k == 10:
-        c, p = leb(j)
-        for q in range(c):
-            z, p = leb(p)
-            sizes.append(z)
-            p += z
-    if k == 0:
-        l, p = leb(j)
-        if d[p : p + l] == b"name":
-            p += l
-            while p < j + n:
-                t = d[p]
-                z, p = leb(p + 1)
-                e = p + z
-                if t == 1:
-                    c, q = leb(p)
-                    for _ in range(c):
-                        x, q = leb(q)
-                        m, q = leb(q)
-                        names[x] = d[q : q + m].decode(errors="replace")
-                        q += m
-                p = e
-    i = j + n
-rows = sorted(((z, names.get(q, "?")) for q, z in enumerate(sizes)), reverse=True)
-g = collections.Counter()
-for z, m in rows:
-    g[".".join(m.split(".")[:2])] += z
-for m, z in g.most_common(45):
-    print(f"{z:9} {m}")
-print()
-for z, m in rows[: int(sys.argv[2]) if len(sys.argv) > 2 else 50]:
-    print(f"{z:7} {m[:110]}")
+class Reader:
+    def __init__(self, data, position=0):
+        self.data = data
+        self.position = position
+
+    def number(self):
+        value = shift = 0
+        while True:
+            byte = self.data[self.position]
+            self.position += 1
+            value |= (byte & 0x7F) << shift
+            shift += 7
+            if byte < 0x80:
+                return value
+
+    def bytes(self, count):
+        self.position += count
+        return self.data[self.position - count : self.position]
+
+    def blocks(self):
+        while self.position < len(self.data):
+            kind = self.bytes(1)[0]
+            yield kind, Reader(self.bytes(self.number()))
+
+
+def read_code_sizes(section):
+    sizes = []
+    for _ in range(section.number()):
+        size = section.number()
+        section.bytes(size)
+        sizes.append(size)
+    return sizes
+
+
+def read_function_names(section):
+    names = {}
+    for kind, block in section.blocks():
+        if kind == FUNCTION_NAMES:
+            for _ in range(block.number()):
+                index = block.number()
+                names[index] = block.bytes(block.number()).decode(errors="replace")
+    return names
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Tells the size of the code in each namespace and the largest functions. "
+        "Names are only in a module built with --symbols."
+    )
+    parser.add_argument("module", type=Path)
+    parser.add_argument("functions", type=int, nargs="?", default=50, help="how many functions are listed")
+    arguments = parser.parse_args()
+    sizes, names = [], {}
+    for kind, section in Reader(arguments.module.read_bytes(), HEADER_SIZE).blocks():
+        if kind == CODE_SECTION:
+            sizes = read_code_sizes(section)
+        elif kind == CUSTOM_SECTION and section.bytes(section.number()) == b"name":
+            names = read_function_names(section)
+    functions = sorted(((size, names.get(index, "?")) for index, size in enumerate(sizes)), reverse=True)
+    namespaces = collections.Counter()
+    for size, name in functions:
+        namespaces[".".join(name.split(".")[:2])] += size
+    for namespace, size in namespaces.most_common(LARGEST_NAMESPACES):
+        print(f"{size:9} {namespace}")
+    print()
+    for size, name in functions[: arguments.functions]:
+        print(f"{size:7} {name[:110]}")
+
+
+if __name__ == "__main__":
+    main()

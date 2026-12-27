@@ -14,8 +14,8 @@ import net from 'node:net';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
-import { isTexts } from '../web/src/shared/guards.ts';
-import { textOf } from '../web/src/shared/errors.ts';
+import { isStringList } from '../web/src/shared/guards.ts';
+import { errorMessage } from '../web/src/shared/errors.ts';
 import { Args, must } from './lib/args.ts';
 import { readJson, readList } from './library/list.ts';
 const top = path.join(import.meta.dirname, '..');
@@ -68,7 +68,7 @@ async function each(all: string[], f: (one: string) => Promise<unknown>): Promis
   await Promise.all(
     Array.from({ length: 8 }, async () => {
       for (let one = rest.shift(); one !== undefined; one = rest.shift())
-        await f(one).catch((e: unknown) => bad.push(textOf(e)));
+        await f(one).catch((e: unknown) => bad.push(errorMessage(e)));
     }),
   );
   wrong(bad, 'these fail');
@@ -127,7 +127,7 @@ async function types(): Promise<void> {
     PARTS.map((p) => tool('typescript', '-p', p, '--runExternalCode', '--pretty', 'false')),
   );
   wrong(
-    [...new Set(said.flatMap((r) => (r.status === 'rejected' ? textOf(r.reason).split('\n') : [])))],
+    [...new Set(said.flatMap((r) => (r.status === 'rejected' ? errorMessage(r.reason).split('\n') : [])))],
     'the types do not fit',
   );
 }
@@ -167,7 +167,7 @@ function budgets(): string {
     )}`;
   const sw = fs.readFileSync(dist('sw.js'), 'utf8');
   const list: unknown = JSON.parse(/\[("[^\]]*")\]/.exec(sw)?.[0] ?? 'null');
-  if (!isTexts(list) || /VERSION|\/\* FILES/.test(sw))
+  if (!isStringList(list) || /__VERSION__|__FILES__/.test(sw))
     throw new Error(
       'sw.js was not filled in: web/src/integrations/service-worker.ts did not find its marks in web/src/service-worker/service-worker.js',
     );
@@ -204,7 +204,7 @@ function built(): void {
   const pages = fs.readdirSync(dist('play')).filter((f) => f !== 'index.html');
   const pick = [0, 0.2, 0.4, 0.6, 0.8].map((x) => `play/${pages[Math.floor(x * pages.length)]}/index.html`);
   const file = at('web/catalog/hidden.json');
-  const hidden = fs.existsSync(file) ? readJson(file, isTexts) : [];
+  const hidden = fs.existsSync(file) ? readJson(file, isStringList) : [];
   if (!hidden.length && pages.length !== games) throw new Error(`${games} games, but ${pages.length} pages`);
   // Visitors see JASM; only the large letters at the foot of the landing page name the language it is written in.
   const text = (f: string) => fs.readFileSync(dist(f), 'utf8');
@@ -266,7 +266,7 @@ const WORKS = 'pages,files,storage,moved,offline,adult,damaged,only the list,sit
 async function browser(...which: string[]): Promise<string> {
   const out = await node('tests/browser/run.ts', await site(), ...which).catch((e: unknown) => {
     throw new Error(
-      textOf(e)
+      errorMessage(e)
         .split('\n')
         .filter((l) => !l.startsWith('ok '))
         .join('\n'),
@@ -354,7 +354,7 @@ const CHECKS: Check[] = [
     'full',
     () =>
       browser('--only', LAST).catch(async (e: unknown) => {
-        const all = textOf(e)
+        const all = errorMessage(e)
           .split('\n')
           .filter((l) => l.startsWith('FAIL'))
           .join('; ');
@@ -420,7 +420,7 @@ for (const [name, , check, help] of now) {
         bad++;
         if (name === 'build') noSite = true;
         console.log(
-          `FAIL  ${name}, ${took()}\n${textOf(e)
+          `FAIL  ${name}, ${took()}\n${errorMessage(e)
             .split('\n')
             .slice(-40)
             .map((l) => '      ' + l)

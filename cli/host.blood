@@ -1,15 +1,7 @@
-/// A host for tests. It answers what a game asks from memory, one step of the clock after it
-/// was asked, so that a thread's wait for the answer is exercised as well. Nothing here touches
-/// the network or the disk.
 namespace jasm.cli
 
 priv struct Due { id: u32, status: i32, data: Vec<u8> }
-/// A file or folder by its whole name, without a slash at the end: `c:/saves/one.dat`.
 priv struct Node { name: str, folder: bool, data: Vec<u8> }
-/// One end of a connection, or a listener (`port` above zero). What the other end wrote waits
-/// in `pending`; `read` is the READ or ACCEPT that waits for something to come.
-/// A Bluetooth one has a `tag`: `btspp` or `btl2cap`. A service has its UUID and the record the
-/// game gave it; `cuts` are the lengths of the packets that wait, for `btl2cap` keeps them apart.
 priv struct Sock { handle: i32, peer: i32, port: i32, pending: Vec<u8>, callers: Vec<i32>, read: u32, shut: bool, over: bool, tag: str, uuid: str, record: Vec<u8>, cuts: Vec<u64> }
 pub struct Mock { due: Vec<Due>, nodes: Vec<Node>, socks: Vec<Sock> }
 
@@ -22,7 +14,6 @@ priv fn bytes(s: str) -> Vec<u8> {
     b.to_vec()
 }
 
-/// Hands over the answers that are due and takes whatever the game has asked since.
 @overflow(wrap)
 pub fn Mock.serve(mut m: Mock, mut vm: jasm.Vm) {
     for d in std.mem.replace(mut m.due, []) { vm.answer(d.id, d.status, d.data) }
@@ -52,8 +43,6 @@ priv fn Mock.reply(mut m: Mock, what: u32, a: i32, b: i32, name: str, data: [u8]
     }
 }
 
-/// The web as tests see it: the server `echo` sends back what it was sent, `moved` points
-/// there, and nothing else exists.
 @overflow(wrap)
 priv fn web(name: str, data: [u8]) -> (i32, Vec<u8>) {
     let at = (try std.text.find(name, " ")).ok() ?? 0
@@ -65,9 +54,6 @@ priv fn web(name: str, data: [u8]) -> (i32, Vec<u8>) {
     (200, move out)
 }
 
-/// A camera that sees stripes: the pixel at (x, y) is x of blue, y of green and 200 of red. Its
-/// photo is a PNG two pixels wide. It refuses a game that opens `capture://video?refuse` and
-/// takes no photo called `encoding=none`.
 @overflow(wrap)
 priv fn camera(what: u32, a: i32, b: i32, name: str) -> (i32, Vec<u8>) {
     if what == jasm.ASK_CAM_ON {
@@ -90,11 +76,9 @@ priv fn camera(what: u32, a: i32, b: i32, name: str) -> (i32, Vec<u8>) {
     (0, move out)
 }
 
-/// This phone and the only other one there is, as Bluetooth names them.
 priv const SELF: str = "001122334455"
 priv const OTHER: str = "0A0B0C0D0E0F"
 priv fn four(mut out: Vec<u8>, v: u64) { for k in 0u64..4 { out.push((v >> (k * 8)).to_u8()) } }
-/// Bluetooth with one other phone in reach, which offers whatever this game offers itself.
 @overflow(wrap)
 priv fn Mock.blue(mut m: Mock, what: u32, a: i32, name: str, data: [u8]) -> (i32, Vec<u8>) {
     match what {
@@ -130,16 +114,17 @@ priv fn eight(v: u64) -> Vec<u8> {
     for k in 0u64..8 { out.push((v >> (k * 8)).to_u8()) }
     out
 }
+
 priv fn Mock.find(m: Mock, name: str) -> Option<u64> {
     for i in 0..m.nodes.len() { if m.nodes[i].name == name { return .Some(i) } }
     .None
 }
-/// Whether `name` lies in folder `dir`, directly or with `deep` anywhere under it.
+
 priv fn inside(name: str, dir: str, deep: bool) -> bool {
     if name.len() <= dir.len() + 1 || !name.starts_with("${dir}/") { return false }
     deep || !std.text.contains(name[dir.len() + 1..], "/")
 }
-/// Files kept in memory, on the drives `c:` and `e:`.
+
 @overflow(wrap)
 priv fn Mock.file(mut m: Mock, what: u32, a: i32, b: i32, full: str, data: [u8]) -> (i32, Vec<u8>) {
     let name: str = if full.ends_with("/") { full[..full.len() - 1].clone() } else { full.clone() }
@@ -173,7 +158,6 @@ priv fn Mock.file(mut m: Mock, what: u32, a: i32, b: i32, full: str, data: [u8])
         }
         jasm.ASK_FILE_DROP => {
             let .Some(i) = at else { return (jasm.ABSENT, bytes("Unable to delete")) }
-            // A folder with something in it stays, as on a phone.
             for n in m.nodes { if inside(n.name, name, true) { return (jasm.FAILED, bytes("Unable to delete")) } }
             let _ = try m.nodes.remove(i)
             (0, none)
@@ -208,13 +192,13 @@ priv fn Mock.sock(m: Mock, handle: i32) -> u64 {
     for i in 0..m.socks.len() { if m.socks[i].handle == handle { return i } }
     0
 }
+
 priv fn Mock.plug(mut m: Mock, peer: i32, port: i32) -> i32 {
     let handle = m.socks.len().to_i32() + 1
     m.socks.push(Sock { handle, peer: if peer == 0 { handle } else { peer }, port, pending: [], callers: [], read: 0, shut: false, over: false, tag: "", uuid: "", record: [], cuts: [] })
     handle
 }
-/// Answers the READ or ACCEPT that waits on sock `i`, if what it waits for has come. Bytes go
-/// out three at a time, so that a game has to wait for the rest.
+
 @overflow(wrap)
 priv fn Mock.feed(mut m: Mock, i: u64) {
     let id = m.socks[i].read
@@ -238,8 +222,7 @@ priv fn Mock.feed(mut m: Mock, i: u64) {
     m.socks[i].read = 0
     m.due.push(Due { id, status: n.to_i32(), data: move part })
 }
-/// Connections, all inside this host: `echo` sends back what it gets, and `localhost` reaches
-/// a listener the same game has opened.
+
 @overflow(wrap)
 priv fn Mock.wire(mut m: Mock, id: u32, what: u32, a: i32, name: str, data: [u8]) {
     let i = m.sock(a)
@@ -250,8 +233,6 @@ priv fn Mock.wire(mut m: Mock, id: u32, what: u32, a: i32, name: str, data: [u8]
             let host: str = name[from..colon].clone()
             let port = (try std.text.parse_i64(name[colon + 1..])).ok() ?? 0
             if name.starts_with("bt") {
-                // Bluetooth: a service offered here is found on the other phone, and calling
-                // that phone reaches it.
                 let tag: str = name[..from - 3].clone()
                 let rest: str = name[colon + 1..].clone()
                 let key: str = if (try std.text.find(rest, ";")).ok() is .Some(end) { rest[..end].clone() } else { rest }

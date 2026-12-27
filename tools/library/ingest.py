@@ -1,5 +1,3 @@
-"""Reads every JAR in the zips once and writes what tells games apart to jars.db.  ingest.py WORK  (zips already read are skipped, and read again when the Archive has others)"""
-
 import hashlib
 import io
 import json
@@ -8,158 +6,201 @@ import os
 import re
 import sqlite3
 import struct
-import sys
 import time
 import zipfile
 
-Z, DB = (sys.argv[1] + x for x in ("/zips", "/jars.db"))
-MEDIA = re.compile(r"\.(png|gif|jpe?g|mid|midi|mmf|wav|amr|mp3|m3g|mbac|mtra|bmp|spf|bin|dat|pak|txt|lng|lang)$", re.I)
+from files import read_json, step_arguments
+
+SCHEMA = """
+create table if not exists place(id integer primary key,item,zip,name,size int,sha blob);
+create table if not exists jar(sha blob primary key,md5,size int,m,classes int,cls,big);
+create table if not exists res(sha blob,h,size int);
+create table if not exists zips(item,zip,jars int,bad int,sum);
+create index if not exists p1 on place(sha);
+"""
+LARGEST_JAR = 40e6
+MOST_FILES_IN_JAR = 4000
+SMALLEST_RESOURCE = 60
+LARGEST_PNG = 400000
+WIDEST_SCREEN_PICTURE = 1300
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+KEPT_ATTRIBUTES = {
+    "midlet-name",
+    "midlet-vendor",
+    "midlet-version",
+    "midlet-1",
+    "midlet-2",
+    "midlet-description",
+    "midlet-jar-url",
+    "midlet-info-url",
+    "nokia-midlet-original-display-size",
+    "microedition-profile",
+    "microedition-configuration",
+    "midlet-touch-support",
+    "nokia-midlet-category",
+}
 
 
-def manifest(z, names):
-    n = next((n for n in names if n.upper().replace("\\", "/").lstrip("/") == "META-INF/MANIFEST.MF"), None)
-    if not n:
-        return {}
-    b = z.read(n)
-    try:
-        t = b.decode("utf8")
-    except UnicodeDecodeError:
-        t = b.decode("cp1251" if sum(192 <= c for c in b) > 4 else "latin1", "replace")
-    t = re.sub(r"\r\n?", "\n", t.lstrip("\ufeff"))
-    t = re.sub(r"\n ", "", t)
-    return {k.strip().lower(): v.strip()[:300] for k, v in (l.split(":", 1) for l in t.split("\n") if ":" in l)}
-
-
-def png(b):
-    return struct.unpack(">II", b[16:24]) if b[:8] == b"\x89PNG\r\n\x1a\n" and len(b) > 24 else None
-
-
-def jar(d):
-    z = zipfile.ZipFile(io.BytesIO(d))
-    L = [i for i in z.infolist() if not i.is_dir()][:4000]
-    names = [i.filename for i in L]
-    m = manifest(z, names)
-    res, cls, big = [], [], (0, 0)
-    for i in L:
-        if i.filename.upper().startswith("META-INF"):
-            continue
-        if i.filename.lower().endswith(".class"):
-            cls.append(f"{i.CRC:08x}")
-            continue
-        if i.file_size >= 60:
-            res.append((f"{i.CRC:08x}{i.file_size:x}", i.file_size))
-        if i.filename.lower().endswith(".png") and i.file_size < 400000:
-            try:
-                with z.open(i) as f:
-                    s = png(f.read(32))
-                if s and s[0] * s[1] > big[0] * big[1] and s[0] < 1300 and s[1] < 1300:
-                    big = s
-            except Exception:
-                pass
-    keep = {
-        k: m[k]
-        for k in m
-        if k
-        in (
-            "midlet-name",
-            "midlet-vendor",
-            "midlet-version",
-            "midlet-1",
-            "midlet-2",
-            "midlet-description",
-            "midlet-jar-url",
-            "midlet-info-url",
-            "nokia-midlet-original-display-size",
-            "microedition-profile",
-            "microedition-configuration",
-            "midlet-touch-support",
-            "nokia-midlet-category",
-        )
-        or "size" in k
-        and "jar" not in k
-        or "permission" in k
-        or "push" in k
-    }
-    return keep, res, cls, big
-
-
-def one(a):
-    p, item, zname, name, size = a
-    global H
-    try:
-        if H[0] != p:
-            H = (p, zipfile.ZipFile(p))
-        d = H[1].read(name)
-    except Exception as e:
-        return dict(name=name, bad="zip: " + str(e)[:80])
-    r = dict(name=name, size=len(d), sha=hashlib.sha256(d).digest()[:16], md5=hashlib.md5(d).hexdigest())
-    try:
-        r["m"], r["res"], r["cls"], r["big"] = jar(d)
-    except Exception as e:
-        r["bad"] = "jar: " + str(e)[:80]
-    return r
-
-
-H = (None, None)
-if __name__ == "__main__":
-    os.nice(10)
-    db = sqlite3.connect(DB)
-    db.executescript(
-        """create table if not exists place(id integer primary key,item,zip,name,size int,sha blob);create table if not exists jar(sha blob primary key,md5,size int,m,classes int,cls,big);create table if not exists res(sha blob,h,size int);create table if not exists zips(item,zip,jars int,bad int,sum);create index if not exists p1 on place(sha);"""
+def is_kept(attribute):
+    return (
+        attribute in KEPT_ATTRIBUTES
+        or ("size" in attribute and "jar" not in attribute)
+        or "permission" in attribute
+        or "push" in attribute
     )
-    done = set(db.execute("select item,zip,sum from zips"))
-    want = {tuple(k.split("/", 1)): s for k, s in json.load(open(sys.argv[1] + "/packs.json")).items()}
-    for item, f in {x[:2] for x in done} - set(want):
-        print(item, f, "is gone from the Archive")
-        db.execute("delete from place where item=? and zip=?", (item, f))
-        db.execute("delete from zips where item=? and zip=?", (item, f))
-    for (item, f), s in sorted(want.items()):
-        if (item, f, s) in done:
+
+
+def decode_manifest(data):
+    try:
+        return data.decode("utf8")
+    except UnicodeDecodeError:
+        letters_of_cyrillic = sum(byte >= 192 for byte in data)
+        return data.decode("cp1251" if letters_of_cyrillic > 4 else "latin1", "replace")
+
+
+def read_manifest(jar, names):
+    name = next((n for n in names if n.upper().replace("\\", "/").lstrip("/") == "META-INF/MANIFEST.MF"), None)
+    if not name:
+        return {}
+    text = re.sub(r"\r\n?", "\n", decode_manifest(jar.read(name)).lstrip("\ufeff"))
+    text = re.sub(r"\n ", "", text)
+    pairs = (line.split(":", 1) for line in text.split("\n") if ":" in line)
+    return {key.strip().lower(): value.strip()[:300] for key, value in pairs}
+
+
+def png_size(jar, entry):
+    if entry.file_size >= LARGEST_PNG:
+        return 0, 0
+    try:
+        with jar.open(entry) as file:
+            head = file.read(32)
+    except Exception:
+        return 0, 0
+    if head[:8] != PNG_SIGNATURE or len(head) <= 24:
+        return 0, 0
+    width, height = struct.unpack(">II", head[16:24])
+    return (width, height) if max(width, height) < WIDEST_SCREEN_PICTURE else (0, 0)
+
+
+def describe_jar(data):
+    jar = zipfile.ZipFile(io.BytesIO(data))
+    entries = [entry for entry in jar.infolist() if not entry.is_dir()][:MOST_FILES_IN_JAR]
+    manifest = read_manifest(jar, [entry.filename for entry in entries])
+    resources, classes, largest_picture = [], [], (0, 0)
+    for entry in entries:
+        name = entry.filename.lower()
+        if name.startswith("meta-inf"):
             continue
-        db.execute("delete from place where item=? and zip=?", (item, f))
-        db.execute("delete from zips where item=? and zip=?", (item, f))
-        t = time.time()
-        p = f"{Z}/{item}/{f}"
-        with zipfile.ZipFile(p) as z:
-            J = [
-                (p, item, f, i.filename, i.file_size)
-                for i in z.infolist()
-                if i.filename.lower().endswith(".jar") and i.file_size < 40e6
-            ]
-        bad = 0
-        have = {r[0] for r in db.execute("select sha from jar")}
-        with mp.Pool(4) as pool:
-            for r in pool.imap_unordered(one, J, chunksize=16):
-                if "sha" not in r or "bad" in r:
-                    bad += 1
-                    continue
-                db.execute(
-                    "insert into place(item,zip,name,size,sha) values(?,?,?,?,?)",
-                    (item, f, r["name"], r["size"], r["sha"]),
-                )
-                if r["sha"] in have:
-                    continue
-                have.add(r["sha"])
-                db.execute(
-                    "insert into jar values(?,?,?,?,?,?,?)",
-                    (
-                        r["sha"],
-                        r["md5"],
-                        r["size"],
-                        json.dumps(r["m"], ensure_ascii=False),
-                        len(r["cls"]),
-                        ",".join(sorted(r["cls"])),
-                        "%dx%d" % tuple(r["big"]),
-                    ),
-                )
-                db.executemany("insert into res values(?,?,?)", [(r["sha"], h, s) for h, s in r["res"]])
-        db.execute("insert into zips values(?,?,?,?,?)", (item, f, len(J), bad, s))
-        db.commit()
-        print(
-            f"{item}/{f}: {len(J)} jars, {bad} unreadable, {time.time() - t:.0f}s, {len(have)} different so far",
-            flush=True,
-        )
-    # Files that are in no pack any more.
-    for t in ("res", "jar"):
-        db.execute(f"delete from {t} where sha not in(select sha from place)")
-    db.commit()
+        if name.endswith(".class"):
+            classes.append(f"{entry.CRC:08x}")
+            continue
+        if entry.file_size >= SMALLEST_RESOURCE:
+            resources.append((f"{entry.CRC:08x}{entry.file_size:x}", entry.file_size))
+        if name.endswith(".png"):
+            size = png_size(jar, entry)
+            if size[0] * size[1] > largest_picture[0] * largest_picture[1]:
+                largest_picture = size
+    return {
+        "attributes": {key: value for key, value in manifest.items() if is_kept(key)},
+        "resources": resources,
+        "classes": classes,
+        "largest_picture": largest_picture,
+    }
+
+
+opened_pack = (None, None)
+
+
+def read_and_describe(job):
+    global opened_pack
+    path, name = job
+    try:
+        if opened_pack[0] != path:
+            opened_pack = (path, zipfile.ZipFile(path))
+        data = opened_pack[1].read(name)
+        return {
+            "name": name,
+            "size": len(data),
+            "sha": hashlib.sha256(data).digest()[:16],
+            "md5": hashlib.md5(data).hexdigest(),
+            **describe_jar(data),
+        }
+    except Exception:
+        return None
+
+
+def names_of_jars(path):
+    with zipfile.ZipFile(path) as pack:
+        return [
+            entry.filename
+            for entry in pack.infolist()
+            if entry.filename.lower().endswith(".jar") and entry.file_size < LARGEST_JAR
+        ]
+
+
+def forget_pack(database, item, name):
+    database.execute("delete from place where item=? and zip=?", (item, name))
+    database.execute("delete from zips where item=? and zip=?", (item, name))
+
+
+def store_jar(database, jar):
+    row = (
+        jar["sha"],
+        jar["md5"],
+        jar["size"],
+        json.dumps(jar["attributes"], ensure_ascii=False),
+        len(jar["classes"]),
+        ",".join(sorted(jar["classes"])),
+        "%dx%d" % jar["largest_picture"],
+    )
+    database.execute("insert into jar values(?,?,?,?,?,?,?)", row)
+    resources = [(jar["sha"], fingerprint, size) for fingerprint, size in jar["resources"]]
+    database.executemany("insert into res values(?,?,?)", resources)
+
+
+def ingest_pack(database, work, item, name, checksum):
+    began = time.time()
+    path = work.zips / item / name
+    jobs = [(path, jar) for jar in names_of_jars(path)]
+    stored = {sha for (sha,) in database.execute("select sha from jar")}
+    unreadable = 0
+    with mp.Pool(4) as pool:
+        for jar in pool.imap(read_and_describe, jobs, chunksize=16):
+            if jar is None:
+                unreadable += 1
+                continue
+            place = (item, name, jar["name"], jar["size"], jar["sha"])
+            database.execute("insert into place(item,zip,name,size,sha) values(?,?,?,?,?)", place)
+            if jar["sha"] not in stored:
+                stored.add(jar["sha"])
+                store_jar(database, jar)
+    database.execute("insert into zips values(?,?,?,?,?)", (item, name, len(jobs), unreadable, checksum))
+    database.commit()
+    seconds = time.time() - began
+    print(
+        f"{item}/{name}: {len(jobs)} jars, {unreadable} unreadable, {seconds:.0f}s, {len(stored)} different so far",
+        flush=True,
+    )
+
+
+def main():
+    work = step_arguments("Reads every JAR in the packs once and keeps what tells games apart. Skips known packs.").work
+    os.nice(10)
+    database = sqlite3.connect(work.database)
+    database.executescript(SCHEMA)
+    ingested = set(database.execute("select item,zip,sum from zips"))
+    wanted = {tuple(key.split("/", 1)): checksum for key, checksum in read_json(work.wanted_packs).items()}
+    for item, name in {(item, name) for item, name, _ in ingested} - set(wanted):
+        print(item, name, "is gone from the Archive")
+        forget_pack(database, item, name)
+    for (item, name), checksum in sorted(wanted.items()):
+        if (item, name, checksum) not in ingested:
+            forget_pack(database, item, name)
+            ingest_pack(database, work, item, name, checksum)
+    for table in ("res", "jar"):
+        database.execute(f"delete from {table} where sha not in(select sha from place)")
+    database.commit()
+
+
+if __name__ == "__main__":
+    main()

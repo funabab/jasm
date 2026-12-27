@@ -1,10 +1,8 @@
-/// javax.microedition.m3g.Loader: scenes from .m3g files, and pictures as Image2D.
 namespace jasm.nat
 
 priv const MAGIC: [u8; 12] = [0xAB, 0x4A, 0x53, 0x52, 0x31, 0x38, 0x34, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A]
 priv const KINDS: [str; 23] = ["", "AnimationController", "AnimationTrack", "Appearance", "Background", "Camera", "CompositingMode", "Fog", "PolygonMode", "Group", "Image2D", "TriangleStripArray", "Light", "Material", "Mesh", "MorphingMesh", "SkinnedMesh", "Texture2D", "Sprite3D", "KeyframeSequence", "VertexArray", "VertexBuffer", "World"]
 
-/// Little-endian reading with a flag for running off the end.
 priv struct Feed { d: Vec<u8>, at: u64, bad: bool }
 @overflow(wrap)
 priv fn Feed.b(mut f: Feed) -> u32 {
@@ -29,7 +27,6 @@ priv fn Feed.rgb(mut f: Feed) -> u32 {
 }
 @overflow(wrap)
 priv fn Feed.rgba(mut f: Feed) -> u32 { let c = f.rgb(); c | (f.b() << 24) }
-/// A count that cannot exceed the bytes left.
 @overflow(wrap)
 priv fn Feed.count(mut f: Feed, size: u64) -> u32 {
     let n = f.u()
@@ -63,7 +60,6 @@ priv fn load_all(mut vm: jasm.Vm, a: u32, d: Vec<u8>, name: str, depth: u32) {
     if v.len() == 0 { return vm.throw_new("java/io/IOException", "bad M3G file") }
     vm.set_u(a, objects_of(mut vm, "Object3D", v))
 }
-/// The objects of a file that no other object in it refers to.
 @overflow(wrap)
 priv fn load(mut vm: jasm.Vm, d: Vec<u8>, name: str, depth: u32) -> Vec<u32> {
     let none: Vec<u32> = []
@@ -88,7 +84,6 @@ priv fn load(mut vm: jasm.Vm, d: Vec<u8>, name: str, depth: u32) -> Vec<u32> {
             if s.at + size > s.d.len() { return none }
             let g = Feed { d: s.d[s.at..s.at + size].to_vec(), at: 0, bad: false }
             s.at += size
-            // The header is object 1 and says nothing we need.
             if kind == 0 && first {
                 first = false
                 continue
@@ -116,7 +111,6 @@ priv fn load_picture(mut vm: jasm.Vm, d: [u8]) -> Vec<u32> {
     image_2d(mut vm, o, if vm.ui.images[k].ink is jasm.gfx.Ink.Solid { 99 } else { 100 }, k)
     [o]
 }
-/// The object behind a reference, none for 0.
 @overflow(wrap)
 priv fn take_ref(mut l: Load, mut f: Feed) -> u32 {
     let i = f.u().to_u64()
@@ -140,7 +134,6 @@ priv fn take_matrix(mut vm: jasm.Vm, mut f: Feed, at: u32) {
     for i in 0u64..16 { m[i] = std.f32.from_bits(f.f()) }
     put_matrix(mut vm, at, m)
 }
-/// Copies `n` words into fields that lie side by side.
 @overflow(wrap)
 priv fn words(mut vm: jasm.Vm, mut f: Feed, at: u32, n: u32) { for i in 0..n { vm.set_u(at + i * 4, f.u()) } }
 @overflow(wrap)
@@ -152,7 +145,6 @@ priv fn read_base(mut vm: jasm.Vm, mut l: Load, mut f: Feed, o: u32) {
     for t in take_refs(mut l, mut f) { if t != 0 { list_add(mut vm, o + jasm.at.OBJECT3D_TRACKS, t) } }
     let n = f.count(8)
     if n == 0 { return }
-    // User parameters become a table from Integer to byte[].
     let table = vm.new_named("java/util/Hashtable")
     map_make(mut vm, table, 11)
     vm.set_u(o + jasm.at.OBJECT3D_USEROBJECT, table)
@@ -239,14 +231,12 @@ priv fn read_external(mut vm: jasm.Vm, mut l: Load, mut f: Feed) -> u32 {
     if v.len() == 0 { 0 } else { v[0] }
 }
 
-/// Reads one object, 0 when the file makes no sense.
 @overflow(wrap)
 priv fn read_object(mut vm: jasm.Vm, mut l: Load, kind: u32, mut f: Feed) -> u32 {
     if kind == 255 { return read_external(mut vm, mut l, mut f) }
     if kind == 0 || kind > 22 { return 0 }
     let o = make(mut vm, KINDS[kind.to_u64()])
     if o == 0 { return 0 }
-    // Constructors set the defaults, so reading only fills in what the file has.
     let arg = vm.new_array(vm.known.ints, 8) + ARR
     vm.set_u(arg, o)
     match kind {

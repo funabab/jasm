@@ -1,6 +1,3 @@
-# Read by Cloudflare Pages, Workers and Netlify; other hosts need the same lines in their own form.
-# The policy for scripts, styles and connections is in the pages (astro.config.ts). Here is what
-# only a header can say: nobody may show this site in a frame, and what the page's workers may do.
 /*
   Content-Security-Policy: frame-ancestors 'none'
   X-Frame-Options: DENY

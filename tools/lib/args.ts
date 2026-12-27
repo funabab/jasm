@@ -1,32 +1,46 @@
-// What the tools here share: what stands on their command line, and what has to be there.
-
-/** `x`, which must be there: without it the tool ends and says what is missing. */
-export function must<T>(x: T | null | undefined, what: string): T {
-  if (x === null || x === undefined) throw new Error(`missing: ${what}`);
-  return x;
+export function must<T>(value: T | null | undefined, what: string): T {
+  if (value === null || value === undefined) throw new Error(`missing: ${what}`);
+  return value;
 }
 
-/** The command line: options with a value (`--ms 200`), those without (`--json`), and what is left, in its order. */
 export class Args {
-  readonly rest: string[];
-  constructor(all: readonly string[] = process.argv.slice(2)) {
-    this.rest = [...all];
+  readonly rest: string[] = process.argv.slice(2);
+  readonly #usage: string;
+
+  constructor(usage = '') {
+    this.#usage = usage;
+    if (usage && this.has('--help')) {
+      console.log(usage);
+      process.exit(0);
+    }
   }
-  /** The value after `name`, or null. */
+
   value(name: string): string | null {
-    const i = this.rest.indexOf(name);
-    return i < 0 ? null : must(this.rest.splice(i, 2)[1], `what comes after ${name}`);
+    const index = this.rest.indexOf(name);
+    return index < 0 ? null : must(this.rest.splice(index, 2)[1], `what comes after ${name}`);
   }
+
   number(name: string, otherwise: number): number {
-    const v = this.value(name);
-    if (v === null) return otherwise;
-    if (!Number.isFinite(+v)) throw new Error(`${name} takes a number, not ${v}`);
-    return +v;
+    const value = this.value(name);
+    if (value === null) return otherwise;
+    if (!Number.isFinite(+value)) throw new Error(`${name} takes a number, not ${value}`);
+    return +value;
   }
-  /** Whether `name` is there. */
+
   has(name: string): boolean {
-    const i = this.rest.indexOf(name);
-    if (i >= 0) this.rest.splice(i, 1);
-    return i >= 0;
+    const index = this.rest.indexOf(name);
+    if (index >= 0) this.rest.splice(index, 1);
+    return index >= 0;
+  }
+
+  expectRest(fewest: number, most = fewest): string[] {
+    const isWrong = this.rest.length < fewest || this.rest.length > most;
+    if (isWrong || this.rest.some((word) => word.startsWith('--'))) this.endWithUsage();
+    return this.rest;
+  }
+
+  endWithUsage(): never {
+    console.error(this.#usage);
+    process.exit(2);
   }
 }

@@ -1,8 +1,3 @@
-# Builds the site from every push to main and puts it on GitHub Pages, once that is switched on. Until then it does nothing, unless it is started by hand.
-# The emulator is not built here: web/assets.json names the release it comes from. When the emulator's source has changed since its release, this stops and says so.
-#
-# To switch it on, once: make the repository public; Settings > Pages > Source: GitHub Actions;
-# then gh variable set PUBLISH --body yes
 name: Site
 on:
   push:
@@ -18,7 +13,6 @@ on:
         '.github/workflows/site.yml',
       ]
   workflow_dispatch:
-  # Once a day it looks whether the packs in the Internet Archive are still the ones that were checked (tools/library/watch-packs.ts).
   schedule:
     - cron: '17 4 * * *'
 permissions:
@@ -27,8 +21,6 @@ concurrency:
   group: site
   cancel-in-progress: false
 jobs:
-  # Games of a pack that changed leave the list until somebody has looked at it; an issue says what is new in it.
-  # The issue also remembers what is hidden already, so that the site is only built again when that changes.
   watch:
     if: vars.PUBLISH == 'yes' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -87,15 +79,13 @@ jobs:
           path: web/catalog
       - run: node tools/emulator/release-files.ts
         env:
-          GH_TOKEN: ${{ github.token }} # only needed while the repository is private
+          GH_TOKEN: ${{ github.token }}
       - run: node tools/emulator/release-files.ts pictures
         env:
           GH_TOKEN: ${{ github.token }}
       - run: npm ci --prefix web
       - run: npm run build --prefix web
-      # The pull request has shown that games play (check.yml). This looks at what is about to be published.
       - run: node tools/verify.ts ci --only syntax,unit,list,repository,design,emulator,budgets,pages
-      # _headers is for hosts that read it; GitHub Pages would show it as a page.
       - run: rm web/dist/_headers
       - uses: actions/upload-pages-artifact@v5
         with:

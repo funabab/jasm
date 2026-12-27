@@ -1,7 +1,7 @@
 import type { Page } from 'playwright-core';
-import type { Message, ToGame } from '../../web/src/emulator/messages.ts';
-import type { Is } from '../../web/src/shared/guards.ts';
-import { isFlag, isNumber, isText, listOf, recordOf } from '../../web/src/shared/guards.ts';
+import type { Message, WorkerMessages } from '../../web/src/emulator/messages.ts';
+import type { Guard } from '../../web/src/shared/guards.ts';
+import { isBoolean, isNumber, isString, listOf, recordOf } from '../../web/src/shared/guards.ts';
 import { must } from '../../tools/lib/args.ts';
 import { atOwn } from './controller.ts';
 import { part, PHONE, WAIT, WIDE, forms, site, soon } from './visitor.ts';
@@ -17,7 +17,7 @@ declare global {
 }
 
 const isNumbers = listOf(isNumber);
-const isPoint: Is<[number, number]> = (v): v is [number, number] => isNumbers(v) && v.length === 2;
+const isPoint: Guard<[number, number]> = (v): v is [number, number] => isNumbers(v) && v.length === 2;
 /** What a page of the part `sound` tells of itself. */
 interface Heard {
   sound?: string;
@@ -31,7 +31,7 @@ interface Heard {
 }
 const isHeard = recordOf<Heard>(
   {},
-  { sound: isText, loud: isFlag, does: isText, at: isPoint, plays: isFlag, back: isFlag },
+  { sound: isString, loud: isBoolean, does: isString, at: isPoint, plays: isBoolean, back: isBoolean },
 );
 
 export const game = [
@@ -40,9 +40,9 @@ export const game = [
     await c.addInitScript(() => {
       const send = Worker.prototype.postMessage;
       globalThis.toGame = [];
-      Worker.prototype.postMessage = function (m: Message<ToGame>, ...a: unknown[]) {
-        if (m?.t === 'key' && m.down === true) toGame.push(m.code);
-        if (m?.t === 'pointer') toGame.push([m.what, Math.round(m.x), Math.round(m.y)]);
+      Worker.prototype.postMessage = function (m: Message<WorkerMessages>, ...a: unknown[]) {
+        if (m?.type === 'key' && m.down === true) toGame.push(m.code);
+        if (m?.type === 'pointer') toGame.push([m.what, Math.round(m.x), Math.round(m.y)]);
         Reflect.apply(send, this, [m, ...a]);
       };
     });
@@ -280,8 +280,8 @@ export const game = [
       await c.addInitScript(() => {
         globalThis.opened = [];
         const post = Worker.prototype.postMessage;
-        Worker.prototype.postMessage = function (m: Message<ToGame>, ...o: unknown[]) {
-          if (m?.t === 'open') opened.push(m.opening ? 'led' : m.state ? 'left off' : 'new');
+        Worker.prototype.postMessage = function (m: Message<WorkerMessages>, ...o: unknown[]) {
+          if (m?.type === 'open') opened.push(m.opening ? 'led' : m.moment ? 'left off' : 'new');
           Reflect.apply(post, this, [m, ...o]);
         };
       });

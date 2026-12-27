@@ -1,31 +1,56 @@
-"""What the two scenes' scripts share: cutting a drawn piece out of its magenta, bringing it down
-to the size of the scene's dots, and tones."""
+import argparse
+from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
-
-def big(v, size):
-    """`v` at another size: averaged on the way down, smooth on the way up."""
-    return np.array(
-        Image.fromarray(np.ascontiguousarray(v).astype("float32"), "F").resize(
-            size, Image.BOX if size[0] < v.shape[1] else Image.BICUBIC
-        )
-    )
+ROOT = Path(__file__).resolve().parents[3]
+ART_OF_LANDING_PAGE = ROOT / "web/src/landing/art"
+TONE_STEPS = 63
 
 
-def curve(lo, hi, gam=1.0):
-    """Tones brought into lo..hi. A `gam` over 1 darkens the middle ones, which leaves edges of light on dark shapes."""
-    return lambda g: lo + (hi - lo) * np.clip(g, 0, 1) ** gam
+def parse_folders(description):
+    parser = argparse.ArgumentParser(description=description)
+    parser.add_argument("pieces", type=Path, help="the folder of drawn pictures that pieces.md describes")
+    parser.add_argument("out", type=Path, nargs="?", default=ART_OF_LANDING_PAGE)
+    return parser.parse_args()
 
 
-def raw(path, box=None, flip=False):
-    im = np.asarray(Image.open(path).convert("RGB")).astype(float) / 255
+def resize(values, size):
+    is_smaller = size[0] < values.shape[1]
+    image = Image.fromarray(np.ascontiguousarray(values).astype("float32"), "F")
+    return np.array(image.resize(size, Image.BOX if is_smaller else Image.BICUBIC))
+
+
+def tone_curve(darkest, lightest, gamma=1.0):
+    return lambda tones: darkest + (lightest - darkest) * np.clip(tones, 0, 1) ** gamma
+
+
+def read_picture(path, box=None, flip=False):
+    picture = np.asarray(Image.open(path).convert("RGB")).astype(float) / 255
     if box:
-        im = im[box[1] : box[3], box[0] : box[2]]
-    return im[:, ::-1] if flip else im
+        left, top, right, bottom = box
+        picture = picture[top:bottom, left:right]
+    return picture[:, ::-1] if flip else picture
 
 
-def cover(im, most):
-    """1 where something is drawn, 0 where the magenta shows."""
-    return (np.minimum(im[..., 0], im[..., 2]) - im[..., 1] < most).astype(float)
+def drawn_part(picture, most_magenta):
+    red, green, blue = picture[..., 0], picture[..., 1], picture[..., 2]
+    return (np.minimum(red, blue) - green < most_magenta).astype(float)
+
+
+def shrink_drawn(tones, drawn, size):
+    part = resize(drawn, size)
+    return np.clip(resize(tones * drawn, size) / np.maximum(part, 1e-4), 0, 1), part
+
+
+def tones_in_red_and_drawn_in_green(tones, drawn, width):
+    height = tones.shape[0]
+    channels = np.zeros((height, width, 3))
+    channels[:, : tones.shape[1], 0] = np.round(np.clip(tones, 0, 1) * TONE_STEPS) * 4 * drawn
+    channels[:, : tones.shape[1], 1] = 255 * drawn
+    return channels
+
+
+def save_lossless(rows, path):
+    Image.fromarray(np.vstack(rows).astype("uint8")).save(path, lossless=True, quality=100, method=6)

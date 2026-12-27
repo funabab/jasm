@@ -1,12 +1,8 @@
-# Whether everything still works, for every pull request: `node tools/verify.ts ci`. It may only read.
-# How the site looks and moves, and what measures time, is checked before pushing, on one's own computer,
-# with `node tools/verify.ts full`: here it takes minutes that cost money, on a computer too slow to tell.
 name: Check
 on:
   pull_request:
     paths-ignore: ['**/*.md']
   workflow_dispatch:
-# A newer push makes the check of the one before it pointless.
 concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: true
@@ -31,6 +27,5 @@ jobs:
       - run: npm ci --prefix web
       - run: node tools/emulator/release-files.ts
         env:
-          GH_TOKEN: ${{ github.token }} # only needed while the repository is private
-      # Chrome and a JDK come with the machine.
+          GH_TOKEN: ${{ github.token }}
       - run: JAVA_HOME="${JAVA_HOME:-$JAVA_HOME_17_X64}" node tools/verify.ts ci

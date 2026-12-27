@@ -1,31 +1,24 @@
 #!/usr/bin/env python3
-"""Writes sounds/tables.blood: the fixed tables of the AMR narrowband speech codec (3GPP TS 26.073).
-
-    gen_sounds.py [libopencore-amrnb.dylib]
-
-They are read out of OpenCORE's library (Apache License 2.0; brew install opencore-amr), which has
-them under the names the standard's own source gives them. Needs `nm`, and only has to run again
-when the layout below changes.
-"""
 
 import os
 import struct
 import subprocess
 import sys
 
-lib = sys.argv[1] if len(sys.argv) > 1 else "/opt/homebrew/opt/opencore-amr/lib/libopencore-amrnb.dylib"
-data = open(lib, "rb").read()
-at = {
+library = sys.argv[1] if len(sys.argv) > 1 else "/opt/homebrew/opt/opencore-amr/lib/libopencore-amrnb.dylib"
+data = open(library, "rb").read()
+address_of = {
     p[2]: int(p[0], 16)
     for p in (
-        l.split() for l in subprocess.run(["nm", lib], capture_output=True, text=True, check=True).stdout.split("\n")
+        l.split()
+        for l in subprocess.run(["nm", library], capture_output=True, text=True, check=True).stdout.split("\n")
     )
     if len(p) == 3
 }
 
 
-def get(name, n):
-    return list(struct.unpack_from(f"<{n}h", data, at["_" + name]))
+def table(name, n):
+    return list(struct.unpack_from(f"<{n}h", data, address_of["_" + name]))
 
 
 MODES = [
@@ -40,7 +33,7 @@ MODES = [
 ]
 widths, order = [], []
 for name, params, bits in MODES:
-    w, o = get("bitno_" + name, params), get("reorderBits_" + name, bits)
+    w, o = table("bitno_" + name, params), table("reorderBits_" + name, bits)
     assert sum(w) == bits and sorted(o) == list(range(bits)), name
     widths += w
     order += o
@@ -52,58 +45,37 @@ out = [
 ]
 
 
-def put(name, kind, v, note):
-    out.extend([f"/// {note}", f"pub const {name}: [{kind}; {len(v)}] = [{', '.join(map(str, v))}]"])
+def write_table(name, kind, v):
+    out.append(f"pub const {name}: [{kind}; {len(v)}] = [{', '.join(map(str, v))}]")
 
 
-put("WIDTHS", "u8", widths, "Bits of every parameter of a frame, mode after mode.")
-put("ORDER", "u8", order, "Where each transmitted bit belongs, mode after mode.")
-put("MEAN3", "i16", get("mean_lsf_3", 10), "Mean line spectral frequencies, 32768 for 8000 Hz.")
-put("PRED3", "i16", get("pred_fac_3", 10), "How much of the last frame's residual carries over, in 32768ths.")
-put("MEAN5", "i16", get("mean_lsf_5", 10), "The same means for 12.2 kbit/s.")
-put("LSF3A", "i16", get("dico1_lsf_3", 768), "Residuals of the first three frequencies.")
-put("LSF3B", "i16", get("dico2_lsf_3", 1536), "Of the next three.")
-put("LSF3C", "i16", get("dico3_lsf_3", 2048), "Of the last four.")
-put("LSF515", "i16", get("mr515_3_lsf", 512), "Of the last four at 4.75 and 5.15 kbit/s.")
-put("LSF795", "i16", get("mr795_1_lsf", 1536), "Of the first three at 7.95 kbit/s.")
-put(
+write_table("WIDTHS", "u8", widths)
+write_table("ORDER", "u8", order)
+write_table("MEAN3", "i16", table("mean_lsf_3", 10))
+write_table("PRED3", "i16", table("pred_fac_3", 10))
+write_table("MEAN5", "i16", table("mean_lsf_5", 10))
+write_table("LSF3A", "i16", table("dico1_lsf_3", 768))
+write_table("LSF3B", "i16", table("dico2_lsf_3", 1536))
+write_table("LSF3C", "i16", table("dico3_lsf_3", 2048))
+write_table("LSF515", "i16", table("mr515_3_lsf", 512))
+write_table("LSF795", "i16", table("mr795_1_lsf", 1536))
+write_table(
     "LSF5",
     "i16",
-    get("dico1_lsf_5", 512)
-    + get("dico2_lsf_5", 1024)
-    + get("dico3_lsf_5", 1024)
-    + get("dico4_lsf_5", 1024)
-    + get("dico5_lsf_5", 256),
-    "Five books of pairs for the two halves of a 12.2 kbit/s frame.",
+    table("dico1_lsf_5", 512)
+    + table("dico2_lsf_5", 1024)
+    + table("dico3_lsf_5", 1024)
+    + table("dico4_lsf_5", 1024)
+    + table("dico5_lsf_5", 256),
 )
-put(
-    "GAIN475",
-    "i16",
-    get("table_gain_MR475", 1024),
-    "Pitch gain (16384 is 1) and code gain (4096 is 1) of two subframes at 4.75 kbit/s.",
-)
-put(
-    "GAINHIGH",
-    "i16",
-    [x for i, x in enumerate(get("table_gain_highrates", 512)) if i % 4 < 2],
-    "Both gains at 6.7, 7.4 and 10.2 kbit/s.",
-)
-put(
-    "GAINLOW",
-    "i16",
-    [x for i, x in enumerate(get("table_gain_lowrates", 256)) if i % 4 < 2],
-    "Both gains at 5.15 and 5.9 kbit/s.",
-)
-put("PITCH", "i16", get("qua_gain_pitch", 16), "Pitch gains at 7.95 and 12.2 kbit/s, 16384 for 1.")
-put("CODE", "i16", get("qua_gain_code", 96)[::3], "Code gains at 7.95 and 12.2 kbit/s, 2048 for 1.")
-put("SIXTHS", "i16", get("inter_6_pred_lt", 61), "A low-pass filter read at sixths of a sample.")
-put(
-    "SPREAD",
-    "i16",
-    get("ph_imp_low", 40) + get("ph_imp_mid", 40),
-    "Impulse responses that spread lone pulses out: strong, then medium.",
-)
-put("SPREAD795", "i16", get("ph_imp_low_MR795", 40) + get("ph_imp_mid_MR795", 40), "The same at 7.95 kbit/s.")
+write_table("GAIN475", "i16", table("table_gain_MR475", 1024))
+write_table("GAINHIGH", "i16", [x for i, x in enumerate(table("table_gain_highrates", 512)) if i % 4 < 2])
+write_table("GAINLOW", "i16", [x for i, x in enumerate(table("table_gain_lowrates", 256)) if i % 4 < 2])
+write_table("PITCH", "i16", table("qua_gain_pitch", 16))
+write_table("CODE", "i16", table("qua_gain_code", 96)[::3])
+write_table("SIXTHS", "i16", table("inter_6_pred_lt", 61))
+write_table("SPREAD", "i16", table("ph_imp_low", 40) + table("ph_imp_mid", 40))
+write_table("SPREAD795", "i16", table("ph_imp_low_MR795", 40) + table("ph_imp_mid_MR795", 40))
 open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "core", "gen_amr.blood"), "w").write(
     "\n".join(out) + "\n"
 )

@@ -1,8 +1,8 @@
 // The light the game throws on the page around it, in dots of six pixels: grey while it plays by
 // itself, in the game's own colours once the visitor plays. It goes to the
 // sides only: the words above and below stand on plain ground.
-import { brush } from '../shared/canvas.ts';
-import { reduced } from '../shared/dither.ts';
+import { getContext2d } from '../shared/canvas.ts';
+import { reducedMotion } from '../shared/media-queries.ts';
 const CELL = 6;
 const REACH = 168;
 const OVER = 18;
@@ -14,9 +14,9 @@ const GREYS = [38, 44, 51, 59, 68];
 /** Dark, the game that plays by itself, or the visitor's. */
 export type Glow = '' | 'demo' | 'mine';
 export function glow(canvas: HTMLCanvasElement, screen: HTMLElement): (next: Glow) => void {
-  const g = brush(canvas);
+  const g = getContext2d(canvas);
   const s = Object.assign(document.createElement('canvas'), { width: SW, height: SH });
-  const sg = brush(s, { willReadFrequently: true });
+  const sg = getContext2d(s, { willReadFrequently: true });
   sg.imageSmoothingQuality = 'high';
   let mode: Glow = '';
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -77,7 +77,7 @@ export function glow(canvas: HTMLCanvasElement, screen: HTMLElement): (next: Glo
   function step() {
     timer = undefined;
     const goal = mode ? 1 : 0;
-    const go = reduced.matches ? 1 : 0.25;
+    const go = reducedMotion.matches ? 1 : 0.25;
     strength += Math.sign(goal - strength) * Math.min(go, Math.abs(goal - strength));
     draw();
     if (seen && !document.hidden && (mode || strength)) timer = setTimeout(step, TICK);

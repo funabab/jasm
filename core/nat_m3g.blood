@@ -1,5 +1,3 @@
-/// javax.microedition.m3g: the scene graph. Objects keep their state in guest fields, whose
-/// offsets `jasm.at` lists; `nat_m3g_draw.blood` renders them.
 namespace jasm.nat
 
 priv const M3: str = "javax/microedition/m3g/"
@@ -22,7 +20,6 @@ pub fn floats(mut vm: jasm.Vm, n: u32) -> u32 {
     let k = vm.known.floats
     vm.new_array(k, n)
 }
-/// A Java array of 3D objects of class `cls`.
 @overflow(wrap)
 priv fn objects_of(mut vm: jasm.Vm, cls: str, v: [u32]) -> u32 {
     let c = vm.class_named("${M3}${cls}") ?? 0
@@ -34,22 +31,18 @@ priv fn objects_of(mut vm: jasm.Vm, cls: str, v: [u32]) -> u32 {
 }
 @overflow(wrap)
 priv fn slot(vm: jasm.Vm, arr: u32, i: u32) -> u32 { if arr != 0 && i < vm.len(arr) { vm.u(arr + ARR + i * 4) } else { 0 } }
-/// Element `i` of the array in field `at` into the result, or an exception.
 @overflow(wrap)
 priv fn pick_slot(mut vm: jasm.Vm, a: u32, at: u32, i: u32) {
     let arr = vm.u(vm.u(a) + at)
     if arr == 0 || i >= vm.len(arr) { return vm.throw_new(IOOB, "") }
     vm.set_u(a, vm.u(arr + ARR + i * 4))
 }
-/// Copies floats out to a caller's array.
 @overflow(wrap)
 priv fn hand_out(mut vm: jasm.Vm, arr: u32, v: [f32]) {
     if arr == 0 { return vm.npe() }
     if vm.len(arr).to_u64() < v.len() { return vm.throw_new(IAE, "") }
     for i in 0..v.len() { put_f(mut vm, arr + ARR + i.to_u32() * 4, v[i]) }
 }
-
-// Matrices kept as float[16], where none stands for the identity.
 
 @overflow(wrap)
 pub fn matrix_at(vm: jasm.Vm, at: u32) -> [f32; 16] {
@@ -69,7 +62,6 @@ pub fn put_matrix(mut vm: jasm.Vm, at: u32, m: [f32; 16]) {
     }
     for i in 0u32..16 { put_f(mut vm, arr + ARR + i * 4, m[i.to_u64()]) }
 }
-/// The matrix of a Transform argument, where null stands for the identity.
 @overflow(wrap)
 pub fn transform_of(vm: jasm.Vm, xf: u32) -> [f32; 16] { if xf == 0 { jasm.m3d.identity() } else { matrix_at(vm, xf + jasm.at.TRANSFORM_M) } }
 
@@ -137,7 +129,6 @@ pub fn m3_xf_array(mut vm: jasm.Vm, a: u32) {
         for k in 0u32..4 { put_f(mut vm, out + ARR + i * 16 + k * 4, r[k.to_u64()]) }
     }
 }
-/// Component `k` of vertex `i`, 0 for those the array does not have.
 @overflow(wrap)
 pub fn component(vm: jasm.Vm, va: u32, i: u32, k: u32) -> f32 {
     let n = vm.u(va + jasm.at.VERTEXARRAY_COMPS)
@@ -145,8 +136,6 @@ pub fn component(vm: jasm.Vm, va: u32, i: u32, k: u32) -> f32 {
     let d = vm.u(va + jasm.at.VERTEXARRAY_DATA) + ARR
     (if vm.i(va + jasm.at.VERTEXARRAY_SIZE) == 1 { jasm.mem.r8(vm.mem, d + i * n + k) } else { jasm.mem.r16(vm.mem, d + (i * n + k) * 2) }).to_f32()
 }
-
-// Transformable.
 
 @overflow(wrap)
 priv fn plain_xf(mut vm: jasm.Vm, o: u32) {
@@ -170,7 +159,6 @@ priv fn quat_at(vm: jasm.Vm, o: u32) -> [f32; 4] {
 }
 @overflow(wrap)
 priv fn put_quat(mut vm: jasm.Vm, o: u32, q: [f32; 4]) { for k in 0u32..4 { put_f(mut vm, o + jasm.at.TRANSFORMABLE_QX + k * 4, q[k.to_u64()]) } }
-/// Translation, rotation, scale and general matrix of a node in one.
 @overflow(wrap)
 pub fn local_matrix(vm: jasm.Vm, o: u32) -> [f32; 16] {
     let m = jasm.m3d.rotation(quat_at(vm, o))
@@ -230,18 +218,14 @@ pub fn m3_composite(mut vm: jasm.Vm, a: u32) {
     put_matrix(mut vm, vm.u(a + 4) + jasm.at.TRANSFORM_M, local_matrix(vm, vm.u(a)))
 }
 
-// Node.
-
 @overflow(wrap)
 pub fn is_3d(mut vm: jasm.Vm, o: u32, cls: str) -> bool { o != 0 && vm.is_named(o, "${M3}${cls}") }
 @overflow(wrap)
 priv fn parent_of(vm: jasm.Vm, o: u32) -> u32 { vm.u(o + jasm.at.NODE_PARENT) }
-/// The top of a node's tree and the matrix from the node up to it.
 @overflow(wrap)
 priv fn to_root(vm: jasm.Vm, o: u32) -> (u32, [f32; 16]) {
     let m = local_matrix(vm, o)
     let n = o
-    // Guards against a tree that somehow loops.
     for i in 0..1000 {
         let p = parent_of(vm, n)
         if p == 0 { break }
@@ -277,7 +261,6 @@ priv fn align_tree(mut vm: jasm.Vm, o: u32, base: u32) {
     align_node(mut vm, o, base)
     for c in children_of(mut vm, o) { align_tree(mut vm, c, base) }
 }
-/// Where a target of `node` lies as seen from the frame `o` is placed in.
 @overflow(wrap)
 priv fn aim(vm: jasm.Vm, o: u32, node: u32, target: i32) -> Option<[f32; 3]> {
     let p = parent_of(vm, o)
@@ -301,7 +284,6 @@ priv fn align_node(mut vm: jasm.Vm, o: u32, base: u32) {
     if zt != 144 {
         let r = vm.u(o + jasm.at.NODE_ZREF)
         if aim(vm, o, if r == 0 { base } else { r }, zt) is .Some(d) {
-            // The shortest turn that takes +Z there.
             q = if d[2] < -0.9999 { [1.0, 0.0, 0.0, 0.0] } else { jasm.m3d.steady([0.0 - d[1], d[0], 0.0, 1.0 + d[2]]) }
             turned = true
         }
@@ -310,12 +292,10 @@ priv fn align_node(mut vm: jasm.Vm, o: u32, base: u32) {
         let r = vm.u(o + jasm.at.NODE_YREF)
         if aim(vm, o, if r == 0 { base } else { r }, yt) is .Some(d) {
             let m = jasm.m3d.rotation(q)
-            // The aim in the frame turned so far.
             let x = m[0] * d[0] + m[4] * d[1] + m[8] * d[2]
             let y = m[1] * d[0] + m[5] * d[1] + m[9] * d[2]
             let z = m[2] * d[0] + m[6] * d[1] + m[10] * d[2]
             let t: [f32; 4] = if turned {
-                // Z is taken, so only a turn around it is left.
                 jasm.m3d.turn(std.f32.atan2(0.0 - x, y) * 57.29578, 0.0, 0.0, 1.0)
             } else if y < -0.9999 { [1.0, 0.0, 0.0, 0.0] } else { jasm.m3d.steady([z, 0.0, 0.0 - x, 1.0 + y]) }
             q = jasm.m3d.spin(q, t)
@@ -324,8 +304,6 @@ priv fn align_node(mut vm: jasm.Vm, o: u32, base: u32) {
     put_quat(mut vm, o, q)
 }
 
-// Group and World.
-
 @overflow(wrap)
 pub fn m3_group_new(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
@@ -333,7 +311,6 @@ pub fn m3_group_new(mut vm: jasm.Vm, a: u32) {
     let v = vm.new_named("java/util/Vector")
     vm.set_u(o + jasm.at.GROUP_CHILDREN, v)
 }
-/// The nodes right below `o`: a group's children, a skinned mesh's skeleton.
 @overflow(wrap)
 pub fn children_of(mut vm: jasm.Vm, o: u32) -> Vec<u32> {
     let out: Vec<u32> = []
@@ -385,8 +362,6 @@ pub fn m3_child(mut vm: jasm.Vm, a: u32) {
     if vm.u(a + 4) >= vec_count(vm, v) { return vm.throw_new(IOOB, "") }
     vm.set_u(a, vec_item(vm, v, vm.u(a + 4)))
 }
-
-// Camera and Light.
 
 @overflow(wrap)
 pub fn m3_camera_new(mut vm: jasm.Vm, a: u32) {
@@ -456,8 +431,6 @@ pub fn m3_light_new(mut vm: jasm.Vm, a: u32) {
     put_f(mut vm, o + jasm.at.LIGHT_FADE0, 1.0)
     put_f(mut vm, o + jasm.at.LIGHT_ANGLE, 45.0)
 }
-
-// Meshes.
 
 @overflow(wrap)
 priv fn mesh_make(mut vm: jasm.Vm, o: u32, vb: u32, parts: u32, looks: u32) {
@@ -553,7 +526,6 @@ pub fn m3_skin_new_one(mut vm: jasm.Vm, a: u32) {
     mesh_one(mut vm, vm.u(a), vm.u(a + 4), vm.u(a + 8), vm.u(a + 12))
     if vm.pending == 0 { skin_make(mut vm, vm.u(a), vm.u(a + 16)) }
 }
-/// Ties vertices to a bone, remembering how the mesh lies to it at rest.
 @overflow(wrap)
 pub fn add_bone(mut vm: jasm.Vm, o: u32, node: u32, weight: i32, first: i32, count: i32) {
     let b = vm.new_named("jasm/Bone")
@@ -615,7 +587,6 @@ pub fn m3_sprite_new(mut vm: jasm.Vm, a: u32) {
     vm.set_u(o + jasm.at.SPRITE3D_LOOK, vm.u(a + 12))
     whole_image(mut vm, o + jasm.at.SPRITE3D_IMAGE, o + jasm.at.SPRITE3D_CROPX, vm.u(a + 8))
 }
-/// Sets an image and a crop that shows all of it.
 @overflow(wrap)
 priv fn whole_image(mut vm: jasm.Vm, at: u32, crop: u32, im: u32) {
     vm.set_u(at, im)
@@ -629,8 +600,6 @@ pub fn m3_sprite_image(mut vm: jasm.Vm, a: u32) {
     if vm.u(a + 4) == 0 { return vm.npe() }
     whole_image(mut vm, vm.u(a) + jasm.at.SPRITE3D_IMAGE, vm.u(a) + jasm.at.SPRITE3D_CROPX, vm.u(a + 4))
 }
-
-// Vertex data.
 
 @overflow(wrap)
 pub fn array_make(mut vm: jasm.Vm, o: u32, count: u32, comps: u32, size: u32) {
@@ -678,7 +647,6 @@ pub fn vertex_count(vm: jasm.Vm, vb: u32) -> u32 {
 }
 @overflow(wrap)
 pub fn m3_vb_count(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vertex_count(vm, vm.u(a))) }
-/// Array, scale and bias into the five words from `at`.
 @overflow(wrap)
 priv fn put_scaled(mut vm: jasm.Vm, at: u32, arr: u32, scale: u32, bias: u32, n: u32) {
     vm.set_u(at, arr)
@@ -736,7 +704,6 @@ priv fn clone_ints(mut vm: jasm.Vm, arr: u32) -> u32 {
     if r != 0 { copy(mut vm, arr + ARR, r + ARR, vm.len(arr) * 4) }
     r
 }
-/// The triangles of an index buffer, three vertices each, strips undone.
 @overflow(wrap)
 pub fn triangles(vm: jasm.Vm, ib: u32) -> Vec<u32> {
     let out: Vec<u32> = []
@@ -751,7 +718,6 @@ pub fn triangles(vm: jasm.Vm, ib: u32) -> Vec<u32> {
             let k = at + i - 2
             if ix != 0 && k + 2 >= vm.len(ix) { break }
             let (p, q, r) = if ix == 0 { (first + k, first + k + 1, first + k + 2) } else { (vm.u(ix + ARR + k * 4), vm.u(ix + ARR + k * 4 + 4), vm.u(ix + ARR + k * 4 + 8)) }
-            // Strips join with triangles that have no area.
             if p == q || q == r || p == r { continue }
             out.push(if i % 2 == 0 { p } else { q })
             out.push(if i % 2 == 0 { q } else { p })
@@ -771,8 +737,6 @@ pub fn m3_index_get(mut vm: jasm.Vm, a: u32) {
     if vm.len(out).to_u64() < t.len() { return vm.throw_new(IAE, "") }
     for i in 0..t.len() { vm.set_u(out + ARR + i.to_u32() * 4, t[i]) }
 }
-
-// Appearance and its parts.
 
 @overflow(wrap)
 pub fn m3_set_texture(mut vm: jasm.Vm, a: u32) {
@@ -844,8 +808,6 @@ pub fn m3_texture_new(mut vm: jasm.Vm, a: u32) {
     vm.set_i(o + jasm.at.TEXTURE2D_FILTER, 210)
 }
 
-// Image2D: texels as ARGB words whatever the format.
-
 @overflow(wrap)
 pub fn image_make(mut vm: jasm.Vm, o: u32, format: i32, w: i32, h: i32, mutable: bool) -> bool {
     if format < 96 || format > 100 || w <= 0 || h <= 0 || w.to_i64() * h.to_i64() > 0x400000 {
@@ -864,7 +826,6 @@ pub fn image_make(mut vm: jasm.Vm, o: u32, format: i32, w: i32, h: i32, mutable:
 priv const DEPTHS: [u64; 5] = [1, 1, 2, 3, 4]
 @overflow(wrap)
 pub fn depth_of(format: i32) -> u64 { if format >= 96 && format <= 100 { DEPTHS[(format - 96).to_u64()] } else { 1 } }
-/// One texel from its bytes.
 @overflow(wrap)
 pub fn texel_of(d: [u8], at: u64, format: i32) -> u32 {
     if at + depth_of(format) > d.len() { return 0 }
@@ -891,7 +852,6 @@ pub fn image_fill(mut vm: jasm.Vm, o: u32, d: [u8], palette: [u8]) {
 pub fn m3_image_new(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     if !image_make(mut vm, o, vm.i(a + 4), vm.i(a + 8), vm.i(a + 12), true) { return }
-    // New pictures are white and solid.
     let px = vm.u(o + jasm.at.IMAGE2D_PX)
     for i in 0..vm.len(px) { vm.set_u(px + ARR + i * 4, 0xFFFFFFFF) }
 }
@@ -915,7 +875,6 @@ pub fn m3_image_new_from(mut vm: jasm.Vm, a: u32) {
     if !vm.is_named(im, "javax/microedition/lcdui/Image") { return vm.throw_new(IAE, "") }
     image_2d(mut vm, vm.u(a), vm.i(a + 4), image_id(vm, im))
 }
-/// Fills an Image2D from a decoded picture.
 @overflow(wrap)
 pub fn image_2d(mut vm: jasm.Vm, o: u32, format: i32, k: u64) {
     if !image_make(mut vm, o, format, vm.ui.images[k].w, vm.ui.images[k].h, false) { return }
@@ -947,9 +906,6 @@ pub fn m3_image_set(mut vm: jasm.Vm, a: u32) {
     for j in 0..h { for i in 0..w { vm.set_u(px + ((y + j) * iw + x + i).to_u32() * 4, texel_of(d, (j * w + i).to_u64() * n, format)) } }
 }
 
-// Object3D.
-
-/// Every 3D object that `o` refers to directly.
 @overflow(wrap)
 pub fn references(mut vm: jasm.Vm, o: u32) -> Vec<u32> {
     let out: Vec<u32> = []
@@ -958,7 +914,6 @@ pub fn references(mut vm: jasm.Vm, o: u32) -> Vec<u32> {
     let name: str = vm.class_name(vm.class_of(o)).to_owned()
     let base = vm.class_named("${M3}Object3D") ?? 0
     let c = vm.class_of(o)
-    // The declared fields say what there is; parents and alignment targets do not count.
     while c != base && c != jasm.NONE {
         for f in 0..vm.classes[c.to_u64()].fields.len() {
             let desc = vm.classes[c.to_u64()].fields[f].desc
@@ -1020,7 +975,6 @@ pub fn m3_track(mut vm: jasm.Vm, a: u32) {
     if vm.u(a + 4) >= vec_count(vm, v) { return vm.throw_new(IOOB, "") }
     vm.set_u(a, vec_item(vm, v, vm.u(a + 4)))
 }
-/// A copy that shares what it refers to, except for child nodes and private arrays.
 @overflow(wrap)
 pub fn twin(mut vm: jasm.Vm, o: u32, mut copies: Vec<(u32, u32)>) -> u32 {
     let c = vm.class_of(o)
@@ -1059,7 +1013,6 @@ pub fn twin(mut vm: jasm.Vm, o: u32, mut copies: Vec<(u32, u32)>) -> u32 {
         if k == 0 { return 0 }
         vm.set_u(n + jasm.at.SKINNEDMESH_SKELETON, k)
         vm.set_u(k + jasm.at.NODE_PARENT, n)
-        // Bones now belong to the copied skeleton.
         let old = vm.u(o + jasm.at.SKINNEDMESH_BONES)
         vm.set_u(n + jasm.at.SKINNEDMESH_BONES, 0)
         for i in 0..vec_count(vm, old) {
@@ -1095,8 +1048,6 @@ pub fn m3_duplicate(mut vm: jasm.Vm, a: u32) {
     if n != 0 { vm.set_u(a, n) }
 }
 
-// Animation.
-
 @overflow(wrap)
 pub fn m3_controller_new(mut vm: jasm.Vm, a: u32) {
     put_f(mut vm, vm.u(a) + jasm.at.ANIMATIONCONTROLLER_SPEED, 1.0)
@@ -1111,7 +1062,6 @@ pub fn m3_controller_position(mut vm: jasm.Vm, a: u32) { put_f(mut vm, a, positi
 @overflow(wrap)
 pub fn m3_controller_speed(mut vm: jasm.Vm, a: u32) {
     let c = vm.u(a)
-    // The position at this moment stays, so the change does not make things jump.
     let p = position(vm, c, vm.i(a + 8))
     put_f(mut vm, c + jasm.at.ANIMATIONCONTROLLER_REFTIME, p)
     vm.set_u(c + jasm.at.ANIMATIONCONTROLLER_REFWORLD, vm.u(a + 8))
@@ -1161,14 +1111,12 @@ pub fn m3_keys_get(mut vm: jasm.Vm, a: u32) {
     if to != 0 && vm.len(to) >= c { copy(mut vm, vm.u(o + jasm.at.KEYFRAMESEQUENCE_VALUES) + ARR + i * c * 4, to + ARR, c * 4) }
     vm.set_u(a, vm.u(times + ARR + i * 4))
 }
-/// Key times and values by position in the valid range.
 @derive(Copy)
 priv struct Keys { times: u32, values: u32, first: u32, total: u32, comps: u32 }
 @overflow(wrap)
 priv fn Keys.time(q: Keys, vm: jasm.Vm, i: u32) -> f32 { vm.i(q.times + ((q.first + i) % q.total) * 4).to_f32() }
 @overflow(wrap)
 priv fn Keys.at(q: Keys, vm: jasm.Vm, i: u32, k: u32) -> f32 { fl(vm, q.values + (((q.first + i) % q.total) * q.comps + k) * 4) }
-/// The value of a key sequence at a sequence time.
 @overflow(wrap)
 priv fn key_value(vm: jasm.Vm, o: u32, time: f32) -> Vec<f32> {
     let c = vm.u(o + jasm.at.KEYFRAMESEQUENCE_COMPS)
@@ -1185,7 +1133,6 @@ priv fn key_value(vm: jasm.Vm, o: u32, time: f32) -> Vec<f32> {
     if loops { t = t - (t / d).floor() * d }
     let q = Keys { times, values, first, total, comps: c }
     let out: Vec<f32> = []
-    // Outside the keys a sequence rests at its ends, or wraps round when it loops.
     if !loops && t < q.time(vm, 0) {
         for k in 0..c { out.push(q.at(vm, 0, k)) }
         return out
@@ -1216,7 +1163,6 @@ priv fn key_value(vm: jasm.Vm, o: u32, time: f32) -> Vec<f32> {
             out.push(a + (b - a) * s)
             continue
         }
-        // Catmull-Rom, with tangents that fade at the ends of a sequence that does not loop.
         let ta = if h == i { 0.0 } else { (b - q.at(vm, h, k)) * 0.5 }
         let tb = if l == j { 0.0 } else { (q.at(vm, l, k) - a) * 0.5 }
         let s2 = s * s
@@ -1232,7 +1178,6 @@ priv fn to_color(v: [f32], old: u32) -> u32 {
     if v.len() > 3 { c = (c & 0xFFFFFF) | (std.num.clamp(v[3] * 255.0 + 0.5, 0.0, 255.0).to_u32() << 24) }
     c
 }
-/// Applies the tracks of `o` at a world time. Answers whether anything is still moving.
 @overflow(wrap)
 priv fn animate_own(mut vm: jasm.Vm, o: u32, world: i32) -> bool {
     let v = vm.u(o + jasm.at.OBJECT3D_TRACKS)
@@ -1242,7 +1187,6 @@ priv fn animate_own(mut vm: jasm.Vm, o: u32, world: i32) -> bool {
         let property = vm.i(vec_item(vm, v, i) + jasm.at.ANIMATIONTRACK_PROPERTY)
         if done.contains(property) { continue }
         done.push(property)
-        // Tracks for the same property add up by weight.
         let sum: Vec<f32> = []
         let total: f32 = 0.0
         for j in i..vec_count(vm, v) {
@@ -1258,7 +1202,6 @@ priv fn animate_own(mut vm: jasm.Vm, o: u32, world: i32) -> bool {
             moving = true
             let x = key_value(vm, keys, position(vm, c, world))
             while sum.len() < x.len() { sum.push(0.0) }
-            // Rotations on opposite sides of the sphere mean the same; add the nearer one.
             let sign: f32 = 1.0
             if property == 268 && total > 0.0 && x.len() == 4 && sum[0] * x[0] + sum[1] * x[1] + sum[2] * x[2] + sum[3] * x[3] < 0.0 { sign = -1.0 }
             for k in 0..x.len() { sum[k] += x[k] * w * sign }
@@ -1338,7 +1281,6 @@ priv fn animate_all(mut vm: jasm.Vm, o: u32, world: i32, mut seen: Set<u32>) -> 
 pub fn m3_animate(mut vm: jasm.Vm, a: u32) {
     let seen: Set<u32> = Set.new()
     let moving = animate_all(mut vm, vm.u(a), vm.i(a + 4), mut seen)
-    // How long nothing will change: not at all while something moves.
     vm.set_i(a, if moving { 0 } else { 0x7FFFFFFF })
 }
 @overflow(wrap)

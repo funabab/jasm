@@ -1,183 +1,200 @@
-"""The scene at the top of the landing page, from its drawn pieces (pieces.md). It is 880 x 330 dots.
-
-    python3 tools/website/art/shore.py PIECES [OUT]     PIECES/shore/{sky,hills,sea,beach,shelter,person,palm,palm-tall,grass}.png
-
-Writes OUT/day.webp, the layers' tones under each other, which web/src/landing/hero-scene.ts lights and
-turns into dots while they move, and OUT/day.png, the finished picture for browsers without WebGL.
-Prints where each layer lies (`[row in the sheet, row in the scene, height]`): the table in scene.ts."""
-
 import json
-import os
-import sys
 
 import numpy as np
-from dots import big, cover, curve, raw
+from dots import (
+    drawn_part,
+    parse_folders,
+    read_picture,
+    resize,
+    save_lossless,
+    shrink_drawn,
+    tone_curve,
+    tones_in_red_and_drawn_in_green,
+)
 from PIL import Image
 
-IN = sys.argv[1] + "/shore/"
-OUT = sys.argv[2] if len(sys.argv) > 2 else os.path.dirname(os.path.abspath(__file__)) + "/../../../web/src/landing/art"
-W, H, STOP, HORIZON, FLOOR = 880, 330, 590, 260, 291
-SX, SY, R = 597, 216, 56  # the sun
-RAMP = np.array([23, 44, 64, 106, 146, 190, 236], float)  # the greys of docs/design.md, darkest first
-RED = np.array([190, 92, 86], float)
-B4 = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]])
-B = (np.block([[B4 * 4, B4 * 4 + 2], [B4 * 4 + 3, B4 * 4 + 1]]) + 0.5) / 64
-yy, xx = np.mgrid[0:H, 0:W].astype(float)
+WIDTH, HEIGHT = 880, 330
+HORIZON = 260
+GROUND_OF_SHELTER = 291
+BUS_STOP = 590
+SUN_X, SUN_Y, SUN_RADIUS = 597, 216, 56
+GREYS = np.array([23, 44, 64, 106, 146, 190, 236], float)
+SUN_COLOUR = np.array([190, 92, 86], float)
+BAYER_4X4 = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]])
+BAYER_8X8 = np.block([[BAYER_4X4 * 4, BAYER_4X4 * 4 + 2], [BAYER_4X4 * 4 + 3, BAYER_4X4 * 4 + 1]])
+THRESHOLDS = (BAYER_8X8 + 0.5) / 64
+HILLS_HEIGHT = 19
+BEACH_HEIGHT = 58
+HALF_OF_GRASS = (0, 430, 640, 1024)
+TUFTS = [(262, 0.12), (290, 0.08), (110, 0.16), (742, 0.16), (716, 0.1), (WIDTH - 30, 0.2)]
+rows_of_scene, columns_of_scene = np.mgrid[0:HEIGHT, 0:WIDTH].astype(float)
 
 
-def blur(v, r):
-    k = np.exp(-(np.arange(-3 * r, 3 * r + 1) ** 2) / (2 * r * r))
-    k /= k.sum()
-    p = np.pad(v, 3 * r, "edge")
-    p = np.apply_along_axis(lambda m: np.convolve(m, k, "valid"), 0, p)
-    return np.apply_along_axis(lambda m: np.convolve(m, k, "valid"), 1, p)
+def blur(values, radius):
+    offsets = np.arange(-3 * radius, 3 * radius + 1)
+    kernel = np.exp(-(offsets**2) / (2 * radius * radius))
+    kernel /= kernel.sum()
+    padded = np.pad(values, 3 * radius, "edge")
+    for axis in (0, 1):
+        padded = np.apply_along_axis(lambda line: np.convolve(line, kernel, "valid"), axis, padded)
+    return padded
 
 
-def piece(name, scale, key=True, box=None, flip=False):
-    """Tone and cover, both 0..1, of a piece at `scale`, averaged down with clean edges."""
-    im = raw(IN + name + ".png", box, flip)
-    a = cover(im, 0.28) if key else np.ones(im.shape[:2])
-    grey = np.where(a > 0, im[..., 1] if key else im.mean(-1), 0)
-    size = (max(1, round(im.shape[1] * scale)), max(1, round(im.shape[0] * scale)))
-    A = big(a, size)
-    return np.clip(big(grey * a, size) / np.maximum(A, 1e-4), 0, 1), A
+def scaled_size(picture, scale):
+    return max(1, round(picture.shape[1] * scale)), max(1, round(picture.shape[0] * scale))
 
 
-def new():
-    return np.zeros((H, W)), np.zeros((H, W))
+def filling_piece(path, scale):
+    picture = read_picture(path).mean(-1)
+    return shrink_drawn(picture, np.ones(picture.shape), scaled_size(picture, scale))[0]
 
 
-def place(layer, p, x, y, tone=lambda g: g, cut=0.5):
-    """Lays a piece's top left corner at x, y."""
-    L, M = layer
-    G, A = p
-    h, w = G.shape
-    x, y = round(x), round(y)
-    x0, y0, x1, y1 = max(x, 0), max(y, 0), min(x + w, W), min(y + h, H)
-    if x1 <= x0 or y1 <= y0:
-        return
-    g, a = tone(G)[y0 - y : y1 - y, x0 - x : x1 - x], A[y0 - y : y1 - y, x0 - x : x1 - x] > cut
-    L[y0:y1, x0:x1][a] = g[a]
-    M[y0:y1, x0:x1][a] = 1
+def cut_out(path, scale, box=None, flip=False):
+    picture = read_picture(path, box, flip)
+    drawn = drawn_part(picture, 0.28)
+    green = np.where(drawn > 0, picture[..., 1], 0)
+    return shrink_drawn(green, drawn, scaled_size(picture, scale))
 
 
-def sky():
-    """The drawn clouds, lit around the sun, and plain dark ground where the words stand."""
-    s, _ = piece("sky", 0.6, key=False)
-    s = s[-HORIZON:, :W]
-    s = np.pad(s, ((0, H - s.shape[0]), (0, 0)), "edge")
-    cloud = np.clip(s / np.maximum(blur(s, 9), 0.02), 0.4, 1.3)
-    cloud = 1 + (cloud - 1) * 1.5
-    d = np.hypot((xx - SX) / 1.7, yy - (SY + 24))
-    L = np.clip(
-        np.exp(-((d / 62) ** 2)) * 0.62
-        + np.exp(-((d / 105) ** 2)) * 0.22
-        + np.clip(1 - (HORIZON - yy) / 100, 0, 1) ** 2.2 * 0.66
+class Layer:
+    def __init__(self):
+        self.tones = np.zeros((HEIGHT, WIDTH))
+        self.drawn = np.zeros((HEIGHT, WIDTH))
+
+    def place(self, piece, left, top, tone, least_drawn=0.5):
+        tones, part = piece
+        height, width = tones.shape
+        left, top = round(left), round(top)
+        first_column, last_column = max(left, 0), min(left + width, WIDTH)
+        first_row, last_row = max(top, 0), min(top + height, HEIGHT)
+        if last_column <= first_column or last_row <= first_row:
+            return
+        in_piece = np.s_[first_row - top : last_row - top, first_column - left : last_column - left]
+        in_scene = np.s_[first_row:last_row, first_column:last_column]
+        is_drawn = part[in_piece] > least_drawn
+        self.tones[in_scene][is_drawn] = tone(tones)[in_piece][is_drawn]
+        self.drawn[in_scene][is_drawn] = 1
+
+
+def draw_sky(pieces):
+    clouds = filling_piece(pieces / "sky.png", 0.6)[-HORIZON:, :WIDTH]
+    clouds = np.pad(clouds, ((0, HEIGHT - clouds.shape[0]), (0, 0)), "edge")
+    contrast = 1 + (np.clip(clouds / np.maximum(blur(clouds, 9), 0.02), 0.4, 1.3) - 1) * 1.5
+    from_sun = np.hypot((columns_of_scene - SUN_X) / 1.7, rows_of_scene - (SUN_Y + 24))
+    near_horizon = np.clip(1 - (HORIZON - rows_of_scene) / 100, 0, 1)
+    light = np.clip(
+        np.exp(-((from_sun / 62) ** 2)) * 0.62
+        + np.exp(-((from_sun / 105) ** 2)) * 0.22
+        + near_horizon**2.2 * 0.66
         - 0.03,
         0,
         0.9,
     )
-    return np.clip(L * cloud * np.clip((yy - 112) / 80, 0, 1) ** 1.5, 0, 1), np.ones((H, W))
+    dark_behind_words = np.clip((rows_of_scene - 112) / 80, 0, 1) ** 1.5
+    layer = Layer()
+    layer.tones = np.clip(light * contrast * dark_behind_words, 0, 1)
+    layer.drawn[:] = 1
+    return layer
 
 
-def hills():
-    lay = new()
-    G, A = piece("hills", 0.42, box=(0, 560, 1536, 1000))
-    h = 19
-    place(
-        lay,
-        (big(np.roll(G, 150, 1), (W, h)), big(np.roll(A, 150, 1), (W, h))),
-        0,
-        HORIZON - h + 1,
-        curve(0.04, 0.4, 1.5),
+def draw_hills(pieces):
+    size = WIDTH, HILLS_HEIGHT
+    hills = [resize(np.roll(part, 150, 1), size) for part in cut_out(pieces / "hills.png", 0.42, (0, 560, 1536, 1000))]
+    layer = Layer()
+    layer.place(hills, 0, HORIZON - HILLS_HEIGHT + 1, tone_curve(0.04, 0.4, 1.5))
+    layer.drawn[HORIZON:] = 0
+    return layer
+
+
+def draw_sea(pieces):
+    height = GROUND_OF_SHELTER + 8 - HORIZON
+    water = filling_piece(pieces / "sea.png", 0.5)
+    brightest = round(water.shape[1] * 0.565)
+    missing_left = max(0, SUN_X - brightest)
+    missing_right = max(0, WIDTH - SUN_X - water.shape[1] + brightest)
+    water = np.pad(water, ((0, 0), (missing_left, missing_right)), "reflect")
+    water = water[:, max(0, brightest - SUN_X) :][:, :WIDTH]
+    water = resize(water[: height * 5], (WIDTH, height))
+    under_sun = np.exp(-((np.abs(columns_of_scene[:height] - SUN_X) / 120) ** 2))
+    nearness = np.linspace(0, 1, height)[:, None]
+    glitter = np.clip(water - 0.16, 0, 1) * (1.1 + under_sun * 1.6)
+    layer = Layer()
+    layer.tones[HORIZON : HORIZON + height] = glitter + (0.12 + 0.5 * under_sun) * (1 - nearness * 0.6)
+    layer.drawn[HORIZON:] = 1
+    return layer
+
+
+def draw_bus_stop(pieces):
+    from_sun = np.abs(np.arange(WIDTH) - SUN_X)
+    under_sun = np.exp(-((from_sun / 190) ** 2))[None, :]
+
+    def tones_of_beach(tones):
+        return np.clip((tones - 0.28) * 1.9, 0, 1) ** 1.3 * (0.62 + 0.5 * under_sun)
+
+    def tones_of_person(tones):
+        return np.where(tones > 0.8, 1.0, np.clip(tones, 0, 1) ** 1.9 * 0.6)
+
+    size = WIDTH, BEACH_HEIGHT
+    beach = [resize(part, size) for part in cut_out(pieces / "beach.png", 0.4167, (0, 610, 1536, 1024))]
+    person = cut_out(pieces / "person.png", 0.073, (430, 100, 1010, 920))
+    layer = Layer()
+    layer.place(beach, 0, 277, tones_of_beach)
+    layer.drawn[300:] = 1
+    shelter = cut_out(pieces / "shelter.png", 0.125)
+    layer.place(shelter, BUS_STOP - 76, GROUND_OF_SHELTER - 116, tone_curve(0.0, 0.42, 2.6), 0.45)
+    layer.place(person, BUS_STOP - 34, GROUND_OF_SHELTER - person[0].shape[0] + 1, tones_of_person)
+    return layer
+
+
+def draw_front(pieces):
+    layer = Layer()
+    tone = tone_curve(0.0, 0.3, 2)
+    scale = 0.165
+    layer.place(cut_out(pieces / "palm-tall.png", scale), 698, GROUND_OF_SHELTER + 14 - 985 * scale, tone, 0.42)
+    scale = 0.09
+    palm = cut_out(pieces / "palm.png", scale, flip=True)
+    layer.place(palm, 250, GROUND_OF_SHELTER + 5 - 940 * scale, tone, 0.42)
+    for middle, scale in TUFTS:
+        for is_left_half in (False, True):
+            half = cut_out(pieces / "grass.png", scale, HALF_OF_GRASS, flip=is_left_half)
+            height, width = half[0].shape
+            layer.place(half, middle - width + 1 if is_left_half else middle, HEIGHT + 3 - height, tone, 0.4)
+    return layer
+
+
+def dither(tones):
+    steps = len(GREYS) - 1
+    thresholds = np.tile(THRESHOLDS, (HEIGHT // 8 + 1, WIDTH // 8 + 1))[:HEIGHT, :WIDTH]
+    levels = np.clip(np.floor(np.clip(tones, 0, 1) * steps + thresholds), 0, steps).astype(int)
+    return np.repeat(GREYS[levels][..., None], 3, -1)
+
+
+def main():
+    folders = parse_folders(
+        "Makes day.webp and day.png, the first screen of the landing page, and prints the table of its layers "
+        "for web/src/landing/hero-scene.ts: row in the sheet, row in the scene, height."
     )
-    lay[1][HORIZON:] = 0
-    return lay
+    drawings = {"sky": draw_sky, "hills": draw_hills, "sea": draw_sea, "stop": draw_bus_stop, "front": draw_front}
+    layers = {name: draw(folders.pieces / "shore") for name, draw in drawings.items()}
+    sheet, table, sheet_height = [], {}, 0
+    scene = np.zeros((HEIGHT, WIDTH))
+    in_sun = np.hypot(columns_of_scene - SUN_X, rows_of_scene - SUN_Y) < SUN_RADIUS
+    for name, layer in layers.items():
+        drawn_rows = np.where(layer.drawn.max(1) > 0)[0]
+        first, last = int(drawn_rows[0]), int(drawn_rows[-1]) + 1
+        sheet.append(tones_in_red_and_drawn_in_green(layer.tones[first:last], layer.drawn[first:last], WIDTH))
+        table[name] = [sheet_height, first, last - first]
+        sheet_height += last - first
+        scene = np.where(layer.drawn > 0, layer.tones, scene)
+        if name != "sky":
+            in_sun &= layer.drawn == 0
+    save_lossless(sheet, folders.out / "day.webp")
+    picture = dither(scene)
+    picture[in_sun] = SUN_COLOUR
+    still = Image.fromarray(picture.astype("uint8")).quantize(16, dither=Image.NONE)
+    still.save(folders.out / "day.png", optimize=True)
+    print(json.dumps(table))
 
 
-def sea():
-    """The water, its bright column under the sun."""
-    rows = FLOOR + 8 - HORIZON
-    G, _ = piece("sea", 0.5, key=False)
-    mid = round(G.shape[1] * 0.565)
-    G = np.pad(G, ((0, 0), (max(0, SX - mid), max(0, W - SX - G.shape[1] + mid))), "reflect")[:, max(0, mid - SX) :][
-        :, :W
-    ]
-    G = big(G[: rows * 5], (W, rows))
-    side = np.exp(-((np.abs(xx[:rows] - SX) / 120) ** 2))
-    t = np.linspace(0, 1, rows)[:, None]
-    lay = new()
-    lay[0][HORIZON : HORIZON + rows] = np.clip(G - 0.16, 0, 1) * (1.1 + side * 1.6) + (0.12 + 0.5 * side) * (
-        1 - t * 0.6
-    )
-    lay[1][HORIZON:] = 1
-    return lay
-
-
-def stop():
-    """The beach, the shelter and the person on its bench."""
-    lay = new()
-    G, A = piece("beach", 0.4167, box=(0, 610, 1536, 1024))
-    h = 58
-    fall = np.exp(-((np.abs(np.arange(W) - SX) / 190) ** 2))[None, :]
-    place(
-        lay,
-        (big(G, (W, h)), big(A, (W, h))),
-        0,
-        277,
-        lambda g: np.clip((g - 0.28) * 1.9, 0, 1) ** 1.3 * (0.62 + 0.5 * fall),
-    )
-    lay[1][300:] = 1
-    place(lay, piece("shelter", 0.125), STOP - 76, FLOOR - 116, curve(0.0, 0.42, 2.6), 0.45)
-    G, A = piece("person", 0.073, box=(430, 100, 1010, 920))
-    place(
-        lay, (G, A), STOP - 34, FLOOR - G.shape[0] + 1, lambda g: np.where(g > 0.8, 1.0, np.clip(g, 0, 1) ** 1.9 * 0.6)
-    )
-    return lay
-
-
-def front():
-    """Palms and grass, nearest to the eye and so the darkest."""
-    lay = new()
-    t = curve(0.0, 0.3, 2)
-    s = 0.165
-    place(lay, piece("palm-tall", s), 698, FLOOR + 14 - 985 * s, t, 0.42)
-    s = 0.09
-    place(lay, piece("palm", s, flip=True), 250, FLOOR + 5 - 940 * s, t, 0.42)
-    for x, k in (
-        (262, 0.12),
-        (290, 0.08),
-        (110, 0.16),
-        (742, 0.16),
-        (716, 0.1),
-        (W - 30, 0.2),
-    ):  # two halves, back to back
-        for f in (False, True):
-            p = piece("grass", k, box=(0, 430, 640, 1024), flip=f)
-            w = p[0].shape[1]
-            place(lay, p, x - w + 1 if f else x, H + 3 - p[0].shape[0], t, 0.4)
-    return lay
-
-
-def dotted(L):
-    """Tones to the ramp with the 8 x 8 pattern: what the page's shader does."""
-    n = len(RAMP) - 1
-    D = np.tile(B, (H // 8 + 1, W // 8 + 1))[:H, :W]
-    return np.repeat(RAMP[np.clip(np.floor(np.clip(L, 0, 1) * n + D), 0, n).astype(int)][..., None], 3, -1)
-
-
-rows, table, at, full, red = [], {}, 0, np.zeros((H, W)), np.zeros((H, W), bool)
-for f in (sky, hills, sea, stop, front):  # red holds the tone, green what is there
-    G, M = f()
-    ys = np.where(M.max(1) > 0)[0]
-    y0, y1 = int(ys[0]), int(ys[-1]) + 1
-    rows.append(np.dstack([np.round(np.clip(G, 0, 1) * 63) * 4 * M, M * 255, M * 0])[y0:y1])
-    table[f.__name__] = [at, y0, y1 - y0]
-    at += y1 - y0
-    full = np.where(M > 0, G, full)
-    red = np.hypot(xx - SX, yy - SY) < R if f is sky else red & (M == 0)
-Image.fromarray(np.vstack(rows).astype("uint8")).save(OUT + "/day.webp", lossless=True, quality=100, method=6)
-rgb = dotted(full)
-rgb[red] = RED
-Image.fromarray(rgb.astype("uint8")).quantize(16, dither=Image.NONE).save(OUT + "/day.png", optimize=True)
-print(json.dumps(table))
+if __name__ == "__main__":
+    main()

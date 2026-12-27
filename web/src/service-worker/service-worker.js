@@ -1,71 +1,67 @@
-// Lets the player be installed and work without a connection. offline.ts fills in what to keep when
-// the site is built: the player's page and all it uses, the emulator too. Files under _astro/ and
-// catalog/ carry their fingerprint in their names and never change: the copy kept here is as good as the one on the
-// server. For all others the network comes first, so a new version is never hidden behind an old
-// copy, unless it takes longer than anybody waits. Games are kept by the player itself (js/keep.ts).
-// All addresses are relative: the site may stand in a folder, and its origin may hold other sites.
-const MARK = 'jasm-';
-const KEPT = MARK + 'VERSION';
-/** @type {string[]} */
-const FILES = [/* FILES */];
-const WAIT = 3000;
-const at = (/** @type {string} */ p) => new URL(p, location.href);
-const CATALOG = at('catalog/').pathname;
-const FIXED = [at('_astro/').pathname, CATALOG];
-const PLAYER = at('play/').href;
-// A browser may hold an older copy of what has no fingerprint; it would not fit the new files.
-addEventListener('install', (e) =>
-  e.waitUntil(
-    caches
-      .open(KEPT)
-      .then((c) =>
-        c.addAll(FILES.map((f) => new Request(f, { cache: /^(_astro|catalog)\//.test(f) ? 'default' : 'reload' }))),
-      ),
-  ),
-);
-addEventListener('activate', (e) =>
-  e.waitUntil(
-    Promise.all([
-      clients.claim(),
-      caches
-        .keys()
-        .then((names) =>
-          Promise.all(names.filter((k) => k.startsWith(MARK) && k !== KEPT).map((k) => caches.delete(k))),
-        ),
-    ]),
-  ),
-);
-addEventListener('fetch', (e) => {
-  const { origin, pathname } = new URL(e.request.url);
-  if (e.request.method !== 'GET' || origin !== location.origin) return;
-  e.respondWith(
-    (async () => {
-      // The page of any game is the player, which goes by the address: the library's stands in for one that does not come.
-      // Where the browser gives no access to what is kept, everything comes from the network.
-      const kept = await caches.open(KEPT).catch(() => null);
-      if (!kept) return fetch(e.request);
-      const had =
-        (await kept.match(pathname)) ??
-        (e.request.mode === 'navigate' && e.request.url.startsWith(PLAYER) ? await kept.match(PLAYER) : undefined);
-      const fixed = FIXED.some((p) => pathname.startsWith(p));
-      if (had && fixed) return had;
-      const come = fetch(e.request);
-      // The pages of the list somebody has come by stay for days without a connection, where the browser lets them.
-      if (pathname.startsWith(CATALOG))
-        come.then(
-          (r) => {
-            if (r.ok) {
-              const copy = r.clone();
-              e.waitUntil(kept.put(pathname, copy).catch(() => {}));
-            }
-          },
-          () => {},
-        );
-      try {
-        return await (had ? Promise.race([come, new Promise((go) => setTimeout(go, WAIT, had))]) : come);
-      } catch {
-        return had ?? (e.request.mode === 'navigate' ? Response.redirect(PLAYER) : Response.error());
-      }
-    })(),
+const CACHE_PREFIX = 'jasm-';
+const CACHE_NAME = CACHE_PREFIX + '__VERSION__';
+const FILES = ['__FILES__'];
+const NETWORK_WAIT_MS = 3000;
+
+const toUrl = (/** @type {string} */ path) => new URL(path, location.href);
+const CATALOG_PATH = toUrl('catalog/').pathname;
+const UNCHANGING_PATHS = [toUrl('_astro/').pathname, CATALOG_PATH];
+const LIBRARY_URL = toUrl('play/').href;
+
+async function storeFiles() {
+  const cache = await caches.open(CACHE_NAME);
+  await cache.addAll(
+    FILES.map((file) => {
+      const isUnchanging = /^(_astro|catalog)\//.test(file);
+      return new Request(file, { cache: isUnchanging ? 'default' : 'reload' });
+    }),
   );
+}
+
+async function deleteOldCaches() {
+  const names = await caches.keys();
+  const oldNames = names.filter((name) => name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME);
+  await Promise.all(oldNames.map((name) => caches.delete(name)));
+}
+
+async function findStored(/** @type {Cache} */ cache, /** @type {Request} */ request) {
+  const stored = await cache.match(new URL(request.url).pathname);
+  if (stored) return stored;
+  const isPlayerPage = request.mode === 'navigate' && request.url.startsWith(LIBRARY_URL);
+  return isPlayerPage ? cache.match(LIBRARY_URL) : undefined;
+}
+
+async function storeResponse(
+  /** @type {Cache} */ cache,
+  /** @type {string} */ pathname,
+  /** @type {Promise<Response>} */ fetching,
+) {
+  const response = await fetching;
+  if (response.ok) await cache.put(pathname, response.clone());
+}
+
+async function respond(/** @type {FetchEvent} */ event) {
+  const { request } = event;
+  const { pathname } = new URL(request.url);
+  const cache = await caches.open(CACHE_NAME).catch(() => null);
+  if (!cache) return fetch(request);
+  const stored = await findStored(cache, request);
+  if (stored && UNCHANGING_PATHS.some((path) => pathname.startsWith(path))) return stored;
+  const fetching = fetch(request);
+  if (pathname.startsWith(CATALOG_PATH)) event.waitUntil(storeResponse(cache, pathname, fetching).catch(() => {}));
+  try {
+    if (!stored) return await fetching;
+    const storedAfterWaiting = new Promise((resolve) => setTimeout(resolve, NETWORK_WAIT_MS, stored));
+    return await Promise.race([fetching, storedAfterWaiting]);
+  } catch {
+    if (stored) return stored;
+    return request.mode === 'navigate' ? Response.redirect(LIBRARY_URL) : Response.error();
+  }
+}
+
+addEventListener('install', (event) => event.waitUntil(storeFiles()));
+addEventListener('activate', (event) => event.waitUntil(Promise.all([clients.claim(), deleteOldCaches()])));
+addEventListener('fetch', (event) => {
+  const isOwnFile = new URL(event.request.url).origin === location.origin;
+  if (event.request.method === 'GET' && isOwnFile) event.respondWith(respond(event));
 });

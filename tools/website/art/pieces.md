@@ -34,4 +34,4 @@ Night. We are inside an old coastal bus from around 1970 and look straight at it
 
 ## The games' pictures
 
-`PIECES/games/0.png`, `1.png` and so on, in the order of `web/src/landing/billboard-games.ts`: one frame of play from each game, at the size of its screen, without scaling. `tools/library/ask.ts` or a saved moment in the player gives one. Take a frame with one large, bright thing in it; it is seen at 84 × 95 dots.
+`PIECES/games/0.png`, `1.png` and so on, in the order of `web/src/landing/billboard-games.ts`: one frame of play from each game, at the size of its screen, without scaling. The question `picture` of `tools/library/inspect-games.ts` or a saved moment in the player gives one. Take a frame with one large, bright thing in it; it is seen at 84 × 95 dots.

@@ -1,8 +1,3 @@
-// A MIDlet for trying a real host: the browser (tests/browser/host-requests.ts) or the macOS player. It uses
-// what the host says it has, by the properties `probe.files`, `probe.camera`, `probe.http` (an
-// address that answers "hello from the test server") and `probe.socket` (host:port of a server
-// that sends back what it gets). Each check prints `ok NAME` or `FAIL NAME`, then `done`.
-// With a camera it ends looking through it. Built by tests/emulator/class_library.py --probe.
 import java.io.DataInputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -86,7 +81,6 @@ public class Probe extends MIDlet implements Runnable {
         check("files.truncate", f.fileSize() == 5 && "hello".equals(text(f.openInputStream())));
         check("files.room", f.availableSize() > 0 && f.totalSize() >= f.availableSize());
         f.close();
-        // What was written is there for whoever opens it next.
         FileConnection again = (FileConnection) Connector.open("file:///c:/probe/two.txt", Connector.READ);
         check("files.again", again.exists() && "hello".equals(text(again.openInputStream())));
         again.close();
@@ -132,7 +126,6 @@ public class Probe extends MIDlet implements Runnable {
         String refused = "none";
         try { Connector.open("socket://127.0.0.1:1"); } catch (Exception e) { if (e instanceof java.io.IOException) refused = "refused"; }
         check("socket.refused", refused.equals("refused"));
-        // A server of the game's own, on a port the host picks, called from the same game.
         final ServerSocketConnection server = (ServerSocketConnection) Connector.open("socket://:0");
         int port = server.getLocalPort();
         Thread far = new Thread() {
@@ -159,7 +152,6 @@ public class Probe extends MIDlet implements Runnable {
         near.close();
         server.close();
     }
-    /** How many different colours the picture has among the pixels looked at. */
     static int colours(Image im) {
         int w = im.getWidth(), h = im.getHeight(), n = 0;
         int[] px = new int[w * h], seen = new int[64];
@@ -190,7 +182,6 @@ public class Probe extends MIDlet implements Runnable {
         Image small = Image.createImage(jpeg, 0, jpeg.length);
         check("camera.jpeg", (jpeg[0] & 255) == 0xFF && (jpeg[1] & 255) == 0xD8 && small.getWidth() == 160 && small.getHeight() == 120 && colours(small) >= 4);
         p.close();
-        // And over the canvas, where it stays.
         p = Manager.createPlayer("capture://video");
         p.realize();
         v = (VideoControl) p.getControl("VideoControl");

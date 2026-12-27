@@ -1,12 +1,12 @@
 // The figures (components/Speed.astro) are all in the page already; this gives the bars their
 // length, shows one measure at a time and lets the bars grow when they are first seen.
-import { $, $$, one } from '../shared/dom.ts';
+import { $, $$, getElementOf } from '../shared/dom.ts';
 export function start(): void {
   for (const i of $$('.track i')) i.style.width = i.dataset.part + '%';
   for (const t of $$('.speed tbody')) $$(':scope > tr', t).forEach((r, n) => r.style.setProperty('--n', String(n)));
   const box = $('.benchmark');
   const chart = $('.chart', box);
-  const select = one(HTMLSelectElement, 'select', box);
+  const select = getElementOf(HTMLSelectElement, 'select', box);
   const buttons = $$('button', box);
   const sheets = $$(':scope > *', chart);
   function show(i: number) {

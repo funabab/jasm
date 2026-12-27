@@ -2,10 +2,12 @@
 // makers, the place to add games, and the settings. All three are the same quiet sheet.
 import { painted } from './covers.ts';
 import { dissolve } from '../../shared/dither.ts';
-import { nameOf, kindOf, textOf } from '../../shared/errors.ts';
-import { pair } from '../../emulator/discovery/screen-size-check.ts';
+import { errorName, errorKind, errorMessage } from '../../shared/errors.ts';
+import { parseSize } from '../../emulator/discovery/phone-screen-sizes.ts';
 import * as E from '../emulator.ts';
-import { $, $$, find as seen, h, kb, one, reduced } from '../../shared/elements.ts';
+import { $, $$, findElement, getElementOf } from '../../shared/dom.ts';
+import { h, formatSize } from '../../shared/elements.ts';
+import { reducedMotion } from '../../shared/media-queries.ts';
 import { install } from '../install.ts';
 import { ask, tell } from '../interface/dialog.ts';
 import { fit } from './screen-size-step.ts';
@@ -22,7 +24,7 @@ export interface Placed extends E.Answered {
 }
 /** What the sheets need of the shelf. */
 interface Library {
-  all(g: { nth: number }): Promise<void>;
+  all(g: { position: number }): Promise<void>;
   made(maker: string): Promise<void>;
   toGame(nth: number): void;
   shelf(want: Filter | null, onto?: At): void;
@@ -88,7 +90,7 @@ export const isAll = (games: E.Answered['games']): games is E.Game[] => Array.is
 const CLOSED = 'This browser gives no access to its storage.';
 /** Why nothing could be written. */
 const unkept = (e: unknown, more = '') =>
-  nameOf(e) === 'QuotaExceededError'
+  errorName(e) === 'QuotaExceededError'
     ? 'This browser has no room left. Remove downloaded games in Settings, then try again.'
     : `${CLOSED} ${more}`.trim();
 
@@ -99,11 +101,11 @@ export function panels({ library: L, said, enter, leave, playing, rest }: Given)
   const open = (el: HTMLDialogElement) => {
     if (!el.open) {
       el.showModal();
-      dissolve(el, true, reduced.matches ? 0 : 300);
+      dissolve(el, true, reducedMotion.matches ? 0 : 300);
     }
   };
-  const dlg = one(HTMLDialogElement, '#drawer');
-  for (const el of [one(HTMLDialogElement, '#find'), dlg])
+  const dlg = getElementOf(HTMLDialogElement, '#drawer');
+  for (const el of [getElementOf(HTMLDialogElement, '#find'), dlg])
     el.addEventListener('click', (e) => {
       if (e.target === el) el.close();
     });
@@ -111,8 +113,8 @@ export function panels({ library: L, said, enter, leave, playing, rest }: Given)
   // ---------------------------------------------------------------- search
   let typer: Typer | null = null;
   const find: Find = {
-    el: one(HTMLDialogElement, '#find'),
-    q: one(HTMLInputElement, '#q'),
+    el: getElementOf(HTMLDialogElement, '#find'),
+    q: getElementOf(HTMLInputElement, '#q'),
     hits: $('#hits'),
     at: 0,
     found: [],
@@ -243,9 +245,9 @@ export function panels({ library: L, said, enter, leave, playing, rest }: Given)
       $('#none').textContent = t;
     },
     mark(k, still) {
-      seen('#hit' + this.at)?.setAttribute('aria-selected', 'false');
+      findElement('#hit' + this.at)?.setAttribute('aria-selected', 'false');
       this.at = Math.max(0, Math.min(this.found.length - 1, k));
-      const el = seen('#hit' + this.at);
+      const el = findElement('#hit' + this.at);
       el?.setAttribute('aria-selected', 'true');
       if (still) {
         /* it is under the pointer */
@@ -263,7 +265,7 @@ export function panels({ library: L, said, enter, leave, playing, rest }: Given)
         void L.made(f.maker);
         return;
       }
-      if (f.nth !== undefined) L.toGame(f.nth);
+      if (f.position !== undefined) L.toGame(f.position);
       else if ('id' in f) L.shelf(null, { id: f.id, section: 'Added' });
       focus($('#go'), { preventScroll: true });
     },
@@ -274,12 +276,12 @@ export function panels({ library: L, said, enter, leave, playing, rest }: Given)
       seer.unobserve(target);
       let g = find.found[Number(target.dataset.k)];
       if (!g || 'n' in g || !g.title) continue;
-      if (g.nth !== undefined) {
-        const is = E.list.at(g.nth);
+      if (g.position !== undefined) {
+        const is = E.list.at(g.position);
         if (!is.pending) g = is;
       } // its picture, if its page is here anyway
       const face = h('canvas');
-      const sz = pair(('screen' in g && g.screen) || '') ?? [240, 320];
+      const sz = parseSize(('screen' in g && g.screen) || '') ?? [240, 320];
       const k = 60 / Math.max(...sz);
       painted(g, face, Math.round(sz[0] * k), Math.round(sz[1] * k));
       target.append(face);
@@ -355,7 +357,7 @@ export function panels({ library: L, said, enter, leave, playing, rest }: Given)
   const toSource = (p: E.Source, onto?: At) => {
     dlg.close();
     const games = L.placed.find((q) => q.place.id === p.id)?.games ?? [];
-    if (p.kind === 'catalog') void L.all({ nth: 0 });
+    if (p.kind === 'catalog') void L.all({ position: 0 });
     else L.shelf({ name: p.name, games: E.sort(isAll(games) ? [...games] : []) }, onto);
   };
   function adding() {
@@ -383,20 +385,20 @@ export function panels({ library: L, said, enter, leave, playing, rest }: Given)
           },
           h('span', null, 'Choose .jar files'),
         ),
-        E.folder.usable &&
+        E.folder.canOpenFolders &&
           h(
             'button.key.small',
             {
               type: 'button',
               onclick: async () => {
                 try {
-                  const f = await E.folder.pick();
+                  const f = await E.folder.pickFolder();
                   if (!(await trust([], [f]))) return;
                   const p = await E.addFolder(f);
                   await L.gather();
                   toSource(p);
                 } catch (e) {
-                  if (nameOf(e) !== 'AbortError') bad(textOf(e));
+                  if (errorName(e) !== 'AbortError') bad(errorMessage(e));
                 }
               },
             },
@@ -430,7 +432,7 @@ export function panels({ library: L, said, enter, leave, playing, rest }: Given)
                 {
                   type: 'button',
                   onclick: async () => {
-                    if (await E.folder.allowed(place, true)) {
+                    if (await E.folder.hasFolderPermission(place, true)) {
                       await L.gather();
                       drawer('add');
                     }
@@ -546,7 +548,7 @@ export function panels({ library: L, said, enter, leave, playing, rest }: Given)
     let now: { games: number; bytes: number };
     let mb: number;
     try {
-      [now, mb] = await Promise.all([E.keep.held(), E.keep.limit()]);
+      [now, mb] = await Promise.all([E.keep.cacheUsage(), E.keep.cacheLimitMb()]);
     } catch {
       box.replaceChildren(h('p.aside', null, `${CLOSED} Games are downloaded each time, and saves are not kept.`));
       return;
@@ -555,7 +557,7 @@ export function panels({ library: L, said, enter, leave, playing, rest }: Given)
       pick(
         'Room for downloaded games',
         mb,
-        E.keep.LIMITS.map((n) => [n, `${n} MB`]),
+        E.keep.CACHE_LIMITS_MB.map((n) => [n, `${n} MB`]),
         (v) =>
           void (async () => {
             if (
@@ -567,7 +569,7 @@ export function panels({ library: L, said, enter, leave, playing, rest }: Given)
                 grave: true,
               }))
             )
-              await kept(E.keep.setLimit(v));
+              await kept(E.keep.setCacheLimit(v));
             await keeping(box, pick);
           })(),
       ),
@@ -575,7 +577,7 @@ export function panels({ library: L, said, enter, leave, playing, rest }: Given)
         'p.aside',
         null,
         now.games
-          ? `${now.games === 1 ? 'One game takes' : `${now.games} games take`} ${kb(now.bytes)}. They open at once, even without a connection. Past the limit, the ones unused the longest go. Saves always stay.`
+          ? `${now.games === 1 ? 'One game takes' : `${now.games} games take`} ${formatSize(now.bytes)}. They open at once, even without a connection. Past the limit, the ones unused the longest go. Saves always stay.`
           : 'None yet. A game you open is kept here, so it is downloaded once.',
       ),
       ...(now.games
@@ -594,7 +596,7 @@ export function panels({ library: L, said, enter, leave, playing, rest }: Given)
                     }))
                   )
                     return;
-                  await kept(E.keep.clear());
+                  await kept(E.keep.clearDownloads());
                   void keeping(box, pick);
                 },
               },
@@ -606,7 +608,7 @@ export function panels({ library: L, said, enter, leave, playing, rest }: Given)
   }
 
   // ---------------------------------------------------------------- files, chosen or dropped anywhere
-  const chooser = one(HTMLInputElement, '#files');
+  const chooser = getElementOf(HTMLInputElement, '#files');
   chooser.onchange = async () => {
     const f = [...(chooser.files ?? [])];
     chooser.value = '';
@@ -666,7 +668,7 @@ export function panels({ library: L, said, enter, leave, playing, rest }: Given)
       games = await E.read(files.filter((f) => !bad.includes(f)));
     } catch (e) {
       console.warn(e);
-      const { head, text } = fault(kindOf(e) ?? 'part', { title: jars[0]?.name ?? '' });
+      const { head, text } = fault(errorKind(e) ?? 'site-file-missing', { title: jars[0]?.name ?? '' });
       await tell({ title: head, text });
       return null;
     }

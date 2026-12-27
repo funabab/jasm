@@ -1,21 +1,12 @@
-/// Micro3D's Graphics3D: a scene that calls set up piece by piece, a queue of figures and
-/// primitives, and the two passes that draw it through `jasm.raster`. After J2ME-Loader's
-/// Render (Copyright 2020-2024 Yury Kharchenko, Apache-2.0), which draws with OpenGL ES; here
-/// lighting is worked out at the vertices and Y runs down the screen.
+/// After J2ME-Loader's micro3d, Copyright 2020-2024 Yury Kharchenko, Apache-2.0.
 namespace jasm.nat
 
-/// A texture: where its ARGB texels are in guest memory (0 for none) and its size.
 @derive(Copy)
 pub struct Skin { base: u32, w: i32, h: i32 }
 
-/// What upstream calls the environment. It outlives the call that set it, so a texture, a
-/// sphere map or a projection given once stays until another replaces it.
 @derive(Copy)
 pub struct Stage {
-    /// Three rows of four: the rotation in ones, the translation as given.
     view: [f32; 12]
-    /// Clip space is (sx x + tx, sy y + ty, sz z, 1), or with `deep` (sx x + tx z, sy y + ty z,
-    /// sz z + tz, z).
     deep: bool
     sx: f32
     sy: f32
@@ -23,12 +14,10 @@ pub struct Stage {
     tx: f32
     ty: f32
     tz: f32
-    /// 0x90 to 0x93 as the command that chose the projection, 0 before any.
     kind: i32
     near: f32
     cx: i32
     cy: i32
-    /// 1 lighting, 2 sphere map, 4 toon shading, 8 blending.
     attrs: i32
     amb: i32
     dir: i32
@@ -39,12 +28,9 @@ pub struct Stage {
     count: i32
     pick: i32
 }
-/// A figure as it stood when it was queued, or the numbers of a primitive command.
 pub struct Queued {
     env: Stage
-    /// The primitive command, 0 for a figure.
     cmd: i32
-    /// A figure's triangles, a guest array.
     tris: u32
     pattern: u32
     lit: bool
@@ -54,21 +40,15 @@ pub struct Queued {
     c: Vec<u32>
 }
 pub struct Micro {
-    /// The game came through one of the older package names.
     old: bool
-    /// The class of Vector3D once it has been asked for, NONE before.
     vector: u32
     env: Stage
     queue: Vec<Queued>
-    /// The Graphics drawn on, its size and the clip.
     target: u32
     w: i32
     h: i32
     clip: jasm.gfx.Clip
     depth: Vec<f32>
-    /// While bound, what the game draws in 2D after a flush stays above later flushes, as it
-    /// does upstream where the 2D layer is laid over the 3D one on release: `shot` is the
-    /// picture as the last flush left it, and a pixel that differs since is held, its depth -1.
     mixing: bool
     shot: Vec<u32>
 }
@@ -81,7 +61,6 @@ pub fn Micro.new() -> Micro {
     }
     Micro { old: false, vector: jasm.NONE, env, queue: [], target: 0, w: 0, h: 0, clip: jasm.gfx.Clip { x0: 0, y0: 0, x1: 0, y1: 0 }, depth: [], mixing: false, shot: [] }
 }
-/// What the renderer holds on to between calls.
 @overflow(wrap)
 pub fn mc_roots(vm: jasm.Vm, mut v: Vec<u32>) {
     v.push(vm.micro.target)
@@ -97,8 +76,6 @@ priv fn mc_root(e: Stage, mut v: Vec<u32>) {
     for i in 0u64..16 { if e.tex[i].base != 0 { v.push(e.tex[i].base - ARR) } }
 }
 
-// Setting the scene.
-
 @overflow(wrap)
 priv fn skin_of(vm: jasm.Vm, tex: u32) -> Skin {
     let px = if tex == 0 { 0 } else { vm.u(tex + jasm.at.MC_TEXTURE_PX) }
@@ -107,7 +84,6 @@ priv fn skin_of(vm: jasm.Vm, tex: u32) -> Skin {
     if w <= 0 || h <= 0 || w.to_i64() * h.to_i64() > vm.len(px).to_i64() { return NO_SKIN }
     Skin { base: px + ARR, w, h }
 }
-/// The one texture of the calls that take one.
 @overflow(wrap)
 priv fn mc_one(mut vm: jasm.Vm, tex: u32) {
     if tex == 0 { return }
@@ -115,7 +91,6 @@ priv fn mc_one(mut vm: jasm.Vm, tex: u32) {
     vm.micro.env.pick = 0
     vm.micro.env.count = 1
 }
-/// The textures of array `arr`, at most sixteen; false with the exception thrown.
 @overflow(wrap)
 priv fn mc_many(mut vm: jasm.Vm, arr: u32) -> bool {
     if arr == 0 || vm.len(arr) == 0 { return true }
@@ -139,7 +114,6 @@ priv fn view_of(vm: jasm.Vm, at: u32) -> [f32; 12] {
     }
     v
 }
-/// Sets the projection `kind` of a target `w` by `h`. Numbers upstream refuses leave it be.
 @overflow(wrap)
 priv fn project(mut e: Stage, w: i32, h: i32, kind: i32, a: i32, b: i32, c: i32, d: i32) {
     let (vw, vh) = (w.to_f32(), h.to_f32())
@@ -178,7 +152,6 @@ priv fn project(mut e: Stage, w: i32, h: i32, kind: i32, a: i32, b: i32, c: i32,
     e.tx = 2.0 * e.cx.to_f32() / vw - 1.0
     e.ty = 2.0 * e.cy.to_f32() / vh - 1.0
 }
-/// What every drawing call does first: the view, the center, the projection and the effect.
 @overflow(wrap)
 priv fn mc_scene(mut vm: jasm.Vm, layout: u32, effect: u32, x: i32, y: i32) {
     let e = vm.micro.env
@@ -214,9 +187,6 @@ priv fn mc_scene(mut vm: jasm.Vm, layout: u32, effect: u32, x: i32, y: i32) {
     vm.micro.env = e
 }
 
-// Drawing one shape.
-
-/// A point of the scene in clip space, with Y turned to run down.
 @overflow(wrap)
 priv fn mc_vert(e: Stage, v: [f32], i: u64) -> jasm.raster.Vert {
     let (x, y, z) = (v[i], v[i + 1], v[i + 2])
@@ -228,7 +198,6 @@ priv fn mc_vert(e: Stage, v: [f32], i: u64) -> jasm.raster.Vert {
     if e.deep { return jasm.raster.Vert { x: e.sx * ex + e.tx * ez, y: 0.0 - (e.sy * ey + e.ty * ez), z: e.sz * ez + e.tz, w: ez, at } }
     jasm.raster.Vert { x: e.sx * ex + e.tx, y: 0.0 - (e.sy * ey + e.ty), z: e.sz * ez, w: 1.0, at }
 }
-/// Gives `p` the light on normal `i` of `n` and its place in a sphere map.
 @overflow(wrap)
 priv fn mc_shade(e: Stage, mut p: jasm.raster.Vert, n: [f32], i: u64) {
     let m = e.view
@@ -237,14 +206,12 @@ priv fn mc_shade(e: Stage, mut p: jasm.raster.Vert, n: [f32], i: u64) {
     let z = m[8] * n[i] + m[9] * n[i + 1] + m[10] * n[i + 2]
     let (lx, ly, lz) = (e.light[0].to_f32(), e.light[1].to_f32(), e.light[2].to_f32())
     let size = ((x * x + y * y + z * z) * (lx * lx + ly * ly + lz * lz)).sqrt()
-    // The light's direction is where it goes, so a surface facing it is lit.
     let facing: f32 = if size > 0.0 { std.num.max(0.0 - (x * lx + y * ly + z * lz) / size, 0.0) } else { 0.0 }
     let level = std.num.clamp(e.amb, 0, 4096).to_f32() / 4096.0 + std.num.clamp(e.dir, 0, 16384).to_f32() / 4096.0 * facing
     p.at[2] = x / 128.0 + 32.0
     p.at[3] = y / 128.0 + 32.0
     p.at[7] = std.num.min(level, 1.0) * 255.0 + 0.01
 }
-/// How to paint polygons with these traits. `blend` is 0, or 2, 4, 6 for half, add, subtract.
 @overflow(wrap)
 priv fn mc_paint(e: Stage, tex: Skin, keyed: bool, lit: bool, shiny: bool, tinted: bool, blend: i32, flat: bool) -> jasm.raster.Paint {
     let p = jasm.raster.Paint {
@@ -269,7 +236,6 @@ priv fn mc_color(mut p: jasm.raster.Vert, rgb: u32) {
     p.at[5] = ((rgb >> 8) & 255).to_f32() + 0.5
     p.at[6] = (rgb & 255).to_f32() + 0.5
 }
-/// A queued figure: in pass 1 what does not blend, in pass 2 what does.
 @overflow(wrap)
 priv fn mc_figure(mut t: jasm.raster.Target, m: [u8], s: Queued, pass: i32) {
     let e = s.env
@@ -286,11 +252,8 @@ priv fn mc_figure(mut t: jasm.raster.Target, m: [u8], s: Queued, pass: i32) {
         if (pass == 1) != (blend == 0) || pattern & s.pattern != pattern { continue }
         let plain = flags & jasm.micro.PLAIN != 0
         let third = jasm.mem.ru32(m, at + 8)
-        // Upstream draws no textured polygon of a figure without textures, and black ones
-        // where a polygon names a texture the figure was not given.
         if !plain && e.count <= 0 { continue }
         if pts.len() == 0 {
-            // The first triangle to draw places every vertex.
             for j in 0..count {
                 let p = mc_vert(e, s.v, j * 3)
                 if lit { mc_shade(e, mut p, s.v, (count + j) * 3) }
@@ -318,12 +281,9 @@ priv fn mc_figure(mut t: jasm.raster.Target, m: [u8], s: Queued, pass: i32) {
         if ok { jasm.raster.triangle(mut t, m, paint, abc[0], abc[1], abc[2]) }
     }
 }
-/// A line from `a` to `b` one pixel wide, as two triangles; or the one pixel of a point, when
-/// they are the same.
 @overflow(wrap)
 priv fn mc_line(mut t: jasm.raster.Target, m: [u8], paint: jasm.raster.Paint, a0: jasm.raster.Vert, b0: jasm.raster.Vert, point: bool) {
     let (a, b) = (a0, b0)
-    // Cut at the near plane, so that both ends have a place on the screen.
     let (da, db) = (a.w + a.z, b.w + b.z)
     if da < 0.0 && db < 0.0 { return }
     if da < 0.0 || db < 0.0 {
@@ -338,7 +298,6 @@ priv fn mc_line(mut t: jasm.raster.Target, m: [u8], paint: jasm.raster.Paint, a0
     if !(a.w > 0.0) || !(b.w > 0.0) { return }
     let q: [jasm.raster.Vert; 4] = [a, a, b, b]
     if point {
-        // The pixel the point falls in, corner to corner.
         let x = ((a.x / a.w + 1.0) * 0.5 * t.vw).floor()
         let y = ((1.0 - a.y / a.w) * 0.5 * t.vh).floor()
         for i in 0u64..4 {
@@ -346,7 +305,6 @@ priv fn mc_line(mut t: jasm.raster.Target, m: [u8], paint: jasm.raster.Paint, a0
             q[i].y = (1.0 - (y + (if i == 1 || i == 2 { 1.0 } else { 0.0 })) / t.vh * 2.0) * a.w
         }
     } else {
-        // Half a pixel to either side of the line, worked out in pixels.
         let dx = (b.x / b.w - a.x / a.w) * t.vw
         let dy = (b.y / b.w - a.y / a.w) * t.vh
         let len = (dx * dx + dy * dy).sqrt()
@@ -362,7 +320,6 @@ priv fn mc_line(mut t: jasm.raster.Target, m: [u8], paint: jasm.raster.Paint, a0
     jasm.raster.triangle(mut t, m, paint, q[0], q[2], q[3])
 }
 priv const TO_TURN: f32 = 0.001533980787885641
-/// A queued primitive command.
 @overflow(wrap)
 priv fn mc_prims(mut t: jasm.raster.Target, m: [u8], s: Queued, pass: i32) {
     let e = s.env
@@ -388,7 +345,6 @@ priv fn mc_prims(mut t: jasm.raster.Target, m: [u8], s: Queued, pass: i32) {
         for i in 0..num {
             let c = mc_vert(e, s.v, i * 3)
             let at = if s.t.len() == 8 { 0 } else { i * 8 }
-            // One size for the whole command is worked out at its first sprite, as upstream.
             if i == 0 || at != 0 {
                 let (w, h) = (s.t[at].to_f32(), s.t[at + 1].to_f32())
                 let flat = e.kind == 0x90 || e.kind == 0x91
@@ -405,7 +361,6 @@ priv fn mc_prims(mut t: jasm.raster.Target, m: [u8], s: Queued, pass: i32) {
             let (sin, cos) = (turn.to_f64().sin().to_f32(), turn.to_f64().cos().to_f32())
             let (u0, v0) = ((s.t[at + 3] & 255).to_f32(), (s.t[at + 4] & 255).to_f32())
             let (u1, v1) = (((s.t[at + 5] - 1) & 255).to_f32(), ((s.t[at + 6] - 1) & 255).to_f32())
-            // Left bottom, left top, right bottom, right top; Y is already turned down.
             let q: [jasm.raster.Vert; 4] = [c; 4]
             for k in 0u64..4 {
                 let (px, py) = (if k < 2 { 0.0 - hw } else { hw }, if k & 1 == 0 { hh } else { 0.0 - hh })
@@ -434,16 +389,11 @@ priv fn mc_prims(mut t: jasm.raster.Target, m: [u8], s: Queued, pass: i32) {
                 q[k] = p
             }
             jasm.raster.triangle(mut t, m, paint, q[0], q[1], q[2])
-            // A quad A, B, C, D is A, B, C and D, A, C.
             if size == 4 { jasm.raster.triangle(mut t, m, paint, q[3], q[0], q[2]) }
         }
     }
 }
 
-// The queue.
-
-/// Draws what is queued: everything that does not blend, with depth; then everything that
-/// does, behind what the first pass drew. Depth lasts for one such run.
 @overflow(wrap)
 priv fn mc_run(mut vm: jasm.Vm) {
     let g = vm.micro.target
@@ -451,7 +401,6 @@ priv fn mc_run(mut vm: jasm.Vm) {
     let k = vm.u(g + G_ID).to_u64()
     let (w, h) = (vm.micro.w, vm.micro.h)
     let n = (w * h).to_u64()
-    // The picture may have gone or changed size since the target was set.
     if k >= vm.ui.images.len() || vm.ui.images[k].w != w || vm.ui.images[k].px.len() != n || vm.micro.depth.len() != n { return }
     let t = jasm.raster.Target {
         px: std.mem.replace(mut vm.ui.images[k].px, []), depth: std.mem.replace(mut vm.micro.depth, []), w, h
@@ -468,8 +417,6 @@ priv fn mc_run(mut vm: jasm.Vm) {
     vm.ui.images[k].px = std.mem.replace(mut t.px, [])
     vm.micro.depth = std.mem.replace(mut t.depth, [])
 }
-/// Points the renderer at Graphics `g`. Binding starts with nothing held; a call on a Graphics
-/// of the older packages finds the depth buffer as the last run left it, which is clear.
 @overflow(wrap)
 priv fn mc_aim(mut vm: jasm.Vm, g: u32, mixing: bool) {
     let k = vm.u(g + G_ID).to_u64()
@@ -483,7 +430,6 @@ priv fn mc_aim(mut vm: jasm.Vm, g: u32, mixing: bool) {
     if mixing || vm.micro.mixing || vm.micro.depth.len() != n { vm.micro.depth = std.Vec.filled(n, 1.0) }
     vm.micro.mixing = mixing
 }
-/// The figure `o` as it stands, or nothing with the exception thrown when it was disposed.
 @overflow(wrap)
 priv fn mc_pose(mut vm: jasm.Vm, o: u32) -> bool {
     let tris = vm.u(o + jasm.at.MC_FIGURE_TRIS)
@@ -497,16 +443,12 @@ priv fn mc_pose(mut vm: jasm.Vm, o: u32) -> bool {
     vm.micro.queue.push(Queued { env: vm.micro.env, cmd: 0, tris, pattern: vm.u(o + jasm.at.MC_FIGURE_PATTERN), lit: vm.i(o + jasm.at.MC_FIGURE_LIT) != 0, v: move v, n: [], t: [], c: [] })
     true
 }
-/// `n` ints of guest array `arr` from `at`; false with the exception thrown when they are not
-/// all there.
 @overflow(wrap)
 priv fn mc_ints(mut vm: jasm.Vm, arr: u32, at: u32, n: u32) -> bool {
     if at.to_u64() + n.to_u64() <= vm.len(arr).to_u64() { return true }
     vm.throw_new(AIOOB, "")
     false
 }
-/// Queues primitive command `cmd`, whose numbers lie in four guest arrays from four places.
-/// False with an exception thrown; a command upstream drops silently is true.
 @overflow(wrap)
 priv fn mc_post(mut vm: jasm.Vm, cmd: i32, va: u32, vo: u32, na: u32, no: u32, ta: u32, to: u32, ca: u32, co: u32) -> bool {
     let kind = (cmd >> 24) & 7
@@ -519,7 +461,6 @@ priv fn mc_post(mut vm: jasm.Vm, cmd: i32, va: u32, vo: u32, na: u32, no: u32, t
     let e = vm.micro.env
     let textured = e.pick >= 0 && e.pick < e.count && e.tex[(e.pick & 15).to_u64()].base != 0
     let s = Queued { env: e, cmd, tris: 0, pattern: 0, lit: false, v: [], n: [], t: [], c: [] }
-    // How many texture coordinates, normals and colors follow the vertices.
     let (nt, nn, nc) = (0u32, 0u32, 0u32)
     let colors: u32 = if cmd & 0xC00 == 0x400 { 1 } else if cmd & 0xC00 != 0 { num } else { 0 }
     if kind == 5 {
@@ -552,7 +493,6 @@ priv fn mc_flushed(mut vm: jasm.Vm) {
     mc_run(mut vm)
     vm.micro.queue.clear()
 }
-/// A command list: scene changes take effect at once, primitives are queued.
 @overflow(wrap)
 priv fn mc_list(mut vm: jasm.Vm, layout: u32, list: u32) {
     let n = vm.len(list)
@@ -565,7 +505,6 @@ priv fn mc_list(mut vm: jasm.Vm, layout: u32, list: u32) {
         let op = (cmd >> 24) & 255
         let low = cmd & 0xFFFFFF
         i += 1
-        // The numbers that follow, which upstream reads one by one.
         let args: u32 = match op {
             0x84 | 0x93 => 4
             0x85 | 0x90 | 0x91 => 2
@@ -580,7 +519,6 @@ priv fn mc_list(mut vm: jasm.Vm, layout: u32, list: u32) {
             0x82 => mc_flushed(mut vm)
             0x83 => vm.micro.env.attrs = low
             0x84 => {
-                // As android.graphics.Rect.intersect: no overlap leaves the clip alone.
                 let c = vm.micro.clip
                 let (l, top, r, b) = (vm.i(p), vm.i(p + 4), vm.i(p + 8), vm.i(p + 12))
                 if c.x0 < r && l < c.x1 && c.y0 < b && top < c.y1 { vm.micro.clip = jasm.gfx.Clip { x0: std.num.max(c.x0, l), y0: std.num.max(c.y0, top), x1: std.num.min(c.x1, r), y1: std.num.min(c.y1, b) } }
@@ -595,7 +533,6 @@ priv fn mc_list(mut vm: jasm.Vm, layout: u32, list: u32) {
                 if arr != 0 && low.to_u32() < vm.len(arr) { vm.micro.env.view = view_of(vm, vm.u(arr + ARR + low.to_u32() * 4)) }
             }
             0x90 | 0x91 | 0x92 | 0x93 => project(mut vm.micro.env, w, h, op, vm.i(p), vm.i(p + 4), vm.i(p + 8), vm.i(p + 12))
-            // Upstream stores where the numbers are in the list, not the numbers.
             0xA0 => {
                 vm.micro.env.amb = i.to_i32()
                 args = 1
@@ -625,16 +562,12 @@ priv fn mc_list(mut vm: jasm.Vm, layout: u32, list: u32) {
     }
 }
 
-// Graphics3D, and the same calls on a Graphics for the older packages.
-
-/// False with the exception thrown when Graphics3D `o` has no target.
 @overflow(wrap)
 priv fn mc_bound(mut vm: jasm.Vm, o: u32) -> bool {
     if vm.u(o + jasm.at.MC_GRAPHICS3D_TARGET) != 0 { return true }
     vm.throw_new(ISE, "No target is bound")
     false
 }
-/// The older packages draw on the Graphics a call is made on, with no binding.
 @overflow(wrap)
 priv fn mc_enter(mut vm: jasm.Vm, g: u32) {
     if vm.micro.target != g { vm.micro.queue.clear() }
@@ -650,13 +583,11 @@ pub fn mc_bind(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 pub fn mc_release(mut vm: jasm.Vm, a: u32) {
     if vm.u(a + 4) == 0 { return vm.throw_new("java/lang/NullPointerException", "Argument 'Graphics' is NULL") }
-    // What was queued and not flushed is lost, as upstream.
     vm.micro.queue.clear()
     vm.micro.shot = []
     vm.micro.target = 0
     vm.set_u(vm.u(a) + jasm.at.MC_GRAPHICS3D_TARGET, 0)
 }
-/// renderFigure(figure, x, y, layout, effect): queues the figure as it stands.
 @overflow(wrap)
 priv fn mc_render_on(mut vm: jasm.Vm, a: u32) {
     let (figure, layout, effect) = (vm.u(a + 4), vm.u(a + 16), vm.u(a + 20))
@@ -665,7 +596,6 @@ priv fn mc_render_on(mut vm: jasm.Vm, a: u32) {
     mc_scene(mut vm, layout, effect, vm.i(a + 8), vm.i(a + 12))
     let _ = mc_pose(mut vm, figure)
 }
-/// drawFigure(figure, x, y, layout, effect): draws at once, with what is queued, which stays.
 @overflow(wrap)
 priv fn mc_draw_on(mut vm: jasm.Vm, a: u32, first: bool) {
     let (figure, layout, effect) = (vm.u(a + 4), vm.u(a + 16), vm.u(a + 20))
@@ -739,30 +669,23 @@ pub fn j3_flush(mut vm: jasm.Vm, a: u32) {
 }
 
 test "a figure lands where the view and the projection put it, front faces only" {
-    // Guest memory holding one array of triangles at address 0: its length, then two records.
     let m: Vec<u8> = std.Vec.filled(128, 0u8)
     jasm.mem.wu32(mut m, 8, 16)
     let records: [u32; 16] = [jasm.micro.PLAIN, 0, 0x102030, 0, 1, 2, 0, 0, jasm.micro.PLAIN, 1, 0x405060, 3, 5, 4, 0, 0]
     for i in 0u32..16 { jasm.mem.wu32(mut m, ARR + i * 4, records[i.to_u64()]) }
     let e = Micro.new().env
-    // No turn, and two to the right and one down.
     e.view = [1.0, 0.0, 0.0, 2.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0]
     e.cx = 8
     e.cy = 8
-    // At a scale of 4096 a unit is a pixel, and the origin is the center.
     project(mut e, 16, 16, 0x90, 4096, 4096, 0, 0)
     assert e.kind == 0x90 && !e.deep && e.sx == 0.125 && e.tx == 0.0
-    // The first triangle turns clockwise on the screen, which is the front; the second, in
-    // pattern 1, turns the other way.
     let v: Vec<f32> = [-4.0, -4.0, 0.0, 4.0, -4.0, 0.0, -4.0, 4.0, 0.0, 0.0, 0.0, 0.0, 6.0, 0.0, 0.0, 0.0, 6.0, 0.0]
     let s = Queued { env: e, cmd: 0, tris: 0, pattern: 0, lit: false, v: move v, n: [], t: [], c: [] }
     let t = jasm.raster.Target { px: std.Vec.filled(256, 0xFF000000), depth: std.Vec.filled(256, 1.0), w: 16, h: 16, clip: jasm.gfx.Clip { x0: 0, y0: 0, x1: 16, y1: 16 }, vx: 0.0, vy: 0.0, vw: 16.0, vh: 16.0, near: 0.0, far: 1.0 }
     mc_figure(mut t, m, s, 1)
-    // Corners at (6, 5), (14, 5) and (6, 13).
     assert t.px[5 * 16 + 6] == 0xFF102030 && t.px[5 * 16 + 5] == 0xFF000000 && t.px[4 * 16 + 6] == 0xFF000000
     assert t.px[11 * 16 + 6] == 0xFF102030 && t.px[11 * 16 + 8] == 0xFF000000
     assert t.depth[5 * 16 + 6] == 0.5 && t.depth[0] == 1.0
-    // Nothing of it blends, so the second pass adds nothing, and pattern 1 shows a back face.
     for i in 0u64..256 { t.px[i] = 0xFF000000 }
     s.pattern = 1
     mc_figure(mut t, m, s, 2)
@@ -770,7 +693,6 @@ test "a figure lands where the view and the projection put it, front faces only"
     for i in 0u64..256 { t.depth[i] = 1.0 }
     mc_figure(mut t, m, s, 1)
     assert t.px[5 * 16 + 6] == 0xFF102030 && t.px[10 * 16 + 11] == 0xFF000000
-    // Two-sided, it is drawn: corners at (10, 9), (16, 9) and (10, 15).
     jasm.mem.wu32(mut m, ARR + 32, jasm.micro.PLAIN | jasm.micro.TWO_SIDED)
     mc_figure(mut t, m, s, 1)
     assert t.px[10 * 16 + 11] == 0xFF405060
@@ -780,19 +702,14 @@ test "projections follow upstream's formulas" {
     e.view = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]
     e.cx = 30
     e.cy = 80
-    // A field of view of 1024 of 4096 half turns is a right angle across the width.
     project(mut e, 120, 160, 0x92, 10, 1000, 1024, 0)
     assert e.deep && e.near == 10.0 && (e.sx - 1.0).abs() < 0.00001 && (e.sy - 0.75).abs() < 0.00001
     assert e.tx == -0.5 && e.ty == 0.0
-    // Near comes out at -w and far at +w.
     assert (e.sz * 10.0 + e.tz + 10.0).abs() < 0.001 && (e.sz * 1000.0 + e.tz - 1000.0).abs() < 0.01
-    // A point on the axis lands on the center, wherever it is in depth.
     let p = mc_vert(e, [0.0, 0.0, 50.0], 0)
     assert p.w == 50.0 && ((p.x / p.w + 1.0) * 60.0 - 30.0).abs() < 0.0001 && ((1.0 - p.y / p.w) * 80.0 - 80.0).abs() < 0.0001
-    // By width and height: twice near over the size in units of 4096.
     project(mut e, 120, 160, 0x93, 10, 1000, 8192, 4096)
     assert e.kind == 0x93 && e.sx == 10.0 && e.sy == 20.0
-    // By size, in parallel; and numbers upstream refuses leave the projection as it was.
     project(mut e, 120, 160, 0x91, 240, 160, 0, 0)
     assert e.kind == 0x91 && !e.deep && e.sx == 1.0 / 120.0 && e.sy == 0.0125 && e.sz == 1.0 / 65536.0
     project(mut e, 120, 160, 0x91, 0, 160, 0, 0)
@@ -802,7 +719,6 @@ test "projections follow upstream's formulas" {
 }
 
 test "primitives: a quad, a line, a point and a sprite cover the pixels they should" {
-    // Guest memory with a texture of two by two texels at address 64.
     let m: Vec<u8> = std.Vec.filled(128, 0u8)
     for i in 0u32..4 { jasm.mem.wu32(mut m, 64 + i * 4, 0xFF00AA00 + i) }
     let e = Micro.new().env
@@ -813,13 +729,11 @@ test "primitives: a quad, a line, a point and a sprite cover the pixels they sho
     e.count = 1
     project(mut e, 16, 16, 0x90, 4096, 4096, 0, 0)
     let t = jasm.raster.Target { px: std.Vec.filled(256, 0xFF000000), depth: std.Vec.filled(256, 1.0), w: 16, h: 16, clip: jasm.gfx.Clip { x0: 0, y0: 0, x1: 16, y1: 16 }, vx: 0.0, vy: 0.0, vw: 16.0, vh: 16.0, near: 0.0, far: 1.0 }
-    // A quad in one color, pixels 4 to 11 each way, far back.
     let quad = Queued { env: e, cmd: 0x04010400, tris: 0, pattern: 0, lit: false, v: [-4.0, -4.0, 9.0, 4.0, -4.0, 9.0, 4.0, 4.0, 9.0, -4.0, 4.0, 9.0], n: [], t: [], c: [0x112233] }
     mc_prims(mut t, m, quad, 1)
     let inked: i32 = 0
     for i in 0u64..256 { if t.px[i] == 0xFF112233 { inked += 1 } }
     assert inked == 64 && t.px[4 * 16 + 4] == 0xFF112233 && t.px[11 * 16 + 11] == 0xFF112233
-    // A line along the middle of row 13 from x = 2 to x = 14, and a point in pixel (1, 2).
     let line = Queued { env: e, cmd: 0x02010400, tris: 0, pattern: 0, lit: false, v: [-6.0, 5.5, 0.0, 6.0, 5.5, 0.0], n: [], t: [], c: [0x445566] }
     mc_prims(mut t, m, line, 1)
     let point = Queued { env: e, cmd: 0x01010400, tris: 0, pattern: 0, lit: false, v: [-6.75, -5.25, 0.0], n: [], t: [], c: [0x778899] }
@@ -833,14 +747,11 @@ test "primitives: a quad, a line, a point and a sprite cover the pixels they sho
         if t.px[i] == 0xFF778899 { assert i == 2 * 16 + 1 }
     }
     assert inked == 12 && t.px[13 * 16 + 2] == 0xFF445566 && t.px[13 * 16 + 13] == 0xFF445566 && t.px[2 * 16 + 1] == 0xFF778899
-    // A sprite four pixels square in front of the quad, its size one for the command, showing
-    // the texel its corner names; a second one behind the quad is hidden.
     let sprite = Queued { env: e, cmd: 0x05021000, tris: 0, pattern: 0, lit: false, v: [0.0, 0.0, 0.0, 2.0, 2.0, 20.0], n: [], t: [4, 4, 0, 1, 0, 2, 2, 3], c: [] }
     mc_prims(mut t, m, sprite, 1)
     inked = 0
     for i in 0u64..256 { if t.px[i] == 0xFF00AA01 { inked += 1 } }
     assert inked == 16 && t.px[6 * 16 + 6] == 0xFF00AA01 && t.px[9 * 16 + 9] == 0xFF00AA01 && t.px[5 * 16 + 6] == 0xFF112233
-    // None of these blend, so the second pass draws nothing.
     for i in 0u64..256 { t.px[i] = 0xFF000000 }
     mc_prims(mut t, m, quad, 2)
     for i in 0u64..256 { assert t.px[i] == 0xFF000000 }

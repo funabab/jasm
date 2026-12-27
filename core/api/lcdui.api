@@ -1,5 +1,3 @@
-# MIDlets, the screen, drawing, images and the game API.
-
 class javax/microedition/midlet/MIDlet
   <init>()V .
   abstract startApp()V
@@ -200,8 +198,6 @@ class javax/microedition/lcdui/Image
   getHeight()I image_height
   isMutable()Z image_mutable
   getRGB([IIIIIII)V image_get_rgb
-# From setARGBColor on this is Nokia's DirectGraphics: on its phones the two are one object, and games
-# cast either way.
 class javax/microedition/lcdui/Graphics java/lang/Object jasm/J3D,com/nokia/mid/ui/DirectGraphics
   f image Ljavax/microedition/lcdui/Image;
   f id I
@@ -261,7 +257,6 @@ class javax/microedition/lcdui/Graphics java/lang/Object jasm/J3D,com/nokia/mid/
   drawRegion(Ljavax/microedition/lcdui/Image;IIIIIIII)V g_region
   drawRGB([IIIIIIIZ)V g_rgb
   copyArea(IIIIIII)V g_copy
-# Micro3D's older Graphics3D, which Graphics implements.
   drawCommandList([Lcom/mascotcapsule/micro3d/v3/Texture;IILcom/mascotcapsule/micro3d/v3/FigureLayout;Lcom/mascotcapsule/micro3d/v3/Effect3D;[I)V j3_list_many
   drawCommandList(Lcom/mascotcapsule/micro3d/v3/Texture;IILcom/mascotcapsule/micro3d/v3/FigureLayout;Lcom/mascotcapsule/micro3d/v3/Effect3D;[I)V j3_list_one
   drawFigure(Lcom/mascotcapsule/micro3d/v3/Figure;IILcom/mascotcapsule/micro3d/v3/FigureLayout;Lcom/mascotcapsule/micro3d/v3/Effect3D;)V j3_draw

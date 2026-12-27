@@ -1,39 +1,63 @@
-"""Whether two names are one game: how many pictures and sounds their files share, and who made them.
-What is decided from it goes into doubles.txt by hand.
-    compare.py WORK FILE        FILE has a pair a line: One name | Another name"""
-
-import json
+import argparse
+import collections
 import sqlite3
-import sys
+from pathlib import Path
 
-WORK, FILE = sys.argv[1:3]
-at = {j["sha"]: g for g in json.load(open(WORK + "/groups.json")) for j in g["jars"]}
-by = {}
-for g in json.load(open(WORK + "/picks.json")):
-    for t in {g["title"].lower(), *(x.lower() for x in g.get("also", ()))}:
-        by.setdefault(t, []).append(g)
-db = sqlite3.connect(f"file:{WORK}/jars.db?mode=ro", uri=True)
+from files import WorkFolder, read_json
 
 
-def info(t):
-    t = t.strip().lower()
-    gs = [g for g in by.get(t, []) if g["title"].lower() == t] or by.get(t, [])
-    js = {j["sha"]: j for g in gs for s in g["jars"] if s["sha"] in at for j in at[s["sha"]]["jars"]}
-    return {h for s in js for (h,) in db.execute("select h from res where sha=?", (bytes.fromhex(s),))}, sorted(
-        {j["vendor"] for j in js.values() if j["vendor"]}
-    )[:4]
+class Games:
+    def __init__(self, work):
+        self.group_of_jar = {jar["sha"]: group for group in read_json(work.groups) for jar in group["jars"]}
+        self.by_name = collections.defaultdict(list)
+        for game in read_json(work.picks):
+            for name in {game["title"].lower(), *(name.lower() for name in game["also"])}:
+                self.by_name[name].append(game)
+        self.database = sqlite3.connect(f"file:{work.database}?mode=ro", uri=True)
+
+    def jars_named(self, name):
+        name = name.lower()
+        games = self.by_name.get(name, [])
+        titled = [game for game in games if game["title"].lower() == name]
+        picked = [jar["sha"] for game in titled or games for jar in game["jars"]]
+        groups = [self.group_of_jar[sha] for sha in picked if sha in self.group_of_jar]
+        return {jar["sha"]: jar for group in groups for jar in group["jars"]}
+
+    def pictures_and_sounds(self, jars):
+        query = "select h from res where sha=?"
+        return {checksum for sha in jars for (checksum,) in self.database.execute(query, (bytes.fromhex(sha),))}
 
 
-for l in open(FILE):
-    if "|" not in l:
-        continue
-    a, b = l.strip().split("|")
-    (A, x), (B, y) = info(a), info(b)
-    n = min(len(A), len(B))
-    print(
-        "%3d%%" % (100 * len(A & B) / n if n else 0),
-        f"{a.strip()} | {b.strip()}: {len(A & B)} of {len(A)} and {len(B)}",
-        x,
-        y,
-        "" if A and B else "NOT FOUND",
+def vendors(jars):
+    return sorted({jar["vendor"] for jar in jars.values() if jar["vendor"]})[:4]
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Tells how many pictures and sounds the files of two names share, and who made them. "
+        "What is decided from it goes into doubles.txt by hand."
     )
+    parser.add_argument("work", type=WorkFolder, help="the folder the library is made in")
+    parser.add_argument("pairs", type=Path, help="a file with a pair on each line: One name | Another name")
+    arguments = parser.parse_args()
+    games = Games(arguments.work)
+    for line in arguments.pairs.read_text("utf8").splitlines():
+        name, bar, other_name = line.partition("|")
+        if not bar:
+            continue
+        name, other_name = name.strip(), other_name.strip()
+        jars, other_jars = games.jars_named(name), games.jars_named(other_name)
+        parts, other_parts = games.pictures_and_sounds(jars), games.pictures_and_sounds(other_jars)
+        shared = len(parts & other_parts)
+        fewest = min(len(parts), len(other_parts))
+        print(
+            f"{100 * shared // fewest if fewest else 0:3}%",
+            f"{name} | {other_name}: {shared} of {len(parts)} and {len(other_parts)}",
+            vendors(jars),
+            vendors(other_jars),
+            "" if fewest else "NOT FOUND",
+        )
+
+
+if __name__ == "__main__":
+    main()

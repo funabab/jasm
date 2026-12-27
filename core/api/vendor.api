@@ -1,6 +1,3 @@
-# Phone makers' own classes. Siemens' color_game and media packages are MIDP under another name;
-# `alias` in vm.blood sends them there.
-
 class com/siemens/mp/misc/NativeMem
 class com/siemens/mp/misc/Debug
   static print(Ljava/lang/String;)V nothing
