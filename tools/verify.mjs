@@ -95,7 +95,8 @@ const LAST = 'sound,controller,dropped,typing,typing by controller,in a hurry'; 
 async function browser(...which) {
   const out = await node('tools/app.mjs', await site(), ...which).catch((e) => { throw new Error(e.message.split('\n').filter((l) => !l.startsWith('ok ')).join('\n')); });
   if (level === 'release' && /left out/.test(out)) throw new Error('WebKit is missing: npx playwright-core install webkit');
-  return out.trim().split('\n').at(-1);
+  const lost = out.match(/^left out .*/gm)?.map((l) => l.slice(9).split(':')[0]);
+  return out.trim().split('\n').at(-1) + (lost ? `; left out here: ${lost.join(', ')}` : '');
 }
 
 /** name, level, what it does, what to do when it fails; those with `after` wait for that one. */
