@@ -132,11 +132,11 @@ export class Showcase extends Teller<{ phase: Phase; taken: undefined }> {
       this.game = g;
       try {
         await this.try(g, signal);
-        this.after(games, g, signal);
+        void this.after(games, g, signal);
         return;
       } catch (e) {
         if (signal.aborted) return;
-        this.player?.close();
+        void this.player?.close();
         this.player = null;
         const kind = kindOf(e);
         away = kind === 'away' || kind === 'offline';
@@ -201,7 +201,7 @@ export class Showcase extends Teller<{ phase: Phase; taken: undefined }> {
         if (!s.fault && !s.ended) return;
         clearTimeout(end);
         no(new Trouble(s.kind ?? 'game', s.fault || 'The game ended.'));
-        if (this.phase === 'playing' && !signal.aborted) this.open(); // left by its own menu: another one
+        if (this.phase === 'playing' && !signal.aborted) void this.open(); // left by its own menu: another one
       });
     });
   }
@@ -217,7 +217,7 @@ export class Showcase extends Teller<{ phase: Phase; taken: undefined }> {
   close(): void {
     this.turn?.abort(new Error('closed'));
     this.turn = null;
-    this.player?.close();
+    void this.player?.close();
     this.player = null;
   }
 }

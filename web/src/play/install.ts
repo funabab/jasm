@@ -41,8 +41,8 @@ export function install(): HTMLElement {
                     const e = ask;
                     ask = null;
                     keep();
-                    e?.prompt();
-                    e?.userChoice.then(() => again());
+                    void e?.prompt();
+                    void e?.userChoice.then(() => again());
                   },
                 },
                 h('span', null, 'Install JASM'),

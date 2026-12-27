@@ -296,14 +296,14 @@ export async function setup(given: Hooks): Promise<void> {
     });
   const away = () => {
     if (player && !player.over) {
-      remember();
-      autosave();
+      void remember();
+      void autosave();
     }
   };
   addEventListener('pagehide', away);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) away();
-    else awake(lit);
+    else void awake(lit);
   });
   coarse.addEventListener('change', layout);
   root.addEventListener('pointerdown', (e) => {
@@ -500,7 +500,7 @@ export async function start(g: Game, forced?: string | false | null): Promise<vo
   loud();
   keypad();
   apply('pad');
-  E.speech(g).then((all) => {
+  void E.speech(g).then((all) => {
     if (game !== g) return;
     speech = all.sort((a, b) => inWords(a).localeCompare(inWords(b)));
     if (!panelEl.hidden && tab === 'Game') fill();
@@ -538,7 +538,7 @@ export async function start(g: Game, forced?: string | false | null): Promise<vo
     const lost = auto && !state;
     if (!(await run(state, mine))) return;
     if (lost) note('Where you left off could not be read, so the game starts from its beginning.');
-    if (state) note('Back where you left off.', 'Start over', restart);
+    if (state) note('Back where you left off.', 'Start over', () => void restart());
     if (other)
       note('The screen has its right size now. Where you left off is kept.', 'See it', () => {
         tab = 'Saves';
@@ -611,7 +611,7 @@ async function run(state?: Moment, mine = visit): Promise<boolean> {
   });
   E.volume(cfg.volume);
   loud();
-  awake(true);
+  void awake(true);
   p.tune({ speed: cfg.speed });
   started = performance.now();
   played = 0;
@@ -651,7 +651,7 @@ async function run(state?: Moment, mine = visit): Promise<boolean> {
   p.on(
     'lively',
     () =>
-      E.shown(p).then(() => {
+      void E.shown(p).then(() => {
         p.drawn = true;
       }),
     { once: true },
@@ -667,7 +667,7 @@ async function run(state?: Moment, mine = visit): Promise<boolean> {
   });
   stats(null);
   p.on('pause', ({ on }) => {
-    if (p === player) awake(!on);
+    if (p === player) void awake(!on);
     root.classList.toggle('held', on);
     icon($('#pause'), on ? 'play' : 'pause');
     $('#pause').setAttribute('aria-label', on ? 'Resume' : 'Pause');
@@ -699,7 +699,7 @@ async function run(state?: Moment, mine = visit): Promise<boolean> {
   });
   p.on('state', (s) => {
     softs([s.left, s.right]);
-    if (s.fault || s.ended) over(s);
+    if (s.fault || s.ended) void over(s);
   });
   layout();
   return true;
@@ -723,8 +723,8 @@ async function awake(on: boolean) {
 }
 let uncovered = false;
 /** Takes the cover off the game, once. */
-const seen = (p: E.Player) =>
-  arrived.then(() => {
+const seen = (p: E.Player): void =>
+  void arrived.then(() => {
     if (p !== player || uncovered) return;
     uncovered = true;
     wait(null);
@@ -740,7 +740,7 @@ const drawn = (p: E.Player | null) =>
     p.on(
       'lively',
       () =>
-        E.shown(p, 3000).then(() => {
+        void E.shown(p, 3000).then(() => {
           clearTimeout(t);
           ok();
         }),
@@ -767,7 +767,7 @@ async function over(s: State) {
   const early = performance.now() - started < 5000 && !touched;
   if (s.kind !== 'part' && s.kind !== 'old') await remember();
   if (p !== player || !isOpen) return;
-  awake(false);
+  void awake(false);
   typing.clear();
   await p.close();
   if (p !== player || !isOpen) return;
@@ -814,7 +814,7 @@ export async function close(): Promise<Blob | null> {
         wait('leaving');
       })
       .catch(() => {});
-  awake(false);
+  void awake(false);
   await player?.close();
   player = null;
   for (const k of $$('.on', root)) k.classList.remove('on');
@@ -909,8 +909,8 @@ function wait(state: Waiting | null, part = 0, why?: Why, now = false) {
                 type: 'button',
                 onclick: () => {
                   if (f.act === 'reload') location.reload();
-                  else if (jar && ran) restart();
-                  else start(g);
+                  else if (jar && ran) void restart();
+                  else void start(g);
                 },
               },
               icon(h('button.inner'), 'retry').firstChild,
@@ -1253,7 +1253,7 @@ function panel(on: boolean) {
   // It comes and goes dot by dot; while it goes it still stands there, but is out of reach.
   panelEl.classList.toggle('leaving', !on);
   panelEl.inert = !on;
-  dissolve(panelEl, on, on ? 360 : 300).then(() => {
+  void dissolve(panelEl, on, on ? 360 : 300).then(() => {
     if (panelEl.hidden) panelEl.classList.remove('leaving');
   });
   letGo();
@@ -1308,7 +1308,7 @@ function apply(k: Setting) {
   // It shows its first frame before the open settings hold it.
   if (AGAIN.includes(k)) {
     const mine = visit;
-    clearAuto()
+    void clearAuto()
       .catch(() => {})
       .then(() => {
         if (mine !== visit) return;
@@ -1415,7 +1415,7 @@ function screens() {
       hidden: true,
       'data-f': 'resize',
       onclick: () => {
-        if (list.value) change('screen', list.value);
+        if (list.value) void change('screen', list.value);
       },
     },
     'Start again at this size',
@@ -1450,7 +1450,7 @@ function tongues(): Kid[] {
     'data-f': 'speak',
     onclick: () => {
       const o = at(list.value);
-      if (o) speak(o, use);
+      if (o) void speak(o, use);
     },
   });
   const about = h('p.aside', { role: 'status' });
@@ -1674,7 +1674,7 @@ const PAGES: Record<Tab, () => Kid[]> = {
           onclick: async () => {
             if (await ask({ title: 'Start over?', text: LOST, yes: 'Start over', grave: true })) {
               panel(false);
-              restart();
+              void restart();
             }
           },
         },
@@ -1703,7 +1703,7 @@ const PAGES: Record<Tab, () => Kid[]> = {
   ],
   Saves: () => {
     const list = h('ul.moments');
-    moments(list);
+    void moments(list);
     return [
       h('div.row2', null, h('button.key.lit', { type: 'button', 'data-f': 'keep', onclick: keep }, 'Save this moment')),
       h(
@@ -1748,7 +1748,7 @@ const PAGES: Record<Tab, () => Kid[]> = {
           )
             return;
           conf.set('keyboard', conf.DEFAULTS.keyboard);
-          change('pad', conf.DEFAULTS.pad);
+          void change('pad', conf.DEFAULTS.pad);
         },
       },
       'Reset controls',
@@ -1862,7 +1862,7 @@ const PAGES: Record<Tab, () => Kid[]> = {
         value: cfg.look,
         label: 'Upscaler',
         mark: 'look',
-        change: (v) => change('look', v),
+        change: (v) => void change('look', v),
       }),
     ),
     h('p.aside', { id: 'said', role: 'status' }, looked()),
@@ -2119,7 +2119,7 @@ async function assign(of: string) {
     if (isAct(n)) next[input] = n;
     else delete next[input];
   }
-  change('pad', next);
+  void change('pad', next);
 }
 /** Writes on every key of the screen's keypad which button works it. */
 const ORDER = [
@@ -2200,7 +2200,7 @@ async function moments(list: HTMLElement) {
                   yes: 'Go back',
                 }))
               )
-                goTo(s);
+                void goTo(s);
             },
           },
           h('img', { ...(s.thumb && { src: URL.createObjectURL(s.thumb) }), alt: '' }),
@@ -2297,13 +2297,13 @@ export function key(e: KeyboardEvent): boolean {
     return true;
   }
   if (e.code === 'KeyT' && !typing.button.hidden && !e.repeat) typing.set(true, true);
-  if (e.code === 'KeyF') full();
+  if (e.code === 'KeyF') void full();
   if (e.code === 'KeyP') $('#pause').click();
   if (e.code === 'KeyM') $('#loud').click();
   if (e.code === 'KeyK') $('#keyset').click();
-  if (e.code === 'KeyB' && !e.repeat) keep();
+  if (e.code === 'KeyB' && !e.repeat) void keep();
   if (e.code === 'KeyL' && !e.repeat)
-    lastMoment(false).then((s) => (s ? goTo(s) : say('No saved moment yet. B saves one.')));
+    void lastMoment(false).then((s) => (s ? goTo(s) : say('No saved moment yet. B saves one.')));
   return true;
 }
 export function keyup(e: KeyboardEvent): void {
@@ -2483,7 +2483,7 @@ export function pad(
     layout();
   }
   if (on && work === 'keep') {
-    keep();
+    void keep();
     return;
   }
   if (!player) return;

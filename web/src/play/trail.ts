@@ -330,6 +330,6 @@ export function trail(bar: HTMLElement, { jump, home }: { jump: (i: number) => v
     if (given && narrow !== innerWidth < 800) set(given, filter);
     else fit();
   }).observe(row);
-  document.fonts.ready.then(fit);
+  void document.fonts.ready.then(fit);
   return { set, to };
 }

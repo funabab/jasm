@@ -41,7 +41,7 @@ export async function fit(games: Brought[]): Promise<Map<Brought, string> | null
   let off = false;
   count();
   const wait = form<true | null>({ title: `Trying ${games.length} games`, body: word, acts: [['Cancel', null]] });
-  wait.then(() => {
+  void wait.then(() => {
     off = true;
     for (const x of busy) x.end();
   });
@@ -88,11 +88,11 @@ async function one(g: Brought, x: Examination, nth = '', many = false): Promise<
     ],
     wait: true,
   });
-  step.then(() => {
+  void step.then(() => {
     gone = true;
     x.end();
   });
-  known(x).then(async ({ how, sizes }) => {
+  void known(x).then(async ({ how, sizes }) => {
     const tried = how === 'unsure' ? sizes.slice(0, 3) : sizes.slice(0, 1);
     const all = tried.map(px);
     const best = likeliest({ how, sizes });
@@ -112,7 +112,7 @@ async function one(g: Brought, x: Examination, nth = '', many = false): Promise<
       first: how === 'unsure' ? [] : [[best, `${shown(best)}, detected`]],
       value: best,
       label: 'Screen size',
-      change: other,
+      change: (s) => void other(s),
     });
     picks = films.map((f, i) => [all[i] ?? px(f.size), f.px]);
     draw();

@@ -300,7 +300,7 @@ class Scene {
 export type { Scene };
 export function start(el: HTMLElement): Scene {
   const s = new Scene(el);
-  s.load();
+  void s.load();
   addEventListener('scroll', () => s.wakeUp(), { passive: true });
   reduced.addEventListener('change', () => s.wakeUp());
   document.addEventListener('visibilitychange', () => s.wakeUp());

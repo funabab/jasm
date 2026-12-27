@@ -5,9 +5,7 @@
 // It is loaded by the worker when it is chosen, and imports nothing the worker has: built, that would
 // be an import of the worker's own file, which Safari then runs a second time, without a game.
 import WEIGHTS from './artcnn-weights.ts';
-import type { Pass } from './upscalers.ts';
-
-type Head = typeof import('./upscalers.ts').head;
+import type { head as Head, Pass } from './upscalers.ts';
 
 const numbers = () => {
   const raw = Uint8Array.from(atob(WEIGHTS), (c) => c.charCodeAt(0));
@@ -24,7 +22,12 @@ const nine = [...Array(9).keys()];
 const at = (k: number) => `${(k % 3) - 1}, ${((k / 3) | 0) - 1}`;
 
 /** One layer: `ins` groups of four channels in (0 is the picture), `outs` out. */
-function layer(head: Head, ins: number, outs: number, { relu, plus }: { relu?: boolean; plus?: boolean } = {}): string {
+function layer(
+  head: typeof Head,
+  ins: number,
+  outs: number,
+  { relu, plus }: { relu?: boolean; plus?: boolean } = {},
+): string {
   const o = four.slice(0, outs);
   const i = four.slice(0, ins);
   const names = ins ? [...i.map((n) => `a${n}`), ...(plus ? o.map((n) => `z${n}`) : [])] : ['game'];
@@ -41,7 +44,7 @@ ${(ins ? i : [0]).flatMap((g) => nine.map((k) => `  x = ${ins ? `T(a${g}, ${at(k
 }
 
 // The last layer's four channels are the four quarters of each texel.
-const join = (head: Head) => `${head('game, quarters')}out vec4 c;
+const join = (head: typeof Head) => `${head('game, quarters')}out vec4 c;
 void main() {
   ivec2 o = ivec2(gl_FragCoord.xy), p = o >> 1;
   float y = clamp(T(quarters, 0, 0)[(o.y & 1) * 2 + (o.x & 1)], 0.0, 1.0);
@@ -50,7 +53,7 @@ void main() {
 }`;
 
 /** `head` and `CUBIC` are those of upscalers.ts. */
-export default function artcnn({ head, CUBIC }: { head: Head; CUBIC: string }): Pass[] {
+export default function artcnn({ head, CUBIC }: { head: typeof Head; CUBIC: string }): Pass[] {
   const all = numbers();
   let from = 0;
   const data = (n: number) => all.subarray(from, (from += n));

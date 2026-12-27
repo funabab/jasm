@@ -6,10 +6,13 @@
 // All addresses are relative: the site may stand in a folder, and its origin may hold other sites.
 const MARK = 'jasm-';
 const KEPT = MARK + 'VERSION';
+/** @type {string[]} */
 const FILES = [/* FILES */];
 const WAIT = 3000;
-const FIXED = ['_astro/', 'catalog/'].map((p) => new URL(p, location).pathname);
-const PLAYER = new URL('play/', location).href;
+const at = (/** @type {string} */ p) => new URL(p, location.href);
+const CATALOG = at('catalog/').pathname;
+const FIXED = [at('_astro/').pathname, CATALOG];
+const PLAYER = at('play/').href;
 // A browser may hold an older copy of what has no fingerprint; it would not fit the new files.
 addEventListener('install', (e) =>
   e.waitUntil(
@@ -48,7 +51,7 @@ addEventListener('fetch', (e) => {
       if (had && fixed) return had;
       const come = fetch(e.request);
       // The pages of the list somebody has come by stay for days without a connection, where the browser lets them.
-      if (pathname.startsWith(FIXED[1]))
+      if (pathname.startsWith(CATALOG))
         come.then(
           (r) => {
             if (r.ok) {

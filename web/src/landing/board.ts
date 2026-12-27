@@ -345,7 +345,7 @@ function arrivals(all: Drawing[]) {
     if (later)
       $$('h3, p', d.c.closest('article') ?? d.c).forEach((el, i) => {
         el.style.opacity = '0';
-        add(el, i + 1, () => dissolve(el, true, 280));
+        add(el, i + 1, () => void dissolve(el, true, 280));
       });
   });
 }

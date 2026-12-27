@@ -74,7 +74,7 @@ class Shelf {
     }
     await this.touch(id, sizeOf(v), played, of);
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.sweep().catch(() => {}), 1500);
+    this.timer = setTimeout(() => void this.sweep().catch(() => {}), 1500);
   }
   async drop(id: string): Promise<void> {
     await store.del(this.table, this.front + id);

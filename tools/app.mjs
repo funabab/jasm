@@ -126,7 +126,7 @@ async function run(name, how, f) {
     (u) => /^http/.test(u.protocol) && u.origin !== new URL(site).origin && u.hostname !== 'archive.org',
     (r) => {
       p.elsewhere.push(r.request().url());
-      r.abort();
+      return r.abort();
     },
   );
   p.archive = 0;
@@ -1302,6 +1302,16 @@ await Promise.all([
     await p.shot('menu');
     await p.left();
     await p.waitForTimeout(1000);
+    await p.evaluate(() => {
+      const gone = () => Promise.reject(new DOMException('it is gone', 'NotFoundError'));
+      launched({ files: [{ getFile: gone }] });
+    });
+    ok(
+      'one that is gone by then is told of',
+      await p.until(() => /could not be read/.test(document.querySelector('#ask[open]')?.textContent)),
+    );
+    await p.keyboard.press('Escape');
+    await p.until(() => !document.querySelector('#ask').open);
     await p.evaluate(async () => {
       const f = new File([await (await fetch('/raw/demo/red-route.jar')).arrayBuffer()], 'Red Route.jar');
       launched({ files: [{ getFile: async () => f }] });

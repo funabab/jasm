@@ -32,7 +32,7 @@ function near(selector: string, load: () => Promise<{ start(el: HTMLElement): vo
     ([e]) => {
       if (e?.isIntersecting) {
         io.disconnect();
-        load().then((m) => m.start(el));
+        void load().then((m) => m.start(el));
       }
     },
     { rootMargin: margin },
@@ -41,7 +41,7 @@ function near(selector: string, load: () => Promise<{ start(el: HTMLElement): vo
 }
 function later() {
   const idle = window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 200));
-  idle(() => import('./bench.ts').then((m) => m.start()));
+  idle(() => void import('./bench.ts').then((m) => m.start()));
   // The game waits until its section is in view: it must not cost the first paint.
   // (Touching the window's edge is not in view.)
   near('#play', () => import('./play.ts'), '-40px 0px');

@@ -6,6 +6,7 @@
 // says `idle`, so that the page can switch the sound off until there is some again.
 const MOST = 9000;
 class Speaker extends AudioWorkletProcessor {
+  /** @param {{ processorOptions?: { least?: number } }} o */
   constructor({ processorOptions: o } = {}) {
     super();
     this.least = o?.least ?? 2600;
@@ -19,36 +20,45 @@ class Speaker extends AudioWorkletProcessor {
     this.calm = 0;
     this.resting = false;
     this.still = 0;
-    const take = (e) => {
-      if (e.data.port) {
-        e.data.port.onmessage = take;
-        return;
-      }
-      if (e.data === 'flush') {
+    /** What comes from the page or straight from the game: sound, a word, or the line to a game. */
+    const take = (
+      /** @type {MessageEvent<Int16Array | Float32Array | 'flush' | 'rest' | { port: MessagePort }>} */ e,
+    ) => {
+      const d = e.data;
+      if (d === 'flush') {
         this.r = this.w = 0;
         this.playing = false;
         return;
       }
       // The game fell silent: what is queued plays out, and running dry then is no fault.
-      if (e.data === 'rest') {
+      if (d === 'rest') {
         this.resting = true;
         return;
       }
-      const d = e.data;
+      if ('port' in d) {
+        d.port.onmessage = take;
+        return;
+      }
       this.resting = false;
       this.still = 0;
       if (this.w - this.r + d.length / 2 > 16384) this.r = this.w - this.want; // far behind: skip ahead
       for (let i = 0; i < d.length; i += 2) {
         const k = (this.w++ % 32768) * 2;
-        this.ring[k] = d[i];
-        this.ring[k + 1] = d[i + 1];
+        this.ring[k] = d[i] ?? 0;
+        this.ring[k + 1] = d[i + 1] ?? 0;
       }
     };
     this.port.onmessage = take;
   }
-  process(_, [out]) {
-    const n = out[0].length;
-    const want = this.want;
+  /**
+   * @param {Float32Array[][]} _
+   * @param {Float32Array[][]} outs
+   */
+  process(_, outs) {
+    const [left, right] = outs[0] ?? [];
+    if (!left) return true;
+    const n = left.length;
+    const { ring, want } = this;
     const have = this.w - this.r;
     if (!this.playing && (have > want || (this.resting && have > 2))) this.playing = true;
     if (this.playing && ++this.calm > (20 * sampleRate) / n) {
@@ -66,8 +76,8 @@ class Speaker extends AudioWorkletProcessor {
         const t = this.r - f;
         const a = (f % 32768) * 2;
         const b = ((f + 1) % 32768) * 2;
-        this.l = this.ring[a] * (1 - t) + this.ring[b] * t;
-        this.rt = this.ring[a + 1] * (1 - t) + this.ring[b + 1] * t;
+        this.l = (ring[a] ?? 0) * (1 - t) + (ring[b] ?? 0) * t;
+        this.rt = (ring[a + 1] ?? 0) * (1 - t) + (ring[b + 1] ?? 0) * t;
         this.r += step;
       } else {
         if (this.playing) {
@@ -78,8 +88,8 @@ class Speaker extends AudioWorkletProcessor {
         this.l *= 0.995;
         this.rt *= 0.995; // fades instead of clicking
       }
-      out[0][i] = this.l;
-      if (out[1]) out[1][i] = this.rt;
+      left[i] = this.l;
+      if (right) right[i] = this.rt;
     }
     return true;
   }

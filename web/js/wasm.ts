@@ -7,7 +7,7 @@ let coming: Promise<void> | null = null;
 export function ready(): Promise<void> {
   if (loaded()) return Promise.resolve();
   if (typeof WebAssembly === 'undefined') return Promise.reject(new Trouble('old'));
-  return (coming ??= load(() => part(CORE))
+  return (coming ??= load(part(CORE))
     .catch((e) => {
       throw e instanceof Trouble ? e : new Trouble('part', 'the emulator did not compile', e);
     })

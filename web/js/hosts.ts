@@ -12,9 +12,9 @@ const of = (url: string) => {
   }
 };
 /** Whether a game may be asked for at this address. */
-export const allowed = (url: string) => HOSTS.includes(of(url));
+export const allowed = (url: string): boolean => HOSTS.includes(of(url));
 /** Whether an answer from there may be used: the Archive passes requests on to its own machines, `ia800100.us.archive.org`. */
-export const answers = (url: string) => {
+export const answers = (url: string): boolean => {
   const h = of(url);
   return HOSTS.some((x) => h === x || h.endsWith('.' + x));
 };

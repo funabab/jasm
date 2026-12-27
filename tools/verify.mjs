@@ -103,7 +103,7 @@ const tool = (name, ...a) => {
 const format = () => tool('oxfmt', '--check');
 const lint = () => tool('oxlint', '--format', 'unix');
 /** The parts that run somewhere else each, see tsconfig.base.json. */
-const PARTS = ['web/tsconfig.astro.json', 'web/js'];
+const PARTS = ['web/tsconfig.astro.json', 'web/js', 'web/js/tsconfig.sound.json', 'web/src/tsconfig.sw.json'];
 async function types() {
   wrong(
     like(/\.(m?ts|m?js|astro)$/).filter(

@@ -1,6 +1,7 @@
 // Puts game frames on a canvas, drawn large by one of the looks of looks.ts. The work is done by the
 // graphics card through WebGL 2, and only when there is a new frame. Nothing is made for a look that
 // is not in use. A card too slow for the look somebody chose gets the next lighter one.
+import { isNumber } from './shape.ts';
 import { known } from './looks.ts';
 import type { Look } from './looks.ts';
 import type { Drawing } from './messages.ts';
@@ -272,8 +273,8 @@ class GlScreen implements Screen {
         return false;
       }
       const at: Program['at'] = (p.at = {});
-      const count: number = gl.getProgramParameter(p.program, gl.ACTIVE_UNIFORMS);
-      for (let i = count; i--;) {
+      const count: unknown = gl.getProgramParameter(p.program, gl.ACTIVE_UNIFORMS);
+      for (let i = isNumber(count) ? count : 0; i--;) {
         const name = gl.getActiveUniform(p.program, i)?.name;
         if (name) at[name] = gl.getUniformLocation(p.program, name);
       }

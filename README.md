@@ -51,8 +51,8 @@ Browsers need WebAssembly SIMD and OffscreenCanvas: Safari 16.4, Chrome 91, Fire
 
 ```sh
 npm install                      # once: the tools for all this, and the check before every commit
-npm run format                   # lays out JavaScript, CSS, Astro and JSON with Oxfmt, Python with Ruff
-node tools/verify.mjs quick      # seconds: layout, lint (Oxlint, Ruff), unit tests, the list of games, the repository
+npm run format                   # lays out TypeScript, CSS, Astro and JSON with Oxfmt, Python with Ruff
+node tools/verify.mjs quick      # seconds: layout, lint (Oxlint, Ruff), types, unit tests, the list of games, the repository
 node tools/verify.mjs ci         # a minute or two: also builds the site and sees that games play; needs Chrome, Python and a JDK
 node tools/verify.mjs full       # minutes: also how everything looks, moves and is reached in Chrome; before pushing
 node tools/verify.mjs release    # also Safari's engine, and the emulator from its source where Blood is installed

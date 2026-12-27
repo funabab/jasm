@@ -19,9 +19,9 @@ const ALONE = typeof URL.parse !== 'function' && /AppleWebKit\/6/.test(globalThi
 let bytes: ArrayBuffer | undefined;
 
 /** Compiles the module. `source` is a Response, a promise of one, bytes, or a module compiled elsewhere. */
-export async function load(source: Source | Bytes | Promise<Source> | (() => Promise<Source>)): Promise<void> {
+export async function load(source: Source | Bytes | Promise<Source>): Promise<void> {
   if (module || bytes) return;
-  const from = await (typeof source === 'function' ? source() : source);
+  const from = await source;
   if (from instanceof WebAssembly.Module) module = from;
   else if (ALONE) {
     const all = from instanceof Response ? await from.arrayBuffer() : new Uint8Array(from).buffer;
@@ -366,25 +366,25 @@ export class Machine implements Place {
     return n ? new Float32Array(this.memory, this.sound, n >> 2).slice() : null;
   }
   /** Whether the game is making sound, which has to be fetched steadily. */
-  get sounding() {
+  get sounding(): boolean {
     return this.x.jm_state(this.h, 8) !== 0;
   }
-  get frame() {
+  get frame(): number {
     return this.x.jm_state(this.h, 0);
   }
-  get ended() {
+  get ended(): boolean {
     return this.x.jm_state(this.h, 1) !== 0;
   }
-  get vibrate() {
+  get vibrate(): number {
     return this.x.jm_state(this.h, 2);
   }
-  get typing() {
+  get typing(): boolean {
     return this.x.jm_state(this.h, 3) !== 0;
   }
-  get unsaved() {
+  get unsaved(): boolean {
     return this.x.jm_state(this.h, 4) !== 0;
   }
-  get heapKB() {
+  get heapKB(): number {
     return this.x.jm_state(this.h, 5);
   }
   /** Gathers the sizes the game draws at, for size.ts. */
@@ -392,11 +392,11 @@ export class Machine implements Place {
     this.x.jm_set(this.h, 6, on ? 1 : 0);
   }
   /** What was gathered, six numbers for each: see `note` in core/nat_lcdui.blood. */
-  get seen() {
+  get seen(): Int32Array {
     return Int32Array.from({ length: this.x.jm_state(this.h, 12) }, (_, i) => this.x.jm_state(this.h, 1000 + i));
   }
   /** Next track to decode outside, 0 for none. */
-  get foreign() {
+  get foreign(): number {
     return this.x.jm_state(this.h, 7);
   }
   track(t: number): Bytes {
@@ -419,24 +419,24 @@ export class Machine implements Place {
   say(what: number): string {
     return text(this.m.collect((p, n) => this.x.jm_text(this.h, what, p, n)));
   }
-  get fault() {
+  get fault(): string {
     return this.say(0);
   }
-  get log() {
+  get log(): string {
     return this.say(1);
   }
-  get url() {
+  get url(): string {
     return this.say(2);
   }
   get softKeys(): [left: string, right: string] {
     return [this.say(3), this.say(4)];
   }
   /** Changes when the phone's own screen may have; 0 while the host has none to show. */
-  get faced() {
+  get faced(): number {
     return this.x.jm_state(this.h, 11);
   }
   /** What is on the phone's own screen, as JSON (docs/ports.md). */
-  get face() {
+  get face(): string {
     return text(this.m.collect((p, n) => this.x.jm_screen(this.h, p, n), 2048));
   }
   /** The pixels of an image the screen names, as BGRA bytes. */
@@ -453,7 +453,7 @@ export class Machine implements Place {
     return this.m.collect((p, n) => this.x.jm_save(this.h, p, n), 65536);
   }
   /** What this build can do with a host's help, as bits: 1 HTTP, 2 sockets, 4 files, 8 a camera, 16 Bluetooth, 32 the phone's own screens. */
-  get built() {
+  get built(): number {
     return this.x.jm_state(this.h, 10);
   }
   /** What the host does for the game, as the same bits. Set once a machine is opened or brought back. */

@@ -188,7 +188,7 @@ export function edge(): void {
     for (let y = 0; y < R; y++)
       for (let x = 0; x < 4; x++) {
         const n = Math.min(S, Math.floor(((y + 0.5) / R) * S + (BAYER[(y % 4) * 4 + x]! + 0.5) / 16)) / S;
-        g.fillStyle = `rgb(${a.map((v, k) => Math.round(v + (b[k]! - v) * n))})`;
+        g.fillStyle = `rgb(${a.map((v, k) => Math.round(v + (b[k]! - v) * n)).join()})`;
         g.fillRect(x * 6, y * 6, 6, 6);
       }
     el.style.setProperty('--edge', `url(${c.toDataURL()})`);

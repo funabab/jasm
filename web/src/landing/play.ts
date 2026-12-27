@@ -69,7 +69,7 @@ export function start(section: HTMLElement): void {
     if (section.classList.contains('resume') && next !== 'starting') {
       section.classList.remove('resume');
       dissolve(cover, !open(next), 0);
-      dissolve(last, false, open(next) ? 420 : 0).then(() => {
+      void dissolve(last, false, open(next) ? 420 : 0).then(() => {
         last.hidden = !section.classList.contains('resume');
       });
       section.dataset.state = next;
@@ -126,7 +126,7 @@ export function start(section: HTMLElement): void {
     if (!s?.player || heard === s.player) return;
     heard = s.player;
     volume(quiet ? 0 : LOUD);
-    heard.listen();
+    void heard.listen();
   }
   noise.addEventListener('click', () => {
     quiet = !quiet;
@@ -205,7 +205,7 @@ export function start(section: HTMLElement): void {
     });
     root.classList.remove('still');
     root.style.removeProperty('padding-right');
-    dissolve(dark, false, 360).then(() => {
+    void dissolve(dark, false, 360).then(() => {
       if (!zen) {
         dark.hidden = true;
         section.classList.remove('above');
@@ -238,7 +238,7 @@ export function start(section: HTMLElement): void {
     if (zen) {
       keep();
       leave();
-      s?.open(game ?? undefined);
+      void s?.open(game ?? undefined);
     }
   };
   shut.addEventListener('click', close);
@@ -385,7 +385,7 @@ export function start(section: HTMLElement): void {
   // While developing, see one state without the engine: ?state=fetching|starting|failed|broken
   const forced = import.meta.env.DEV && new URLSearchParams(location.search).get('state');
   if (forced && forced !== 'playing') {
-    games().then((list) => {
+    void games().then((list) => {
       const g = list[Math.floor(Math.random() * list.length)] ?? null;
       const shows: Record<string, () => void> = {
         fetching: () => draw({ name: 'fetching', game: g, part: 0.42 }),
@@ -401,7 +401,7 @@ export function start(section: HTMLElement): void {
   s = showcase(holder);
   s.on('phase', phase);
   s.on('taken', () => set('taken'));
-  s.open();
+  void s.open();
 
   // Out of sight, the game stands still.
   new IntersectionObserver(

@@ -1,6 +1,6 @@
 # Working on JASM
 
-JASM plays J2ME phone games in a browser tab. The emulator is written in Blood and compiled to WebAssembly (`core/`, `wasm/`); the website around it is Astro and plain JavaScript (`web/`). The site is static, has no server of its own, and holds no games. [README.md](README.md) explains how everything works.
+JASM plays J2ME phone games in a browser tab. The emulator is written in Blood and compiled to WebAssembly (`core/`, `wasm/`); the website around it is Astro and TypeScript (`web/`). The site is static, has no server of its own, and holds no games. [README.md](README.md) explains how everything works.
 
 ## Before you say it is done
 
@@ -10,7 +10,7 @@ JASM plays J2ME phone games in a browser tab. The emulator is written in Blood a
 3. `node tools/verify.mjs full` takes minutes: it builds the site and plays it in Chrome. Run it before you push and before you report a change as finished: GitHub does not repeat it. Its line `timing` needs a computer that does nothing else.
 4. A bug gets a test that fails before the fix and passes after it.
 5. GitHub runs `node tools/verify.mjs ci` for a pull request: whether everything works, in about two minutes, since its minutes cost money. What is about looks, animation, layout or time stays in `full`. A new browser part joins `WORKS` in `tools/verify.mjs` only if it is short and guards something a visitor would lose.
-6. When a check fails, mend the cause. That goes for the linter too (`.oxlintrc.jsonc`): no `oxlint-disable`, and look at what `--fix` did, for it may change what the code does. Change a limit, a test or a rule only when the owner agreed to it, and say so in the commit.
+6. When a check fails, mend the cause. That goes for the linter and the types too (`.oxlintrc.jsonc`, `tsconfig.base.json`): no `oxlint-disable`, no `@ts-ignore`, and look at what `--fix` did, for it may change what the code does. Change a limit, a test or a rule only when the owner agreed to it, and say so in the commit.
 
 ## Where things are
 
@@ -26,6 +26,15 @@ JASM plays J2ME phone games in a browser tab. The emulator is written in Blood a
 | `tools/app.mjs` | the browser test: one `part(...)` for each thing a visitor does |
 
 `web/js/` never imports from `web/src/`.
+
+## Types
+
+- No `any`, and no `as` except `as const`: nothing has a type because somebody said so. What comes from storage, the net, a file or JSON is `unknown` until a guard of `web/js/shape.ts` has looked at it.
+- What the page and its workers say to each other is in `web/js/messages.ts`, what is known of a game in `web/js/sources/game.ts`, the emulator's functions in `web/js/abi.ts`.
+- `Player` and `Showcase` tell their news with `on(what, f)` (`web/js/teller.ts`); each kind of news has its type.
+- A promise that is not awaited says `void`. Look first at what happens when it fails: somebody has to hear of it.
+- `x[i]!` only in loops over pixels, samples and guest memory, in the files `.oxlintrc.jsonc` names.
+- The types are crossed out, not compiled: no `enum`, no `namespace`, no parameter properties.
 
 ## Never
 
@@ -56,7 +65,7 @@ JASM plays J2ME phone games in a browser tab. The emulator is written in Blood a
 | Figures on the landing page | `docs/benchmarks.md` and `web/src/data/benchmarks.json`, both |
 | A function a host has to answer | `docs/ports.md`, and `native/ports.m` where macOS can do it |
 
-These are served as they are written, so they may use nothing that has to be compiled: `web/src/play/first.js`, `web/src/sw.js`, `web/js/speaker.js`.
+These are served as they are written, so they are JavaScript with their types in comments: `web/src/play/first.js`, `web/src/sw.js`, `web/js/speaker.js`.
 
 ## Things that go wrong here
 

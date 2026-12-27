@@ -217,29 +217,30 @@ const indexOf = (id: string) => {
 let needing: Timer | undefined;
 function need() {
   clearTimeout(needing);
-  needing = setTimeout(async () => {
-    const s = sectionOf();
-    if (!s) return;
-    // Of the whole list the next page comes well before it is reached; a maker's games stand on many pages.
-    const far = s.games === E.list ? 30 : 4;
-    const want = [0, -1, 1, 2, -2, 3, -3, -far, far].map((d) => target + d);
-    const boards = want.map((i) => {
-      const t = count ? sectionOf(i) : undefined;
-      if (!t || isAll(t.games)) return undefined;
-      return t.games.load?.(mod(i) - t.from).then(
-        () => arrive(),
-        (e: unknown) => {
-          if (i === target && at(i)?.pending) missing(e);
-        },
-      );
-    });
-    const slow = setTimeout(() => {
-      const g = at(target);
-      if (g?.pending && !g.title) $('#sub').textContent = 'Loading the list of games…';
-    }, 1500);
-    await Promise.all(boards);
-    clearTimeout(slow);
-  }, 60);
+  needing = setTimeout(() => void bring(), 60);
+}
+async function bring() {
+  const s = sectionOf();
+  if (!s) return;
+  // Of the whole list the next page comes well before it is reached; a maker's games stand on many pages.
+  const far = s.games === E.list ? 30 : 4;
+  const want = [0, -1, 1, 2, -2, 3, -3, -far, far].map((d) => target + d);
+  const boards = want.map((i) => {
+    const t = count ? sectionOf(i) : undefined;
+    if (!t || isAll(t.games)) return undefined;
+    return t.games.load?.(mod(i) - t.from).then(
+      () => arrive(),
+      (e: unknown) => {
+        if (i === target && at(i)?.pending) missing(e);
+      },
+    );
+  });
+  const slow = setTimeout(() => {
+    const g = at(target);
+    if (g?.pending && !g.title) $('#sub').textContent = 'Loading the list of games…';
+  }, 1500);
+  for (const b of boards) await b;
+  clearTimeout(slow);
 }
 function arrive() {
   let any = false;
@@ -400,7 +401,7 @@ function board(i: number) {
     el: h('div.board', {
       onclick: () => {
         if (dragged) return;
-        if (i === target) enter();
+        if (i === target) void enter();
         else go(i);
       },
     }),
@@ -430,10 +431,10 @@ function fill(L: Board, g: Shown) {
   L.gw = L.gh = 0;
   // A game for adults keeps its cover: nobody is shown a picture of it unasked.
   if (g.pending || g.adult) return;
-  if (g.thumb) show(L, g.thumb, true);
+  if (g.thumb) void show(L, g.thumb, true);
   else
-    E.known(g).then((blob) => {
-      if (blob && boards.get(L.i) === L) show(L, blob, true);
+    void E.known(g).then((blob) => {
+      if (blob && boards.get(L.i) === L) void show(L, blob, true);
     });
 }
 /** Every shape of screen fits in the same box, so another shape moves nothing around it. */
@@ -720,15 +721,15 @@ function settle() {
       asked.set(i, c);
       await E.picture(L.g, c.signal)
         .then((blob) => {
-          if (blob && boards.get(i) === L) show(L, blob);
+          if (blob && boards.get(i) === L) void show(L, blob);
         })
         .catch(() => {})
         .finally(() => {
           if (asked.get(i) === c) asked.delete(i);
         });
     };
-    picture(stood).then(() => {
-      if (target === stood && !inside) near.map(picture);
+    void picture(stood).then(() => {
+      if (target === stood && !inside) void near.map(picture);
     });
     const L = boards.get(target);
     if (!L || running || play.open()) return;
@@ -874,7 +875,7 @@ async function enter(again?: boolean) {
     inside = true;
     L.el.classList.add('chosen');
     rest(false, L);
-    play.start(g, forced);
+    void play.start(g, forced);
     await fly(L, over(L, to));
     main.classList.add('inside');
     main.inert = true;
@@ -956,7 +957,8 @@ async function leave(fromHistory?: boolean) {
   }
   settle();
 }
-addEventListener('popstate', async () => {
+addEventListener('popstate', () => void back());
+async function back() {
   if (play.open()) return leave(true);
   const kept: unknown = history.state;
   const id = isRecord(kept) ? kept.play : undefined;
@@ -967,11 +969,11 @@ addEventListener('popstate', async () => {
   if (i >= 0) jump(i);
   else if (g) shelf(null, { id: g.id, nth: g.nth });
   else return;
-  enter(true);
-});
+  void enter(true);
+}
 
 // ---------------------------------------------------------------- the bar, search and drawers
-const map = trail($('.top'), { jump, home: () => all() });
+const map = trail($('.top'), { jump, home: () => void all() });
 const {
   find,
   drawer,
@@ -995,14 +997,14 @@ const {
     },
   },
   said,
-  enter,
+  enter: () => void enter(),
   playing: () => play.open(),
   rest: play.rest,
   leave,
 });
 
 /** Files from outside the page: the preview waits until they are in, or turned away. */
-async function open(files: File[]) {
+async function open(files: File[] | Promise<File[]>) {
   opening = true;
   try {
     await openFiles(files);
@@ -1016,7 +1018,7 @@ addEventListener('keydown', (e) => {
   if (play.open()) {
     if (!play.key(e) && e.key === 'Escape') {
       e.preventDefault();
-      leave();
+      void leave();
     }
     return;
   }
@@ -1034,10 +1036,10 @@ addEventListener('keydown', (e) => {
     jump(sectionOf()?.from ?? 0);
   } else if (k === 'Escape' && filter) {
     e.preventDefault();
-    all();
+    void all();
   } else if (k === 'Enter' && (e.target === document.body || e.target === main)) {
     e.preventDefault();
-    enter();
+    void enter();
   } else if (k === '/') {
     e.preventDefault();
     find.open('');
@@ -1125,7 +1127,7 @@ const pads = new E.Pads(
     if (down) steering();
     if (answer(input, down, again)) return;
     if (play.open()) {
-      if (play.pad(input, down, pad, pads.held, again) === 'leave') leave();
+      if (play.pad(input, down, pad, pads.held, again) === 'leave') void leave();
       return;
     }
     if (!down) return;
@@ -1159,12 +1161,12 @@ const pads = new E.Pads(
     }
     if (again) return;
     if (input === 'b0') {
-      if (!up && !maker) enter();
+      if (!up && !maker) void enter();
       else if (at_ instanceof HTMLElement) at_.click();
     }
     if (input === 'b1') {
       if (up || maker) focus($('#go'));
-      else if (filter) all();
+      else if (filter) void all();
     }
     if (input === 'b3') find.open('', true);
     if (input === 'b4' || input === 'b5') letter(input === 'b4' ? -1 : 1);
@@ -1202,7 +1204,7 @@ if (!navigator.onLine) here = E.sort([...(await E.downloaded()), ...own]);
 measure();
 await play.setup({
   rumble: (ms) => pads.rumble(ms),
-  leave: () => leave(),
+  leave: () => void leave(),
   turned,
   moved: () => reframe(),
   pads: () => {
@@ -1238,7 +1240,7 @@ shelf(null, linked ? { id: linked.id, nth: linked.nth } : (!params.has('fresh') 
 if (linked?.adult && !warned.has(called(linked))) {
   history.replaceState(null, '', E.PLAY);
   document.title = play.TITLE;
-  enter();
+  void enter();
 } else if (linked) {
   // A game opened by its address: the library waits behind it.
   const L = boards.get(target);
@@ -1251,7 +1253,7 @@ if (linked?.adult && !warned.has(called(linked))) {
   main.classList.add('inside');
   main.inert = true;
   history.replaceState({ play: linked.id }, '', E.link(linked));
-  play.start(linked, forced);
+  void play.start(linked, forced);
   play.reveal();
 } else if (address) {
   history.replaceState(null, '', E.PLAY);
@@ -1259,14 +1261,14 @@ if (linked?.adult && !warned.has(called(linked))) {
 }
 document.documentElement.classList.add('ready'); // first.js waits for it
 E.ready().catch(() => {});
-if (brought.length) open(brought);
+if (brought.length) void open(brought);
 // Sources the visitor added may take a while: the shelf stands without them, then takes them in.
-gather(true).then(async () => {
+void gather(true).then(async () => {
   if (own.some((g) => !g.source.fixed) && !play.open() && !filter) shelf(null, current());
 });
 // The copy for days without a connection can wait until the first game has come.
 setTimeout(keep, 6000);
 // Installed, the app opens JAR files from the desktop.
-window.launchQueue?.setConsumer(async ({ files }) => {
-  if (files.length) open(await Promise.all(files.map((f) => f.getFile())));
+window.launchQueue?.setConsumer(({ files }) => {
+  if (files.length) void open(Promise.all(files.map((f) => f.getFile())));
 });

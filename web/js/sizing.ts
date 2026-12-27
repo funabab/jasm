@@ -83,6 +83,7 @@ export function examine(jar: ArrayBuffer, attrs = '', had?: Sizes): Examination 
     size,
     shots: (sizes, at) =>
       size
+        .catch(() => null) // without the emulator there are no pictures, and the rest goes on
         .then(() => call((id) => ({ id, what: 'shots', sizes, at })))
         .then((r) => (r?.what === 'shots' && r.ok) || sizes.map((s) => ({ size: s, px: null }))),
     end,

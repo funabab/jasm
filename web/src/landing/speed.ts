@@ -175,7 +175,7 @@ export function start(el: HTMLElement): void {
     wake();
   }).observe(hero);
   if (reduced.matches) push = 0.4;
-  document.fonts.ready.then(() => {
+  void document.fonts.ready.then(() => {
     fit();
     new ResizeObserver(fit).observe(wrap);
   });

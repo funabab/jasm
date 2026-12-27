@@ -7,7 +7,19 @@ import type { Deed } from './face.ts';
 import type { Key } from './keys.ts';
 import { localeOf } from './locale.ts';
 import type { Look } from './looks.ts';
-import type { Answer, Answers, Drawing, GameNews, Message, Moment, Shot, ToGame, ToPage, Tuning } from './messages.ts';
+import type {
+  Answer,
+  Answers,
+  Drawing,
+  GameNews,
+  Message,
+  Moment,
+  Reply,
+  Shot,
+  ToGame,
+  ToPage,
+  Tuning,
+} from './messages.ts';
 import type { Opening } from './opening.ts';
 import { Teller } from './teller.ts';
 import type { Kind } from './trouble.ts';
@@ -264,7 +276,7 @@ export class Player extends Teller<PlayerNews> {
     if (SAFARI) this.glass = canvas.getContext('bitmaprenderer');
     const off = this.glass ? null : canvas.transferControlToOffscreen();
     this.post('init', { canvas: off, core: loaded() ?? CORE, look: game.look }, off ? [off] : []);
-    if (!game.silent) this.listen();
+    if (!game.silent) void this.listen();
     // System properties the game may ask for. Its language is the browser's unless told otherwise,
     // as J2ME-Loader gives it the phone's.
     const props = {
@@ -279,7 +291,7 @@ export class Player extends Teller<PlayerNews> {
     // Whether there is a camera takes the browser a moment to say, and the game has to know
     // from its first instruction. What is posted meanwhile waits behind `open`.
     this.held = [];
-    this.able(game).then((can) => {
+    void this.able(game).then((can) => {
       const held = this.held ?? [];
       this.held = null;
       this.post('open', {
@@ -326,7 +338,7 @@ export class Player extends Teller<PlayerNews> {
       }
       if (!asked) {
         asked = true;
-        this.ask('ping', 1e9).then(() => {
+        void this.ask('ping', 1e9).then(() => {
           asked = false;
           this.missed = 0;
         });
@@ -398,7 +410,7 @@ export class Player extends Teller<PlayerNews> {
         this.answered(m);
         return;
       case 'decode':
-        this.decode(m);
+        void this.decode(m);
         return;
       case 'put':
         this.put(m.picture);
@@ -410,9 +422,12 @@ export class Player extends Teller<PlayerNews> {
         // The game asks for the camera, which only the page has.
         const { q, of } = m;
         this.camera ??= new Camera();
-        this.camera.serve(q).then(([status, data]) => {
-          if (q.id) this.post('told', { id: q.id, of, status, data }, data ? [data.buffer] : []);
-        });
+        void this.camera
+          .serve(q)
+          .catch((): Reply => [-1])
+          .then(([status, data]) => {
+            if (q.id) this.post('told', { id: q.id, of, status, data }, data ? [data.buffer] : []);
+          });
         return;
       }
       case 'state':

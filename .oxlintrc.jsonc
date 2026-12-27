@@ -2,7 +2,7 @@
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["eslint", "typescript", "unicorn", "oxc", "import", "promise"],
   "categories": { "correctness": "error" },
-  "options": { "reportUnusedDisableDirectives": "error" },
+  "options": { "reportUnusedDisableDirectives": "error", "typeAware": true },
   "env": { "browser": true, "worker": true, "node": true, "es2024": true },
   "ignorePatterns": ["web/js/artcnn-weights.ts", "web/catalog/", "web/dist/", "core/", "wasm/"],
   "rules": {
@@ -29,6 +29,14 @@
     "promise/no-callback-in-promise": "off",
     // Its repair is not the same: /^x/ takes undefined, undefined.startsWith throws.
     "unicorn/prefer-string-starts-ends-with": "off",
+    // Methods are handed on in objects here, and none of those uses `this`.
+    "typescript/unbound-method": "off",
+    // A drawing written as text is taken apart by `[...]`; it has no letters beyond ASCII.
+    "typescript/no-misused-spread": "off",
+    // `void el.offsetWidth` has the browser lay out the page, `void m.vibrate` takes what is there.
+    "typescript/no-meaningless-void-operator": "off",
+    "typescript/restrict-template-expressions": "off",
+    "typescript/no-base-to-string": "off",
   },
   "overrides": [
     {
@@ -63,6 +71,63 @@
       "files": ["web/js/stored.ts", "web/js/store.ts", "web/src/play/first.js"],
       "rules": { "eslint/no-restricted-globals": "off" },
     },
+    {
+      // Everything has its type, and nothing gets one by being told so. What comes from outside is `unknown`
+      // until web/js/shape.ts has looked at it.
+      "files": ["web/**/*.ts", "web/**/*.astro"],
+      "rules": {
+        "typescript/no-explicit-any": "error",
+        "typescript/consistent-type-assertions": ["error", { "assertionStyle": "never" }],
+        "typescript/no-unsafe-type-assertion": "error",
+        "typescript/no-unsafe-argument": "error",
+        "typescript/no-unsafe-assignment": "error",
+        "typescript/no-unsafe-call": "error",
+        "typescript/no-unsafe-member-access": "error",
+        "typescript/no-unsafe-return": "error",
+        "typescript/no-non-null-assertion": "error",
+        "typescript/no-unnecessary-type-assertion": "error",
+        "typescript/ban-ts-comment": "error",
+        "typescript/consistent-type-imports": "error",
+        "typescript/no-import-type-side-effects": "error",
+        "typescript/explicit-module-boundary-types": "error",
+        "typescript/restrict-template-expressions": "error",
+        // A promise nobody waits for says so with `void`, by somebody who looked at what happens when it fails.
+        // `dissolve` only draws and never fails.
+        "typescript/no-floating-promises": ["error", { "allowForKnownSafeCalls": ["dissolve"] }],
+        "typescript/no-misused-promises": "error",
+        "typescript/await-thenable": "error",
+        "typescript/only-throw-error": "error",
+        "typescript/restrict-plus-operands": "error",
+        "typescript/switch-exhaustiveness-check": ["error", { "considerDefaultExhaustiveForUnions": true }],
+      },
+    },
+    {
+      // Loops over pixels, samples and the emulator's memory, where an index is known to be inside and
+      // `?? 0` would cost time at every step. There, and only for that, `x[i]!`.
+      "files": [
+        "web/js/dither.ts",
+        "web/js/finder-worker.ts",
+        "web/js/jit.ts",
+        "web/js/letters.ts",
+        "web/js/screen.ts",
+        "web/src/landing/board.ts",
+        "web/src/landing/drawings.ts",
+        "web/src/landing/glow.ts",
+        "web/src/landing/hand.ts",
+        "web/src/landing/nav.ts",
+        "web/src/landing/play.ts",
+        "web/src/landing/ride.ts",
+        "web/src/landing/scene.ts",
+        "web/src/landing/snake.ts",
+        "web/src/landing/speed.ts",
+        "web/src/play/drawing.ts",
+        "web/src/play/glow.ts",
+        "web/src/play/library.ts",
+      ],
+      "rules": { "typescript/no-non-null-assertion": "off" },
+    },
+    // Astro takes their type from what they give.
+    { "files": ["web/src/pages/**"], "rules": { "typescript/explicit-module-boundary-types": "off" } },
     { "files": ["**/*.astro"], "globals": { "Astro": "readonly" } },
     {
       "files": ["web/js/speaker.js"],
@@ -77,7 +142,8 @@
     {
       // They hand functions to a page, where a name of their own surroundings may be taken again.
       "files": ["tools/**", "tests/**"],
-      "rules": { "eslint/no-shadow": "off" },
+      // Nor is it known there what a list holds, until these are TypeScript too.
+      "rules": { "eslint/no-shadow": "off", "typescript/require-array-sort-compare": "off" },
     },
     // What a page has, for the functions these run in it.
     {
@@ -102,7 +168,7 @@
     { "files": ["tools/rivals/reply.mjs"], "globals": { "noted": "readonly" } },
     {
       "files": ["tools/rivals/phone.mjs"],
-      "rules": { "eslint/no-new-func": "off" },
+      "rules": { "eslint/no-new-func": "off", "typescript/no-implied-eval": "off" },
     },
   ],
 }

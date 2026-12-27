@@ -104,7 +104,7 @@ export function find(
             { once: true },
           );
           waiting.push(w);
-          turn();
+          void turn();
         }),
     );
     a = { off, job, wanted: 0, end };
@@ -170,7 +170,7 @@ async function turn() {
     no(e);
   }
   busy--;
-  turn();
+  void turn();
 }
 /** One game in a worker of its own, ended afterwards so that its memory goes at once. */
 function work(job: FinderJob): Promise<FinderResult> {

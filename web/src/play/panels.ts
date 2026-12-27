@@ -68,7 +68,7 @@ export interface Panels {
   find: Find;
   drawer(kind: Kind): void;
   dlg: HTMLDialogElement;
-  open(files: File[]): Promise<void>;
+  open(files: File[] | Promise<File[]>): Promise<void>;
 }
 /** One of several to choose. */
 type Picker = <V extends string | number | boolean>(
@@ -121,13 +121,13 @@ export function panels({ library: L, said, enter, leave, playing, rest }: Given)
       if (pad)
         typer ??= new Typer($('#typer'), (k) => {
           this.q.value = k === '\b' ? this.q.value.slice(0, -1) : this.q.value + k;
-          this.run();
+          void this.run();
         });
       $('#typer').hidden = !pad;
       this.el.classList.toggle('typed', !!pad);
       open(this.el);
       this.q.value = q;
-      this.run();
+      void this.run();
       if (pad) this.keys();
       else this.q.focus();
     },
@@ -260,7 +260,7 @@ export function panels({ library: L, said, enter, leave, playing, rest }: Given)
       if (!f) return;
       this.el.close();
       if ('n' in f) {
-        L.made(f.maker);
+        void L.made(f.maker);
         return;
       }
       if (f.nth !== undefined) L.toGame(f.nth);
@@ -284,7 +284,7 @@ export function panels({ library: L, said, enter, leave, playing, rest }: Given)
       painted(g, face, Math.round(sz[0] * k), Math.round(sz[1] * k));
       target.append(face);
       if ('id' in g && !g.adult)
-        E.known(g).then((b) => {
+        void E.known(g).then((b) => {
           if (b) {
             const im = h('img', { alt: '', src: URL.createObjectURL(b) });
             im.onload = () => {
@@ -295,7 +295,7 @@ export function panels({ library: L, said, enter, leave, playing, rest }: Given)
         });
     }
   });
-  find.q.addEventListener('input', () => find.run());
+  find.q.addEventListener('input', () => void find.run());
   find.q.addEventListener('keydown', (e) => {
     const to = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
     if (to) {
@@ -304,7 +304,7 @@ export function panels({ library: L, said, enter, leave, playing, rest }: Given)
     }
     if (e.key === 'Enter') {
       e.preventDefault();
-      find.done?.then(() => find.choose(find.at));
+      void find.done?.then(() => find.choose(find.at));
     }
     // A search box clears itself on Escape; here Escape closes the search at once.
     if (e.key === 'Escape') {
@@ -355,7 +355,7 @@ export function panels({ library: L, said, enter, leave, playing, rest }: Given)
   const toSource = (p: E.Source, onto?: At) => {
     dlg.close();
     const games = L.placed.find((q) => q.place.id === p.id)?.games ?? [];
-    if (p.kind === 'catalog') L.all({ nth: 0 });
+    if (p.kind === 'catalog') void L.all({ nth: 0 });
     else L.shelf({ name: p.name, games: E.sort(isAll(games) ? [...games] : []) }, onto);
   };
   function adding() {
@@ -374,7 +374,7 @@ export function panels({ library: L, said, enter, leave, playing, rest }: Given)
             type: 'button',
             onclick: () => {
               if (navigator.userActivation?.isActive === false)
-                tell({
+                void tell({
                   title: 'Choose files with the mouse or keyboard',
                   text: 'This browser does not let a controller open its window for files.',
                 });
@@ -495,7 +495,7 @@ export function panels({ library: L, said, enter, leave, playing, rest }: Given)
         ),
       );
     const room = h('div');
-    keeping(room, pick);
+    void keeping(room, pick);
     return [
       innerWidth < 800 &&
         h('button.key.small.lit', { type: 'button', onclick: () => drawer('add') }, h('span', null, 'Add games')),
@@ -556,19 +556,20 @@ export function panels({ library: L, said, enter, leave, playing, rest }: Given)
         'Room for downloaded games',
         mb,
         E.keep.LIMITS.map((n) => [n, `${n} MB`]),
-        async (v) => {
-          if (
-            now.bytes <= v * 1048576 ||
-            (await ask({
-              title: `Keep only ${v} MB of games?`,
-              text: 'The ones unused the longest are removed until the rest fit. You can download them again, and your saves stay.',
-              yes: 'Remove games',
-              grave: true,
-            }))
-          )
-            await kept(E.keep.setLimit(v));
-          keeping(box, pick);
-        },
+        (v) =>
+          void (async () => {
+            if (
+              now.bytes <= v * 1048576 ||
+              (await ask({
+                title: `Keep only ${v} MB of games?`,
+                text: 'The ones unused the longest are removed until the rest fit. You can download them again, and your saves stay.',
+                yes: 'Remove games',
+                grave: true,
+              }))
+            )
+              await kept(E.keep.setLimit(v));
+            await keeping(box, pick);
+          })(),
       ),
       h(
         'p.aside',
@@ -594,7 +595,7 @@ export function panels({ library: L, said, enter, leave, playing, rest }: Given)
                   )
                     return;
                   await kept(E.keep.clear());
-                  keeping(box, pick);
+                  void keeping(box, pick);
                 },
               },
               h('span', null, 'Remove downloaded games'),
@@ -733,11 +734,13 @@ export function panels({ library: L, said, enter, leave, playing, rest }: Given)
     }
   });
   addEventListener('dragover', (e) => e.preventDefault());
-  addEventListener('drop', async (e) => {
+  addEventListener('drop', (e) => {
     e.preventDefault();
     over = 0;
     $('#drop').hidden = true;
-    if (playing()) return;
+    if (!playing()) void dropped(e);
+  });
+  async function dropped(e: DragEvent) {
     const got = await Promise.all(
       [...(e.dataTransfer?.items ?? [])].map(
         async (it) => [it.getAsFile(), await it.getAsFileSystemHandle?.().catch(() => null)] as const,
@@ -748,19 +751,21 @@ export function panels({ library: L, said, enter, leave, playing, rest }: Given)
     for (const [f, handle] of got)
       if (handle?.kind === 'directory') dirs.push(handle);
       else if (f) files.push(f);
-    if (files.length || dirs.length) addAll(files, dirs);
-  });
+    if (files.length || dirs.length) await addAll(files, dirs);
+  }
   /** Files opened with the installed app or brought from the landing page: one is played, more are shown. */
-  async function openFiles(files: File[]) {
+  async function openFiles(files: File[] | Promise<File[]>) {
     rest(true);
-    const ok = await trust(files).catch(async (e: unknown) => {
-      console.warn(e);
-      await tell({
-        title: 'The file could not be read',
-        text: 'It may have been moved or deleted since. Choose it again.',
+    const ok = await Promise.resolve(files)
+      .then((all) => trust(all))
+      .catch(async (e: unknown) => {
+        console.warn(e);
+        await tell({
+          title: 'The file could not be read',
+          text: 'It may have been moved or deleted since. Choose it again.',
+        });
+        return null;
       });
-      return null;
-    });
     rest(false);
     if (!ok) return;
     if (playing()) await leave();

@@ -77,7 +77,7 @@ export async function phone(serial, seek) {
     if (m.method === 'Runtime.exceptionThrown')
       for (const f of ears.pageerror)
         f(new Error(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text));
-    if (m.method === 'Page.javascriptDialogOpening') send('Page.handleJavaScriptDialog', { accept: true });
+    if (m.method === 'Page.javascriptDialogOpening') void send('Page.handleJavaScriptDialog', { accept: true });
   };
   for (const d of ['Page', 'Runtime', 'Network']) await send(d + '.enable');
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `(${seek})()` });

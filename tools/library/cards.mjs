@@ -53,9 +53,9 @@ if (what === 'list') {
         const at = new URL(r.request().url()).pathname;
         const f = at === '/' ? import.meta.dirname + '/card.html' : at.startsWith('/art') ? art : web + at;
         try {
-          r.fulfill({ body: plain(f), contentType: types[path.extname(f)] ?? 'text/plain' });
+          return r.fulfill({ body: plain(f), contentType: types[path.extname(f)] ?? 'text/plain' });
         } catch {
-          r.fulfill({ status: 404, body: '' });
+          return r.fulfill({ status: 404, body: '' });
         }
       });
       await p.goto('http://card.test/');

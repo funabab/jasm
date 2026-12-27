@@ -42,7 +42,7 @@ export function start(hero: HTMLElement, scene: Scene): void {
     note();
     dissolve(frame, on, 280);
     const [out, come] = on ? [words, held] : [held, words];
-    dissolve(out, false, 210).then(() => (on === yes ? dissolve(come, true, 280) : undefined));
+    void dissolve(out, false, 210).then(() => (on === yes ? dissolve(come, true, 280) : undefined));
     // Held over a lower part of the page, the file brings the first screen; taken away again, the page goes back.
     if (on) {
       from = scrollY;
@@ -141,13 +141,13 @@ export function start(hero: HTMLElement, scene: Scene): void {
     e.preventDefault();
     over = 0;
     clearTimeout(gone);
-    take([...data.files], e);
+    void take([...data.files], e);
   });
   sign.addEventListener('click', () => pick.click());
   pick.addEventListener('change', () => {
     const all = [...(pick.files ?? [])];
     pick.value = '';
-    if (all.length) take(all);
+    if (all.length) void take(all);
   });
   // Back from the player, the page may stand as it was left.
   addEventListener('pageshow', (e) => {

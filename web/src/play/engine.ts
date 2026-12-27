@@ -358,7 +358,7 @@ export function live(g: Game, holder: Element, tell: (state: Stage, part?: numbe
   const turn = new AbortController();
   const { signal } = turn;
   let player: Player | null = null;
-  (async () => {
+  void (async () => {
     try {
       if (navigator.connection?.saveData) {
         tell('still');
@@ -432,11 +432,11 @@ export function live(g: Game, holder: Element, tell: (state: Stage, part?: numbe
       if (moving >= 3) tell('playing', 1);
       else {
         tell('still');
-        p.close();
+        void p.close();
         player = null;
       }
     } catch (e) {
-      if (!signal.aborted) player?.close();
+      if (!signal.aborted) void player?.close();
       player = null;
       tell(textOf(e) === 'slow' ? 'still' : 'failed', 0, kindOf(e));
     }
@@ -444,7 +444,7 @@ export function live(g: Game, holder: Element, tell: (state: Stage, part?: numbe
   return {
     close() {
       turn.abort();
-      player?.close();
+      void player?.close();
       player = null;
     },
     get player() {

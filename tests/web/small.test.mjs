@@ -11,6 +11,7 @@ import { localeOf } from '../../web/js/locale.ts';
 import { LOOKS, known, FIRST } from '../../web/js/looks.ts';
 import { genuine, sumOf } from '../../web/js/sources/index.ts';
 import { fromFile } from '../../web/js/sources/names.ts';
+import { examine } from '../../web/js/sizing.ts';
 import { painted } from '../../web/src/play/covers.ts';
 
 test('games are asked for in the Internet Archive and nowhere else', () => {
@@ -79,6 +80,11 @@ test('a look from another version is the first one', () => {
   assert.equal(known('gone'), FIRST);
   assert.equal(known('lcd'), 'lcd');
   assert.equal(new Set(LOOKS.map((l) => l.id)).size, LOOKS.length);
+});
+test('without the emulator a new game gets no pictures, and its dialog goes on', async () => {
+  const x = examine(new ArrayBuffer(8));
+  await assert.rejects(x.size);
+  assert.deepEqual(await x.shots([[176, 208]]), [{ size: [176, 208], px: null }]);
 });
 test('a title is read from a file name', () =>
   assert.deepEqual(

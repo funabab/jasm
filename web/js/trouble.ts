@@ -44,7 +44,7 @@ export class Trouble extends Error {
   }
 }
 /** Whether this device has a connection, as far as the browser knows. */
-export const online = () => globalThis.navigator?.onLine !== false;
+export const online = (): boolean => globalThis.navigator?.onLine !== false;
 /** The kind of an error, or undefined. */
 export const kindOf = (e: unknown): Kind | undefined => (e instanceof Trouble ? e.kind : undefined);
 /** What an error is called, `QuotaExceededError`; '' for something else than an error. */

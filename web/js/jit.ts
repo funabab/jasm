@@ -1290,7 +1290,7 @@ const Func = class {
       q.sure = sure.has(same[r]!);
       if (!q.sure) firm(same[r]!);
     };
-    if (op === MOV) this.wrote(s, a, same[q.b]!);
+    if (op === MOV) this.wrote(s, a, same[q.b]);
     else if (op === GETS || op === GETS2) {
       read(this.key(op === GETS ? STATIC : STATIC2, 0, im));
       this.wrote(s, a, op === GETS ? q.v : -1);
@@ -1937,6 +1937,7 @@ const Func = class {
         this.get(r - 1, DBL);
         o.push(0xbd, KL, 32, 0x88, 0xa7);
         break;
+      default: // it was fetched above
     }
   }
   private flt(r: number) {

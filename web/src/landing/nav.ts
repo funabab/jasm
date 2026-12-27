@@ -277,7 +277,7 @@ export function start(bar: HTMLElement): void {
   addEventListener('scroll', locate, { passive: true });
   new ResizeObserver(fit).observe(row);
   reduced.addEventListener('change', wake);
-  document.fonts.ready.then(fit);
+  void document.fonts.ready.then(fit);
   fit();
   locate();
 }
