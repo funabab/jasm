@@ -1,343 +1,265 @@
-// The bar at the top is the map of the shelf. The runner from the logo stands where the visitor is:
-// after "Recent" and "Popular" there is a dot for every game, after "All games" one for every
-// letter. It eats the dots on the way and hops over the names between, as on the landing page.
-// A dot can be clicked or dragged along: under the pointer the last trail shows its letters.
+import { getContext2d } from '../../shared/canvas.ts';
 import { $, $$ } from '../../shared/dom.ts';
 import { h } from '../../shared/elements.ts';
 import { reducedMotion } from '../../shared/media-queries.ts';
-import { getContext2d } from '../../shared/canvas.ts';
+import { BODY_HEIGHT, BODY_WIDTH, RunnerTrail, SQUARE_SIZE, drawRunner } from '../../shared/runner.ts';
+import { barElement } from './shelf-layout.ts';
 import {
-  BODY_WIDTH,
-  SQUARE_SIZE as SQUARE,
-  BODY_HEIGHT as HIGH,
-  RunnerTrail,
-  drawRunner,
-} from '../../shared/runner.ts';
-const DOT = 2;
-const TICK = 45;
-const WIDE = (BODY_WIDTH * SQUARE) / DOT;
-const TALL = (HIGH * SQUARE) / DOT;
-const RISE = 10;
-const PAD = 12;
+  MAP_DOT_PX,
+  columnOf,
+  createPath,
+  joinSections,
+  markAt,
+  markNearestTo,
+  measurePath,
+} from './shelf-map-paths.ts';
+import type { MapPath, MapSection, PathHandlers } from './shelf-map-paths.ts';
 
-/** A dot of the map: the game it stands for, and its letter or name. */
-export interface Mark {
-  i: number;
-  label?: string;
-}
-/** A part of the shelf, from the game `from` up to the one before `to`. */
-export interface Section {
-  name: string;
-  from: number;
-  to: number;
-  marks: Mark[];
-  /** Whether the marks are letters and not games. */
-  letters: boolean;
-}
-/** The way through a section, with its name before it and the places of its dots. */
-interface Path extends Section {
-  el: HTMLElement;
-  word: HTMLElement | false;
-  at: number[];
-  held: boolean;
-}
-export interface Trails {
-  /** The sections in the order of the shelf, and the name of the filter they are left by. */
-  set(sections: Section[], filtered?: string): void;
-  /** The game in focus. */
-  to(i: number): void;
-}
+const TICK_MS = 45;
+const NARROW_BELOW_PX = 800;
+const RUNNER_COLUMNS = (BODY_WIDTH * SQUARE_SIZE) / MAP_DOT_PX;
+const RUNNER_ROWS = (BODY_HEIGHT * SQUARE_SIZE) / MAP_DOT_PX;
+const HOP_HEIGHT = 10;
+const HOP_STARTS_BEFORE_NAME = 7;
+const EYES_CLOSED_MS = 130;
 
-/** `jump(i)` goes to the i-th game of the shelf, `home()` leaves a filter. */
-export function trail(bar: HTMLElement, { jump, home }: { jump: (i: number) => void; home: () => void }): Trails {
-  const row = $('.bar-in', bar);
-  const nav = $('nav', row);
-  const canvas = h('canvas', { 'aria-hidden': 'true' });
-  const g = getContext2d(canvas);
-  const tag = h('span.tag', { 'aria-hidden': 'true' });
+const row = $('.bar-in', barElement);
+const names = $('nav', row);
+const canvas = h('canvas', { 'aria-hidden': 'true' });
+const context = getContext2d(canvas);
+const tag = h('span.tag', { 'aria-hidden': 'true' });
+const trail = new RunnerTrail();
+let handlers: PathHandlers;
+let leaveFilter: () => void;
+let shownSections: MapSection[] | null = null;
+let shownFilterName: string | undefined;
+let showsOnePath = false;
+let paths: MapPath[] = [];
+let nameColumns: [left: number, right: number][] = [];
+let currentIndex = 0;
+let columns = 0;
+let rows = 0;
+let middleRow = 0;
+let runnerColumn: number | null = null;
+let lookDirection = 0;
+let frame = 0;
+let hasClosedEyes = false;
+let pointedMark: { path: MapPath; mark: number } | null = null;
+let timer: ReturnType<typeof setTimeout> | undefined;
+
+const isNarrow = () => innerWidth < NARROW_BELOW_PX;
+
+export function setUpShelfMap(actions: { jumpTo: (index: number) => void; leaveFilter: () => void }): void {
+  leaveFilter = actions.leaveFilter;
+  handlers = { jumpTo: actions.jumpTo, currentIndex: () => currentIndex, pointAt, stopPointing };
   row.append(canvas, tag);
-  let ways: Path[] = [];
-  let words: [left: number, right: number][] = [];
-  let index = 0;
-  let cols = 0;
-  let rows = 0;
-  let mid = 0;
-  let x: number | null = null;
-  let look = 0;
-  let n = 0;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let lids = false;
-  let hover: { w: Path; k: number } | null = null;
-  let narrow = false;
-  let given: Section[] | null = null;
-  let filter: string | undefined;
-  const tail = new RunnerTrail();
-
-  function set(sections: Section[], filtered?: string) {
-    given = sections;
-    filter = filtered;
-    narrow = innerWidth < 800;
-    // On a phone one trail stands for the whole shelf.
-    const last = sections.at(-1);
-    const list: Section[] =
-      narrow && last && sections.length > 1
-        ? [
-            {
-              name: '',
-              from: 0,
-              to: last.to,
-              marks: sections.flatMap((s) => (s.letters ? s.marks : [{ i: s.from, label: s.name }])),
-              letters: true,
-            },
-          ]
-        : sections;
-    ways = list.map((s) => {
-      const el = h(
-        'div.way',
-        { className: 'way' + (s.letters ? ' long' : '') },
-        s.letters && !narrow ? s.marks.map((m) => h('span', null, m.label)) : null,
-      );
-      el.style.setProperty('--n', String(s.marks.length));
-      const word =
-        !!s.name && h('button.word', { type: 'button', onclick: () => jump(s.from) }, h('span', null, s.name));
-      const w: Path = { ...s, el, word, at: [], held: false };
-      if (s.letters) {
-        Object.assign(el, { tabIndex: 0 });
-        el.setAttribute('role', 'slider');
-        el.setAttribute('aria-label', 'Letter');
-        el.setAttribute('aria-valuemin', '0');
-        el.setAttribute('aria-valuemax', String(s.marks.length - 1));
-        el.onkeydown = (e) => {
-          const k = markOf(w, index);
-          const goes: Record<string, number> = {
-            ArrowLeft: k - 1,
-            ArrowDown: k - 1,
-            ArrowRight: k + 1,
-            ArrowUp: k + 1,
-            Home: 0,
-            End: s.marks.length - 1,
-          };
-          const next = goes[e.key];
-          if (next === undefined) return;
-          e.preventDefault();
-          e.stopPropagation();
-          const m = s.marks[Math.max(0, Math.min(s.marks.length - 1, next))];
-          if (m) jump(m.i);
-        };
-      } else el.setAttribute('aria-hidden', 'true');
-      el.onpointerdown = (e) => {
-        if (e.button) return;
-        e.preventDefault();
-        el.setPointerCapture(e.pointerId);
-        w.held = true;
-        point(w, e, true);
-      };
-      el.onpointermove = (e) => point(w, e, w.held);
-      el.onpointerup = el.onpointercancel = (e) => {
-        w.held = false;
-        if (e.pointerType !== 'mouse') rest();
-      };
-      el.onpointerleave = () => {
-        if (!w.held) rest();
-      };
-      return w;
-    });
-    nav.replaceChildren(
-      ...(filter
-        ? [
-            h(
-              'button.word.filter',
-              { type: 'button', 'aria-label': `Leave ${filter}, show all games`, onclick: home },
-              h('span', null, filter),
-              h('i', { 'aria-hidden': 'true' }),
-            ),
-          ]
-        : []),
-      ...ways.flatMap((w) => (filter || !w.word ? [w.el] : [w.word, w.el])),
-    );
-    x = null;
-    fit();
-  }
-  function fit() {
-    const r = row.getBoundingClientRect();
-    cols = Math.ceil(r.width / DOT);
-    rows = Math.ceil(r.height / DOT);
-    mid = Math.round(rows / 2);
-    if (canvas.width !== cols * DOT || canvas.height !== rows * DOT) {
-      canvas.width = cols * DOT;
-      canvas.height = rows * DOT;
-      canvas.style.width = `${cols * DOT}px`;
-      canvas.style.height = `${rows * DOT}px`;
-    }
-    for (const w of ways) {
-      const b = w.el.getBoundingClientRect();
-      const a = (b.left - r.left) / DOT + PAD;
-      const z = (b.right - r.left) / DOT - PAD;
-      const many = w.marks.length;
-      w.at = w.marks.map((_, k) => Math.round(many > 1 ? a + ((z - a) * k) / (many - 1) : (a + z) / 2));
-      $$('span', w.el).forEach((s, k) => {
-        s.style.left = `${(w.at[k] ?? 0) * DOT - (b.left - r.left)}px`;
-      });
-    }
-    words = $$('.word', nav).map((el) => {
-      const b = el.getBoundingClientRect();
-      return [(b.left - r.left) / DOT, (b.right - r.left) / DOT];
-    });
-    wake();
-  }
-  const markOf = (w: Path, i: number) => {
-    let k = 0;
-    w.marks.forEach((m, j) => {
-      if (m.i <= i) k = j;
-    });
-    return k;
-  };
-  const wayOf = (i: number) => ways.find((w) => i >= w.from && i < w.to) ?? ways[0];
-  /** Where the runner's middle belongs for the game in focus: on its dot, or between two letters. */
-  function aim() {
-    const w = wayOf(index);
-    if (!w) return 0;
-    const k = markOf(w, index);
-    const mark = w.marks[k];
-    const here = w.at[k];
-    if (!mark || here === undefined) return 0;
-    const next = w.at[k + 1];
-    const end = w.marks[k + 1]?.i ?? w.to;
-    return next === undefined ? here : here + (next - here) * Math.min(1, (index - mark.i) / Math.max(1, end - mark.i));
-  }
-  function near(w: Path, e: PointerEvent) {
-    const r = row.getBoundingClientRect();
-    const px = (e.clientX - r.left) / DOT;
-    let best = 0;
-    let least = Infinity;
-    w.at.forEach((v, k) => {
-      const d = Math.abs(v - px);
-      if (d < least) [best, least] = [k, d];
-    });
-    return best;
-  }
-  function point(w: Path, e: PointerEvent, go: boolean) {
-    const k = near(w, e);
-    const m = w.marks[k];
-    hover = { w, k };
-    w.el.querySelectorAll('span').forEach((s, j) => s.classList.toggle('on', j === k));
-    if (go && m && markOf(w, index) !== k) jump(m.i);
-    wake();
-  }
-  function rest() {
-    hover = null;
-    for (const s of nav.querySelectorAll('.way span.on')) s.classList.remove('on');
-    wake();
-  }
-  function draw() {
-    g.setTransform(DOT, 0, 0, DOT, 0, 0);
-    g.clearRect(0, 0, cols, rows);
-    const c = x ?? 0;
-    for (const w of ways) {
-      const lettered = w.letters && !narrow && w.el.matches(':hover, :focus-visible');
-      const [first = 0, second = Infinity] = w.at;
-      if (!lettered)
-        w.at.forEach((v, k) => {
-          const eaten = v < c - 1;
-          const on = hover?.w === w && hover.k === k;
-          g.fillStyle = on ? '#e6e6e6' : eaten ? '#404040' : '#7a7a7a';
-          const s = on ? 4 : second - first < 4 ? 1 : 2;
-          g.fillRect(v - (s >> 1), mid - (s >> 1), s, s);
-        });
-    }
-    // Over a name it goes in a hop, by where it is, so a hop can stop, turn and go back. It stays up until its trail is past the word.
-    let up = 0;
-    const behind = 5 * tail.length;
-    for (const [l, r] of words) {
-      const d = Math.min(c - (l - 7 - (tail.isReversed ? behind : 0)), r + 7 + (tail.isReversed ? 0 : behind) - c) / 8;
-      if (d > 0) up = Math.max(up, Math.round(RISE * Math.sin((Math.min(1, d) * Math.PI) / 2)));
-    }
-    const hop = !up && timer && tail.length > 1 && n % 4 > 1 ? 1 : 0;
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    drawRunner(
-      g,
-      Math.round((c - WIDE / 2) * DOT),
-      Math.round((mid - TALL / 2 - up - hop) * DOT),
-      SQUARE,
-      { trailLength: tail.length, frame: n, eyeShift: (look * 2) / 3, eyesClosed: lids },
-      tail.isReversed,
-    );
-    // The letter it stands on, or what the pointer is on.
-    const w = hover?.w ?? wayOf(index);
-    if (!w) return;
-    const k = hover ? hover.k : markOf(w, index);
-    const text =
-      hover && w.letters && !narrow && (w !== wayOf(index) || k !== markOf(w, index))
-        ? ''
-        : hover || w.letters
-          ? w.marks[k]?.label
-          : '';
-    tag.textContent = text ?? '';
-    tag.classList.toggle('lit', !!hover);
-    const at = (hover ? (w.at[k] ?? c) : c) * DOT;
-    const half = tag.offsetWidth / 2;
-    tag.style.transform = `translateX(${Math.round(Math.max(0, Math.min(row.clientWidth - 2 * half, at - half)))}px)`;
-  }
-  function step() {
-    timer = undefined;
-    if (!ways.length) return;
-    const goal = aim();
-    const far = goal - (x ?? goal);
-    const was = x ?? goal;
-    if (x === null || reducedMotion.matches) {
-      x = goal;
-      look = 0;
-    } else if (Math.abs(far) >= 1) {
-      x +=
-        Math.sign(far) *
-        Math.min(Math.abs(far), Math.max(1, Math.min(Math.abs(far) * 0.3, Math.max(9, Math.abs(far) * 0.16))));
-      n++;
-      look = Math.sign(far);
-      timer = setTimeout(step, TICK);
-    } else {
-      x = goal;
-      look = 0;
-    }
-    if (tail.advance((x - was) * DOT, reducedMotion.matches) && !timer) timer = setTimeout(step, TICK);
-    draw();
-  }
-  const wake = () => {
-    if (!timer) timer = setTimeout(step, 0);
-  };
-  function to(i: number) {
-    index = i;
-    const w = wayOf(i);
-    const k = w ? markOf(w, i) : 0;
-    for (const v of ways) {
-      v.word && v.word.toggleAttribute('aria-current', v === w);
-      if (v.letters) {
-        const m = markOf(v, i);
-        v.el.setAttribute('aria-valuenow', String(m));
-        v.el.setAttribute('aria-valuetext', v.marks[v === w ? k : 0]?.label ?? '');
-      }
-    }
-    wake();
-  }
-  (function blink() {
-    setTimeout(
-      () => {
-        if (!timer && !document.hidden && !reducedMotion.matches && ways.length) {
-          lids = true;
-          draw();
-          setTimeout(() => {
-            lids = false;
-            if (!timer) draw();
-          }, 130);
-        }
-        blink();
-      },
-      3800 + Math.random() * 3600,
-    );
-  })();
+  blinkLater();
   new ResizeObserver(() => {
-    if (given && narrow !== innerWidth < 800) set(given, filter);
-    else fit();
+    if (shownSections && showsOnePath !== isNarrow()) setMapSections(shownSections, shownFilterName);
+    else measure();
   }).observe(row);
-  void document.fonts.ready.then(fit);
-  return { set, to };
+  void document.fonts.ready.then(measure);
+}
+
+export function setMapSections(sections: MapSection[], filterName?: string): void {
+  shownSections = sections;
+  shownFilterName = filterName;
+  showsOnePath = isNarrow();
+  paths = (showsOnePath ? joinSections(sections) : sections).map((section) =>
+    createPath(section, section.hasLetters && !showsOnePath, handlers),
+  );
+  const elements = paths.flatMap(({ nameButton, element }) =>
+    filterName || !nameButton ? [element] : [nameButton, element],
+  );
+  if (filterName) elements.unshift(createFilterButton(filterName));
+  names.replaceChildren(...elements);
+  runnerColumn = null;
+  measure();
+}
+
+export function moveOnMap(index: number): void {
+  currentIndex = index;
+  const current = currentPath();
+  for (const path of paths) {
+    path.nameButton?.toggleAttribute('aria-current', path === current);
+    if (!path.hasLetters) continue;
+    const mark = markAt(path, index);
+    path.element.setAttribute('aria-valuenow', String(mark));
+    path.element.setAttribute('aria-valuetext', path.marks[path === current ? mark : 0]?.label ?? '');
+  }
+  wake();
+}
+
+function createFilterButton(name: string) {
+  return h(
+    'button.word.filter',
+    { type: 'button', 'aria-label': `Leave ${name}, show all games`, onclick: leaveFilter },
+    h('span', null, name),
+    h('i', { 'aria-hidden': 'true' }),
+  );
+}
+
+function currentPath() {
+  return paths.find(({ from, to }) => currentIndex >= from && currentIndex < to) ?? paths[0];
+}
+
+function measure() {
+  const box = row.getBoundingClientRect();
+  columns = Math.ceil(box.width / MAP_DOT_PX);
+  rows = Math.ceil(box.height / MAP_DOT_PX);
+  middleRow = Math.round(rows / 2);
+  const width = columns * MAP_DOT_PX;
+  const height = rows * MAP_DOT_PX;
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${height}px`;
+  }
+  for (const path of paths) measurePath(path, box.left);
+  nameColumns = $$('.word', names).map((name) => {
+    const { left, right } = name.getBoundingClientRect();
+    return [(left - box.left) / MAP_DOT_PX, (right - box.left) / MAP_DOT_PX];
+  });
+  wake();
+}
+
+function pointAt(path: MapPath, event: PointerEvent, isDragging: boolean) {
+  const column = (event.clientX - row.getBoundingClientRect().left) / MAP_DOT_PX;
+  const nearest = markNearestTo(path, column);
+  const mark = path.marks[nearest];
+  pointedMark = { path, mark: nearest };
+  $$('span', path.element).forEach((letter, i) => letter.classList.toggle('on', i === nearest));
+  if (isDragging && mark && markAt(path, currentIndex) !== nearest) handlers.jumpTo(mark.index);
+  wake();
+}
+
+function stopPointing() {
+  pointedMark = null;
+  for (const letter of $$('.way span.on', names)) letter.classList.remove('on');
+  wake();
+}
+
+function wake() {
+  timer ??= setTimeout(step, 0);
+}
+
+function step() {
+  timer = undefined;
+  const path = currentPath();
+  if (!path) return;
+  const goal = columnOf(path, currentIndex);
+  const start = runnerColumn ?? goal;
+  const distance = goal - start;
+  const length = Math.abs(distance);
+  if (reducedMotion.matches || length < 1) {
+    runnerColumn = goal;
+    lookDirection = 0;
+  } else {
+    lookDirection = Math.sign(distance);
+    const stride = Math.max(1, Math.min(length * 0.3, Math.max(9, length * 0.16)));
+    runnerColumn = start + lookDirection * Math.min(length, stride);
+    frame++;
+    stepLater();
+  }
+  const isTrailMoving = trail.advance((runnerColumn - start) * MAP_DOT_PX, reducedMotion.matches);
+  if (isTrailMoving && !timer) stepLater();
+  draw();
+}
+
+function stepLater() {
+  timer = setTimeout(step, TICK_MS);
+}
+
+function blinkLater() {
+  setTimeout(
+    () => {
+      if (!timer && !document.hidden && !reducedMotion.matches && paths.length) blink();
+      blinkLater();
+    },
+    3800 + Math.random() * 3600,
+  );
+}
+
+function blink() {
+  hasClosedEyes = true;
+  draw();
+  setTimeout(() => {
+    hasClosedEyes = false;
+    if (!timer) draw();
+  }, EYES_CLOSED_MS);
+}
+
+function draw() {
+  const column = runnerColumn ?? 0;
+  context.setTransform(MAP_DOT_PX, 0, 0, MAP_DOT_PX, 0, 0);
+  context.clearRect(0, 0, columns, rows);
+  for (const path of paths) drawDots(path, column);
+  drawRunnerAt(column);
+  showTag(column);
+}
+
+function drawDots(path: MapPath, runnerAt: number) {
+  const showsItsLetters = path.hasLetters && !showsOnePath && path.element.matches(':hover, :focus-visible');
+  if (showsItsLetters) return;
+  const [first = 0, second = Infinity] = path.dotColumns;
+  const usualSize = second - first < 4 ? 1 : 2;
+  path.dotColumns.forEach((column, i) => {
+    const isPointedAt = pointedMark?.path === path && pointedMark.mark === i;
+    const isEaten = column < runnerAt - 1;
+    context.fillStyle = isPointedAt ? '#e6e6e6' : isEaten ? '#404040' : '#7a7a7a';
+    const size = isPointedAt ? 4 : usualSize;
+    context.fillRect(column - (size >> 1), middleRow - (size >> 1), size, size);
+  });
+}
+
+function heightOverNames(column: number) {
+  const { length, isReversed } = trail;
+  const trailColumns = 5 * length;
+  const extraLeft = isReversed ? trailColumns : 0;
+  const extraRight = isReversed ? 0 : trailColumns;
+  let height = 0;
+  for (const [left, right] of nameColumns) {
+    const fromLeft = column - (left - HOP_STARTS_BEFORE_NAME - extraLeft);
+    const fromRight = right + HOP_STARTS_BEFORE_NAME + extraRight - column;
+    const part = Math.min(fromLeft, fromRight) / 8;
+    if (part > 0) height = Math.max(height, Math.round(HOP_HEIGHT * Math.sin((Math.min(1, part) * Math.PI) / 2)));
+  }
+  return height;
+}
+
+function drawRunnerAt(column: number) {
+  const { length, isReversed } = trail;
+  const height = heightOverNames(column);
+  const bounce = !height && timer && length > 1 && frame % 4 > 1 ? 1 : 0;
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  drawRunner(
+    context,
+    Math.round((column - RUNNER_COLUMNS / 2) * MAP_DOT_PX),
+    Math.round((middleRow - RUNNER_ROWS / 2 - height - bounce) * MAP_DOT_PX),
+    SQUARE_SIZE,
+    {
+      trailLength: length,
+      frame,
+      eyeShift: (lookDirection * 2) / 3,
+      eyesClosed: hasClosedEyes,
+    },
+    isReversed,
+  );
+}
+
+function showTag(runnerAt: number) {
+  const current = currentPath();
+  if (!current) return;
+  const currentMark = markAt(current, currentIndex);
+  const { path, mark } = pointedMark ?? { path: current, mark: currentMark };
+  const isCurrent = path === current && mark === currentMark;
+  const isLetterShownInPath = pointedMark && path.hasLetters && !showsOnePath && !isCurrent;
+  const hasText = !isLetterShownInPath && (pointedMark || path.hasLetters);
+  tag.textContent = (hasText && path.marks[mark]?.label) || '';
+  tag.classList.toggle('lit', !!pointedMark);
+  const centre = (pointedMark ? (path.dotColumns[mark] ?? runnerAt) : runnerAt) * MAP_DOT_PX;
+  const width = tag.offsetWidth;
+  const left = Math.max(0, Math.min(row.clientWidth - width, centre - width / 2));
+  tag.style.transform = `translateX(${Math.round(left)}px)`;
 }

@@ -89,6 +89,34 @@ test('the emulator knows every number that jm_state, jm_set and jm_text are give
   }
 });
 
+test('the translator knows the methods that generate_api.py leaves to it', () => {
+  const builtInMethods = read(`${machineFolder}/translator/built-in-methods.ts`);
+  const kinds = numbersMatching(builtInMethods, /^const (\w+) = (\d+);$/gm);
+  const generator = read('tools/emulator/generate_api.py');
+  const table = must(/^DONE_BY_THE_BROWSER = \{([^}]*)\}/m.exec(generator)?.[1], 'DONE_BY_THE_BROWSER');
+  const expected = {
+    str_length: kinds.LENGTH_OF_STRING,
+    str_char_at: kinds.CHAR_OF_STRING,
+    sb_length: kinds.COUNT_OF_BUFFER,
+    vec_size: kinds.COUNT_OF_BUFFER,
+    sb_char_at: kinds.CHAR_OF_BUFFER,
+    sb_add_char: kinds.APPEND_CHAR,
+    vec_at: kinds.ELEMENT_OF_VECTOR,
+    vec_empty: kinds.IS_VECTOR_EMPTY,
+    sys_copy: kinds.COPY_ARRAY,
+    m_abs_i: kinds.ABSOLUTE,
+    m_max_i: kinds.MAXIMUM,
+    m_min_i: kinds.MINIMUM,
+    g_set_color: kinds.SET_COLOR,
+    box_i: kinds.UNBOX,
+  };
+  assert.deepEqual(numbersMatching(table, /"(\w+)": (\d+)/g), expected);
+  const translated = [...builtInMethods.matchAll(/^ {4}case (\w+):$/gm)].map(([, name = '']) => kinds[name]);
+  assert.deepEqual(new Set(translated), new Set(Object.values(expected)));
+  const firstReadField = Number(must(/\{(0x\d+) \+ int/.exec(generator)?.[1], 'get_words in generate_api.py'));
+  assert.equal(firstReadField >> 16, kinds.READ_FIELD);
+});
+
 test('abi.ts declares only what the emulator exports, and what each function takes', () => {
   const declared = [...read(`${machineFolder}/abi.ts`).matchAll(/^ {2}(jm_\w+)\(([^)]*)\): /gm)];
   assert.ok(declared.length >= 25);

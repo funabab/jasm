@@ -1,0 +1,62 @@
+.fit {
+  display: grid;
+  gap: 16px;
+}
+.fit-see {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 8px;
+}
+.fit-see[hidden] {
+  display: none;
+}
+.fit-see canvas {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  height: calc(min(240px, 38dvh) * var(--part));
+  image-rendering: pixelated;
+}
+.fit-see.busy canvas {
+  opacity: 0.5;
+}
+.fit-pick {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 10px 10px 8px;
+  border: 0;
+  background: #1b1b1b;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  clip-path: var(--cut);
+}
+.fit-pick canvas {
+  height: auto;
+  width: 100%;
+  max-height: min(200px, 32dvh);
+  object-fit: contain;
+  object-position: bottom;
+}
+.fit-pick[aria-pressed='true'] {
+  background: #b4b4b4;
+  color: #141414;
+}
+.fit-pick:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -5px;
+}
+.fit-size {
+  display: grid;
+  gap: 8px;
+}
+.fit-size > span {
+  color: var(--ink);
+  font-weight: 600;
+}

@@ -19,14 +19,14 @@ VERGE_HEIGHT = 26
 SOLID_GROUND_OF_VERGE = 5
 GAMES_CUT_FROM_THEIR_TOP = {2, 5}
 LAYOUT = {
-    "high": 262,
-    "sea": 150,
-    "foot": 204,
-    "sink": 12,
+    "height": 262,
+    "seaTop": 150,
+    "roadTop": 204,
+    "boardSink": 12,
     "moon": [104, 46],
-    "lamp": 40,
-    "wall": [-104, 0],
-    "rider": [-70, 52],
+    "lampTop": 40,
+    "wallFromSeat": [-104, 0],
+    "riderFromSeat": [-70, 52],
 }
 
 
@@ -131,13 +131,13 @@ def main():
     )
     layout = {
         "pieces": save_pieces(cut_all_pieces(folders.pieces), folders.out / "ride.webp"),
-        "panel": [PANEL_WIDTH, PANEL_HEIGHT],
-        "at": place_of_panel(folders.pieces / "ride/billboard.png"),
+        "panelSize": [PANEL_WIDTH, PANEL_HEIGHT],
+        "panelInBoard": place_of_panel(folders.pieces / "ride/billboard.png"),
         **LAYOUT,
     }
     save_boards(folders.pieces / "games", folders.out / "boards.webp")
     (folders.out / "ride-layout.ts").write_text(
-        f"// Written by tools/website/art/ride.py.\nexport const TABLE = {json.dumps(layout)} as const;\n"
+        f"// Written by tools/website/art/ride.py.\nexport const RIDE_LAYOUT = {json.dumps(layout)} as const;\n"
     )
 
 

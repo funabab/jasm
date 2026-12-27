@@ -1,10 +1,10 @@
-import { painted, signSize } from '../../web/src/player/library/covers.ts';
-import type { Facts } from '../../web/src/player/library/covers.ts';
+import { coverSize, paintCover } from '../../web/src/player/library/covers.ts';
+import type { CoverSubject } from '../../web/src/player/library/covers.ts';
 import { bayerThreshold } from '../../web/src/shared/bayer.ts';
 import { getContext2d } from '../../web/src/shared/canvas.ts';
 import { runnerSquares } from '../../web/src/shared/runner.ts';
 
-export interface ShownGame extends Facts {
+export interface ShownGame extends CoverSubject {
   title: string;
   picture?: string;
 }
@@ -98,8 +98,8 @@ async function pictureOf(game: ShownGame): Promise<Source> {
     return image;
   }
   const cover = document.createElement('canvas');
-  const [width, height] = signSize(game);
-  painted(game, cover, width, height);
+  const [width, height] = coverSize(game);
+  paintCover(game, cover, width, height);
   return cover;
 }
 

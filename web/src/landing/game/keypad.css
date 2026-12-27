@@ -1,0 +1,114 @@
+.keys {
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(3, var(--key-width));
+  grid-auto-rows: var(--key-height);
+  gap: 6px;
+  touch-action: none;
+}
+.keys .key {
+  display: grid;
+  place-items: center;
+  padding-bottom: 4px;
+  font-size: 18px;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+.keys svg {
+  width: 22px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2.2;
+}
+.keys s {
+  width: 20px;
+  height: 4px;
+  background: currentcolor;
+}
+.cross {
+  grid-area: cross;
+  justify-self: end;
+  align-self: center;
+  height: calc(5 * var(--key-height) + 24px);
+}
+.pad {
+  grid-area: pad;
+  align-self: center;
+  height: calc(5 * var(--key-height) + 24px);
+  translate: 0 calc(var(--key-height) + 6px);
+}
+.cross [data-key='up'] {
+  grid-area: 1 / 2;
+}
+.cross [data-key='left'] {
+  grid-area: 2 / 1;
+}
+.cross [data-key='right'] {
+  grid-area: 2 / 3;
+}
+.cross [data-key='down'] {
+  grid-area: 3 / 2;
+}
+.key.demo {
+  --face: #b4b4b4;
+  --lip: #6c6c6c;
+  --text: #141414;
+  translate: 0 3px;
+}
+.key.demo::after {
+  content: none;
+}
+:is(.pad-open, .close, .sound) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 16px 4px;
+  font-size: 15px;
+}
+:is(.pad-open, .close, .sound)[hidden] {
+  display: none;
+}
+.key.sound {
+  width: 48px;
+  justify-content: center;
+  padding: 0 0 4px;
+}
+.sound svg {
+  width: 22px;
+  height: 18px;
+  fill: currentcolor;
+}
+.sound[aria-pressed='true'] .cross-out,
+.sound[aria-pressed='false'] .waves {
+  display: none;
+}
+.pad-open svg {
+  width: 11px;
+  height: 14px;
+  fill: currentcolor;
+}
+.close svg {
+  width: 14px;
+  height: 14px;
+  fill: currentcolor;
+}
+@media (max-width: 799px) {
+  .cross,
+  .pad {
+    height: auto;
+    align-self: start;
+    justify-self: auto;
+    translate: none;
+  }
+  .play:not(.padded) .pad {
+    align-self: center;
+  }
+  .play:not(.padded) .pad .key:not([data-key='fire']) {
+    display: none;
+  }
+  .pad [data-key='fire'] {
+    grid-column: 2;
+  }
+}

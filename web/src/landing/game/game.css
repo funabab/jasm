@@ -1,0 +1,168 @@
+.play {
+  --ground: #1f1f1f;
+  overflow: clip;
+}
+.play .wrap {
+  --key-width: 70px;
+  --key-height: clamp(38px, 6.4svh, 58px);
+  --column-gap: clamp(24px, 4.5vw, 64px);
+  display: grid;
+  grid-template: 'words words words' auto 'cross game pad' auto 'now now now' auto / minmax(0, 1fr) auto minmax(0, 1fr);
+  column-gap: var(--column-gap);
+  row-gap: 24px;
+  min-height: min(100svh, 1040px);
+  align-content: center;
+  padding-block: calc(var(--bar-height) + 20px) 28px;
+}
+.play h2 {
+  grid-area: words;
+  text-align: center;
+  font-size: clamp(38px, min(4.9vw, 8svh), 72px);
+}
+.game {
+  grid-area: game;
+  align-self: center;
+  position: relative;
+  display: grid;
+  place-items: center;
+  --screen-height: min(760px, 100svh - var(--bar-height) - 236px);
+  --box-width: min(
+    var(--screen-height) * 0.87,
+    100vw - 2 * var(--page-margin) - 2 * (3 * var(--key-width) + 12px + var(--column-gap))
+  );
+  width: var(--box-width);
+  height: min(var(--screen-height), var(--box-width) / 0.75);
+}
+.glow {
+  position: absolute;
+  z-index: -1;
+  inset: -168px;
+  width: calc(100% + 336px);
+  height: calc(100% + 336px);
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+.screen {
+  --aspect-ratio: 0.75;
+  position: relative;
+  width: min(100%, var(--screen-height) * var(--aspect-ratio));
+  aspect-ratio: var(--aspect-ratio);
+  overflow: hidden;
+  background: var(--panel);
+}
+.screen:focus {
+  outline: none;
+}
+.holder,
+.holder canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.holder canvas {
+  image-rendering: pixelated;
+}
+.veil {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 6px;
+  padding: 24px;
+  text-align: center;
+  background: var(--panel);
+}
+:is([data-state='playing'], [data-state='taken']) .veil {
+  pointer-events: none;
+}
+.last {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+.last[hidden] {
+  display: none;
+}
+.resume .veil {
+  display: none;
+}
+.fill {
+  width: 126px;
+  margin-bottom: 26px;
+}
+.fill rect:not(.on) {
+  fill: #454545;
+}
+.fill .eye:not(.on) {
+  fill: var(--panel);
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-state='starting'] .fill .lid.on {
+    animation: blink 900ms step-end infinite;
+  }
+}
+@keyframes blink {
+  10% {
+    fill: var(--red);
+  }
+  26% {
+    fill: #f0e9e5;
+  }
+}
+.veil-what {
+  font: 700 21px/1.2 var(--display);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.veil-more {
+  font-size: 15px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+  min-height: 1.5em;
+}
+:is([data-state='failed'], [data-state='broken']) .veil-what {
+  color: var(--red-text);
+}
+.now {
+  grid-area: now;
+  justify-self: center;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  text-align: center;
+  white-space: nowrap;
+}
+.now-name {
+  font: 700 22px/1.25 var(--display);
+  letter-spacing: -0.02em;
+}
+.now-maker {
+  color: var(--ink-3);
+  font-size: 15px;
+}
+@media (min-width: 800px) and (max-width: 1099px) {
+  .play .wrap {
+    --key-width: 52px;
+  }
+}
+@media (max-width: 799px) {
+  .play .wrap {
+    --key-width: 50px;
+    --key-height: 46px;
+    grid-template: 'words words' auto 'game game' auto 'now now' auto 'cross pad' auto / auto auto;
+    justify-content: space-between;
+    row-gap: 16px;
+    min-height: 0;
+    padding-block: 88px 48px;
+  }
+  .game {
+    --screen-height: min(600px, 100svh - var(--bar-height) - 268px);
+    --box-width: min(100vw - 2 * var(--page-margin), var(--screen-height) * 0.9);
+    justify-self: center;
+    height: auto;
+  }
+}

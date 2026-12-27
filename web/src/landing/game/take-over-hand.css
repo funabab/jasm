@@ -1,0 +1,63 @@
+.over {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.over[hidden] {
+  display: none;
+}
+.over.on {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.over > * {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.shade {
+  width: 100%;
+  height: 100%;
+  background: #0e0e0e99;
+  pointer-events: none;
+}
+.rings {
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+.hand {
+  width: 42px;
+  height: 51px;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+.take {
+  --face: #ededed;
+  --lip: #7c7c7c;
+  --text: #101010;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 84px;
+  padding: 0 34px 6px 30px;
+  font: 800 34px/1 var(--display);
+  letter-spacing: -0.03em;
+}
+.take:hover:not(:disabled) {
+  --face: #ffffff;
+  --text: #101010;
+}
+.take svg {
+  width: 21px;
+  height: 27px;
+  fill: currentcolor;
+}
+.take:is(.down, :active) {
+  translate: 0 6px;
+  --face: #ffffff;
+}
+.take.down::after {
+  content: none;
+}

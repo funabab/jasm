@@ -1,27 +1,26 @@
-// What the visitor reads when a game does not come, or does not go on. The kinds are those of js/trouble.ts.
 import { BROWSER_REQUIREMENTS, isOnline } from '../shared/errors.ts';
 import type { ErrorKind } from '../shared/errors.ts';
 
-/** What the button beside it does: try once more, load the page anew, or nothing that would help. */
-type Help = 'again' | 'reload' | null;
-export interface Fault {
+type Remedy = 'again' | 'reload' | null;
+export interface ErrorDescription {
   head: string;
   text: string;
-  act: Help;
+  act: Remedy;
 }
-/** The game it happened to, and what is known of it. */
-export interface About {
+export interface ErrorContext {
   title: string;
   own?: boolean;
   message?: string;
   early?: boolean;
 }
 
-/** `{ head, text, act }` for the game's window. `act`: 'again' tries once more, 'reload' loads the page anew, null when neither would help. `own`: a file of the visitor's. `early`: it ended before anybody did anything in it. */
-export function fault(kind: ErrorKind | undefined, { title, own, message = '', early }: About): Fault {
-  if (kind === 'site-file-missing' && !isOnline()) kind = 'offline';
-  const why = message.replace(/\.$/, '');
-  switch (kind) {
+export function describeError(
+  kind: ErrorKind | undefined,
+  { title, own, message = '', early }: ErrorContext,
+): ErrorDescription {
+  const messageWithoutStop = message.replace(/\.$/, '');
+  const shownKind = kind === 'site-file-missing' && !isOnline() ? 'offline' : kind;
+  switch (shownKind) {
     case 'offline':
       return { head: 'No connection', text: 'The game could not be fetched. Connect, then try again.', act: 'again' };
     case 'archive-unavailable':
@@ -61,7 +60,7 @@ export function fault(kind: ErrorKind | undefined, { title, own, message = '', e
     case 'damaged-file':
       return {
         head: 'This file cannot be played',
-        text: `${own ? `${title} is damaged, or not a game for phones` : `${title} cannot be started`}: ${why}.`,
+        text: `${own ? `${title} is damaged, or not a game for phones` : `${title} cannot be started`}: ${messageWithoutStop}.`,
         act: null,
       };
     case 'game-ended':
@@ -83,13 +82,14 @@ export function fault(kind: ErrorKind | undefined, { title, own, message = '', e
         act: 'again',
       };
     case 'game-error':
-      return { head: 'Power cut', text: `${title} stopped: ${why}.`, act: 'again' };
+      return { head: 'Power cut', text: `${title} stopped: ${messageWithoutStop}.`, act: 'again' };
     default:
       return { head: 'Power cut', text: `${title} did not start.`, act: 'again' };
   }
 }
-type Short = [text: string, act: Help];
-const SHORT: Partial<Record<ErrorKind, Short>> = {
+
+type BriefDescription = [text: string, act: Remedy];
+const BRIEF_DESCRIPTIONS: Partial<Record<ErrorKind, BriefDescription>> = {
   'archive-unavailable': ['The Internet Archive is not available.', 'again'],
   'download-interrupted': ['The download broke off.', 'again'],
   withdrawn: ['The Internet Archive does not give out this game now.', 'again'],
@@ -98,8 +98,8 @@ const SHORT: Partial<Record<ErrorKind, Short>> = {
   'browser-too-old': ['This browser cannot run the emulator.', null],
   'file-missing': ['The file is not here any more.', 'again'],
 };
-/** The same in one short line under a game on the shelf, and what its button does. */
-export function short(kind?: ErrorKind): Short {
+
+export function describeErrorBriefly(kind?: ErrorKind): BriefDescription {
   if (!isOnline() || kind === 'offline') return ['No connection.', 'again'];
-  return (kind && SHORT[kind]) ?? ['This game would not start.', 'again'];
+  return (kind && BRIEF_DESCRIPTIONS[kind]) ?? ['This game would not start.', 'again'];
 }

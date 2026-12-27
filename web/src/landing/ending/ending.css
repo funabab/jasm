@@ -1,0 +1,48 @@
+.end {
+  --ground: #121212;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  height: min(100svh, 980px);
+  min-height: 780px;
+  background: var(--ground);
+}
+.end.bare {
+  height: auto;
+  min-height: 0;
+  padding-bottom: 96px;
+}
+.end .wrap {
+  padding-top: clamp(72px, 12svh, 140px);
+}
+.end h2 {
+  font-size: clamp(42px, min(6.6vw, 11.5svh), 118px);
+}
+.end p {
+  margin: 24px 0 32px;
+  font-size: 19px;
+  color: #c0c0c0;
+  max-width: 60ch;
+  text-wrap: pretty;
+}
+.ride {
+  position: absolute;
+  z-index: -2;
+  inset: 0;
+  pointer-events: none;
+}
+.ride canvas {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  image-rendering: pixelated;
+}
+@media (max-width: 600px) {
+  .end p {
+    margin: 18px 0 26px;
+    font-size: 17px;
+  }
+  .end .wrap {
+    padding-top: 112px;
+  }
+}

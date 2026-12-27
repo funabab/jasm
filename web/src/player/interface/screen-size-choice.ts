@@ -1,96 +1,98 @@
-// Choosing a screen size: a list of what phones had, and a width and height of one's own. Used by
-// the settings of a game and by the step that adds a file (fitting.ts).
-import { h } from '../../shared/elements.ts';
 import { PHONE_SCREENS } from '../../emulator/discovery/phone-screen-sizes.ts';
+import { h } from '../../shared/elements.ts';
 
-export const shown = (s: string): string => s.replace('x', ' × ');
-const LEAST = 64;
-const MOST = 1024; // the core takes 64 to 2048
-export interface SizeList {
+export interface ScreenSizeList {
   readonly el: HTMLElement;
-  /** The choice, or null while a size of one's own is not whole. */
   get value(): string | null;
-  set value(v: string);
+  set value(size: string);
 }
-export interface SizeChoice {
-  first?: [value: string, words: string][];
+export interface ScreenSizeListOptions {
+  first?: [value: string, label: string][];
   value: string;
   label: string;
   id?: string;
-  change?: (v: string) => void;
+  change?: (value: string) => void;
 }
-/**
- * The list with its value. `first` are entries that stand before the phones,
- * as [value, words]; `change` hears every choice that is a size (or one of `first`).
- */
-export function sizeList({ first = [], value, label, id, change }: SizeChoice): SizeList {
-  const own = first.map(([v]) => v);
-  const known = PHONE_SCREENS.filter((s) => !own.includes(s));
-  const side = (name: string) =>
+
+const SHORTEST_SIDE = 64;
+const LONGEST_SIDE = 1024;
+const OTHER_SIZE = 'other';
+
+export const formatScreenSize = (size: string): string => size.replace('x', ' × ');
+const isSize = (value: string) => /^\d+x\d+$/.test(value);
+
+export function createScreenSizeList({ first = [], value, label, id, change }: ScreenSizeListOptions): ScreenSizeList {
+  const firstValues = first.map(([firstValue]) => firstValue);
+  const phoneScreens = PHONE_SCREENS.filter((size) => !firstValues.includes(size));
+  let latestSize = '240x320';
+
+  const createSideField = (name: string) =>
     h('input', {
       type: 'number',
-      min: LEAST,
-      max: MOST,
+      min: SHORTEST_SIDE,
+      max: LONGEST_SIDE,
       step: 1,
       inputmode: 'numeric',
       'aria-label': name,
-      onchange: () => told(),
+      onchange: () => reportChange(),
     });
-  const wide = side('Width');
-  const high = side('Height');
+  const widthField = createSideField('Width');
+  const heightField = createSideField('Height');
   const list = h(
     'select',
     {
       'aria-label': label,
       'data-f': id,
       onchange: () => {
-        turn();
-        if (list.value !== 'other') told();
-        else wide.focus();
+        showFieldsIfNeeded();
+        if (list.value === OTHER_SIZE) widthField.focus();
+        else reportChange();
       },
     },
-    ...first.map(([v, l]) => h('option', { value: v }, l)),
-    ...known.map((s) => h('option', { value: s }, shown(s))),
-    h('option', { value: 'other' }, 'Another size…'),
+    first.map(([firstValue, text]) => h('option', { value: firstValue }, text)),
+    phoneScreens.map((size) => h('option', { value: size }, formatScreenSize(size))),
+    h('option', { value: OTHER_SIZE }, 'Another size…'),
   );
-  const free = h('div.sides', { hidden: true }, wide, h('span', { 'aria-hidden': 'true' }, '×'), high);
-  const side_ = (el: HTMLInputElement) => Math.min(MOST, Math.max(LEAST, Math.round(+el.value) || 0));
-  const both = (s: string) => {
-    const [w = '', t = ''] = s.split('x');
-    wide.value = w;
-    high.value = t;
+  const fields = h('div.sides', { hidden: true }, widthField, h('span', { 'aria-hidden': 'true' }, '×'), heightField);
+
+  const fillFields = (size: string) => {
+    [widthField.value = '', heightField.value = ''] = size.split('x');
   };
-  const now = () =>
-    list.value !== 'other' ? list.value : +wide.value && +high.value ? `${side_(wide)}x${side_(high)}` : null;
-  const turn = () => {
-    free.hidden = list.value !== 'other';
-    if (!free.hidden && !wide.value) both(last);
+  const sideIn = (field: HTMLInputElement) =>
+    Math.min(LONGEST_SIDE, Math.max(SHORTEST_SIDE, Math.round(+field.value) || 0));
+  const currentValue = () => {
+    if (list.value !== OTHER_SIZE) return list.value;
+    return +widthField.value && +heightField.value ? `${sideIn(widthField)}x${sideIn(heightField)}` : null;
   };
-  let last = '240x320';
-  function told() {
-    const v = now();
-    if (!v) return;
-    if (list.value === 'other') both(v);
-    if (/^\d+x\d+$/.test(v)) last = v;
-    change?.(v);
+  const showFieldsIfNeeded = () => {
+    fields.hidden = list.value !== OTHER_SIZE;
+    if (!fields.hidden && !widthField.value) fillFields(latestSize);
+  };
+  function reportChange() {
+    const chosen = currentValue();
+    if (!chosen) return;
+    if (list.value === OTHER_SIZE) fillFields(chosen);
+    if (isSize(chosen)) latestSize = chosen;
+    change?.(chosen);
   }
-  function put(v: string) {
-    if (/^\d+x\d+$/.test(v)) last = v;
-    if (own.includes(v) || known.includes(v)) list.value = v;
+  function setValue(chosen: string) {
+    if (isSize(chosen)) latestSize = chosen;
+    if (firstValues.includes(chosen) || phoneScreens.includes(chosen)) list.value = chosen;
     else {
-      both(v);
-      list.value = 'other';
+      fillFields(chosen);
+      list.value = OTHER_SIZE;
     }
-    turn();
+    showFieldsIfNeeded();
   }
-  put(value);
+
+  setValue(value);
   return {
-    el: h('div.size', null, h('div.key.choose', null, list, h('i')), free),
+    el: h('div.size', null, h('div.key.choose', null, list, h('i')), fields),
     get value(): string | null {
-      return now();
+      return currentValue();
     },
-    set value(v: string) {
-      put(v);
+    set value(size: string) {
+      setValue(size);
     },
   };
 }

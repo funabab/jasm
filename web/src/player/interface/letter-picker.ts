@@ -1,104 +1,113 @@
-// Letters to choose from with a controller, in place of a keyboard: in the search, and where a game
-// has text to write.
+import { createButtonHint } from '../../shared/button-marks.ts';
 import { $$ } from '../../shared/dom.ts';
 import { h } from '../../shared/elements.ts';
-import { createButtonHint } from '../../shared/button-marks.ts';
-import { focus, steer, push } from './focus-navigation.ts';
-import type { Way } from './focus-navigation.ts';
+import { focus, moveFocus, pressFocused } from './focus-navigation.ts';
+import type { Direction } from './focus-navigation.ts';
 
-const ROWS = '1234567890qwertyuiopasdfghjkl\bzxcvbnm ';
+interface LetterPickerOptions {
+  signs?: boolean;
+  number?: boolean;
+}
+
+const LETTERS_AND_DIGITS = '1234567890qwertyuiopasdfghjkl\bzxcvbnm ';
 const SIGNS = ".,-@/:'";
-const NUMBER = '1234567890.-+\b';
-const NAMED: Record<string, { name: string; face: string; by: string }> = {
-  '\b': { name: 'Delete', face: '⌫', by: 'b2' },
-  ' ': { name: 'Space', face: 'Space', by: 'b3' },
+const NUMBER_CHARACTERS = '1234567890.-+\b';
+const NAMED_KEYS: Record<string, { name: string; face: string; button: string }> = {
+  '\b': { name: 'Delete', face: '⌫', button: 'b2' },
+  ' ': { name: 'Space', face: 'Space', button: 'b3' },
 };
-/** What the buttons of a controller write while there are letters. */
-const SHORT: Record<string, string> = { b2: '\b', b3: ' ', b5: 'case' };
+const CASE_KEY = 'case';
+const CASE_BUTTON = 'b5';
+const KEY_OF_BUTTON: Record<string, string> = { b2: '\b', b3: ' ', [CASE_BUTTON]: CASE_KEY };
 
-export class Typer {
+export class LetterPicker {
   readonly el: HTMLElement;
-  /** Which part of a screen the letters are for; whoever has more than one notes it here. */
-  item: number | undefined;
-  private last: HTMLElement | null = null;
-  private big = false;
-  private chosen = false;
-  /** `type` gets each letter, and '\b' for the last one to go. A game's text has signs and small letters too; a number has only what belongs to one. */
+  private lastFocused: HTMLElement | null = null;
+  private isUpperCase = false;
+  private isCaseChosen = false;
+
   constructor(
     el: HTMLElement,
-    type: (k: string) => void,
-    { signs = false, number = false }: { signs?: boolean; number?: boolean } = {},
+    type: (character: string) => void,
+    { signs = false, number = false }: LetterPickerOptions = {},
   ) {
     this.el = el;
-    const key = (k: string) => {
-      const named = NAMED[k];
+    const createKey = (character: string) => {
+      const named = NAMED_KEYS[character];
       return h(
-        'button' + (k === ' ' ? '.wide' : ''),
+        character === ' ' ? 'button.wide' : 'button',
         {
           type: 'button',
-          dataset: { k },
+          dataset: { k: character },
           'aria-label': named?.name,
-          onclick: () => type(signs && this.big ? k.toUpperCase() : k),
+          onclick: () => type(signs && this.isUpperCase ? character.toUpperCase() : character),
         },
-        named ? [named.face, createButtonHint(named.by)] : k.toUpperCase(),
+        named ? [named.face, createButtonHint(named.button)] : character.toUpperCase(),
       );
     };
     el.classList.toggle('number', number);
-    el.replaceChildren(...[...(number ? NUMBER : ROWS)].map(key));
+    el.replaceChildren(...[...(number ? NUMBER_CHARACTERS : LETTERS_AND_DIGITS)].map(createKey));
     if (signs && !number) {
-      el.append(
-        h('button.wide', {
-          type: 'button',
-          dataset: { k: 'case' },
-          onclick: () => {
-            this.chosen = true;
-            this.case(!this.big);
-          },
-        }),
-        ...[...SIGNS].map(key),
-      );
-      this.case(false);
+      const caseKey = h('button.wide', { type: 'button', dataset: { k: CASE_KEY } });
+      caseKey.onclick = () => {
+        this.isCaseChosen = true;
+        this.setUpperCase(!this.isUpperCase);
+      };
+      el.append(caseKey, ...[...SIGNS].map(createKey));
+      this.setUpperCase(false);
     }
   }
-  private get at(): boolean {
-    return this.el.contains(document.activeElement);
+
+  suggestCapitals(isSuggested: boolean): void {
+    if (this.findKey(CASE_KEY) && !this.isCaseChosen && isSuggested !== this.isUpperCase)
+      this.setUpperCase(isSuggested);
   }
-  private key(k: string) {
-    return $$('button', this.el).find((b) => b.dataset.k === k);
-  }
-  /** Large or small letters, as the text wants them, until the player says which. */
-  capital(on: boolean): void {
-    if (this.key('case') && !this.chosen && on !== this.big) this.case(on);
-  }
-  private case(on: boolean) {
-    this.big = on;
-    for (const b of $$('button', this.el)) {
-      const k = b.dataset.k ?? '';
-      if (/^[a-z]$/.test(k)) b.textContent = on ? k.toUpperCase() : k;
-    }
-    this.key('case')?.replaceChildren(on ? 'abc' : 'ABC', createButtonHint('b5'));
-  }
+
   focus(): void {
-    focus(this.last ?? this.key('t') ?? this.key('5'));
+    focus(this.lastFocused ?? this.findKey('t') ?? this.findKey('5'));
   }
-  /** What a controller does here; true when there was a use for it. */
-  pad(input: string, dir?: Way | null, again?: boolean): boolean {
-    if (dir) {
-      if (!this.at) {
-        this.focus();
-        return true;
-      }
-      const went = steer(this.el, dir);
-      this.last = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      return went;
+
+  handleInput(input: string, direction?: Direction | null, isRepeat = false): boolean {
+    if (direction) return this.move(direction);
+    const character = KEY_OF_BUTTON[input];
+    const key = character && this.findKey(character);
+    if (key) {
+      if (!isRepeat || character === '\b') key.click();
+      return true;
     }
-    const k = SHORT[input];
-    const b = k && this.key(k);
-    if (b && (!again || k === '\b')) b.click();
-    else if (input === 'b0' && !again) {
-      if (this.at) push(this.el);
+    if (input !== 'b0') return false;
+    if (!isRepeat) {
+      if (this.hasFocus()) pressFocused(this.el);
       else this.focus();
     }
-    return !!b || input === 'b0';
+    return true;
+  }
+
+  private move(direction: Direction): boolean {
+    if (!this.hasFocus()) {
+      this.focus();
+      return true;
+    }
+    const hasMoved = moveFocus(this.el, direction);
+    const focused = document.activeElement;
+    this.lastFocused = focused instanceof HTMLElement ? focused : null;
+    return hasMoved;
+  }
+
+  private hasFocus(): boolean {
+    return this.el.contains(document.activeElement);
+  }
+
+  private findKey(character: string) {
+    return $$('button', this.el).find((button) => button.dataset.k === character);
+  }
+
+  private setUpperCase(isUpperCase: boolean) {
+    this.isUpperCase = isUpperCase;
+    for (const button of $$('button', this.el)) {
+      const { k: character = '' } = button.dataset;
+      if (/^[a-z]$/.test(character)) button.textContent = isUpperCase ? character.toUpperCase() : character;
+    }
+    this.findKey(CASE_KEY)?.replaceChildren(isUpperCase ? 'abc' : 'ABC', createButtonHint(CASE_BUTTON));
   }
 }

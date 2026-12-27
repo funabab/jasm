@@ -1,0 +1,232 @@
+.panel.leaving[hidden] {
+  display: flex !important;
+}
+.panel {
+  position: absolute;
+  z-index: 4;
+  right: 12px;
+  top: 64px;
+  bottom: 12px;
+  width: min(380px, calc(100vw - 24px));
+  overflow-y: auto;
+  background: var(--surface);
+  padding: 14px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overscroll-behavior: contain;
+  user-select: text;
+  box-shadow: 0 18px 48px #0009;
+}
+.tabs {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--line);
+  margin: 0 -8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tabs [role='tab'] {
+  padding: 0 8px;
+  color: var(--ink-3);
+  position: relative;
+  flex: none;
+}
+.tabs [aria-selected='true'] {
+  color: var(--ink);
+}
+.tabs [role='tab']:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -4px;
+}
+.tabs [aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -1px;
+  height: 3px;
+  background: var(--red);
+}
+.tab {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.tab legend {
+  font-weight: 650;
+  font-size: var(--text-sm);
+  margin-bottom: 8px;
+}
+.tab legend output {
+  color: var(--ink-3);
+  font-weight: 500;
+  margin-left: 6px;
+}
+.tab input[type='range'] {
+  width: 100%;
+  accent-color: var(--accent);
+  height: 44px;
+}
+.pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.pick button,
+.panel > .tab > button,
+.row2 button,
+.done {
+  padding: 0 16px;
+  font-size: var(--text-sm);
+}
+.row2 {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.done {
+  align-self: flex-start;
+  margin-top: auto;
+}
+.toggle {
+  justify-content: space-between;
+  width: 100%;
+  text-align: left;
+  padding: 0;
+}
+.map {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: var(--text-xs);
+}
+.map th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--ink-2);
+  padding: 2px 6px 2px 0;
+}
+.map thead th {
+  color: var(--ink-3);
+  font-weight: 500;
+  padding-bottom: 6px;
+}
+.map td {
+  padding: 2px;
+}
+.bind {
+  width: 100%;
+  min-height: 36px;
+  justify-content: flex-start;
+  padding: 0 8px;
+  font: 500 12px var(--mono);
+}
+.moments {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.moments li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.moments .none {
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}
+.moment {
+  flex: 1;
+  justify-content: flex-start;
+  gap: 14px;
+  padding: 6px;
+  text-align: left;
+  background: var(--raised);
+}
+.moment img {
+  width: 54px;
+  height: 72px;
+  object-fit: contain;
+  background: #000;
+  image-rendering: pixelated;
+}
+.moment span {
+  display: flex;
+  flex-direction: column;
+}
+.moment small {
+  color: var(--ink-3);
+  font-weight: 500;
+  font-size: var(--text-xs);
+}
+.panel .small {
+  padding: 0 12px;
+  font-size: var(--text-xs);
+}
+.panel .pick {
+  margin: 0;
+}
+.panel .chooser {
+  flex-wrap: wrap;
+}
+.panel .chooser-list {
+  position: static;
+  flex: 1 0 100%;
+}
+.panel .tab > .toggle {
+  background: none;
+  padding: 0;
+}
+.more {
+  border-top: 1px solid var(--line);
+  padding-top: 4px;
+}
+.more summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  list-style: none;
+}
+.more summary::-webkit-details-marker {
+  display: none;
+}
+.more summary::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.more[open] summary::after {
+  transform: translateY(2px) rotate(-135deg);
+}
+.more summary:hover {
+  color: var(--ink);
+}
+.more summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.more-in {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 8px;
+}
+.more-in > .toggle {
+  background: none;
+  padding: 0;
+}
+@media (hover: hover) {
+  .moment:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
+}

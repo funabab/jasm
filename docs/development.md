@@ -1,0 +1,171 @@
+# Building, checking, measuring, releasing
+
+[AGENTS.md](../AGENTS.md) has the rules for changing things. This page has the commands and the reasons behind them.
+
+## Building
+
+| What | Command | Result |
+| --- | --- | --- |
+| The site | `npm --prefix web ci`, then `npm --prefix web run build` | `web/dist/`; it needs no Blood |
+| The site while it is changed | `npm --prefix web run dev` | also `/design/`, every colour, key and icon |
+| The emulator for the browser | `sh tools/emulator/build-wasm.sh` | `web/bin/jasm.wasm` |
+| macOS player | `sh native/mac.sh` | `.blood/jasm-mac GAME.jar [240x320] [GAME.jad]`; with `JASM_LOG=1` it prints what the game says |
+| Command line | `blood build jasm.cli.main -o .blood/jasm` | plays a JAR without a window, for tests |
+
+Written for Blood 0.0.19, which does not build static libraries for Android; Android phones use the web version. Run one Blood build at a time. The site needs Node 24 or later.
+
+`tools/emulator/build-wasm.sh`:
+
+- `sh tools/emulator/build-wasm.sh [z|s|2|3]` sets how Blood optimizes; `z` is the default. `-O2`, `-Os` and `-Oz` play the test games within 3% of each other on a quiet computer, so the smallest is used.
+- It needs `wasm-ld` (`brew install lld@21`; `BLOOD_WASM_LD` points at another one). It runs the module through Binaryen's `wasm-opt` when there is one, which takes about a tenth off its size; without it the build is the same, only larger. `WASM_OPT` points at it, `WASM_OPT=none` skips it, `WASM_OPT_LEVEL` sets another level.
+- Without `--one-caller-inline-max-function-size=300` `wasm-opt` merges the thousand built-in methods into one function of 150 KB, which a phone takes seconds to compile. The limit keeps functions under 16 KB, and the module is no larger.
+- Only features that browsers have had since 2023 are switched on. The site needs WebAssembly SIMD and OffscreenCanvas: Safari 16.4, Chrome 91, Firefox 105.
+- The build fails at a million bytes. `python3 tools/emulator/wasm_functions.py` on a build made with `--symbols` shows what grew; `wasm-objdump -h FILE` (WABT) shows the sections of any build. `core/plain.blood` is there because finding, splitting and sorting from the standard library weigh about 50 KB together.
+
+## The command line
+
+`cli/` runs a game on a clock of its own. Every step is 5 ms and gives the game a limited amount of work for each millisecond, as a slow phone would; the site allows 20,000 (`--work`). `--live` uses the real clock without a limit, for measuring.
+
+- `--keys` takes `time:code` for a short press, `d` and `u` before the code to hold and let go, and `aside` and `back` for leaving the game and returning.
+- `jasm FILE --play --sound OUT.wav` plays one sound file by itself.
+- `--host BITS` gives the game a host made for tests (`cli/host.blood`), with the [bits of a host](ports.md#the-four-calls). It answers from memory and one step late, so that waiting is tested as well. Connections hand out three bytes at a time for the same reason. The server `echo` sends back what it gets, `moved` points there, `localhost` reaches a listener of the same game. The camera sees stripes; it refuses `capture://video?refuse` and takes no photo called `encoding=none`. Bluetooth has one other phone, which offers whatever the game offers.
+
+## The macOS player
+
+- The sound queue is kept at most a fifth of a second long. A longer one makes the sound late.
+- The core cannot decode MP3 and the like. The player hands them to AudioToolbox and gives the samples back.
+- Closing a socket or a Bluetooth link first sends what the game had written.
+
+## Checks
+
+```sh
+npm install                      # once: the tools for all this, and the check before every commit
+npm run format                   # lays out TypeScript, CSS, Astro and JSON with Oxfmt, Python with Ruff
+node tools/verify.ts quick       # seconds: layout, lint, types, unit tests, the list of games, the repository
+node tools/verify.ts ci          # a minute or two: also builds the site and sees that games play
+node tools/verify.ts full        # minutes: also how everything looks, moves and is reached in Chrome
+node tools/verify.ts release     # also Safari's engine, and the emulator from its source where Blood is installed
+```
+
+From `ci` on it needs Chrome, Python and a JDK; `release` also WebKit (`npx playwright-core install webkit`). `--only NAME,NAME` runs single checks. A check that fails says what to do about it. GitHub runs `ci` for every pull request ([check.yml](../.github/workflows/check.yml)); its machine brings Chrome and a JDK.
+
+`npm install` also switches on `tools/hooks/pre-commit` and tells git to skip the commits in `.git-blame-ignore-revs`, which changed only the layout. GitHub reads that file by itself.
+
+The code has no comments. In TypeScript and JavaScript the lint rule in `tools/lint/no-comments.ts` refuses them, in all other languages `node tools/comments.ts [PATH...]`. Both take their exceptions from `tools/lib/comment-exceptions.ts` (licences, headers of generated files, lines a tool reads) and from `tools/comments-allowed.json`, which names single files with the reason.
+
+## Tests
+
+[testing.md](testing.md) has the commands of the single tests, how they wait, and what `tools/verify.ts` runs.
+
+## Types
+
+- There is a TypeScript project for each place code runs in, because each has other globals: pages, workers, sound worklet, service worker, Node. `web/tsconfig.astro.json` adds the `.astro` files, which only `tsc` can read, not the linter.
+- `erasableSyntaxOnly`: Node runs `tools/` and `tests/unit/` without compiling, so types must be removable.
+- `web/src/service-worker/service-worker.d.ts`: TypeScript's list for workers describes a dedicated worker. The file adds the events and `clients` of a service worker.
+
+## Lint
+
+Rules in `.oxlintrc.jsonc` that are off, and why:
+
+| Rule | Why |
+| --- | --- |
+| `prefer-string-starts-ends-with` | its automatic repair changes behaviour: `/^x/.test(undefined)` is false, `undefined.startsWith` throws |
+| `unbound-method` | methods are passed on in objects here, and none of them uses `this` |
+| `no-misused-spread` | drawings written as text are split with `[...]`; they are ASCII |
+| `no-meaningless-void-operator` | `void el.offsetWidth` makes the browser lay out the page |
+| `no-non-null-assertion`, in the listed files only | loops over pixels, samples and guest memory, where `?? 0` costs time at each step |
+| `no-shadow` in tools and tests | they hand functions to a page, where a name of the surroundings may be used again |
+| `no-undef` in tools and tests | TypeScript knows better, also what exists only inside a page |
+| `explicit-module-boundary-types` in `web/src/pages/` | Astro takes the types from what is returned |
+
+`no-floating-promises` lets `dissolve` (only draws, never fails) and `test` of `node:test` (Node waits for it) through.
+
+`node tools/lib/ruff.ts --write` makes only repairs that cannot change what a Python script does: the order of imports, and imports nobody uses. The rest is told and mended by hand.
+
+## Numbers that stand in two places
+
+- In `web/src/emulator/machine/translator/`, `opcodes.ts` repeats the opcodes of `core/op.blood`, and `guest-layout.ts` the addresses of `core/mem.blood`, the record offsets of `core/class.blood` (`C_*`, `M_*`, `CHAIN_LEN`), the size of the call cache and the longest array of `core/exec.blood`, and the place of the colour in a `Graphics`. They have the names they have in Blood.
+- `tests/unit/emulator-constants.test.ts` compares them. It reads lines of the form `pub const NAME: u32 = NUMBER` and `export const NAME = NUMBER;`, so every such line in `core/op.blood` and `opcodes.ts` has to be an opcode. In `core/exec.blood` it looks for `if n > 0x3000000 {` and `- LINES * 16`, so these numbers have to stay as they are written.
+- The same test reads `state_of`, `set_of` and `text_of` in `wasm/abi.blood`. Their cases have to stay plain numbers (`5 =>`, `what == 5`), and `@export("jm_...")` has to stand right before its function.
+- `DONE_BY_THE_BROWSER` in `tools/emulator/generate_api.py` numbers the natives that the translator does by itself. `built-in-methods.ts` has the same numbers. The same test compares the two.
+- The first colour in `core/screen.blood` (`PAPER`, 0xFF0C0C0C) is how the preview finder knows a menu of the phone (`PHONE_UI_BACKGROUND` in `web/src/emulator/discovery/picture-score.ts`). `display_color` in `core/nat_lcdui.blood` tells the same colours to games.
+- The [six numbers for each drawing](java-classes.md#pictures-and-screens) are written by `note` in `core/nat_lcdui.blood` and read as `DrawKind` by the search for screen sizes.
+
+## What changes the bytes of the module
+
+- Comments, blank lines, layout and the names of local variables and parameters leave `jasm.wasm` exactly the same, and so do plain numbers that get a name.
+- The name of a function, a type, a field or a constant list, even a private one, can change it: Blood then puts the functions into another order, so the file differs, though it does the same. Do such a rename only together with a release of the emulator.
+- The order also depends on the build store (`.blood/store-main`). A fresh copy of the same source gives a file that behaves the same but has other bytes and another sum than the release. So a sum can only be compared with builds made in the same folder.
+
+## Comparing two builds
+
+- `node tools/emulator/compare-builds.ts OLD.wasm NEW.wasm GAME.jar...` plays each game in both and compares pictures and sound. `:plain` behind a name plays it without the translator, `:all` with all code translated, so `X.wasm:plain X.wasm` compares interpreted with translated play. A folder in place of OLD keeps the results there, so the old build is played only once.
+- `python3 tools/emulator/missing_api.py DIR...` lists what the games of a folder use that the class library lacks.
+
+## Measuring speed
+
+- `node tools/performance/emulator-speed.ts web/bin/jasm.wasm 20000 "$(cat tools/emulator/keys.txt)" GAME.jar...` counts processor time on a virtual clock. `--runs N` keeps the fastest run.
+- `node tools/performance/slow-phone.ts GAME.jar...` measures the player in Chrome with the processor slowed down. Chrome does that to the page only and not to its workers, so the worker's code runs on the page's thread there (`slow-phone-page.ts`). It says nothing about memory, graphics or heat of a phone.
+- `slice-probe.ts` wraps the timers of the page before anything else runs, so two versions of `web/` are measured alike. `--web DIR` takes another copy; its player has to have the same events and options.
+
+### Against other emulators
+
+`tools/rivals` makes the figures of [benchmarks.md](benchmarks.md), which has the commands.
+
+- `bench.ts`, `measure.ts` and `reply.ts` need a machine that does nothing else. `compat.ts` can run in parts beside each other (`--part 0/4`), and only on a computer.
+- Our own site is taken from `http://localhost:8123` (`node tools/website/serve.ts 8123`), or from the address in `JASM`. `LIVE=1` leaves its moving previews on; without it they are off, so that they do not take processor time from the game.
+- j2me-web has to be served from a clone of `https://github.com/MyHoldFast/j2me-web` with `python3 server.py 8131`. The others are opened at their own addresses. They change without notice; when one no longer starts, its entry in `emulators.ts` needs new selectors.
+- `bench.ts` has our player use the whole processor (setting `swift`), because the others have no limit either. It prints the seconds between two results. Each test measures three times for a second, so much more or less than that shows an emulator whose clock runs wrong, and its rates are worth nothing.
+- `measure.ts` sends everything, local servers too, through `proxy.ts`: 20 Mbit/s and 50 ms there and back. FreeJ2ME-Plus lets nobody read its canvas while it plays, so its start is taken from its log and it has no pictures per second.
+- Memory is the physical footprint from `vmmap` on macOS. `vmmap` takes minutes on a busy machine, and then `measure.ts` seems to hang.
+- With `PHONE=<adb serial>` the tools use Chrome on an Android phone. What a site stored is removed afterwards, unless it had stored something before. A warm phone slows its processor by half and more: `COOL=46` waits before each start until the skin is below 46 degrees.
+- Functions given to `page.evaluate` and `addInitScript` are sent as text. They cannot use anything outside themselves.
+- `table.py bench ROUND.json ...` takes the best of several rounds, `table.py visit` and `table.py reply` one file. `sheet.py` lays the pictures of `compat.ts` side by side; whether a game plays is judged by eye.
+
+## Releases of the emulator
+
+The emulator is not in the repository but in its releases. `web/assets.json` names one, with the size and SHA-256 of the file and a fingerprint of the source it was built from: `core/`, `wasm/`, `workspace.blood` and `tools/emulator/build-wasm.sh`. The site's build runs `node tools/emulator/release-files.ts`, which fetches the file when it is missing and refuses one that is not the one named. So a commit always gets the emulator it was made with. It is served with the site: browsers may not load files from GitHub's releases, and playing without a connection needs it there.
+
+To put a change of the emulator online: commit it, push it to a branch, run `node tools/emulator/release-files.ts release core`, and commit `web/assets.json`.
+
+- An emulator made here is used when it was built from the source as it is. When the source has changed and there is neither such a build nor a release, the build of the site stops, on GitHub too: `web/src/emulator/` and the emulator have to fit each other. `release-files.ts check` tells whether they do.
+- A build writes the new fingerprint by itself when its bytes are those of the release.
+- `.from.json` beside the files says where each came from, so that one made here is not taken for an old download, nor the other way round.
+- While the repository is private GitHub answers 404 to a plain download, so it falls back to `gh`.
+- `JASM_ASSETS` takes the files from another address, for tests.
+
+## Releases of share pictures
+
+`node tools/emulator/release-files.ts release pictures` puts the pictures in `web/pictures` that are new into a release, and `node tools/emulator/release-files.ts pictures` fetches them all, as the workflow does. [library.md](library.md#pictures-for-links) says how they are drawn. The name of such a release is the time the newest was drawn, in UTC: year, month, day, hour and minute, two digits each.
+
+## Making files that are generated
+
+| File | Command |
+| --- | --- |
+| `core/gen_api.blood`, `core/gen_fields.blood` | `python3 tools/emulator/generate_api.py` |
+| `core/gen_font.blood` | `python3 tools/emulator/generate_font.py` with Roboto's font file |
+| `core/gen_amr.blood` | `python3 tools/emulator/generate_sound_tables.py`, needs `brew install opencore-amr` |
+| `web/src/emulator/picture/artcnn-weights.ts` | `node tools/website/generate-artcnn-weights.ts ArtCNN_C4F16.glsl` |
+| the icons and the main pages' pictures in `web/public/` | `node tools/website/draw-brand.ts` |
+| the scenes in `web/src/landing/art/` | [design.md](design.md#the-pictures) |
+| `web/catalog/archive.json`, `web/pictures/` | [library.md](library.md) |
+| `web/demo/red-route.jar` | `python3 demo/art.py OUT_DIR FONT.ttf` makes the pictures and the tune, `python3 demo/build.py OUT_DIR [OUT.jar]` the game |
+
+- `ArtCNN_C4F16.glsl` is in the folder `GLSL` of `https://github.com/Artoriuz/ArtCNN`. For each layer and group of four outputs the weights are written by input group, row and column, then the biases of all groups, as 16-bit floats.
+- `draw-brand.ts` draws every icon from the squares of the runner. In a tab the trail is one square shorter, so that the mark is 8 squares wide and each is 2 whole pixels at 16.
+- In the sheets that `shore.py` and `ride.py` write, red is the tone and green where something is drawn. `ride.py` also writes `ride-layout.ts`.
+- Without `OUT.jar`, `demo/build.py` overwrites `web/demo/red-route.jar`. Every sprite of Red Route is stored at 14 sizes, since MIDP cannot scale a picture. The file `sizes` has for each one x in two bytes, then width and height in one byte each. Bends and hills are sums of whole waves, so that the end of a lap meets its beginning.
+
+## The tools
+
+| Folder | What |
+| --- | --- |
+| `tools/verify.ts`, `tools/verify/` | every check, with one command |
+| `tools/emulator/` | building, comparing and releasing the emulator; what generates its tables |
+| `tools/library/` | the list of games, see [library.md](library.md) |
+| `tools/performance/` | speed of our own build |
+| `tools/rivals/` | speed and compatibility of other emulators |
+| `tools/website/` | the local server, the icons, the scenes, ArtCNN's weights |
+| `tools/lib/`, `tools/lint/` | what the tools share; lint rules of our own |
+
+Most tools tell their options with `--help`. `node tools/website/serve.ts` serves the built site with the headers of `web/public/_headers`. It also hands out `web/` as it stands under `/raw/`, with the types taken out of TypeScript, so a test can load a single module. `tools/lib/browser-files.ts` does that for all tools with a server of their own.

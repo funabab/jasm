@@ -1,0 +1,212 @@
+.sill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--sill);
+  padding: 0 2px;
+  flex: none;
+  container-type: inline-size;
+}
+.soft {
+  flex: 0 0 30%;
+  height: calc(var(--sill) - 8px);
+  min-width: 0;
+  padding: 0 10px;
+  justify-content: flex-start;
+  color: var(--ink-2);
+}
+.soft[data-key='softr'] {
+  justify-content: flex-end;
+}
+@container (max-width: 460px) {
+  .soft .pm + .pm {
+    display: none;
+  }
+  .has-pad .soft {
+    flex-basis: 40%;
+    gap: 6px;
+    padding: 0 6px;
+  }
+}
+@container (max-width: 300px) {
+  .has-pad .soft {
+    flex-basis: 47%;
+    gap: 4px;
+    padding: 0 4px;
+  }
+}
+.soft span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--text-sm);
+}
+.soft span:empty::before {
+  content: '';
+  display: block;
+  width: 18px;
+  height: 3px;
+  background: var(--line);
+}
+.sill-mark {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 8px;
+  text-align: center;
+  font-size: var(--text-xs);
+  color: var(--ink-2);
+  opacity: 0;
+  transition: opacity var(--normal);
+  line-height: 1.3;
+}
+.sill-mark.on {
+  opacity: 1;
+}
+.sill-mark .link {
+  min-height: 28px;
+}
+.play .soft,
+.play .keypad button {
+  min-height: 0;
+}
+.keypad {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(28px * var(--ks, 1));
+  touch-action: none;
+}
+.ring {
+  position: relative;
+  width: calc(196px * var(--ks, 1));
+  height: calc(196px * var(--ks, 1));
+  display: grid;
+  grid-template: repeat(3, 1fr) / repeat(3, 1fr);
+  touch-action: none;
+}
+.ring button {
+  min-width: 0;
+  min-height: 0;
+  color: var(--ink-2);
+  font: 700 13px var(--sans);
+}
+.ring [data-key='up'] {
+  grid-area: 1 / 2;
+}
+.ring [data-key='left'] {
+  grid-area: 2 / 1;
+}
+.ring [data-key='fire'] {
+  grid-area: 2 / 2;
+}
+.ring [data-key='right'] {
+  grid-area: 2 / 3;
+}
+.ring [data-key='down'] {
+  grid-area: 3 / 2;
+}
+.ring [data-key='up']::before,
+.ring [data-key='down']::before,
+.ring [data-key='left']::before,
+.ring [data-key='right']::before {
+  content: '';
+  width: 0;
+  height: 0;
+  border: 8px solid transparent;
+}
+.ring [data-key='up']::before {
+  border-bottom: 11px solid currentColor;
+  border-top: 0;
+}
+.ring [data-key='down']::before {
+  border-top: 11px solid currentColor;
+  border-bottom: 0;
+}
+.ring [data-key='left']::before {
+  border-right: 11px solid currentColor;
+  border-left: 0;
+}
+.ring [data-key='right']::before {
+  border-left: 11px solid currentColor;
+  border-right: 0;
+}
+.ring .ok {
+  margin: 6px;
+  color: var(--ink);
+}
+.digits {
+  display: grid;
+  grid-template-columns: repeat(3, calc(64px * var(--ks, 1)));
+  grid-auto-rows: calc(48px * var(--ks, 1));
+  gap: calc(10px * var(--ks, 1));
+  touch-action: none;
+}
+.digits button {
+  flex-direction: column;
+  gap: 0;
+  min-height: 0;
+  line-height: 1.05;
+}
+.digits b {
+  font: 700 calc(18px * var(--ks, 1)) var(--sans);
+}
+.digits small {
+  font: 500 10px var(--sans);
+  color: var(--ink-3);
+  letter-spacing: 0.08em;
+  min-height: 10px;
+}
+.ring .on,
+.ring .on:hover,
+.soft.on,
+.soft.on:hover {
+  background: repeating-conic-gradient(var(--red) 0 25%, #5e2c29 0 50%) 0 0 / 6px 6px;
+  color: var(--ink);
+  transform: scale(0.94);
+}
+.keypad .on small {
+  color: var(--ink);
+}
+.play.bare .keypad,
+.play.bare .ring,
+.play.bare .digits {
+  visibility: hidden;
+}
+.play.few .digits {
+  visibility: hidden;
+}
+.play:not(.phone) .keypad {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: var(--side);
+  justify-content: center;
+  opacity: 0.45;
+  transition: opacity 300ms var(--ease-out);
+}
+.play:not(.phone) .keypad.near,
+.play:not(.phone) .keypad.used {
+  opacity: 1;
+}
+.play.cramped:not(.phone) .keypad {
+  visibility: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sill-mark,
+  .play:not(.phone) .keypad {
+    transition: none;
+  }
+}
+@media (hover: hover) {
+  .ring button:hover,
+  .soft:hover {
+    color: var(--ink);
+    background: var(--hover);
+  }
+}

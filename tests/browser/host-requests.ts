@@ -1,258 +1,165 @@
-// Tries the web player as a host: runs tests/games/Probe.java in headless Chrome, where the game's
-// files are the browser's (OPFS) and its camera is Chrome's test pattern, never a real one.
-// usage: python3 tests/emulator/class_library.py --probe .blood/probe.jar && node tests/browser/host-requests.ts .blood/probe.jar
-//
-// Prints the game's `ok` and `FAIL` lines and then checks from outside: that the viewfinder is on
-// the screen where the game put it, that a page out of sight stops the game, and that it runs on
-// when told to keep going in the background. Exits 1 if anything failed.
-import http from 'node:http';
-import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
-import { isNumber, isRecord, isString, isStringList, listOf, recordOf } from '../../web/src/shared/guards.ts';
-import type { Guard } from '../../web/src/shared/guards.ts';
-import { readForBrowser } from '../../tools/lib/browser-files.ts';
+import { chromium } from 'playwright-core';
+import { Args } from '../../tools/lib/args.ts';
+import type { Player } from '../../web/src/emulator/player/player.ts';
+import { eventually } from '../lib/eventually.ts';
+import { openSourceSite } from '../lib/source-site.ts';
 
-const jar = process.argv[2];
-if (!jar) {
-  console.error('usage: node tests/browser/host-requests.ts PROBE.jar');
-  process.exit(2);
+const USAGE = `usage: python3 tests/emulator/class_library.py --probe .blood/probe.jar
+       node tests/browser/host-requests.ts .blood/probe.jar
+Runs tests/games/Probe.java in the web player, in Chrome, where the files of a game are the browser's (OPFS) and its
+camera is Chrome's test pattern, never a real one. Prints the ok and FAIL lines of the game, and then checks from
+outside: that the viewfinder is where the game put it, that a page out of sight stops the game, and that it runs on
+when it was told to keep going in the background.`;
+
+declare global {
+  var player: Player;
+  var logOfGame: string;
+  var faultOfGame: string;
+  var picturesPerSecond: number[];
+  var gameClockMs: number;
+  var setPageHidden: (isHidden: boolean) => void;
 }
-const root = path.resolve(import.meta.dirname, '../../web');
-const chrome = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
-const PAGE = `<!doctype html><meta charset="utf-8"><div id="h" style="width:240px;height:320px"></div><script type="module">
-const { Player } = await import('/src/emulator/player/player.ts');
-const r = window.__r = { log: '', fps: [] };
-const jar = await (await fetch('/__jar')).arrayBuffer();
-const p = window.__p = new Player(document.getElementById('h'), { jar, width: 240, height: 320, silent: true, filesFolder: 'probe', systemProperties: { 'probe.files': 'yes', 'probe.camera': 'yes' } });
-p.on('state', (s) => { if (s.fault) r.fault = s.fault; });
-p.on('stats', (s) => { r.fps.push(s.fps); r.clock = s.clock; });
-setInterval(async () => { r.log += await p.request('log'); }, 200);
-// Stands in for the tab going out of sight and coming back.
-window.__hide = (on) => { Object.defineProperty(document, 'hidden', { get: () => on, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); };
-// The colours in a part of the screen, and whether a spot outside it is the game's own.
-window.__look = async () => {
-  const { pixels: px, width: w } = await p.request('screenshot'), at = (x, y) => (px[(y * w + x) * 4 + 2] << 16) | (px[(y * w + x) * 4 + 1] << 8) | px[(y * w + x) * 4];
-  const seen = new Set();
-  for (let y = 30; y < 120; y += 3) for (let x = 20; x < 140; x += 3) seen.add(at(x, y));
-  return { colours: seen.size, outside: [at(10, 10), at(150, 60), at(60, 130)].map((c) => c.toString(16)) };
-};
-</script>`;
+const GAME_PATIENCE_MS = 30_000;
+const PATIENCE_MS = 10_000;
+const MEASURED_MS = 1600;
+const BACKGROUND_OF_THE_GAME = '203040';
+const VIEWFINDER = { left: 20, top: 30, right: 140, bottom: 120 };
+const BESIDE_THE_VIEWFINDER = [
+  [10, 10],
+  [150, 60],
+  [60, 130],
+] as const;
 
-const types: Record<string, string> = {
-  html: 'text/html; charset=utf-8',
-  js: 'text/javascript',
-  ts: 'text/javascript',
-  css: 'text/css',
-  json: 'application/json',
-  wasm: 'application/wasm',
-  bin: 'application/octet-stream',
-};
-const server = http.createServer((q, r) => {
-  const u = new URL(q.url ?? '/', 'http://x');
-  if (u.pathname === '/__host.html') {
-    r.writeHead(200, { 'content-type': types.html }).end(PAGE);
-    return;
-  }
-  if (u.pathname === '/__jar') {
-    r.writeHead(200, { 'content-type': 'application/octet-stream' }).end(fs.readFileSync(jar));
-    return;
-  }
-  const f = path.join(root, path.normalize(decodeURIComponent(u.pathname)));
-  if (!f.startsWith(root) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) {
-    r.writeHead(404).end();
-    return;
-  }
-  r.writeHead(200, {
-    'content-type': types[f.split('.').pop() ?? ''] ?? 'application/octet-stream',
-    'cache-control': 'no-store',
-  });
-  r.end(readForBrowser(f));
-});
-await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
-const address = server.address();
-if (!address || typeof address === 'string') throw new Error('the server has no port');
-const { port } = address;
-
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jasm-webhost-'));
-const proc = spawn(
-  chrome,
-  [
-    '--headless=new',
-    '--remote-debugging-port=0',
-    `--user-data-dir=${dir}`,
-    '--no-first-run',
+const [jar = ''] = new Args(USAGE).expectRest(1, 1);
+const chrome = await chromium.launch({
+  channel: 'chrome',
+  headless: true,
+  args: [
     '--use-fake-device-for-media-stream',
     '--use-fake-ui-for-media-stream',
     '--disable-background-timer-throttling',
     '--disable-renderer-backgrounding',
-    '--window-size=400,600',
-    'about:blank',
   ],
-  { stdio: 'ignore' },
-);
-const stop = () => {
-  try {
-    proc.kill();
-  } catch {
-    /* gone */
-  }
-  server.close();
-  try {
-    fs.rmSync(dir, { recursive: true, force: true });
-  } catch {
-    /* busy */
-  }
-};
-process.on('exit', stop);
-let ws: string | undefined;
-for (let i = 0; i < 400 && !ws; i++) {
-  await new Promise((ok) => setTimeout(ok, 100));
-  try {
-    const [p, w] = fs.readFileSync(path.join(dir, 'DevToolsActivePort'), 'utf8').trim().split('\n');
-    ws = `ws://127.0.0.1:${p}${w}`;
-  } catch {
-    /* not yet */
-  }
-}
-if (!ws) {
-  console.error('Chrome did not start');
-  process.exit(1);
-}
-const sock = new WebSocket(ws);
-await new Promise((ok, no) => {
-  sock.onopen = ok;
-  sock.onerror = no;
 });
-let id = 0;
-const waits = new Map<number, { ok: (v: unknown) => void; no: (e: Error) => void }>();
-const errors: string[] = [];
-interface Thrown {
-  exceptionDetails: { text: string; exception?: { description?: string } };
-}
-const isThrown = recordOf<Thrown>(
-  {
-    exceptionDetails: recordOf<Thrown['exceptionDetails']>(
-      { text: isString },
-      { exception: recordOf<{ description?: string }>({}, { description: isString }) },
-    ),
-  },
-  {},
-);
-sock.onmessage = ({ data }: MessageEvent<unknown>) => {
-  const m: unknown = JSON.parse(String(data));
-  if (!isRecord(m)) return;
-  if (isNumber(m.id)) {
-    const w = waits.get(m.id);
-    waits.delete(m.id);
-    if (m.error) w?.no(new Error(isRecord(m.error) ? String(m.error.message) : 'Chrome refused'));
-    else w?.ok(m.result);
-  } else if (m.method === 'Runtime.exceptionThrown') {
-    const { params } = m;
-    errors.push(
-      isThrown(params)
-        ? (params.exceptionDetails.exception?.description ?? params.exceptionDetails.text)
-        : JSON.stringify(params),
-    );
-  }
-};
-const send = (method: string, params: object = {}, sessionId?: string) =>
-  new Promise<unknown>((ok, no) => {
-    waits.set(++id, { ok, no });
-    sock.send(JSON.stringify({ id, method, params, sessionId }));
+const page = await chrome.newPage();
+const pageErrors: string[] = [];
+page.on('pageerror', (error) => pageErrors.push(error.stack ?? error.message));
+async function startGame(): Promise<void> {
+  await openSourceSite(page, { '/game.jar': path.resolve(jar) });
+  await page.evaluate(async () => {
+    const { Player } = await import('/raw/src/emulator/player/player.ts');
+    const place = document.body.appendChild(document.createElement('div'));
+    place.style.cssText = 'width: 240px; height: 320px';
+    const jar = await (await fetch('/game.jar')).arrayBuffer();
+    globalThis.logOfGame = globalThis.faultOfGame = '';
+    globalThis.picturesPerSecond = [];
+    globalThis.gameClockMs = 0;
+    globalThis.player = new Player(place, {
+      jar,
+      width: 240,
+      height: 320,
+      silent: true,
+      filesFolder: 'probe',
+      systemProperties: { 'probe.files': 'yes', 'probe.camera': 'yes' },
+    });
+    player.on('state', ({ fault }) => {
+      if (fault) globalThis.faultOfGame = fault;
+    });
+    player.on('stats', ({ fps, clock }) => {
+      picturesPerSecond.push(fps);
+      globalThis.gameClockMs = clock;
+    });
+    setInterval(() => {
+      void player.request('log').then((lines) => {
+        globalThis.logOfGame += lines ?? '';
+      });
+    }, 200);
+    globalThis.setPageHidden = (isHidden) => {
+      Object.defineProperty(document, 'hidden', { get: () => isHidden, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
   });
-const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
-/** `v` when it `is` what Chrome was asked for. */
-function answered<T>(v: unknown, is: Guard<T>, what: string): T {
-  if (is(v)) return v;
-  throw new Error(`Chrome has no ${what}: ${JSON.stringify(v)}`);
 }
-const isTarget = recordOf<{ targetId: string }>({ targetId: isString }, {});
-const isSession = recordOf<{ sessionId: string }>({ sessionId: isString }, {});
-const isResult = recordOf<{ result: Record<string, unknown> }>({ result: isRecord }, {});
 
-const { targetId } = answered(await send('Target.createTarget', { url: 'about:blank' }), isTarget, 'page');
-const { sessionId: page } = answered(
-  await send('Target.attachToTarget', { targetId, flatten: true }),
-  isSession,
-  'session',
-);
-await send('Runtime.enable', {}, page);
-await send('Page.enable', {}, page);
-await send('Page.navigate', { url: `http://127.0.0.1:${port}/__host.html` }, page);
-const read = async (expression: string) =>
-  answered(
-    await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, page),
-    isResult,
-    'result',
-  ).result.value;
-/** What `window.__look` tells. */
-interface Look {
-  colours: number;
-  outside: string[];
+const lookAtScreen = () =>
+  page.evaluate(
+    async ({ inside, beside }) => {
+      const screenshot = await player.request('screenshot');
+      if (!screenshot) return { coloursInside: 0, beside: [] };
+      const { pixels, width } = screenshot;
+      const colourAt = (x: number, y: number) => {
+        const [blue = 0, green = 0, red = 0] = pixels.slice((y * width + x) * 4);
+        return ((red << 16) | (green << 8) | blue).toString(16);
+      };
+      const colours = new Set<string>();
+      for (let y = inside.top; y < inside.bottom; y += 3)
+        for (let x = inside.left; x < inside.right; x += 3) colours.add(colourAt(x, y));
+      return { coloursInside: colours.size, beside: beside.map(([x, y]) => colourAt(x, y)) };
+    },
+    { inside: VIEWFINDER, beside: BESIDE_THE_VIEWFINDER },
+  );
+
+async function mostPicturesPerSecond(): Promise<number> {
+  await page.evaluate(() => {
+    globalThis.picturesPerSecond = [];
+  });
+  await page.waitForTimeout(MEASURED_MS);
+  return page.evaluate(() => Math.max(0, ...picturesPerSecond));
 }
-const isLook = recordOf<Look>({ colours: isNumber, outside: isStringList }, {});
-const isNumbers = listOf(isNumber);
-let log = '';
-for (let i = 0; i < 150 && !/^done$/m.test(log); i++) {
-  await sleep(200);
-  log = String((await read('window.__r?.log ?? ""')) ?? '');
+
+async function gameTimePassed(): Promise<number> {
+  const before = await page.evaluate(() => gameClockMs);
+  await page.waitForTimeout(MEASURED_MS);
+  return (await page.evaluate(() => gameClockMs)) - before;
 }
-const lines = log.split('\n').filter((l) => /^(ok|FAIL|done)\b/.test(l) || /uncaught/i.test(l));
-const say = (name: string, good: boolean, note = '') =>
-  lines.push(`${good ? 'ok' : 'FAIL'} ${name}${good ? '' : ' ' + note}`);
-if (/^done$/m.test(log)) {
-  await sleep(1500);
-  const look = answered(await read('window.__look()'), isLook, 'look at the screen');
-  say('screen.viewfinder', look.colours >= 4 && look.outside.every((c) => c === '203040'), JSON.stringify(look));
-  // Pictures shown in a second, as the worker counts them.
-  const shown = async () => {
-    await read('window.__r.fps.length = 0');
-    await sleep(1600);
-    const f = answered(await read('window.__r.fps'), isNumbers, 'count of pictures');
-    return f.length ? Math.max(...f) : 0;
-  };
-  const clock = async () => {
-    const c = await read('window.__r.clock');
-    return isNumber(c) ? c : NaN;
-  };
-  // How long the game itself went on in as much time. Behind another page it draws nothing, whether it runs or not.
-  const ran = async () => {
-    const from = await clock();
-    await sleep(1600);
-    return (await clock()) - from;
-  };
-  const seen = await shown();
-  await read('window.__hide(true)');
-  await sleep(500);
-  const hidden = await shown();
-  await read('window.__p.configure({ runsInBackground: true })');
-  await sleep(500);
-  const running = await ran();
-  await read('window.__p.configure({ runsInBackground: false })');
-  await sleep(500);
-  const stopped = await ran();
-  await read('window.__hide(false)');
-  await sleep(500);
-  const back = await shown();
-  say('sight.hidden', seen > 1 && hidden === 0 && back > 1, JSON.stringify({ seen, hidden, back }));
-  say('sight.background', running > 1000 && stopped === 0, JSON.stringify({ running, stopped }));
+
+const setPageHidden = (isHidden: boolean) => page.evaluate((isHidden) => globalThis.setPageHidden(isHidden), isHidden);
+const setRunsInBackground = (runsInBackground: boolean) =>
+  page.evaluate((runsInBackground) => player.configure({ runsInBackground }), runsInBackground);
+
+const results: string[] = [];
+const check = (name: string, holds: boolean, found: unknown) =>
+  results.push(holds ? `ok ${name}` : `FAIL ${name} ${JSON.stringify(found)}`);
+
+async function checkFromOutside(): Promise<void> {
+  let look = await lookAtScreen();
+  const showsCamera = await eventually(async () => {
+    look = await lookAtScreen();
+    return look.coloursInside >= 4 && look.beside.every((colour) => colour === BACKGROUND_OF_THE_GAME);
+  }, PATIENCE_MS);
+  check('screen.viewfinder', showsCamera, look);
+
+  const inSight = await mostPicturesPerSecond();
+  await setPageHidden(true);
+  await page.waitForTimeout(500);
+  const outOfSight = await mostPicturesPerSecond();
+  await setRunsInBackground(true);
+  await page.waitForTimeout(500);
+  const inBackgroundMs = await gameTimePassed();
+  await setRunsInBackground(false);
+  await page.waitForTimeout(500);
+  const stoppedMs = await gameTimePassed();
+  await setPageHidden(false);
+  await page.waitForTimeout(500);
+  const backInSight = await mostPicturesPerSecond();
+  check('sight.hidden', inSight > 1 && outOfSight === 0 && backInSight > 1, { inSight, outOfSight, backInSight });
+  check('sight.background', inBackgroundMs > 1000 && stoppedMs === 0, { inBackgroundMs, stoppedMs });
 }
-const fault = String((await read('window.__r?.fault ?? ""')) ?? '');
-for (const l of lines) console.log(l);
-for (const e of errors) console.log('page error: ' + e);
-if (fault) console.log('fault: ' + fault);
-const bad =
-  lines.filter((l) => !l.startsWith('ok ') && l !== 'done').length +
-  errors.length +
-  (fault ? 1 : 0) +
-  (lines.includes('done') ? 0 : 1);
-console.log(
-  bad
-    ? `webhost: ${bad} failed${lines.includes('done') ? '' : ', and the game did not finish'}`
-    : `webhost: ${lines.filter((l) => l.startsWith('ok ')).length} passed`,
-);
-stop();
-process.exit(bad ? 1 : 0);
+
+await startGame();
+const isDone = await eventually(() => page.evaluate(() => /^done$/m.test(logOfGame)), GAME_PATIENCE_MS);
+const log = await page.evaluate(() => logOfGame);
+if (isDone) await checkFromOutside();
+else results.push('FAIL the game did not finish');
+const fault = await page.evaluate(() => faultOfGame);
+if (fault) results.push(`FAIL ${fault}`);
+results.push(...pageErrors.map((error) => `FAIL ${error}`));
+await chrome.close();
+
+const lines = [...log.split('\n').filter((line) => /^(ok|FAIL)\b/.test(line) || /uncaught/i.test(line)), ...results];
+const failures = lines.filter((line) => !line.startsWith('ok '));
+console.log(lines.join('\n'));
+console.log(`${lines.length - failures.length} passed, ${failures.length} failed`);
+process.exit(failures.length ? 1 : 0);

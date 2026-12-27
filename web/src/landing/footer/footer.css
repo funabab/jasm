@@ -1,0 +1,87 @@
+.foot {
+  --ground: #191919;
+  position: relative;
+  overflow: hidden;
+  background: var(--ground);
+}
+.foot-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 40px 64px;
+  padding: 64px 0 56px;
+}
+.foot-brand {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  height: fit-content;
+}
+.foot-brand p {
+  color: var(--ink-2);
+  font-size: 15px;
+}
+.foot-brand a {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-thickness: 1px;
+}
+.foot-brand a:hover {
+  color: var(--ink);
+}
+.foot-brand strong {
+  display: block;
+  color: var(--ink);
+  font: 800 20px/1.4 var(--display);
+  letter-spacing: -0.005em;
+}
+.foot nav {
+  display: flex;
+  gap: clamp(40px, 6vw, 88px);
+}
+.foot nav h3 {
+  font: 500 15px/1.5 var(--sans);
+  letter-spacing: 0;
+  color: var(--ink-3);
+  margin-bottom: 8px;
+}
+.foot nav a {
+  display: block;
+  padding: 7px 0;
+  font-weight: 500;
+}
+.foot nav a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.snake-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 24px;
+  font-size: 15px;
+  color: var(--ink-3);
+}
+.snake-score {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.snake {
+  display: block;
+  width: 100%;
+  height: 300px;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+.snake:focus {
+  outline: none;
+}
+.snake:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -4px;
+}
+@media (max-width: 799px) {
+  .foot-top {
+    padding-top: 48px;
+  }
+}

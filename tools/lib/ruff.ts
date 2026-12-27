@@ -99,6 +99,11 @@ const report = (problem: string) => {
 for (const name of listPythonFiles()) {
   const file = inRoot(name);
   const text = fs.readFileSync(file, 'utf8');
+  const syntaxErrors = check(text).filter(({ code }) => code === null || code === 'invalid-syntax');
+  if (syntaxErrors.length) {
+    for (const { start_location, message } of syntaxErrors) report(`${name}:${start_location.row}: ${message}`);
+    continue;
+  }
   const wanted = mends ? mend(text) : ruff.format(text);
   if (wanted !== text) {
     if (mends) fs.writeFileSync(file, wanted);

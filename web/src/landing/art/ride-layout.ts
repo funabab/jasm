@@ -1,5 +1,5 @@
 // Written by tools/website/art/ride.py.
-export const TABLE = {
+export const RIDE_LAYOUT = {
   pieces: {
     wall: [0, 0, 183, 343],
     rider: [0, 343, 188, 251],
@@ -10,14 +10,14 @@ export const TABLE = {
     town: [0, 1268, 461, 85],
     verge: [0, 1353, 112, 26],
   },
-  panel: [84, 95],
-  at: [4, 13],
-  high: 262,
-  sea: 150,
-  foot: 204,
-  sink: 12,
+  panelSize: [84, 95],
+  panelInBoard: [4, 13],
+  height: 262,
+  seaTop: 150,
+  roadTop: 204,
+  boardSink: 12,
   moon: [104, 46],
-  lamp: 40,
-  wall: [-104, 0],
-  rider: [-70, 52],
+  lampTop: 40,
+  wallFromSeat: [-104, 0],
+  riderFromSeat: [-70, 52],
 } as const;

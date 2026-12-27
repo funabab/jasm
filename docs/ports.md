@@ -7,7 +7,7 @@ a phone app) carries it out with whatever its platform has and hands back an ans
 
 This page is for someone writing or changing a host. The definitions it describes are in
 `core/port.blood`; the three hosts that exist are `cli/host.blood` (a pretend one for tests),
-`web/src/emulator/workers/player-worker.ts` with `files.ts` and `camera.ts`, and `native/ports.m`.
+`web/src/emulator/workers/player-worker.ts` with `workers/game-files.ts` and `player/camera.ts`, and `native/ports.m`.
 
 ## The four calls
 
@@ -245,8 +245,8 @@ nothing real behind them: a web server and sockets that echo, files in memory, a
 shows stripes, one other Bluetooth phone that offers whatever the game offers. `tests/emulator/class_library.py`
 plays `tests/games/Checks.java` with every bit and with none, and with none in the browser build.
 
-**Web player** (`web/js/`). Files are kept in the browser's private file system (OPFS) under
-`files/NAME/DRIVE/`, written from the worker; `NAME` is the `files` option of `Player`, so games
+**Web player** (`web/src/emulator/`). Files are kept in the browser's private file system (OPFS) under
+`files/NAME/DRIVE/`, written from the worker; `NAME` is the `filesFolder` option of `Player`, so games
 may share a folder or each have their own. The camera is `getUserMedia`, opened in the page when
 the game first asks, which is when the browser asks its user; the camera facing away from the
 player is preferred. Bit 8 is said only when `enumerateDevices` lists a camera. A photo without a
@@ -254,8 +254,8 @@ size in its ask is at most 640 by 480.
 `node tests/browser/host-requests.ts PROBE.jar` runs `tests/games/Probe.java` in headless Chrome against these two,
 with Chrome's test pattern for a camera.
 
-The phone's own screens are shown by `screens.ts` and `screens.css` when `Player` is opened with
-`screens: true`; `python3 tests/emulator/class_library.py --screens OUT.jar && node tests/emulator/phone-screens.ts OUT.jar`
+The phone's own screens are shown by `phone-screens.ts` and `phone-screens.css` when `Player` is opened with
+`showsPhoneScreens: true`; `python3 tests/emulator/class_library.py --screens OUT.jar && node tests/emulator/phone-screens.ts OUT.jar`
 plays every kind of them through the interface and, drawn by the core, with keys and a finger.
 
 **macOS player** (`native/ports.m`). It leaves the phone's own screens to the core. HTTP through `NSURLSession`, sockets and listening sockets

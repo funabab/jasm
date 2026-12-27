@@ -14,11 +14,12 @@ It also contains:
 - Glyphs from Roboto, Copyright Google, SIL Open Font License 1.1 (core/gen_font.blood).
 - Bricolage Grotesque, DM Sans and IBM Plex Mono, Copyright their authors, SIL Open Font License
   1.1 (web/src/fonts, each with its licence beside it).
-- Upscalers, written again or converted for WebGL 2 (web/src/emulator/picture/upscalers.ts, web/src/emulator/picture/artcnn.ts,
-  web/src/emulator/picture/artcnn-weights.ts), all under the MIT licence, whose text is in web/public/licenses.txt:
-  ScaleFX, Copyright 2016 Sp00kyFox; xBR, Copyright 2011-2022 Hyllian; Super-xBR, Copyright 2015
-  Hyllian; OmniScale from SameBoy, Copyright 2015-2026 Lior Halphon; ArtCNN, Copyright 2024
-  Joao Chrisostomo, Kacper Michajlow.
+- Upscalers, written again or converted for WebGL 2 (web/src/emulator/picture), all under the MIT
+  licence, whose text is in web/public/licenses.txt:
+  ScaleFX, Copyright 2016 Sp00kyFox (scalefx.ts); xBR, Copyright 2011-2022 Hyllian (xbr.ts);
+  Super-xBR, Copyright 2015 Hyllian (super-xbr.ts); OmniScale from SameBoy, Copyright 2015-2026
+  Lior Halphon (omniscale.ts); ArtCNN, Copyright 2024 Joao Chrisostomo, Kacper Michajlow
+  (artcnn.ts, artcnn-weights.ts).
 - MiniSearch, Copyright 2022 Luca Ongaro, MIT licence, which finds names in the library
   (an npm package; web/src/player/library/search.ts).
 

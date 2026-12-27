@@ -1,64 +1,60 @@
-// The player as an app of its own. Chrome and Edge hand their question over, and the settings ask it
-// when Install is pressed; on an iPhone or iPad only the Share menu can do it, so they say where it is.
-// Other browsers have it in a menu, or not at all, and nothing is shown.
-import { h } from '../shared/elements.ts';
-import { TOP } from './address.ts';
 import { requestPersistence } from '../emulator/storage/database.ts';
+import { h } from '../shared/elements.ts';
+import type { Child } from '../shared/elements.ts';
+import { SITE_ROOT } from './address.ts';
 
-let ask: BeforeInstallPromptEvent | null = null;
-let done = false;
-let again = () => {};
-/** Keeps the player in this browser, for days without a connection (sw.js). */
-export const keep = (): void => void navigator.serviceWorker?.register(TOP + 'sw.js').catch(() => {});
+let installPrompt: BeforeInstallPromptEvent | null = null;
+let isInstalled = false;
+let updateSection = () => {};
+
+export const registerServiceWorker = (): void =>
+  void navigator.serviceWorker?.register(SITE_ROOT + 'sw.js').catch(() => {});
+
 addEventListener('beforeinstallprompt', (e) => {
-  ask = e;
-  again();
+  installPrompt = e;
+  updateSection();
 });
 addEventListener('appinstalled', () => {
-  ask = null;
-  done = true;
-  keep();
+  installPrompt = null;
+  isInstalled = true;
+  registerServiceWorker();
   requestPersistence();
-  again();
+  updateSection();
 });
-// An app's saves should last as long as the app.
-if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) requestPersistence();
 
-/** Its part of the settings. It changes by itself when the browser is ready to install, or has. */
-export function install(): HTMLElement {
-  const box = h('div.install');
-  again = () =>
-    box.replaceChildren(
-      ...(done
-        ? [h('p.aside', { role: 'status' }, 'JASM is installed. You’ll find it with your other apps.')]
-        : ask
-          ? [
-              h(
-                'button.key.small',
-                {
-                  type: 'button',
-                  onclick: () => {
-                    const e = ask;
-                    ask = null;
-                    keep();
-                    void e?.prompt();
-                    void e?.userChoice.then(() => again());
-                  },
-                },
-                h('span', null, 'Install JASM'),
-              ),
-              h('p.aside', null, 'It opens in its own window and plays downloaded games without a connection.'),
-            ]
-          : navigator.standalone === false
-            ? [
-                h(
-                  'p.aside',
-                  null,
-                  'To install JASM, open the Share menu and choose Add to Home Screen. It then plays downloaded games without a connection.',
-                ),
-              ]
-            : []),
-    );
-  again();
-  return box;
+const isOpenAsApp = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+if (isOpenAsApp) requestPersistence();
+
+function askToInstall() {
+  const prompt = installPrompt;
+  installPrompt = null;
+  registerServiceWorker();
+  void prompt?.prompt();
+  void prompt?.userChoice.then(() => updateSection());
+}
+
+function sectionContent(): Child[] {
+  if (isInstalled) return [h('p.aside', { role: 'status' }, 'JASM is installed. You’ll find it with your other apps.')];
+  if (installPrompt)
+    return [
+      h('button.key.small', { type: 'button', onclick: askToInstall }, h('span', null, 'Install JASM')),
+      h('p.aside', null, 'It opens in its own window and plays downloaded games without a connection.'),
+    ];
+  const isSafariOnPhone = navigator.standalone === false;
+  if (isSafariOnPhone)
+    return [
+      h(
+        'p.aside',
+        null,
+        'To install JASM, open the Share menu and choose Add to Home Screen. It then plays downloaded games without a connection.',
+      ),
+    ];
+  return [];
+}
+
+export function createInstallSection(): HTMLElement {
+  const section = h('div.install');
+  updateSection = () => section.replaceChildren(...sectionContent().filter((child) => child instanceof Node));
+  updateSection();
+  return section;
 }

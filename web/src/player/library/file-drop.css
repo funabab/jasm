@@ -1,0 +1,18 @@
+.drop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: #171717e6;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  font: 800 40px/1.1 var(--display);
+  letter-spacing: -0.035em;
+  text-align: center;
+  padding: 24px;
+}
+@media (max-width: 799px) {
+  .drop {
+    font-size: 30px;
+  }
+}

@@ -1,29 +1,41 @@
-// Checks the built site in Chrome: the landing page, the library, the game view, links old and new,
-// files of one's own, the phone's own screens, play without a connection, and that games come from
-// nowhere but the list. The parts are in tools/app/, what they share in tests/browser/visitor.ts.
-// usage: python3 tests/emulator/class_library.py --screens .blood/screens.jar; python3 tests/emulator/class_library.py --letters .blood/letters.jar
-//        npm --prefix web run build && node tools/website/serve.ts 8123 &   node tests/browser/run.ts [http://localhost:8123] [--shots DIR] [--only NAME,NAME] [--not NAME,NAME]
-// Needs playwright-core (npm install in the folder of the repository) and Chrome.
-import { controller } from './controller.ts';
-import { faults } from './errors.ts';
-import { files } from './files.ts';
-import { game } from './game.ts';
-import { landing } from './landing.ts';
-import { library } from './library.ts';
-import { offline } from './offline.ts';
-import { typing } from './typing.ts';
-import { upscalers } from './upscalers.ts';
-import { go } from './visitor.ts';
+import { addressParts } from './parts/addresses.ts';
+import { controllerAloneParts } from './parts/controller-alone.ts';
+import { controllerParts } from './parts/controller.ts';
+import { controlsParts } from './parts/controls.ts';
+import { errorParts } from './parts/errors.ts';
+import { gameListParts } from './parts/game-list.ts';
+import { hurryParts } from './parts/hurry.ts';
+import { landingParts } from './parts/landing.ts';
+import { languageParts } from './parts/languages.ts';
+import { libraryParts } from './parts/library.ts';
+import { offlineParts } from './parts/offline.ts';
+import { ownFileParts } from './parts/own-files.ts';
+import { phoneParts } from './parts/phone.ts';
+import { sidewaysParts } from './parts/sideways.ts';
+import { soundParts } from './parts/sound.ts';
+import { storageParts } from './parts/storage.ts';
+import { typingParts } from './parts/typing.ts';
+import { upscalerParts } from './parts/upscalers.ts';
+import { playParts } from './runner.ts';
 
-const bad = await go([
-  ...landing,
-  ...library,
-  ...game,
-  ...files,
-  ...controller,
-  ...typing,
-  ...faults,
-  ...offline,
-  ...upscalers,
+const { hasFailures } = await playParts([
+  ...landingParts,
+  ...libraryParts,
+  ...gameListParts,
+  ...languageParts,
+  ...addressParts,
+  ...sidewaysParts,
+  ...phoneParts,
+  ...soundParts,
+  ...controlsParts,
+  ...ownFileParts,
+  ...storageParts,
+  ...controllerParts,
+  ...controllerAloneParts,
+  ...typingParts,
+  ...errorParts,
+  ...hurryParts,
+  ...offlineParts,
+  ...upscalerParts,
 ]);
-process.exit(bad ? 1 : 0);
+process.exit(hasFailures ? 1 : 0);

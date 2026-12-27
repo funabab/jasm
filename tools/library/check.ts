@@ -18,7 +18,7 @@ const USAGE = `usage: node tools/library/check.ts [--sample N] [--before OLD.jso
 Checks web/catalog/archive.json without playing anything, and puts the links of the landing page right.
   --sample N          also fetches N files out of all the packs from the Internet Archive, as the site does
   --before OLD.json   tells which games are new and which are gone since that list`;
-const LANDING_PAGE_GAMES = inRoot('web/src/landing/billboard-games.ts');
+const LANDING_PAGE_GAMES = inRoot('web/src/landing/ending/billboard-games.ts');
 const MOST_NAMES_SHOWN = 60;
 const DOWNLOADS_AT_ONCE = 6;
 const ATTEMPTS = 3;

@@ -1,0 +1,104 @@
+# The website
+
+The pages around the player: Astro and TypeScript in `web/src/`, built to static files. [design.md](design.md) says how they look, [browser-host.md](browser-host.md) how a game is played and kept, [library.md](library.md) how the list of games is made.
+
+The three large parts have a page of their own: [landing-page.md](landing-page.md), [library-page.md](library-page.md), [game-view.md](game-view.md).
+
+| Folder of `web/src/` | What |
+| --- | --- |
+| `pages/`, `layouts/`, `components/` | the landing page (`index.astro`), the player (`play.astro`), a page for each game (`play/[game].astro`), and their parts |
+| `landing/` | scripts of the landing page |
+| `player/` | scripts of the library and of the game view |
+| `styles/` | shared colours, typefaces and corners (`tokens.css`), keys, the comparison |
+| `build/`, `integrations/` | what runs while the site is built |
+| `service-worker/` | playing without a connection |
+| `emulator/`, `shared/` | the browser host and what everybody uses |
+
+## Where games come from and what is refused
+
+The site holds no games. There are three places a game can come from:
+
+- **The list that comes with the site**, `web/catalog/archive.json`: 13,745 games in the Internet Archive.
+- **Files the visitor adds** from their own disk, in the library or by dropping them on the landing page. They stay in that browser, and what is in them is the visitor's own business.
+- **A folder on the visitor's disk**, read in place where the browser can do that.
+
+Nobody can make the site load a JAR from an address, neither by typing one nor with a link, so it cannot be used to pass on harmful files. This holds in four places, each without the others:
+
+1. A link names a game of the list, `play/bounce-tales/`, and nothing else. Any other link opens the library.
+2. `web/src/emulator/games/allowed-hosts.ts` names the servers a game may be asked for. There is one, archive.org. Redirects count.
+3. Each game of the list has a fingerprint, `sum`, the first half of the JAR's SHA-256. Whatever comes back is opened only if it is that very file, and so is a copy kept from an earlier visit. A file somebody swaps at the Archive is refused.
+4. The browser holds the pages to a content security policy (`web/astro.config.ts`): scripts only from the site, connections only to the site and the allowed hosts, no forms, no frames.
+
+A game itself runs in a worker, inside WebAssembly. In the browser it has no network at all and sees only the files that games here keep for themselves; an address it wants opened is shown as text. The camera needs the visitor's permission, and its pictures stay in the browser.
+
+## The list in the browser
+
+The page does not load the list whole. `web/src/build/catalog-files.ts` cuts it into pages of 100 games when the site is built, and the library fetches those that scroll into view. The names are one more file, fetched when the visitor first searches.
+
+- `names.json`: `by` has the number of each game's maker in `makers` (the maker `''` is unknown), `also` the titles in other languages by position. The index (`CatalogIndex` in `web/src/emulator/games/catalog.ts`): `first` has the address of the first game of each page, `popular` the positions of the well-known games, -1 for one that is not in the list.
+- A page of the list is found from an address by comparing sort keys with `first`. Build and player must both use `slugSortKey`, or games are looked for on the wrong page.
+- The list stands in a folder named after its content. A 404 for one of its pages means that the site was updated while this tab was open (`isOutdatedCatalog`), not that something is broken.
+- `archive.json` is read through `import.meta.glob<unknown>`. With a normal import TypeScript infers a type for all four megabytes.
+- `web/catalog/hidden.json` is written by the daily watch and is not in the repository. It lists packs that changed at the Archive; their games are left out of the build.
+
+A game in several languages is one entry and one address (`web/src/emulator/games/game-languages.ts`):
+
+- A visitor whose browser is in another language gets the edition of that language if there is one, with its title. The search finds both titles. Each file has saves of its own.
+- Where there is more than one language to choose from, Settings, Game has them. The choice is kept in `localStorage` under `jasm.languages`, by address. It is read again before writing because another tab may have added some.
+- `languageChoices` gives one entry for a file that asks for the language itself: nobody can answer that for the visitor.
+- `attrs`, `still`, `speaks`, `asks` and `turn` belong to one file, not to the game. `editionFor` must not carry them from the English file to another language. Title, maker and `adult` belong to the game.
+
+## Pages
+
+- Each game has a page, `play/bounce-tales/`. It is the player, which opens the game at once; what is its own is the title, the description and the picture that search engines and chats show (`web/src/build/game-page.ts`). A page is 10 KB, and all of them share their styles, their scripts and the start of the list.
+- Astro writes the styles into the landing page and the library page. For the thousands of game pages they are one file, `look/HASH.css` (`web/src/build/player-styles.ts`), and the start of the list is a file as well.
+- Games without a known maker or picture, and those for adults, ask search engines not to list them (`isForSearchEngines`).
+- The title of a game page stays the same while the game plays, so a visitor sees the name they found in the search.
+- `404.astro` is shown at any address, so every link in it begins with the base address. An address of a game that left the list leads to the library.
+- `Page.astro`: `hidden` is for a page nobody should link to, `noindex` only asks search engines not to list it. Everything that needs a whole address is left out when `SITE_URL` is not set.
+- `web/src/player/early-layout.js` is the one script written into a page as text; the policy admits it by its hash. `Player.astro` takes out its type comments and indentation before the hash is made. A `//` after code on the same line would stay in every page.
+- `/design/` shows every colour, key and icon. It exists only under `npm --prefix web run dev` (`web/src/integrations/site-extras.ts`).
+
+## Pictures for shared links
+
+They are 1200 × 630, one for each game, with its name and the moment `still` stands for, or for adult games and those without such a moment the cover the library paints. `tools/library/pictures.py` makes them in `web/pictures`, which is not in the repository; [Releases](development.md#releases-of-share-pictures) says how they get into the site. A site built without them shows its own picture instead.
+
+- The name (`web/src/build/share-picture-name.ts`) is a hash of everything drawn in the picture, because chats keep a picture by its address for ever. Raise `DESIGN_VERSION` when `tools/library/share-picture.html` or `tools/library/share-picture-canvas.ts` changes the look, or the painting of the covers does.
+- The moment of an adult game is left out of the name, since its picture shows the painted cover.
+
+## Playing without a connection
+
+The player can be installed as an app. `web/src/service-worker/service-worker.js` keeps the library's page and all it uses, the emulator too, 2 MB in all, so games that were downloaded play without a connection.
+
+- `web/src/integrations/service-worker.ts` puts the version and the list of files in place of `'__VERSION__'` and `['__FILES__']` and writes `sw.js`. `tools/verify/built-site-checks.ts` looks for the same two marks there.
+- The files to keep are found by following names from `play/index.html`: a file is needed when a needed file names it. The pictures of the landing page stay out that way.
+- `_astro/` and `catalog/` have a hash in their path and never change, so the copy is used first. Everything else comes from the network first and from the copy after 3 seconds, so an old copy never hides a new version.
+- Files without a hash are installed with `cache: 'reload'`. An older copy from the browser's own cache would not fit the new files.
+- The library's page stands in for the page of any game, because the player goes by the address.
+- All paths are relative and only caches beginning with `jasm-` are deleted: the site may stand in a folder, and its origin may hold other sites.
+
+## Policy and headers
+
+- `web/astro.config.ts` holds the policy for scripts, styles and connections. It forbids `style` attributes; lengths of bars and similar are set by scripts.
+- What a page cannot say about itself is in `web/public/_headers`: who may frame the site, and what its workers may do. A worker takes its policy from its own answer, hence the block for `/_astro/*`. Cloudflare and Netlify read the file as it is; elsewhere give the host the same headers.
+- `assetsInlineLimit` is 0, because Vite would turn small modules and models into `data:` addresses, which the policy forbids.
+
+## Styles
+
+`web/src/styles/tokens.css` has every shared value.
+
+- `--ringed` draws the focus ring in the shape of the key. It works only with `outline: 5px solid` and `outline-offset: 1px`; at 0 the ring would show between two pixels of the edge.
+- A section may set its own `--ground`, between #121212 and #262626.
+
+## Publishing
+
+The site is static: upload `web/dist/` to any host with HTTPS, which the File System API and offline use need. JavaScript, WebAssembly, JSON and SVG have to be sent compressed, with gzip or Brotli.
+
+Build it with its address, `SITE_URL=https://example.org npm --prefix web run build`, so that it gets canonical links, a sitemap and the picture for shared links. The address may have a folder (`https://example.org/jasm`); the build then works there and only there. To try one here, `node tools/website/serve.ts 8080 jasm` serves a site built with `SITE_URL=http://localhost:8080/jasm`.
+
+[site.yml](../.github/workflows/site.yml) does this for `https://funabab.github.io/jasm`: once the repository's variable `PUBLISH` is `yes`, a push to `main` that touches the site or the emulator builds the site and puts it on GitHub Pages.
+
+- To switch it on, once: make the repository public, set Settings, Pages, Source to GitHub Actions, then `gh variable set PUBLISH --body yes`.
+- GitHub Pages sends no headers of ours. The workflow deletes `_headers` before publishing, since it would be served as a file. So there nothing forbids other sites to frame the pages, and the workers have no policy of their own.
+- The job `watch` runs every day and [compares the packs](library.md#when-the-archive-changes) with the Archive. It keeps the hash of `hidden.json` in the first line of its issue (`<!-- HASH -->`), and the daily run builds the site only when that hash has changed.
+- `GH_TOKEN` in the steps with `tools/emulator/release-files.ts` is needed only while the repository is private.

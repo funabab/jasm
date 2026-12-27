@@ -1,0 +1,148 @@
+.picture {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template: 'view words' 1fr 'view upscalers' auto 'view part' auto / minmax(0, 1fr) 388px;
+}
+.picture .cell-words {
+  grid-area: words;
+  padding: 28px 24px 20px;
+}
+.upscalers {
+  grid-area: upscalers;
+  position: relative;
+  z-index: 2;
+  min-height: 48px;
+  padding: 0 24px;
+}
+.view {
+  grid-area: view;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.versions {
+  display: flex;
+  justify-content: space-between;
+  padding: 13px 20px 14px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.halves {
+  position: relative;
+  overflow: hidden;
+  flex: 1 1 min(568px, 100svh - var(--bar-height) - 88px);
+  cursor: ew-resize;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  background: var(--ground);
+}
+.halves > img,
+.halves canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: none;
+  pointer-events: none;
+}
+.halves > img {
+  image-rendering: pixelated;
+}
+.made {
+  position: absolute;
+  inset: 0;
+}
+.part {
+  grid-area: part;
+  padding: 16px 24px 24px;
+}
+.whole {
+  position: relative;
+  aspect-ratio: 3 / 2;
+  overflow: hidden;
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.whole:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.whole img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+.whole i {
+  position: absolute;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 400px #0e0e0e99;
+  pointer-events: none;
+}
+.zooms {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 12px;
+}
+.zooms button {
+  min-height: 44px;
+  padding: 0 0 4px;
+  font-size: 15px;
+}
+@media (max-width: 999px) {
+  .picture {
+    grid-template: 'upscalers upscalers' auto 'view view' auto 'part words' auto / auto minmax(0, 1fr);
+  }
+  .upscalers {
+    padding: 10px 10px 0;
+  }
+  .halves {
+    flex: none;
+    aspect-ratio: 2;
+    max-height: 60svh;
+  }
+  .part {
+    display: flex;
+    gap: 12px;
+    padding: 20px;
+  }
+  .whole {
+    width: 192px;
+  }
+  .zooms {
+    grid-template-columns: 56px;
+    gap: 4px;
+    margin: 0;
+  }
+  .zooms button {
+    min-height: 40px;
+  }
+  .picture .cell-words {
+    padding: 20px 20px 20px 8px;
+  }
+}
+@media (max-width: 799px) {
+  .picture {
+    grid-template: 'upscalers' auto 'view' auto 'part' auto 'words' auto / minmax(0, 1fr);
+  }
+  .halves {
+    aspect-ratio: 1;
+    max-height: 70svh;
+  }
+  .part {
+    padding-bottom: 0;
+  }
+  .picture .cell-words {
+    padding: 20px 20px 24px;
+  }
+  .look-say {
+    min-height: 4.5em;
+  }
+  .picture .cell-words p {
+    max-width: none;
+  }
+}

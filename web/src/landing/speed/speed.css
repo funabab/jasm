@@ -1,0 +1,221 @@
+.speed {
+  --ground: #1f1f1f;
+  padding: clamp(100px, 16svh, 180px) 0 clamp(80px, 13svh, 150px);
+}
+.benchmark {
+  margin-top: 44px;
+}
+.metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.metrics button {
+  padding: 8px 15px 11px;
+  font-size: 15px;
+}
+.metrics .pick {
+  display: none;
+}
+.legend {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  margin: 40px 0 12px;
+}
+.legend strong {
+  font-weight: 600;
+}
+.legend span,
+.method,
+.criterion,
+.context .aside {
+  font-size: 15px;
+  color: var(--ink-3);
+}
+.speed table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.speed th {
+  width: 145px;
+  padding: 11px 16px 11px 0;
+  text-align: left;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.speed td {
+  padding: 11px 0;
+}
+.speed td:last-child {
+  width: 136px;
+  padding-left: 20px;
+  text-align: right;
+  white-space: nowrap;
+}
+.speed td[colspan] {
+  text-align: left;
+  padding-left: 0;
+  color: var(--ink-3);
+}
+.speed .jasm :is(th, td:last-child) {
+  font-weight: 700;
+}
+@property --run {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+.track {
+  display: block;
+  height: 24px;
+  background: conic-gradient(from 270deg at 3px 3px, #383838 25%, #0000 0) 0 1.5px / 9px 9px;
+  overflow: hidden;
+}
+.track i {
+  display: block;
+  height: 100%;
+  min-width: 3px;
+  background: var(--bar-shade, #777);
+}
+tr:nth-child(1) {
+  --bar-shade: #9a9a9a;
+}
+tr:nth-child(2) {
+  --bar-shade: #8a8a8a;
+}
+tr:nth-child(3) {
+  --bar-shade: #7a7a7a;
+}
+tr:nth-child(4) {
+  --bar-shade: #6b6b6b;
+}
+tr:nth-child(5) {
+  --bar-shade: #5e5e5e;
+}
+tr:nth-child(6) {
+  --bar-shade: #525252;
+}
+.jasm .track i {
+  background: var(--red);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .js :is(.chart, .starts):not(.played) .track i {
+    visibility: hidden;
+  }
+  .track {
+    container-type: inline-size;
+  }
+  .played .track i {
+    --front-at: round(down, var(--run), 16px);
+    animation: run 1000ms calc(var(--row-index, 0) * 50ms) cubic-bezier(0.3, 0.4, 0.6, 1) both;
+    mask:
+      linear-gradient(#000 0 0) 0 0 / max(0px, var(--front-at) + 1px) 100% no-repeat,
+      var(--front) var(--front-at) 0 / 96px 24px no-repeat;
+  }
+  @keyframes run {
+    from {
+      --run: -96px;
+    }
+    to {
+      --run: calc(100cqi + 16px);
+    }
+  }
+}
+.method {
+  margin-top: 28px;
+}
+.method summary {
+  width: fit-content;
+  cursor: pointer;
+}
+.method p {
+  max-width: 70ch;
+  margin-top: 10px;
+}
+.compatibility {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.75fr);
+  gap: clamp(32px, 6vw, 80px);
+  margin-top: 88px;
+  padding-top: 72px;
+  border-top: 1px solid var(--line);
+}
+.compatibility h3 {
+  font: 800 clamp(32px, 3.2vw, 46px) / 1.02 var(--display);
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+}
+.context p {
+  margin-top: 18px;
+  color: var(--ink-2);
+}
+.starts .legend {
+  margin-top: 0;
+}
+.criterion {
+  margin-top: 16px;
+}
+@media (max-width: 799px) {
+  .compatibility {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 60px;
+    padding-top: 52px;
+  }
+}
+@media (max-width: 600px) {
+  .metrics button {
+    display: none;
+  }
+  .metrics .pick {
+    display: block;
+    width: 100%;
+  }
+  .metrics select {
+    display: block;
+    width: 100%;
+    min-height: 50px;
+    padding: 0 44px 4px 16px;
+    appearance: none;
+    font-weight: 600;
+    outline: 0;
+  }
+  .metrics .pick:has(:focus-visible) {
+    outline: 2px solid var(--text);
+    outline-offset: -7px;
+  }
+  .metrics .pick i {
+    position: absolute;
+    z-index: 1;
+    right: 18px;
+    top: 19px;
+    width: 15px;
+    height: 9px;
+    pointer-events: none;
+    background:
+      linear-gradient(var(--ink) 0 0) 0 0 / 3px 3px,
+      linear-gradient(var(--ink) 0 0) 100% 0 / 3px 3px,
+      linear-gradient(var(--ink) 0 0) 3px 3px / 3px 3px,
+      linear-gradient(var(--ink) 0 0) 9px 3px / 3px 3px,
+      linear-gradient(var(--ink) 0 0) 50% 6px / 3px 3px;
+    background-repeat: no-repeat;
+  }
+  .speed th {
+    width: 108px;
+    padding: 8px 10px 8px 0;
+    font-size: 15px;
+  }
+  .speed td {
+    padding: 8px 0;
+  }
+  .speed td:last-child {
+    width: 78px;
+    padding-left: 10px;
+    font-size: 15px;
+  }
+  .track {
+    height: 15px;
+  }
+}

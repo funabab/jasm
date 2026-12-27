@@ -1,0 +1,139 @@
+.now {
+  position: absolute;
+  z-index: 15;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  pointer-events: none;
+}
+.now button {
+  pointer-events: auto;
+}
+h1 {
+  height: 50px;
+  line-height: 50px;
+  font-size: 44px;
+  max-width: calc(100vw - 40px);
+  font-family: var(--display);
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 0.06em;
+}
+.sub {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  font-size: 16px;
+  color: var(--ink-3);
+  white-space: nowrap;
+  max-width: calc(100vw - 40px);
+}
+.sub.bad {
+  color: var(--red-text);
+}
+.maker {
+  position: relative;
+  min-height: 28px;
+  font-weight: 500;
+  font-size: 16px;
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.maker::after {
+  content: '';
+  position: absolute;
+  inset: -8px -6px;
+}
+.adult {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--red-text);
+}
+.sub.bad .maker {
+  color: var(--ink);
+  font-weight: 600;
+}
+@media (hover: hover) {
+  .maker:hover {
+    color: #ffffff;
+  }
+}
+.hand {
+  display: flex;
+  gap: 6px;
+  margin-top: 20px;
+}
+.hand button {
+  height: 54px;
+  padding-bottom: 4px;
+}
+.hand #go {
+  width: 216px;
+  font-size: 19px;
+  font-weight: 650;
+}
+.step {
+  width: 66px;
+}
+.step svg {
+  width: 22px;
+  height: 22px;
+  shape-rendering: crispEdges;
+  fill: currentColor;
+}
+.tall .now {
+  bottom: 0;
+  padding: 0 16px calc(20px + env(safe-area-inset-bottom));
+}
+.tall h1 {
+  height: 38px;
+  line-height: 38px;
+  font-size: 30px;
+}
+.tall .sub {
+  font-size: 15px;
+}
+.tall .maker {
+  font-size: 15px;
+}
+.tall .hand {
+  width: 100%;
+  max-width: 480px;
+  margin-top: 16px;
+}
+.tall .hand button {
+  height: 58px;
+}
+.tall .hand #go {
+  flex: 1;
+  width: auto;
+}
+.flat .now {
+  left: 53%;
+  right: 24px;
+  top: calc(50% + 24px);
+  translate: 0 -50%;
+}
+.flat h1 {
+  height: 36px;
+  line-height: 36px;
+  font-size: 28px;
+  max-width: 44vw;
+}
+.flat .hand {
+  margin-top: 14px;
+}
+.flat .hand button {
+  height: 50px;
+}
+.flat .hand #go {
+  width: 150px;
+}

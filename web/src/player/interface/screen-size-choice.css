@@ -1,0 +1,80 @@
+.choose {
+  display: block;
+  --low: 6px;
+}
+.choose select {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 46px 4px 16px;
+  appearance: none;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  outline: 0;
+  cursor: pointer;
+}
+.choose option {
+  background: #303030;
+  color: #e6e6e6;
+}
+.choose:has(:focus-visible) {
+  outline: 5px solid var(--focus);
+  outline-offset: 1px;
+  clip-path: var(--ringed);
+  z-index: 1;
+}
+.choose i {
+  position: absolute;
+  right: 18px;
+  top: 18px;
+  width: 15px;
+  height: 9px;
+  pointer-events: none;
+  background:
+    linear-gradient(currentcolor 0 0) 0 0 / 3px 3px,
+    linear-gradient(currentcolor 0 0) 100% 0 / 3px 3px,
+    linear-gradient(currentcolor 0 0) 3px 3px / 3px 3px,
+    linear-gradient(currentcolor 0 0) 9px 3px / 3px 3px,
+    linear-gradient(currentcolor 0 0) 50% 6px / 3px 3px;
+  background-repeat: no-repeat;
+}
+.sides {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+.sides[hidden] {
+  display: none;
+}
+.sides input {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 0;
+  background: #1b1b1b;
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  appearance: textfield;
+  clip-path: var(--cut);
+}
+.sides input::-webkit-inner-spin-button {
+  appearance: none;
+}
+.sides input:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -5px;
+}
+.sized > .key:not(.choose) {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 8px;
+  padding: 0 16px 4px;
+}

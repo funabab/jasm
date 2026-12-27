@@ -1,191 +1,97 @@
 #!/usr/bin/env python3
-"""Checks the decoders for AMR and SMAF sound (core/amr.blood, core/smaf.blood).
+"""Compares the emulator's decoders for AMR and SMAF sound with OpenCORE and ffmpeg.
 
-    sounds_test.py [--jasm .blood/jasm] FILE...
+    python3 tests/emulator/sound_decoders.py [--jasm JASM] [--lib LIBRARY] [FILE.amr FILE.mmf ...]
 
-AMR files (.amr) are compared with OpenCORE's decoder, which gives what the standard's own source
-gives, and fail below 20 dB of signal to noise. SMAF recordings (.mmf) must come out as ffmpeg has
-them, sample by sample. SMAF notes only have to sound. Without files it makes its own:
-speech-like sound coded at all eight AMR rates, a tune and a recording. Needs OpenCORE (brew
-install opencore-amr), ffmpeg and the command-line build.
+AMR has to come within 20 dB of what OpenCORE decodes, which is what the standard's own source gives. A recording in
+SMAF has to be the same as ffmpeg's, sample by sample; notes in SMAF only have to sound. Without files it makes its
+own: speech-like sound at all eight AMR rates, a tune and a recording.
+JASM is the command-line build, .blood/jasm if not said. Needs brew install opencore-amr ffmpeg.
 """
 
 import argparse
 import array
-import ctypes
 import math
-import os
-import random
-import struct
+import shutil
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
-SIZES = [12, 13, 15, 17, 19, 20, 26, 31, 5, 0, 0, 0, 0, 0, 0, 0]
-root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-q = argparse.ArgumentParser()
-q.add_argument("--jasm", default=os.path.join(root, ".blood", "jasm"))
-q.add_argument("files", nargs="*")
-q.add_argument("--lib", default="/opt/homebrew/opt/opencore-amr/lib/libopencore-amrnb.dylib")
-a = q.parse_args()
-L = ctypes.CDLL(a.lib)
-for f in (L.Decoder_Interface_init, L.Encoder_Interface_init):
-    f.restype = ctypes.c_void_p
-L.Decoder_Interface_Decode.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.POINTER(ctypes.c_short), ctypes.c_int]
-L.Encoder_Interface_Encode.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_int,
-    ctypes.POINTER(ctypes.c_short),
-    ctypes.c_char_p,
-    ctypes.c_int,
-]
+from sound_samples import AMR_HEADER, SAMPLES_PER_SECOND, OpenCore, write_samples
+
+OPENCORE_OF_HOMEBREW = "/opt/homebrew/opt/opencore-amr/lib/libopencore-amrnb.dylib"
+FEWEST_DECIBELS = 20
+TOLERATED_SQUARED_ERROR = 40
+WAV_HEADER_BYTES = 44
+WAV_SAMPLES_PER_SECOND = 88200
 
 
-def reference(b):
-    d, out, at, buf = ctypes.c_void_p(L.Decoder_Interface_init()), array.array("h"), 6, (ctypes.c_short * 160)()
-    while at < len(b):
-        n = 1 + SIZES[(b[at] >> 3) & 15]
-        if at + n > len(b):
-            break
-        L.Decoder_Interface_Decode(d, b[at : at + n], buf, 0)
-        out.extend(buf)
-        at += n
-    return out
+def play(jasm, file, folder):
+    recording, heard = folder / "recording.pcm", folder / "heard.wav"
+    recording.write_bytes(b"")
+    heard.write_bytes(b"")
+    command = [jasm, file, "--play", "--ms", "60000", "--frames", recording, "--sound", heard]
+    subprocess.run(command, capture_output=True)
+    return recording.read_bytes(), array.array("h", heard.read_bytes()[WAV_HEADER_BYTES:])
 
 
-def samples(folder):
-    """Two seconds of speech-like sound at each rate: a swept buzz that comes and goes, with noise."""
-    r, x, phase = random.Random(1), [], 0.0
-    for i in range(16000):
-        phase += (90 + 160 * abs(math.sin(i / 5000))) / 8000
-        buzz = sum(math.sin(2 * math.pi * phase * k) / k * (1.5 if 400 < k * 130 < 900 else 1) for k in range(1, 14))
-        x.append(int(3000 * max(0.0, math.sin(i / 900)) * buzz + r.gauss(0, 200 + 900 * (i // 4000 % 2))))
-    files = []
-    for mode in range(8):
-        e, out, buf = (
-            ctypes.c_void_p(L.Encoder_Interface_init(0)),
-            bytearray(b"#!AMR\n"),
-            ctypes.create_string_buffer(64),
-        )
-        for i in range(0, len(x), 160):
-            n = L.Encoder_Interface_Encode(
-                e, mode, (ctypes.c_short * 160)(*(max(-32768, min(32767, v)) for v in x[i : i + 160])), buf, 0
-            )
-            out += buf.raw[:n]
-        files.append(os.path.join(folder, f"made{mode}.amr"))
-        open(files[-1], "wb").write(out)
-    # Channel 0: program 7, an octave up, four notes; channel 1: a drum in the drum bank.
-    tune = bytes(
-        [
-            0,
-            0,
-            0x30,
-            7,
-            0,
-            0,
-            0x32,
-            1,
-            0,
-            0x1C,
-            40,
-            40,
-            0x24,
-            40,
-            40,
-            0x28,
-            40,
-            40,
-            0x2C,
-            0x80,
-            2,
-            0,
-            0,
-            0x71,
-            128,
-            0,
-            0,
-            0x70,
-            38,
-            0x80,
-            2,
-            0x51,
-            1,
-            0,
-            0,
-            0,
-            0,
-        ]
+def compare_amr(jasm, open_core, file, folder):
+    amr = file.read_bytes()
+    if not amr.startswith(AMR_HEADER):
+        return None, "is not narrowband AMR"
+    expected = open_core.decode(amr)
+    decoded = array.array("h", play(jasm, file, folder)[0])
+    signal = sum(value * value for value in expected)
+    error = sum((ours - theirs) ** 2 for ours, theirs in zip(decoded, expected))
+    decibels = 10 * math.log10(max(signal, 1) / max(error, 1))
+    is_close = decibels >= FEWEST_DECIBELS or error <= TOLERATED_SQUARED_ERROR * len(expected)
+    return (
+        len(expected) == len(decoded) and is_close,
+        f"{len(decoded) / SAMPLES_PER_SECOND:.2f} s, {decibels:.1f} dB",
     )
 
-    def chunk(name, d):
-        return name + struct.pack(">I", len(d)) + d
 
-    for name, body in (
-        ("tune", chunk(b"MTR\x01", bytes([0, 0, 2, 2, 0, 0]) + chunk(b"Mtsq", tune))),
-        (
-            "voice",
-            chunk(
-                b"ATR\0",
-                bytes([0, 0, 0x11, 0, 2, 2])
-                + chunk(b"Atsq", bytes([0, 1, 125, 255, 0, 0, 0, 0, 0]))
-                + chunk(b"Awa\x01", bytes(r.randrange(256) for _ in range(2000))),
-            ),
-        ),
-    ):
-        files.append(os.path.join(folder, name + ".mmf"))
-        open(files[-1], "wb").write(chunk(b"MMMD", chunk(b"CNTI", bytes(5)) + body + b"\0\0"))
-    return files
+def compare_smaf(jasm, file, folder):
+    recording, heard = play(jasm, file, folder)
+    if not any(heard):
+        return False, "is silent"
+    if not recording:
+        return True, f"notes, {len(heard) / WAV_SAMPLES_PER_SECOND:.2f} s"
+    command = ["ffmpeg", "-v", "quiet", "-i", file, "-f", "s16le", "-"]
+    expected = subprocess.run(command, capture_output=True).stdout
+    pause_before = recording[: -len(expected)] if expected else recording
+    is_same = bool(expected) and recording.endswith(expected) and not any(pause_before)
+    return is_same, f"recording, {len(recording) // 2} samples"
 
 
-def ours(f, t):
-    """The samples of a recording, and the seconds and loudness of what is heard."""
-    pcm, wav = os.path.join(t, "o.pcm"), os.path.join(t, "o.wav")
-    for x in (pcm, wav):
-        open(x, "wb").close()
-    subprocess.run([a.jasm, f, "--play", "--ms", "60000", "--frames", pcm, "--sound", wav], capture_output=True)
-    w = array.array("h", open(wav, "rb").read()[44:])
-    return open(pcm, "rb").read(), len(w) / 88200, max(map(abs, w), default=0)
+def read_arguments():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--jasm", default=Path(__file__).resolve().parents[2] / ".blood" / "jasm")
+    parser.add_argument("--lib", default=OPENCORE_OF_HOMEBREW)
+    parser.add_argument("files", nargs="*", type=Path)
+    return parser.parse_args()
 
 
-with tempfile.TemporaryDirectory() as t:
-    files = a.files or samples(t)
-    bad, tried = [], 0
-    for f in files:
-        if f.endswith(".mmf"):
-            pcm, long, loud = ours(f, t)
-            tried += 1
-            want = (
-                subprocess.run(["ffmpeg", "-v", "quiet", "-i", f, "-f", "s16le", "-"], capture_output=True).stdout
-                if pcm
-                else b""
-            )
-            # A pause before the recording is ours alone; ffmpeg does not read the sequence.
-            wrong = (
-                "silent"
-                if not loud
-                else "not what ffmpeg decodes"
-                if pcm and not (want and pcm.endswith(want) and not any(pcm[: -len(want)]))
-                else None
-            )
-            what = f"recording, {len(pcm) // 2} samples" if pcm else f"notes, {long:.2f} s"
-            print(f"{'FAIL' if wrong else 'ok  '} {os.path.basename(f):24} {what}{'  ' + wrong if wrong else ''}")
-            if wrong:
-                bad.append(f)
-            continue
-        b = open(f, "rb").read()
-        if not b.startswith(b"#!AMR\n"):
-            print(f"skip {os.path.basename(f):24} not narrowband AMR")
-            continue
-        tried += 1
-        want, got = reference(b), array.array("h", ours(f, t)[0])
-        s, e = sum(v * v for v in want), sum((v - w) ** 2 for v, w in zip(want, got))
-        db = 10 * math.log10(max(s, 1) / max(e, 1))
-        # OpenCORE drops the last three bits, an error of about 3 a sample; next to nothing else counts.
-        ok = len(want) == len(got) and (db >= 20 or e <= 40 * len(want))
-        print(
-            f"{'ok  ' if ok else 'FAIL'} {os.path.basename(f):24} rate {(b[6] >> 3) & 15}  {len(got) / 8000:5.2f} s  {db:5.1f} dB  error {math.sqrt(e / max(len(want), 1)):.1f}"
-        )
-        if not ok:
-            bad.append(f)
-    print(f"sounds: {tried - len(bad)} of {tried} match")
-    sys.exit(1 if bad else 0)
+def main():
+    arguments = read_arguments()
+    if not Path(arguments.lib).exists() or not shutil.which("ffmpeg"):
+        sys.exit("OpenCORE or ffmpeg is missing: brew install opencore-amr ffmpeg")
+    open_core = OpenCore(arguments.lib)
+    results = []
+    with tempfile.TemporaryDirectory() as name:
+        folder = Path(name)
+        for file in arguments.files or write_samples(open_core, folder):
+            if file.suffix == ".mmf":
+                is_right, what = compare_smaf(arguments.jasm, file, folder)
+            else:
+                is_right, what = compare_amr(arguments.jasm, open_core, file, folder)
+            label = "skip" if is_right is None else "ok  " if is_right else "FAIL"
+            print(f"{label} {file.name}: {what}")
+            if is_right is not None:
+                results.append(is_right)
+    print(f"{sum(results)} of {len(results)} sounds are decoded right")
+    sys.exit(0 if all(results) else 1)
+
+
+main()

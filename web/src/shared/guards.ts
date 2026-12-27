@@ -10,6 +10,7 @@ export const isNumber = (v: unknown): v is number => typeof v === 'number';
 export const isBoolean = (v: unknown): v is boolean => typeof v === 'boolean';
 export const isArrayBuffer = (v: unknown): v is ArrayBuffer => v instanceof ArrayBuffer;
 export const isBlob = (v: unknown): v is Blob => v instanceof Blob;
+export const isAnything = (_v: unknown): _v is unknown => true;
 
 export const listOf =
   <T>(isItem: Guard<T>): Guard<T[]> =>

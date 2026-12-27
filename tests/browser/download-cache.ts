@@ -1,189 +1,217 @@
-// Checks web/src/emulator/games/download-cache.ts in Chrome: that no game is downloaded twice, that the limit holds, and what
-// goes first. The Internet Archive is played by this script, so nothing is fetched from it.
-// usage: node tools/website/serve.ts 8123 &   node tests/browser/download-cache.ts [http://localhost:8123]
-// Needs playwright-core (npm install in the folder of the repository) and Chrome.
 import { chromium } from 'playwright-core';
-import type * as Keep from '../../web/src/emulator/games/download-cache.ts';
-import type * as Store from '../../web/src/emulator/storage/database.ts';
+import { Args } from '../../tools/lib/args.ts';
+import type * as DownloadCache from '../../web/src/emulator/games/download-cache.ts';
 import type { CatalogSource, Game } from '../../web/src/emulator/games/game.ts';
+import type * as Database from '../../web/src/emulator/storage/database.ts';
+import { Checklist } from '../lib/checklist.ts';
+import { eventually } from '../lib/eventually.ts';
+
+const USAGE = `usage: node tests/browser/download-cache.ts [SITE]
+Checks web/src/emulator/games/download-cache.ts in Chrome: that no game is downloaded twice, that the limit holds, and
+which game goes first. The Internet Archive is played here, nothing is fetched from it.
+SITE is http://localhost:8123 if not said: node tools/website/serve.ts 8123`;
 
 declare global {
-  var keep: typeof Keep;
-  var store: typeof Store;
-  /** A game of the Internet Archive's, as this script plays it: `a-10k.jar` has 10 KB. */
-  var game: (file: string) => Game;
-  /** Whether its file is kept. */
-  var has: (file: string) => Promise<boolean>;
-  /** Makes it one that was used so many days ago. */
-  var age: (file: string, days: number) => Promise<void>;
+  var cache: typeof DownloadCache;
+  var database: typeof Database;
+  var gameOfSize: (file: string) => Game;
+  var isStored: (file: string) => Promise<boolean>;
+  var pretendLastUse: (file: string, daysAgo: number) => Promise<void>;
 }
-const site = process.argv[2] ?? 'http://localhost:8123';
-const b = await chromium.launch({ channel: 'chrome', headless: true });
-const c = await b.newContext();
-const p = await c.newPage();
-let asked: string[] = [];
-let bad = 0;
-let good = 0;
-const ok = (what: string, v: boolean) => {
-  v ? good++ : bad++;
-  console.log(v ? 'ok  ' : 'FAIL', what);
-};
-await c.route('https://archive.org/**', async (r) => {
-  const name = decodeURIComponent(r.request().url().split('/').pop() ?? '');
-  asked.push(name);
-  await new Promise((f) => setTimeout(f, 150));
-  const size = +(/(\d+)k/.exec(name)?.[1] ?? 1) * 1024;
-  const body = Buffer.alloc(size, 7);
-  if (name.startsWith('broken')) body.write('other');
-  await r.fulfill({ status: 200, body, headers: { 'access-control-allow-origin': '*' } });
-});
-await p.goto(site + '/raw/');
-const run = <T>(f: () => T | Promise<T>): Promise<T> => p.evaluate(f);
-const names = () => {
-  const a = asked;
-  asked = [];
-  return a;
-};
-await run(async () => {
-  window.keep = await import('/raw/src/emulator/games/download-cache.ts');
-  window.store = await import('/raw/src/emulator/storage/database.ts');
-  const source: CatalogSource = { id: 'ia', kind: 'catalog', base: 'https://archive.org/download/x/', name: 'x' };
-  const { fingerprint: sumOf } = await import('/raw/src/emulator/games/sources.ts');
-  const sums: Record<number, string> = {};
-  for (const k of [1, 10, 100, 20480]) sums[k] = await sumOf(new Uint8Array(k * 1024).fill(7).buffer);
-  window.game = (file) => {
-    const k = +(/(\d+)k/.exec(file)?.[1] ?? 1);
-    return { id: 'ia/' + file, file, title: file, source, size: k * 1024, sum: sums[k] };
-  };
-  window.has = async (file) => (await store.getUnchecked('jars', 'ia/' + file)) !== undefined;
-  window.age = async (file, days) => {
-    const k = 'jar/ia/' + file;
-    const was = await store.getUnchecked('games', k);
-    await store.put('games', k, { ...(typeof was === 'object' && was), used: Date.now() - days * 864e5 });
-  };
+
+const PATIENCE_MS = 15_000;
+const ANSWER_DELAY_MS = 150;
+const KB = 1024;
+const FILLER = 7;
+
+const [site = 'http://localhost:8123'] = new Args(USAGE).expectRest(0, 1);
+const checklist = new Checklist();
+const { check } = checklist;
+const chrome = await chromium.launch({ channel: 'chrome', headless: true });
+const context = await chrome.newContext();
+const page = await context.newPage();
+const inPage = <T>(action: () => T | Promise<T>): Promise<T> => page.evaluate(action);
+const eventuallyInPage = (condition: () => Promise<boolean>) => eventually(() => page.evaluate(condition), PATIENCE_MS);
+
+let downloads = 0;
+await context.route('https://archive.org/**', async (route) => {
+  downloads++;
+  const file = decodeURIComponent(route.request().url().split('/').pop() ?? '');
+  const kilobytes = Number(/(\d+)k/.exec(file)?.[1] ?? 1);
+  const body = Buffer.alloc(kilobytes * KB, FILLER);
+  if (file.startsWith('broken')) body.write('other');
+  await new Promise((resolve) => setTimeout(resolve, ANSWER_DELAY_MS));
+  await route.fulfill({ status: 200, body, headers: { 'access-control-allow-origin': '*' } });
 });
 
-await run(() =>
-  Promise.all([
-    keep.fetchGame(game('a-10k.jar')),
-    keep.fetchGame(game('a-10k.jar')),
-    keep.fetchGame(game('a-10k.jar'), { played: true }),
-  ]),
-);
-ok('three who want a game share one download', names().length === 1);
-ok(
-  'the second time it is here',
-  (await run(async () => (await keep.fetchGame(game('a-10k.jar'))).byteLength === 10240)) && names().length === 0,
-);
-ok(
-  'what is not the file on the list is refused and not kept',
-  await run(async () => {
-    const e = await keep.fetchGame(game('broken.jar')).catch((x: unknown) => String(x));
-    return typeof e === 'string' && /not the file/.test(e) && !(await has('broken.jar'));
-  }),
-);
-ok(
-  'and asked for again',
-  (await run(() => keep.fetchGame(game('broken.jar')).catch(() => 1))) === 1 && names().length === 2,
-);
-ok(
-  'a kept copy that was changed is not played but fetched again',
-  (await run(async () => {
-    await store.put('jars', 'ia/a-10k.jar', new ArrayBuffer(10240));
-    return new Uint8Array(await keep.fetchGame(game('a-10k.jar')))[0] === 7;
-  })) && names().length === 1,
-);
+async function downloadsDuring(action: () => Promise<unknown>): Promise<number> {
+  const before = downloads;
+  await action();
+  return downloads - before;
+}
 
-// Three games of 20 MB each in 50 MB.
-await run(() => keep.setCacheLimit(50));
-await run(async () => {
-  await store.put('jars', 'mine/own.jar', new ArrayBuffer(60 << 20)); // the visitor's own, larger than the limit
-  await store.put('saves', 'ia/old-20480k.jar', new Uint8Array(9));
-  await keep.fetchGame(game('old-20480k.jar'));
-  await keep.fetchGame(game('played-20480k.jar'), { played: true });
-});
-await p.waitForTimeout(400);
-await run(async () => {
-  await age('old-20480k.jar', 2);
-  await age('played-20480k.jar', 9);
-  await age('a-10k.jar', 40);
-});
-await run(() => keep.fetchGame(game('new-20480k.jar')));
-await p.waitForTimeout(2600);
-ok('past the limit the one unused the longest goes', !(await run(() => has('old-20480k.jar'))));
-ok(
-  'its save stays',
-  await run(async () => {
-    const v = await store.getUnchecked('saves', 'ia/old-20480k.jar');
-    return v instanceof Uint8Array && v.length === 9;
-  }),
-);
-ok('one played nine days ago outlasts one looked at two days ago', await run(() => has('played-20480k.jar')));
-ok('the new one is there', await run(() => has('new-20480k.jar')));
-ok(
-  'files the visitor added are left alone',
-  await run(async () => {
-    const v = await store.getUnchecked('jars', 'mine/own.jar');
-    return v instanceof ArrayBuffer && v.byteLength === 60 << 20;
-  }),
-);
-ok(
-  'the count leaves them out',
-  await run(async () => {
-    const h = await keep.cacheUsage();
-    return h.bytes <= 50 << 20 && h.bytes >= 40 << 20;
-  }),
-);
-
-// Games kept by the site before there was a limit have no note of their own.
-await run(async () => {
-  await store.put('jars', 'ia/before.jar', new ArrayBuffer(15 << 20));
-  await store.put('games', 'seen/ia/liked.jar', { last: Date.now() });
-  await store.put('jars', 'ia/liked.jar', new ArrayBuffer(5 << 20));
-  await keep.jarCache.sweep();
-});
-ok(
-  'games from before the limit are counted, and the forgotten go first',
-  await run(async () => !(await has('before.jar')) && (await has('liked.jar'))),
-);
-ok(
-  'a full disk makes room and keeps the new game',
-  await run(async () => {
-    const was = IDBObjectStore.prototype.put;
-    let failed = false;
-    IDBObjectStore.prototype.put = function (v, k) {
-      if (k === 'ia/tight-100k.jar' && !failed) {
-        failed = true;
-        throw new DOMException('', 'QuotaExceededError');
-      }
-      return was.call(this, v, k);
+await page.goto(`${site}/raw/`);
+await page.evaluate(
+  async ({ KB, FILLER }) => {
+    globalThis.cache = await import('/raw/src/emulator/games/download-cache.ts');
+    globalThis.database = await import('/raw/src/emulator/storage/database.ts');
+    const { fingerprint } = await import('/raw/src/emulator/games/sources.ts');
+    const source: CatalogSource = { id: 'ia', kind: 'catalog', base: 'https://archive.org/download/x/', name: 'x' };
+    const fingerprints = new Map<number, string>();
+    for (const kilobytes of [1, 10, 100, 20480])
+      fingerprints.set(kilobytes, await fingerprint(new Uint8Array(kilobytes * KB).fill(FILLER).buffer));
+    globalThis.gameOfSize = (file) => {
+      const kilobytes = Number(/(\d+)k/.exec(file)?.[1] ?? 1);
+      return { id: `ia/${file}`, file, title: file, source, size: kilobytes * KB, sum: fingerprints.get(kilobytes) };
     };
-    await keep.fetchGame(game('tight-100k.jar'));
-    await new Promise((f) => setTimeout(f, 800));
-    IDBObjectStore.prototype.put = was;
-    return failed && (await has('tight-100k.jar')) && (await keep.cacheUsage()).bytes <= 26 << 20;
-  }),
+    globalThis.isStored = async (file) => (await database.getUnchecked('jars', `ia/${file}`)) !== undefined;
+    globalThis.pretendLastUse = async (file, daysAgo) => {
+      const key = `jar/ia/${file}`;
+      const entry = await database.getUnchecked('games', key);
+      await database.put('games', key, {
+        ...(typeof entry === 'object' && entry),
+        used: Date.now() - daysAgo * 24 * 60 * 60 * 1000,
+      });
+    };
+  },
+  { KB, FILLER },
 );
-ok(
-  'pictures have a limit of their own',
-  await run(async () => {
-    for (let i = 0; i < 12; i++) await keep.previewCache.write('ia/p' + i, new Blob([new Uint8Array(4 << 20)]));
-    await store.put('games', 'pic/ia/p5', { size: 4 << 20, used: 1 });
-    await keep.previewCache.sweep();
-    const l = await keep.previewCache.list();
-    return l.length === 9 && !l.some(([id]) => id === 'ia/p5');
-  }),
-);
-await run(() => keep.clearDownloads());
-ok(
-  'removing them all leaves the visitor’s own files and saves',
-  await run(
-    async () =>
-      (await keep.cacheUsage()).games === 0 &&
-      (await store.keys('jars')).join() === 'mine/own.jar' &&
-      (await store.keys('saves')).length === 1,
-  ),
-);
-await b.close();
-console.log(`${good} passed, ${bad} failed`);
-process.exit(bad ? 1 : 0);
+
+async function checkDownloads(): Promise<void> {
+  const threeAtOnce = () =>
+    inPage(() =>
+      Promise.all([
+        cache.fetchGame(gameOfSize('a-10k.jar')),
+        cache.fetchGame(gameOfSize('a-10k.jar')),
+        cache.fetchGame(gameOfSize('a-10k.jar'), { played: true }),
+      ]),
+    );
+  check('three who want a game share one download', (await downloadsDuring(threeAtOnce)) === 1);
+  await eventuallyInPage(() => isStored('a-10k.jar'));
+  const again = () => inPage(async () => (await cache.fetchGame(gameOfSize('a-10k.jar'))).byteLength);
+  check('the second time it is here', (await downloadsDuring(again)) === 0);
+
+  const refusals: string[] = [];
+  const fetchBroken = async () => {
+    refusals.push(await inPage(() => cache.fetchGame(gameOfSize('broken.jar')).then(() => 'accepted', String)));
+  };
+  check(
+    'a file that is not the one on the list is refused, not kept, and asked for again',
+    (await downloadsDuring(fetchBroken)) === 1 &&
+      !(await inPage(() => isStored('broken.jar'))) &&
+      (await downloadsDuring(fetchBroken)) === 1 &&
+      refusals.every((refusal) => refusal.includes('not the file')),
+  );
+
+  let firstByte: number | undefined;
+  const fetchDamagedCopy = async () => {
+    firstByte = await inPage(async () => {
+      await database.put('jars', 'ia/a-10k.jar', new ArrayBuffer(10240));
+      return new Uint8Array(await cache.fetchGame(gameOfSize('a-10k.jar')))[0];
+    });
+  };
+  check(
+    'a kept copy that was changed is not played but fetched again',
+    (await downloadsDuring(fetchDamagedCopy)) === 1 && firstByte === FILLER,
+  );
+}
+
+async function checkLimit(): Promise<void> {
+  await inPage(async () => {
+    await cache.setCacheLimit(50);
+    await database.put('jars', 'mine/own.jar', new ArrayBuffer(60 << 20));
+    await database.put('saves', 'ia/old-20480k.jar', new Uint8Array(9));
+    await cache.fetchGame(gameOfSize('old-20480k.jar'));
+    await cache.fetchGame(gameOfSize('played-20480k.jar'), { played: true });
+  });
+  await eventuallyInPage(async () => {
+    const entries = new Map(await cache.jarCache.list());
+    return !!entries.get('ia/old-20480k.jar')?.used && !!entries.get('ia/played-20480k.jar')?.played;
+  });
+  await inPage(async () => {
+    await pretendLastUse('old-20480k.jar', 2);
+    await pretendLastUse('played-20480k.jar', 9);
+    await pretendLastUse('a-10k.jar', 40);
+    await cache.fetchGame(gameOfSize('new-20480k.jar'));
+  });
+  check(
+    'past the limit the one that was not used for the longest time goes',
+    await eventuallyInPage(async () => !(await isStored('old-20480k.jar'))),
+  );
+  check(
+    'its save stays',
+    await inPage(async () => {
+      const save = await database.getUnchecked('saves', 'ia/old-20480k.jar');
+      return save instanceof Uint8Array && save.length === 9;
+    }),
+  );
+  check(
+    'one that was played nine days ago outlasts one that was looked at two days ago',
+    await inPage(() => isStored('played-20480k.jar')),
+  );
+  check('the new one is there', await inPage(() => isStored('new-20480k.jar')));
+  check(
+    'files the visitor added are left alone and not counted',
+    await inPage(async () => {
+      const own = await database.getUnchecked('jars', 'mine/own.jar');
+      const { bytes } = await cache.cacheUsage();
+      return own instanceof ArrayBuffer && own.byteLength === 60 << 20 && bytes <= 50 << 20 && bytes >= 40 << 20;
+    }),
+  );
+}
+
+async function checkOldAndTightStorage(): Promise<void> {
+  check(
+    'games that were kept before there was a limit are counted, and the forgotten go first',
+    await inPage(async () => {
+      await database.put('jars', 'ia/before.jar', new ArrayBuffer(15 << 20));
+      await database.put('games', 'seen/ia/liked.jar', { last: Date.now() });
+      await database.put('jars', 'ia/liked.jar', new ArrayBuffer(5 << 20));
+      await cache.jarCache.sweep();
+      return !(await isStored('before.jar')) && (await isStored('liked.jar'));
+    }),
+  );
+  await inPage(async () => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (key !== 'ia/tight-100k.jar') return put.call(this, value, key);
+      IDBObjectStore.prototype.put = put;
+      throw new DOMException('', 'QuotaExceededError');
+    };
+    await cache.fetchGame(gameOfSize('tight-100k.jar'));
+  });
+  check(
+    'a full disk makes room and keeps the new game',
+    await eventuallyInPage(
+      async () => (await isStored('tight-100k.jar')) && (await cache.cacheUsage()).bytes <= 26 << 20,
+    ),
+  );
+  check(
+    'pictures have a limit of their own',
+    await inPage(async () => {
+      for (let i = 0; i < 12; i++) await cache.previewCache.write(`ia/p${i}`, new Blob([new Uint8Array(4 << 20)]));
+      await database.put('games', 'pic/ia/p5', { size: 4 << 20, used: 1 });
+      await cache.previewCache.sweep();
+      const kept = await cache.previewCache.list();
+      return kept.length === 9 && !kept.some(([id]) => id === 'ia/p5');
+    }),
+  );
+  check(
+    "removing them all leaves the visitor's own files and saves",
+    await inPage(async () => {
+      await cache.clearDownloads();
+      return (
+        (await cache.cacheUsage()).games === 0 &&
+        (await database.keys('jars')).join() === 'mine/own.jar' &&
+        (await database.keys('saves')).length === 1
+      );
+    }),
+  );
+}
+
+await checkDownloads();
+await checkLimit();
+await checkOldAndTightStorage();
+await chrome.close();
+checklist.printSummary();
+process.exit(checklist.hasFailures ? 1 : 0);

@@ -1,0 +1,56 @@
+.by-pad {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 388px minmax(0, 1fr);
+  align-items: center;
+}
+.by-pad .cell-words {
+  padding: 28px 24px;
+}
+.pad-place {
+  width: min(678px, 100% - 40px);
+  aspect-ratio: 113 / 73;
+  margin: 34px auto;
+  display: grid;
+  place-items: center;
+}
+.pad-place canvas {
+  display: block;
+  max-width: none;
+  margin: 0;
+  image-rendering: pixelated;
+}
+.makes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  max-width: 300px;
+  margin-top: 20px;
+}
+.makes button {
+  min-height: 44px;
+  padding: 0 14px 4px;
+  font-size: 15px;
+}
+@media (max-width: 999px) {
+  .by-pad {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .by-pad .pad-place {
+    order: -1;
+    margin: 28px auto 4px;
+  }
+  .by-pad .cell-words p {
+    max-width: 56ch;
+  }
+}
+@media (max-width: 799px) {
+  .by-pad .cell-words {
+    padding: 20px 20px 28px;
+  }
+}
+@media (max-width: 600px) {
+  .pad-place {
+    width: calc(100% - 24px);
+  }
+}

@@ -1,0 +1,86 @@
+.sign {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 50px;
+  padding: 0 4px;
+  font-weight: 500;
+  color: #c0c0c0;
+}
+.sign svg {
+  width: 22px;
+  height: 22px;
+  fill: currentColor;
+  shape-rendering: crispEdges;
+  overflow: visible;
+}
+.sign .finger {
+  display: none;
+  white-space: nowrap;
+}
+@media (hover: none) {
+  .sign .mouse {
+    display: none;
+  }
+  .sign .finger {
+    display: inline;
+  }
+}
+@media (hover: hover) {
+  .sign:hover {
+    color: #ffffff;
+  }
+}
+.sign.bad {
+  color: var(--red-text);
+}
+.frame {
+  --dot-colour: #8e8e8e;
+  position: absolute;
+  z-index: 1;
+  inset: calc(var(--bar-height) + 4px) 20px 20px;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(90deg, var(--dot-colour) 0 4px, #0000 0 12px) 0 0 / 100% 4px no-repeat,
+    repeating-linear-gradient(90deg, var(--dot-colour) 0 4px, #0000 0 12px) 0 100% / 100% 4px no-repeat,
+    repeating-linear-gradient(var(--dot-colour) 0 4px, #0000 0 12px) 0 0 / 4px 100% no-repeat,
+    repeating-linear-gradient(var(--dot-colour) 0 4px, #0000 0 12px) 100% 0 / 4px 100% no-repeat;
+}
+.held-words {
+  position: absolute;
+  inset: calc(var(--bar-height) + clamp(28px, 10.5svh, 132px)) 0 auto;
+  pointer-events: none;
+}
+@media (max-width: 700px) {
+  .frame {
+    inset: calc(var(--bar-height) + 2px) 8px 8px;
+  }
+}
+.off {
+  visibility: hidden;
+}
+.hero .held-big {
+  margin: 0;
+  max-width: none;
+  font: 800 clamp(44px, min(5.2vw, 9svh), 92px)/1 var(--display);
+  letter-spacing: -0.04em;
+  color: var(--ink);
+}
+.held-big span {
+  display: block;
+  color: var(--tone);
+  max-width: 14ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-bottom: 0.12em;
+}
+.held-words small {
+  display: block;
+  margin-top: 14px;
+  font-size: 18px;
+  color: #c0c0c0;
+}
+.hero.holding .streaks {
+  visibility: hidden;
+}

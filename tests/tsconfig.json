@@ -1,4 +1,7 @@
 {
   "extends": "../tools/tsconfig.json",
+  "compilerOptions": {
+    "paths": { "/raw/*": ["../web/*"], "/tests/*": ["./*"] }
+  },
   "include": ["**/*.ts", "../web/src/shared/browser.d.ts"]
 }

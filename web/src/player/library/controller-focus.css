@@ -1,0 +1,42 @@
+.by-pad :is(button, summary, input, select):focus {
+  outline: 2px solid #0000;
+  outline-offset: -5px;
+}
+.by-pad
+  :is(.key, .tool, .soft, .moment, .word, .maker, .top nav button, summary, input:not([type='search']), .toggle i):is(
+    :focus,
+    :focus > *
+  ),
+.by-pad .choose:has(select:focus),
+.by-pad .find:not(.typing) .hits [aria-selected='true'] {
+  outline: 5px solid #ffffff;
+  outline-offset: 1px;
+  clip-path: var(--ringed);
+  z-index: 1;
+}
+.by-pad .key:focus:not(.lit, [aria-pressed='true']),
+.by-pad .choose:has(select:focus) {
+  --face: #505050;
+  --text: #ffffff;
+}
+.by-pad .toggle:focus {
+  color: #ffffff;
+}
+.by-pad :is(.word, .maker, .top nav button, summary):focus {
+  padding-inline: 6px;
+  margin-inline: -6px;
+}
+.by-pad :is([role='tab'], .typer button, .chooser-list button):focus {
+  background: #ffffff;
+  color: #141414;
+}
+.by-pad [role='tab']:focus {
+  clip-path: var(--cut);
+}
+.by-pad .chooser-list button:focus small {
+  color: #333333;
+}
+.by-pad #go:focus {
+  outline: 0;
+  clip-path: var(--cut);
+}

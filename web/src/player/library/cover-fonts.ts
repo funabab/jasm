@@ -1,18 +1,16 @@
-// Three pixel faces for the signs, drawn at their own size and only ever scaled by whole numbers.
-// Each glyph is a list of rows; '#' is paint. Glyphs keep their own widths, as a painter spaces them.
 type Glyph = [string, ...string[]];
-const g = (s: string): Glyph => {
-  const [first = '', ...rest] = s.trim().split(/\s+/);
-  return [first, ...rest];
-};
+type Glyphs = Record<string, Glyph> & { ' ': Glyph };
 export interface Face {
-  name: string;
-  glyphs: Record<string, Glyph> & { ' ': Glyph };
-  h: number;
-  gap: number;
+  glyphs: Glyphs;
+  height: number;
 }
 
-// A heavy display face: strokes two pixels both ways, eight rows.
+export const LETTER_GAP = 1;
+
+const g = (rows: string): Glyph => {
+  const [first = '', ...others] = rows.split(' ');
+  return [first, ...others];
+};
 const HEAVY = {
   A: g('.#####. ####### ##...## ####### ####### ##...## ##...## ##...##'),
   B: g('######. ####### ##...## ######. ######. ##...## ####### ######.'),
@@ -64,8 +62,7 @@ const HEAVY = {
   ' ': g('... ... ... ... ... ... ... ...'),
 };
 
-// A condensed face with even one-pixel strokes, eleven rows.
-const TALL = {
+const CONDENSED = {
   A: g('.###. #...# #...# #...# #...# ##### #...# #...# #...# #...# #...#'),
   B: g('####. #...# #...# #...# #...# ####. #...# #...# #...# #...# ####.'),
   C: g('.###. #...# #.... #.... #.... #.... #.... #.... #.... #...# .###.'),
@@ -116,7 +113,6 @@ const TALL = {
   ' ': g('... ... ... ... ... ... ... ... ... ... ...'),
 };
 
-// A slab face with character: two-pixel stems, one-pixel bars, square serifs, nine rows.
 const SLAB = {
   A: g('...###... ...###... ..##.##.. ..##.##.. .##...##. .#######. .##...##. .##...##. ####.####'),
   B: g('#######.. .##...##. .##...##. .##...##. .######.. .##...##. .##...##. .##...##. #######..'),
@@ -169,13 +165,13 @@ const SLAB = {
 };
 
 export const FACES: [Face, Face, Face] = [
-  { name: 'heavy', glyphs: HEAVY, h: 8, gap: 1 },
-  { name: 'tall', glyphs: TALL, h: 11, gap: 1 },
-  { name: 'slab', glyphs: SLAB, h: 9, gap: 1 },
+  { glyphs: HEAVY, height: 8 },
+  { glyphs: CONDENSED, height: 11 },
+  { glyphs: SLAB, height: 9 },
 ];
-for (const f of FACES)
-  for (const [k, rows] of Object.entries(f.glyphs))
-    if (rows.length !== f.h || rows.some((r) => r.length !== rows[0].length)) console.warn('glyph', f.name, k);
-/** Width of a line in pixels of the face, before scaling. */
-export const measure = (face: Face, s: string): number =>
-  Array.from(s).reduce((a, ch, i) => a + (face.glyphs[ch] ?? face.glyphs[' '])[0].length + (i ? face.gap : 0), 0);
+
+export const textWidth = (face: Face, text: string): number =>
+  Array.from(text).reduce(
+    (width, letter, i) => width + (face.glyphs[letter] ?? face.glyphs[' '])[0].length + (i ? LETTER_GAP : 0),
+    0,
+  );

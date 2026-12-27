@@ -1,10 +1,26 @@
-/* Everything the player looks like. Its own page has it written in, so that nothing has to be asked for
-   before the first picture; the pages of the games share one file (pages/play/[game].astro). */
 @import '../styles/tokens.css';
 @import '../styles/key.css';
 @import '../styles/compare.css';
+@import './library/page.css';
+@import './library/controller-focus.css';
+@import './library/top-bar.css';
 @import './library/library.css';
+@import './library/caption.css';
 @import '../emulator/player/phone-screens.css';
 @import './library/panels.css';
+@import './library/search-panel.css';
+@import './library/file-drop.css';
+@import './library/screen-size-question.css';
+@import './interface/letter-picker.css';
+@import './interface/dialog.css';
+@import './interface/screen-size-choice.css';
 @import './game/game-view.css';
+@import './game/toolbar.css';
+@import './game/loading-cover.css';
+@import './game/keys.css';
+@import './game/text-entry.css';
+@import './game/settings-panel.css';
+@import './game/phone-layout.css';
 @import './interface/controls.css';
+@import './interface/button-marks.css';
+@import './interface/controller-settings.css';

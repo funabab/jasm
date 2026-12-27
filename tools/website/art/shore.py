@@ -172,7 +172,7 @@ def dither(tones):
 def main():
     folders = parse_folders(
         "Makes day.webp and day.png, the first screen of the landing page, and prints the table of its layers "
-        "for web/src/landing/hero-scene.ts: row in the sheet, row in the scene, height."
+        "for web/src/landing/hero/hero-scene.ts: row in the sheet, row in the scene, height."
     )
     drawings = {"sky": draw_sky, "hills": draw_hills, "sea": draw_sea, "stop": draw_bus_stop, "front": draw_front}
     layers = {name: draw(folders.pieces / "shore") for name, draw in drawings.items()}

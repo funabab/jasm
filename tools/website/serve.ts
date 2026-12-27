@@ -12,8 +12,8 @@ interface HeaderRule {
   headers: [name: string, value: string][];
 }
 
-const USAGE = `usage: node tools/website/serve.ts [PORT] [FOLDER]
-Serves the built site (npm --prefix web run build) at http://localhost:PORT, 8080 if not said, with the
+const USAGE = `usage: node tools/website/serve.ts [PORT] [FOLDER] [--site DIR]
+Serves the built site (npm --prefix web run build, or DIR) at http://localhost:PORT, 8080 if not said, with the
 headers of web/public/_headers, and web/ as it is under /raw/, for tests of single modules.
 FOLDER is the one the site was built for, such as jasm after SITE_URL=http://localhost:8080/jasm.`;
 const HTML = contentTypeOf('page.html');
@@ -22,8 +22,9 @@ const RAW = '/raw/';
 const ONLY_FOR_HTTPS = 'strict-transport-security';
 
 const web = inRoot('web');
-const site = path.join(web, 'dist');
-const [port = '8080', folder = ''] = new Args(USAGE).expectRest(0, 2);
+const args = new Args(USAGE);
+const site = path.resolve(args.value('--site') ?? path.join(web, 'dist'));
+const [port = '8080', folder = ''] = args.expectRest(0, 2);
 const base = folder.replace(/^\/*(?=.)/, '/').replace(/\/+$/, '');
 const headerRules = readHeaderRules(path.join(web, 'public/_headers'));
 const compressedFiles = new Map<string, Buffer>();

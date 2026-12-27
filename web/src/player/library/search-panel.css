@@ -1,0 +1,123 @@
+.find .sheet-in {
+  padding-top: 0;
+}
+.find {
+  --head: clamp(14px, 7vh, 72px);
+  scroll-padding: calc(var(--head) + 60px + 14px + 10px) 0 24px;
+}
+.find header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--ground);
+  margin: 0 -14px;
+  padding: var(--head) 14px 14px;
+}
+#q {
+  flex: 1;
+  min-width: 0;
+  height: 60px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+  caret-color: var(--red);
+  font: 800 40px/1.2 var(--display);
+  letter-spacing: -0.035em;
+}
+#q::placeholder {
+  color: #6e6e6e;
+  opacity: 1;
+}
+#q::-webkit-search-cancel-button {
+  display: none;
+}
+#abc {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  margin: 0 -12px;
+}
+.find.typed :is(#abc, #index h3:first-child) {
+  display: none;
+}
+.find.typing .hits [aria-selected='true'] {
+  background: none;
+}
+.hits:focus-visible {
+  outline: none;
+}
+#abc button {
+  font: 700 19px/1 var(--display);
+  color: var(--ink-2);
+}
+.hits [role='option'] {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 76px;
+  padding: 6px 14px;
+  margin: 0 -14px;
+  cursor: pointer;
+}
+.hits [aria-selected='true'] {
+  background: var(--raised);
+  clip-path: var(--cut);
+}
+.hits > li > small {
+  margin-left: auto;
+}
+.hits.makers [role='option'] {
+  min-height: 48px;
+}
+.hits b {
+  font-weight: 600;
+  font-size: 17px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hits small {
+  color: var(--ink-3);
+  font-size: 15px;
+}
+.hits .adult {
+  margin-left: 10px;
+  font-size: 13px;
+}
+.hits [aria-selected='true'] small {
+  color: var(--ink-2);
+}
+.thumb {
+  width: 48px;
+  height: 62px;
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+.thumb > * {
+  max-width: 100%;
+  max-height: 100%;
+  display: block;
+  image-rendering: pixelated;
+}
+.what {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.empty {
+  padding: 8px 0 18px;
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+@media (hover: hover) {
+  #abc button:hover {
+    color: #ffffff;
+  }
+}
+@media (max-width: 799px) {
+  #q {
+    font-size: 30px;
+  }
+}

@@ -1,0 +1,69 @@
+.type-field {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  font-size: 16px;
+  pointer-events: none;
+}
+.typer.spell {
+  gap: 3px;
+  margin: 0;
+}
+html:not(.by-pad) .typer.spell {
+  display: none;
+}
+.typer.spell button {
+  min-height: 40px;
+  font-size: 15px;
+  gap: 5px;
+}
+.typer.spell .wide {
+  grid-column: span 10;
+}
+.typer.spell [data-k='z'] {
+  grid-column: 1;
+}
+.typer.spell [data-k='\8'] {
+  grid-area: 4 / 8 / auto / span 3;
+}
+.play:not(.phone) .typer.spell {
+  position: absolute;
+  z-index: 3;
+  left: 14px;
+  top: 50%;
+  translate: 0 -50%;
+  width: max(260px, calc(var(--side) - 28px));
+}
+.by-pad .play.spelling:not(.phone) .keypad {
+  visibility: hidden;
+}
+.by-pad .play.tall .typer.spell {
+  width: 100%;
+  padding: 8px 6px;
+}
+.by-pad .play.tall.spelling .keypad {
+  display: none;
+}
+.play.flat .typer.spell {
+  grid-area: 2 / 1 / -1 / span 6;
+  width: calc(100% - 8px);
+  align-content: center;
+}
+.play.flat .typer.spell button {
+  min-height: 38px;
+  padding: 0;
+}
+.by-pad .play.flat.spelling :is(.ring, .soft) {
+  display: none;
+}
+html:not(.by-pad) .play.tall.spelling .keypad {
+  display: none;
+}
+html:not(.by-pad) .play.flat.spelling :is(.ring, .digits, .soft) {
+  display: none;
+}

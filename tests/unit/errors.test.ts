@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { downloadFromArchive } from '../../web/src/emulator/games/archive-download.ts';
 import { gameFaultKind, AppError } from '../../web/src/shared/errors.ts';
 import { fetchSiteJson } from '../../web/src/shared/site-files.ts';
-import { fault, short } from '../../web/src/player/error-messages.ts';
-import type { About, Fault } from '../../web/src/player/error-messages.ts';
+import { describeError, describeErrorBriefly } from '../../web/src/player/error-messages.ts';
+import type { ErrorContext, ErrorDescription } from '../../web/src/player/error-messages.ts';
 import type { CatalogSource } from '../../web/src/emulator/games/game.ts';
 
 const game = { title: 'Zuma', file: 'zuma.jar', size: 10, sum: 'x' };
@@ -103,11 +103,11 @@ test('a file that cannot run is told from a game that stopped', () => {
   assert.equal(gameFaultKind('java.lang.NullPointerException'), 'game-error');
 });
 const forAnyKind: {
-  fault(kind: string | undefined, about: About): Fault;
-  short(kind?: string): ReturnType<typeof short>;
+  fault(kind: string | undefined, about: ErrorContext): ErrorDescription;
+  short(kind?: string): ReturnType<typeof describeErrorBriefly>;
 } = {
-  fault,
-  short,
+  fault: describeError,
+  short: describeErrorBriefly,
 };
 test('every kind has its words, and none of them blames another', () => {
   const beforeTheGameRuns = [
@@ -141,10 +141,10 @@ test('every kind has its words, and none of them blames another', () => {
       assert.match(text, /^[A-Z].*\.$/);
       assert.ok([null, 'again', 'reload'].includes(act));
     }
-  assert.equal(fault('damaged-file', { title: 'A', own: true }).act, null, 'to try again would not help');
+  assert.equal(describeError('damaged-file', { title: 'A', own: true }).act, null, 'to try again would not help');
   assert.match(
-    fault('game-ended', { title: 'Zuma', own: true, early: true }).text,
+    describeError('game-ended', { title: 'Zuma', own: true, early: true }).text,
     /closed itself right after it started/,
   );
-  assert.equal(fault('game-ended', { title: 'Zuma' }).text, '');
+  assert.equal(describeError('game-ended', { title: 'Zuma' }).text, '');
 });

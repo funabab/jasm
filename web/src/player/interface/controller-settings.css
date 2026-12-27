@@ -1,0 +1,67 @@
+.pad-card {
+  display: grid;
+  gap: 12px;
+}
+.pad-card p {
+  font-size: var(--text-sm);
+}
+.pad-drawing {
+  display: block;
+  width: 339px;
+  max-width: 100%;
+  margin: 0 auto;
+  image-rendering: pixelated;
+}
+.pad-rows {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.pad-rows .key {
+  --face: #303030;
+  --lip: #202020;
+  --low: 6px;
+  justify-content: flex-start;
+  gap: 10px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 10px 4px;
+  font-size: 14px;
+  text-align: left;
+}
+.pad-rows .key > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pad-rows .pm {
+  --mark: #1b1b1b;
+}
+.pad-rows .pm:not(.word-mark) {
+  margin: 0 2px;
+}
+.pad-rows .pm.stick {
+  --mark: #6c6c6c;
+}
+.jobs {
+  display: grid;
+  gap: 16px;
+  margin-top: 8px;
+}
+.jobs > div {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.jobs .key {
+  --face: #363636;
+  --lip: #232323;
+  --low: 6px;
+  min-height: 46px;
+  padding: 0 8px 4px;
+  font-size: 16px;
+}
+.jobs .key.lit {
+  --face: #b4b4b4;
+  --lip: #6c6c6c;
+}

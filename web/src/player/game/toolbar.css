@@ -1,0 +1,61 @@
+.bar {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 0 8px;
+}
+.bar h2 {
+  flex: 1;
+  min-width: 0;
+  max-width: calc(var(--side, 400px) - 140px);
+  font: 760 var(--text-lg)/1.2 var(--display);
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink-2);
+}
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+.tool {
+  min-width: 44px;
+  height: 44px;
+  color: var(--ink-2);
+}
+.tool[aria-expanded='true'],
+#keyset[aria-pressed='true'] {
+  color: var(--accent);
+}
+#type:is([aria-pressed='true'], .asks) {
+  color: var(--red-text);
+  background: var(--raised);
+}
+.back {
+  padding: 0 12px 0 6px;
+  gap: 6px;
+  color: var(--ink-2);
+}
+.play:not(.phone) .bar.away {
+  visibility: hidden;
+  pointer-events: none;
+}
+.play.narrow:not(.phone) .bar {
+  background: var(--ground);
+}
+@media (hover: hover) {
+  .tool:hover,
+  .back:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
+}

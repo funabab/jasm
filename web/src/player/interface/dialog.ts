@@ -1,219 +1,205 @@
-// The one dialog of the page (#ask in components/Sheets.astro): a question before something that
-// cannot be taken back, a word about something that went wrong, and "press a key". One at a time;
-// a second waits for the first. While it is open it has every key and every button of a controller.
-//   if (await ask({ title, text, yes: 'Delete', grave: true })) …
-//   await tell({ title, text })
-//   const v = await form({ title, body, acts, first })                               a step with parts of its own
-//   const code = await press({ title, text, clear: true })                    a key's code, 'clear' or null
-import { $, $$, getElementOf } from '../../shared/dom.ts';
-import { h } from '../../shared/elements.ts';
-import { reducedMotion } from '../../shared/media-queries.ts';
-import type { Child } from '../../shared/elements.ts';
-import { steer, way } from './focus-navigation.ts';
 import { createButtonHint } from '../../shared/button-marks.ts';
 import { dissolve } from '../../shared/dither.ts';
+import { $, $$, getElementOf } from '../../shared/dom.ts';
+import { h } from '../../shared/elements.ts';
+import type { Child } from '../../shared/elements.ts';
+import { reducedMotion } from '../../shared/media-queries.ts';
+import { directionOf, moveFocus } from './focus-navigation.ts';
 
-/** What an act can stand for, and with it what a dialog can answer. */
-export type Answer = string | boolean | null;
-/** What can be chosen: its words, what is answered then, and how its key looks. */
-export type Choice<T extends Answer> = readonly [label: string, value: T | (() => T), face?: 'lit' | 'grave'];
-export interface Words {
+type Answer = string | boolean | null;
+type Choice<T extends Answer> = readonly [label: string, value: T | (() => T), face?: 'lit' | 'grave'];
+interface DialogText {
   title: Child;
   text?: string | string[];
 }
-/** What `form` is given. */
-export interface Step<T extends Answer> extends Words {
+export interface FormOptions<T extends Answer> extends DialogText {
   body?: Child;
-  acts: Choice<T>[];
-  wait?: boolean;
-  first?: HTMLElement;
+  choices: Choice<T>[];
+  startsLocked?: boolean;
+  initialFocus?: HTMLElement;
 }
-interface Whole<T extends Answer> extends Step<T> {
-  /** The answer when it is closed with nothing chosen. */
-  answer: T;
-  /** For one that waits for a key: the answer that key gives. */
-  keys?: (code: string) => T;
-  begun?: (me: Now, end: (v: T) => void) => void;
+interface DialogOptions<T extends Answer> extends FormOptions<T> {
+  role: 'dialog' | 'alertdialog';
+  answerWhenDismissed: T;
+  answerOfKey?: (code: string) => T;
+  onOpen?: (dialog: OpenDialog, answer: (value: T) => void) => void;
 }
-/** The dialog that is open. */
-interface Now {
-  /** Closes it with nothing chosen. */
-  shut(): void;
-  key?: (code: string) => void;
+interface OpenDialog {
+  dismiss(): void;
+  takeKey?: (code: string) => void;
 }
+export interface Form<T extends Answer> extends Promise<T | null> {
+  end(value: T | null): void;
+  unlock(): void;
+}
+
+const DIALOG_APPEARS_MS = 200;
 
 const el = getElementOf(HTMLDialogElement, '#ask');
-let line: Promise<unknown> = Promise.resolve();
-let now: Now | null = null;
-export const asking = (): boolean => !!now;
+let queue: Promise<unknown> = Promise.resolve();
+let current: OpenDialog | null = null;
 
-function open<T extends Answer>(
-  role: 'dialog' | 'alertdialog',
-  { title, text, body, acts, keys, answer, wait, begun, first }: Whole<T>,
-): Promise<T> {
-  const turn = line.then(
-    () =>
-      new Promise<T>((done) => {
-        const end = (v: T) => {
-          now = null;
-          el.close();
-          done(v);
-        };
-        const me: Now = { shut: () => end(answer), key: keys && ((code) => end(keys(code))) };
-        now = me;
-        el.setAttribute('role', role);
-        el.replaceChildren(
-          h(
-            'div.ask-in',
-            null,
-            h('h2', { id: 'ask-title', tabindex: '-1' }, title),
-            h(
-              'div.ask-text',
-              { id: 'ask-text' },
-              [text].flat().map((t) => t && h('p', null, t)),
-              body,
-            ),
-            h(
-              'div.ask-acts',
-              null,
-              acts.map(([label, value, face], i) =>
-                h(
-                  'button.key' + (face ? '.' + face : ''),
-                  {
-                    type: 'button',
-                    disabled: !!wait && face === 'lit',
-                    onclick: () => {
-                      if (now === me) end(typeof value === 'function' ? value() : value);
-                    },
-                  },
-                  !i && createButtonHint(acts.length > 1 || (value === null && face !== 'lit') ? 'b1' : 'b0'),
-                  h('span', null, label),
-                ),
-              ),
-            ),
-          ),
-        );
-        el.showModal();
-        dissolve(el, true, reducedMotion.matches ? 0 : 200);
-        // The choice that changes nothing comes first to the hand.
-        (first ?? $(keys ? 'h2' : '.ask-acts button', el)).focus();
-        begun?.(me, end);
-      }),
+export const isDialogOpen = (): boolean => !!current;
+
+function createChoiceButton<T extends Answer>(
+  [label, value, face]: Choice<T>,
+  controllerButton: 'b0' | 'b1' | null,
+  isLocked: boolean,
+  choose: (value: T) => void,
+) {
+  return h(
+    `button.key${face ? `.${face}` : ''}`,
+    {
+      type: 'button',
+      disabled: isLocked,
+      onclick: () => choose(typeof value === 'function' ? value() : value),
+    },
+    controllerButton && createButtonHint(controllerButton),
+    h('span', null, label),
   );
-  line = turn.catch(() => {});
-  return turn;
 }
-/** A question; true only when its `yes` was chosen. `grave`: what goes is gone. */
+
+function showDialog<T extends Answer>(options: DialogOptions<T>, answer: (value: T) => void) {
+  const { role, title, text, body, choices, startsLocked, initialFocus, answerWhenDismissed, answerOfKey, onOpen } =
+    options;
+  const end = (value: T) => {
+    current = null;
+    el.close();
+    answer(value);
+  };
+  const dialog: OpenDialog = {
+    dismiss: () => end(answerWhenDismissed),
+    takeKey: answerOfKey && ((code) => end(answerOfKey(code))),
+  };
+  current = dialog;
+  const buttons = choices.map((choice, i) => {
+    const [, value, face] = choice;
+    const isWayBack = choices.length > 1 || (value === null && face !== 'lit');
+    return createChoiceButton(
+      choice,
+      i ? null : isWayBack ? 'b1' : 'b0',
+      !!startsLocked && face === 'lit',
+      (chosen) => {
+        if (current === dialog) end(chosen);
+      },
+    );
+  });
+  const paragraphs = [text].flat().map((paragraph) => paragraph && h('p', null, paragraph));
+  el.setAttribute('role', role);
+  el.replaceChildren(
+    h(
+      'div.ask-in',
+      null,
+      h('h2', { id: 'ask-title', tabindex: '-1' }, title),
+      h('div.ask-text', { id: 'ask-text' }, paragraphs, body),
+      h('div.ask-acts', null, buttons),
+    ),
+  );
+  el.showModal();
+  dissolve(el, true, reducedMotion.matches ? 0 : DIALOG_APPEARS_MS);
+  (initialFocus ?? $(answerOfKey ? 'h2' : '.ask-acts button', el)).focus();
+  onOpen?.(dialog, end);
+}
+
+function openInTurn<T extends Answer>(options: DialogOptions<T>): Promise<T> {
+  const answered = queue.then(() => new Promise<T>((answer) => showDialog(options, answer)));
+  queue = answered.catch(() => {});
+  return answered;
+}
+
 export const ask = ({
   title,
   text,
   yes,
   no = 'Cancel',
-  grave,
-}: Words & { yes: string; no?: string; grave?: boolean }): Promise<boolean> =>
-  open<boolean>('alertdialog', {
+  isDestructive,
+}: DialogText & { yes: string; no?: string; isDestructive?: boolean }): Promise<boolean> =>
+  openInTurn<boolean>({
+    role: 'alertdialog',
     title,
     text,
-    acts: [
+    choices: [
       [no, false],
-      [yes, true, grave ? 'grave' : 'lit'],
+      [yes, true, isDestructive ? 'grave' : 'lit'],
     ],
-    answer: false,
-  });
-/** Something to know, with nothing to choose. */
-export const tell = ({ title, text }: Words): Promise<null> =>
-  open('alertdialog', { title, text, acts: [['OK', null, 'lit']], answer: null });
-/** What `form` answers: the promise of what is chosen, or of null. */
-export interface Form<T extends Answer> extends Promise<T | null> {
-  end(v: T | null): void;
-  ready(): void;
-}
-/**
- * A step with parts of its own (`body`); an act's value may be a function, asked when it is chosen.
- * `first` has the focus to begin with. The promise it answers has `end(v)` to close it from outside and, with `wait`, `ready()`: until
- * then the lit act is out of reach.
- */
-export function form<T extends Answer>({ title, text, body, acts, wait, first }: Step<T>): Form<T> {
-  let mine: { me: Now; end: (v: T | null) => void } | undefined;
-  let early: [T | null] | undefined;
-  let ready = !wait;
-  const light = () => {
-    ready = true;
-    if (mine && now === mine.me)
-      for (const b of $$('.ask-acts button', el)) if (b instanceof HTMLButtonElement) b.disabled = false;
-  };
-  const p = open<T | null>('dialog', {
-    title,
-    text,
-    body,
-    acts,
-    first,
-    answer: null,
-    wait,
-    begun(me, end) {
-      mine = { me, end };
-      if (early) end(early[0]);
-      else if (ready) light();
-    },
-  });
-  return Object.assign(p, {
-    end(v: T | null) {
-      if (mine) {
-        if (now === mine.me) mine.end(v);
-      } else early = [v];
-    },
-    ready: light,
-  });
-}
-/** Waits for a key. */
-export const press = ({ title, text, clear }: Words & { clear?: boolean }): Promise<string | null> =>
-  open<string | null>('dialog', {
-    keys: (code) => (/^(Delete|Backspace)$/.test(code) ? 'clear' : code),
-    title,
-    text,
-    acts: [['Cancel', null], ...(clear ? [['Clear', 'clear'] as const] : [])],
-    answer: null,
+    answerWhenDismissed: false,
   });
 
-// However it is closed there is an answer: Escape, the way back on a phone, a press beside it. The
-// event comes late, when the next question may be open already.
-el.addEventListener('close', () => {
-  if (!el.open) now?.shut();
-});
-el.addEventListener('click', (e) => {
-  if (e.target === el) now?.shut();
-});
-// Before anything else on the page hears it.
-addEventListener(
-  'keydown',
-  (e) => {
-    if (!now) return;
-    e.stopImmediatePropagation();
-    if (e.code === 'Escape') {
-      e.preventDefault();
-      now.shut();
-      return;
-    }
-    // A key still down from before is no answer.
-    if (!now.key) {
-      if (e.repeat && /^(Numpad)?Enter$|^Space$/.test(e.code)) e.preventDefault();
-      return;
-    }
-    // The browser's own shortcuts go on working.
-    if (e.metaKey || !e.code || e.repeat || /^(Meta|OS)/.test(e.code)) return;
-    e.preventDefault();
-    now.key(e.code);
-  },
-  true,
-);
-/** A controller's button; true when the dialog had it. */
-export function pad(input: string, down: boolean, again?: boolean): boolean {
-  if (!now) return false;
-  if (!down) return true;
-  const dir = way(input);
-  if (dir) steer(el, dir);
-  else if (again) return true;
-  else if (input === 'b1') now.shut();
+export const tell = ({ title, text }: DialogText): Promise<null> =>
+  openInTurn({ role: 'alertdialog', title, text, choices: [['OK', null, 'lit']], answerWhenDismissed: null });
+
+export const askForKey = ({ title, text, canClear }: DialogText & { canClear?: boolean }): Promise<string | null> =>
+  openInTurn<string | null>({
+    role: 'dialog',
+    title,
+    text,
+    choices: [['Cancel', null], ...(canClear ? [['Clear', 'clear'] as const] : [])],
+    answerWhenDismissed: null,
+    answerOfKey: (code) => (/^(Delete|Backspace)$/.test(code) ? 'clear' : code),
+  });
+
+export function openForm<T extends Answer>(options: FormOptions<T>): Form<T> {
+  let opened: { dialog: OpenDialog; answer: (value: T | null) => void } | undefined;
+  let answerBeforeOpening: [T | null] | undefined;
+  let isUnlocked = !options.startsLocked;
+
+  const unlock = () => {
+    isUnlocked = true;
+    if (!opened || current !== opened.dialog) return;
+    for (const button of $$('.ask-acts button', el)) if (button instanceof HTMLButtonElement) button.disabled = false;
+  };
+  const end = (value: T | null) => {
+    if (!opened) answerBeforeOpening = [value];
+    else if (current === opened.dialog) opened.answer(value);
+  };
+  const answered = openInTurn<T | null>({
+    ...options,
+    role: 'dialog',
+    answerWhenDismissed: null,
+    onOpen(dialog, answer) {
+      opened = { dialog, answer };
+      if (answerBeforeOpening) answer(answerBeforeOpening[0]);
+      else if (isUnlocked) unlock();
+    },
+  });
+  return Object.assign(answered, { end, unlock });
+}
+
+export function handleDialogInput(input: string, isDown: boolean, isRepeat = false): boolean {
+  if (!current) return false;
+  if (!isDown) return true;
+  const direction = directionOf(input);
+  if (direction) moveFocus(el, direction);
+  else if (isRepeat) return true;
+  else if (input === 'b1') current.dismiss();
   else if (input === 'b0') document.activeElement?.closest<HTMLElement>('#ask button')?.click();
   return true;
 }
+
+function handleKeyBeforePage(e: KeyboardEvent) {
+  if (!current) return;
+  e.stopImmediatePropagation();
+  if (e.code === 'Escape') {
+    e.preventDefault();
+    current.dismiss();
+    return;
+  }
+  if (!current.takeKey) {
+    const isHeldFromBefore = e.repeat && /^(Numpad)?Enter$|^Space$/.test(e.code);
+    if (isHeldFromBefore) e.preventDefault();
+    return;
+  }
+  const belongsToBrowser = e.metaKey || !e.code || /^(Meta|OS)/.test(e.code);
+  if (belongsToBrowser || e.repeat) return;
+  e.preventDefault();
+  current.takeKey(e.code);
+}
+
+el.addEventListener('close', () => {
+  const isNextDialogOpen = el.open;
+  if (!isNextDialogOpen) current?.dismiss();
+});
+el.addEventListener('click', (e) => {
+  if (e.target === el) current?.dismiss();
+});
+addEventListener('keydown', handleKeyBeforePage, true);

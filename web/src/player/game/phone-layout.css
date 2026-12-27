@@ -1,0 +1,217 @@
+.play.phone {
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  --rim: 4px;
+  --sill: 40px;
+}
+.play.phone .bar {
+  position: relative;
+  flex: none;
+  height: 46px;
+  padding: 0 4px;
+  gap: 2px;
+}
+.play.phone .bar h2 {
+  font-size: var(--text-md);
+  max-width: none;
+  color: var(--ink);
+}
+.play.phone .back span,
+.play.phone .wide-only {
+  display: none;
+}
+.play.phone .back {
+  padding: 0;
+}
+.play.phone .tools {
+  gap: 0;
+}
+.play.phone .tool {
+  min-width: 42px;
+}
+.play.phone .stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+}
+.play.phone .soft {
+  height: 34px;
+}
+.play.tall .stage {
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 0;
+  padding: 6px 8px 0;
+}
+.play.tall .device {
+  margin: auto 0;
+}
+.play.tall .keypad {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  padding: 8px 6px;
+  gap: 12px;
+  --ks: 1;
+}
+.play.tall .ring {
+  width: 162px;
+  height: 162px;
+}
+.play.tall .digits {
+  flex: 1;
+  max-width: 228px;
+  grid-template-columns: repeat(3, 1fr);
+  grid-auto-rows: 35px;
+  gap: 8px;
+}
+.play.tall .digits button {
+  flex-direction: row;
+  gap: 5px;
+}
+.play.tall .digits b {
+  font-size: 16px;
+}
+.play.tall .panel {
+  left: 0;
+  right: 0;
+  top: auto;
+  bottom: 0;
+  width: auto;
+  height: max(var(--under, 44dvh), 44dvh);
+  padding-bottom: calc(20px + env(safe-area-inset-bottom));
+}
+.play.phone .keypad .pms {
+  display: none;
+}
+.play.flat {
+  display: grid;
+  grid-template: 44px minmax(40px, 1fr) auto / repeat(6, calc(var(--left) / 6)) var(--gw) repeat(
+      6,
+      calc(var(--right) / 6)
+    );
+  align-items: center;
+  justify-items: center;
+  --ks: 1;
+}
+.play.flat :is(.bar, .tools, .stage, .device, .sill, .keypad) {
+  display: contents;
+}
+.play.flat :is(.bar h2, .tools > .pms) {
+  display: none;
+}
+.play.flat .tool {
+  min-width: 42px;
+  padding: 0;
+}
+.play.flat #leave {
+  grid-area: 1 / 1 / auto / span 2;
+}
+.play.flat #pause {
+  grid-area: 1 / 3 / auto / span 2;
+}
+.play.flat #keep {
+  grid-area: 1 / 5 / auto / span 2;
+}
+.play.flat #loud {
+  grid-area: 1 / 8 / auto / span 2;
+}
+.play.flat #tune {
+  grid-area: 1 / 10 / auto / span 2;
+}
+.play.flat #full {
+  grid-area: 1 / 12 / auto / span 2;
+}
+.play.flat #type {
+  grid-area: 2 / 12 / auto / span 2;
+  align-self: start;
+}
+.play.flat .glass {
+  grid-area: 1 / 7 / -1 / auto;
+}
+.play.flat .soft {
+  align-self: end;
+  width: calc(100% - 6px);
+  height: 40px;
+  margin-bottom: 14px;
+  padding: 0 6px;
+  justify-content: center;
+  background: var(--surface);
+  gap: 4px;
+}
+.play.flat .soft[data-key='softl'] {
+  grid-area: 2 / 1 / auto / span 3;
+}
+.play.flat .soft[data-key='softr'] {
+  grid-area: 2 / 4 / auto / span 3;
+}
+.play.flat .soft span {
+  font-size: var(--text-xs);
+}
+.play.flat .soft .pm + .pm {
+  display: none;
+}
+.play.flat .sill-mark {
+  grid-area: 2 / 8 / auto / span 6;
+  padding: 0 6px;
+}
+.play.flat #type:not([hidden]) + .type-field {
+  left: 0;
+  right: auto;
+}
+.play.flat .ring {
+  grid-area: 3 / 1 / auto / span 6;
+  width: var(--ring);
+  height: var(--ring);
+  margin-bottom: 12px;
+}
+.play.flat .digits {
+  grid-area: 3 / 8 / auto / span 6;
+  grid-template-columns: repeat(3, var(--cell));
+  grid-auto-rows: var(--row);
+  gap: var(--gap) 8px;
+  margin-bottom: 12px;
+}
+.play.flat .digits button {
+  min-width: 0;
+}
+.play.flat .digits small {
+  display: none;
+}
+.play.flat .panel {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(380px, 60%);
+}
+.play.phone .stats {
+  top: 62px;
+  bottom: auto;
+}
+.play.flat .stats {
+  left: calc(10px + env(safe-area-inset-left));
+}
+.spun .play {
+  inset: auto;
+  top: 0;
+  left: 0;
+  width: var(--long);
+  height: var(--short);
+  transform-origin: 0 0;
+  transform: translateX(var(--short)) rotate(90deg);
+  padding: env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) env(safe-area-inset-top);
+}
+.spun .ask {
+  inset: auto;
+  left: 50%;
+  top: 50%;
+  margin: 0;
+  translate: -50% -50%;
+  rotate: 90deg;
+  width: min(460px, 100vh - 32px);
+  max-height: calc(100vw - 24px);
+}

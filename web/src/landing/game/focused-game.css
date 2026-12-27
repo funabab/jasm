@@ -1,0 +1,199 @@
+.still {
+  overflow: hidden;
+}
+.dark {
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  background: #0e0e0e;
+}
+.dark[hidden] {
+  display: none;
+}
+.play.above {
+  z-index: 40;
+}
+.js main > .play.above::before {
+  content: none;
+}
+.play.zen .wrap {
+  --room-below: 80px;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 20px var(--page-margin) 0;
+  row-gap: 14px;
+  align-content: center;
+  touch-action: none;
+  overscroll-behavior: contain;
+  grid-template: 'cross game pad' auto 'cross now pad' auto / minmax(0, 1fr) auto minmax(0, 1fr);
+}
+.zen h2 {
+  display: none;
+}
+.zen .game {
+  --screen-height: min(1100px, 100dvh - 24px - var(--room-below));
+}
+.zen :is(.cross, .pad) {
+  grid-row: 1;
+}
+.zen .close {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  width: 104px;
+  justify-content: center;
+}
+.zen .sound {
+  position: absolute;
+  top: 20px;
+  right: 132px;
+}
+.zen .pad-open {
+  position: absolute;
+  bottom: 20px;
+  right: 20px;
+}
+@media (orientation: landscape) and (max-height: 520px), (orientation: landscape) and (max-width: 799px) {
+  .play.zen .wrap {
+    --key-width: 46px;
+    --key-height: min(48px, (100dvh - 60px) / 6);
+    --column-gap: 16px;
+    --room-below: 20px;
+    justify-content: stretch;
+  }
+  .zen .now {
+    display: none;
+  }
+  .play.zen :is(.cross, .pad) {
+    height: calc(5 * var(--key-height) + 24px);
+    align-self: center;
+  }
+  .zen .cross {
+    justify-self: end;
+  }
+  .play.zen .pad {
+    justify-self: start;
+    translate: none;
+  }
+  .play.zen:not(.padded) .pad {
+    translate: 0 calc(2 * var(--key-height) + 12px);
+  }
+  .play.zen .cross {
+    translate: 0 calc(var(--key-height) + 6px);
+  }
+  .zen .game {
+    --box-width: min(
+      var(--screen-height) * 0.87,
+      100vw - 2 * var(--page-margin) - 2 * (3 * var(--key-width) + 12px + var(--column-gap))
+    );
+    height: min(var(--screen-height), var(--box-width) / 0.75);
+  }
+  .zen .close {
+    top: 10px;
+    right: auto;
+    left: 10px;
+  }
+  .zen .pad-open {
+    bottom: 10px;
+    right: auto;
+    left: 10px;
+  }
+  .zen .sound {
+    top: 10px;
+    right: auto;
+    left: 122px;
+  }
+  .zen :is(.close, .pad-open, .sound) {
+    min-height: 42px;
+  }
+}
+@media (orientation: portrait) {
+  .play.zen .wrap {
+    --key-height: 52px;
+    --key-width: min(72px, (100vw - 2 * var(--page-margin) - 24px - 16px) / 6);
+    padding: 10px var(--page-margin) max(16px, env(safe-area-inset-bottom));
+    row-gap: 14px;
+    align-content: space-between;
+    justify-content: space-between;
+    grid-template: 'now now' 48px 'game game' minmax(0, 1fr) 'cross pad' auto / auto auto;
+  }
+  .play.zen .game {
+    --screen-height: min(1000px, 100dvh - 74px - 28px - 3 * var(--key-height) - 28px);
+    --box-width: min(100vw - 2 * var(--page-margin), var(--screen-height) * 0.9);
+    height: auto;
+    align-self: center;
+    justify-self: center;
+  }
+  .zen .now {
+    justify-self: start;
+    justify-items: start;
+    align-self: center;
+    text-align: left;
+    max-width: calc(100vw - 2 * var(--page-margin) - 176px);
+  }
+  .zen .now span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .zen .now-name {
+    font-size: 18px;
+  }
+  .zen .now-maker {
+    font-size: 13px;
+  }
+  .play.zen :is(.cross, .pad) {
+    grid-row: 3;
+    height: auto;
+    align-self: start;
+    justify-self: auto;
+    translate: none;
+  }
+  .play.zen .pad {
+    justify-self: end;
+  }
+  .play.zen:not(.padded) .pad {
+    align-self: center;
+  }
+  .play.zen:not(.padded) .pad .key:not([data-key='fire']) {
+    display: none;
+  }
+  .zen .pad [data-key='fire'] {
+    grid-column: 2;
+  }
+  .zen .close {
+    top: 10px;
+    right: var(--page-margin);
+  }
+  .zen .pad-open {
+    top: 10px;
+    bottom: auto;
+    right: calc(var(--page-margin) + 56px);
+  }
+  .zen .sound {
+    top: 10px;
+    right: calc(var(--page-margin) + 112px);
+  }
+  .zen :is(.close, .pad-open) {
+    width: 48px;
+    padding: 0 0 4px;
+    justify-content: center;
+    gap: 0;
+  }
+  .zen :is(.close, .pad-open) span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .play.zen.padded .wrap {
+    --key-height: 42px;
+  }
+  .play.zen.padded .game {
+    --screen-height: min(1000px, 100dvh - 74px - 28px - 5 * var(--key-height) - 40px);
+  }
+}

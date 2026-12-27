@@ -1,0 +1,27 @@
+.hero h1 .fast {
+  width: max-content;
+  margin-bottom: 18px;
+  transform: skewX(-11deg);
+  font-size: clamp(20px, 0.29em, 26px);
+  line-height: 1.1;
+  letter-spacing: -0.015em;
+  color: var(--red-text);
+  cursor: default;
+}
+.streaks {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+@media (min-width: 800px) and (max-height: 760px) {
+  .hero h1 .fast {
+    margin-bottom: 14px;
+  }
+}
+@media (max-width: 700px) {
+  .hero h1 .fast {
+    margin: 0 0 12px 52px;
+  }
+}

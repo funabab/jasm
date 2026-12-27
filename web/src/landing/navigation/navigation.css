@@ -1,0 +1,129 @@
+.bar {
+  --under: var(--ground);
+  position: fixed;
+  z-index: 20;
+  inset: 0 0 auto;
+  height: var(--bar-height);
+  pointer-events: none;
+}
+.bar::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 -20px;
+  background: var(--under);
+  transition: background-color 180ms var(--step);
+}
+.js .bar::before {
+  mask:
+    linear-gradient(#000 0 0) 0 0 / 100% calc(100% - 32px) no-repeat,
+    var(--fade) 0 100% / 16px 32px repeat-x;
+}
+.bar-in {
+  position: relative;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.bar :is(a, button) {
+  pointer-events: auto;
+}
+.bar canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font: 800 20px/1 var(--display);
+  letter-spacing: -0.005em;
+}
+.brand b {
+  font-weight: inherit;
+}
+.brand .mark {
+  --dot: 3px;
+}
+.js .brand .mark {
+  background: #303030;
+  -webkit-mask: url(../../assets/logo.svg) 0 0 / 100% 100%;
+  mask: url(../../assets/logo.svg) 0 0 / 100% 100%;
+}
+.bar nav {
+  display: contents;
+}
+.bar nav a {
+  padding: 12px 0;
+  font-size: 15px;
+  font-weight: 500;
+  color: #a2a2a2;
+  transition: color 180ms var(--step);
+}
+.bar nav :is(a:hover, [aria-current]) {
+  color: #f0f0f0;
+}
+.bar-open {
+  padding: 8px 16px 12px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.key.bar-open.hit {
+  translate: 0 3px;
+}
+.key.bar-open.turning {
+  --lip: #74322e;
+  --text: #ffffff;
+}
+.key.bar-open.reached,
+.key.bar-open.reached:hover {
+  --face: var(--red-key);
+  --lip: #74322e;
+  --text: #ffffff;
+}
+.menu-open {
+  display: none;
+}
+.menu {
+  inset: 0 0 auto;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 8px 20px 28px;
+  border: 0;
+  background: var(--panel);
+  color: var(--ink);
+}
+.menu::backdrop {
+  background: #000000b3;
+}
+.menu form {
+  display: flex;
+  justify-content: flex-end;
+}
+.menu form button,
+.menu-open {
+  min-height: 44px;
+  padding: 0 4px;
+  font-weight: 600;
+}
+.menu > a {
+  display: block;
+  padding: 10px 0;
+  font: 800 32px/1.1 var(--display);
+  letter-spacing: -0.03em;
+}
+@media (max-width: 799px) {
+  .bar nav a,
+  .bar-open {
+    display: none;
+  }
+  .menu-open {
+    display: block;
+  }
+}
