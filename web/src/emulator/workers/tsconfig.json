@@ -1,0 +1,5 @@
+{
+  "extends": "../../../../tsconfig.base.json",
+  "compilerOptions": { "lib": ["ESNext", "WebWorker", "WebWorker.AsyncIterable"] },
+  "include": ["*.ts", "../../shared/browser.d.ts"]
+}

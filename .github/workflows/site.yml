@@ -13,12 +13,12 @@ on:
         'core/**',
         'wasm/**',
         'workspace.blood',
-        'tools/assets.ts',
-        'tools/wasm.sh',
+        'tools/emulator/release-files.ts',
+        'tools/emulator/build-wasm.sh',
         '.github/workflows/site.yml',
       ]
   workflow_dispatch:
-  # Once a day it looks whether the packs in the Internet Archive are still the ones that were checked (tools/watch.ts).
+  # Once a day it looks whether the packs in the Internet Archive are still the ones that were checked (tools/library/watch-packs.ts).
   schedule:
     - cron: '17 4 * * *'
 permissions:
@@ -49,7 +49,7 @@ jobs:
       - run: gh release download packs-1 --dir packs || echo 'No names of the packs are kept, so the report is shorter.'
       - id: look
         run: |
-          node tools/watch.ts --names packs --report report.md
+          node tools/library/watch-packs.ts --names packs --report report.md
           now=$(sha256sum web/catalog/hidden.json | cut -c1-16)
           issue=$(gh issue list --app github-actions --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number // empty')
           was=$([ -n "$issue" ] && gh issue view "$issue" --json body --jq .body | sed -n 's/^<!-- \(.*\) -->$/\1/p' || true)
@@ -85,10 +85,10 @@ jobs:
         with:
           name: hidden
           path: web/catalog
-      - run: node tools/assets.ts
+      - run: node tools/emulator/release-files.ts
         env:
           GH_TOKEN: ${{ github.token }} # only needed while the repository is private
-      - run: node tools/assets.ts pictures
+      - run: node tools/emulator/release-files.ts pictures
         env:
           GH_TOKEN: ${{ github.token }}
       - run: npm ci --prefix web

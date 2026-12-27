@@ -1,11 +1,11 @@
 // How long a key takes to change the picture in each web emulator, and how evenly pictures come,
-// with the MIDlet tests/Reply.java. While it shows its 30 pictures a second the processor time and the
+// with the MIDlet tests/games/Reply.java. While it shows its 30 pictures a second the processor time and the
 // memory of the browser are taken as well, and the watching stops for that. usage: node tools/rivals/reply.ts REPLY.jar OUT.json [--only a,b] [--look pixels]
 import fs from 'node:fs';
 import path from 'node:path';
-import { isRecord } from '../../web/js/shape.ts';
-import { textOf } from '../../web/js/trouble.ts';
-import { Args, must } from '../args.ts';
+import { isRecord } from '../../web/src/shared/guards.ts';
+import { textOf } from '../../web/src/shared/errors.ts';
+import { Args, must } from '../lib/args.ts';
 import { launch } from './chrome.ts';
 import { emulators } from './emulators.ts';
 import type { Place } from './tab.ts';

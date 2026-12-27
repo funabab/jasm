@@ -5,13 +5,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
-import { plain } from '../plain.ts';
-import { card } from '../../web/src/card.ts';
-import { isText, recordOf } from '../../web/js/shape.ts';
-import { textOf } from '../../web/js/trouble.ts';
-import { isTurn } from '../../web/js/sources/game.ts';
-import type { Facts } from '../../web/src/play/covers.ts';
-import { must } from '../args.ts';
+import { plain } from '../lib/strip-types.ts';
+import { card } from '../../web/src/build/share-picture-name.ts';
+import { isText, recordOf } from '../../web/src/shared/guards.ts';
+import { textOf } from '../../web/src/shared/errors.ts';
+import { isTurn } from '../../web/src/emulator/games/game.ts';
+import type { Facts } from '../../web/src/player/library/covers.ts';
+import { must } from '../lib/args.ts';
 import { readList, readShowcase } from './list.ts';
 /** A picture to draw. */
 interface Job extends Facts {

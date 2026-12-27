@@ -1,10 +1,10 @@
 // The page around the sections: the phone's menu, and each section's own script, loaded near the reader.
-import { start as scene } from './scene.ts';
-import { start as speed } from './speed.ts';
-import { start as nav } from './nav.ts';
-import { start as drop } from './drop.ts';
-import { wipe, reveal, front, edge, fade } from '../../js/dither.ts';
-import { $, $$, one } from '../dom.ts';
+import { start as scene } from './hero-scene.ts';
+import { start as speed } from './speed-tag.ts';
+import { start as nav } from './navigation.ts';
+import { start as drop } from './file-drop.ts';
+import { wipe, reveal, front, edge, fade } from '../shared/dither.ts';
+import { $, $$, one } from '../shared/dom.ts';
 
 document.documentElement.classList.add('js');
 
@@ -41,13 +41,13 @@ function near(selector: string, load: () => Promise<{ start(el: HTMLElement): vo
 }
 function later() {
   const idle = window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 200));
-  idle(() => void import('./bench.ts').then((m) => m.start()));
+  idle(() => void import('./benchmark-bars.ts').then((m) => m.start()));
   // The game waits until its section is in view: it must not cost the first paint.
   // (Touching the window's edge is not in view.)
-  near('#play', () => import('./play.ts'), '-40px 0px');
-  near('.ride', () => import('./ride.ts'), '900px 0px');
-  near('.board', () => import('./board.ts'), '600px 0px');
-  near('.foot', () => import('./snake.ts'), '600px 0px');
+  near('#play', () => import('./game-demo.ts'), '-40px 0px');
+  near('.ride', () => import('./bus-ride.ts'), '900px 0px');
+  near('.board', () => import('./features-board.ts'), '600px 0px');
+  near('.foot', () => import('./footer-snake.ts'), '600px 0px');
 }
 if (document.readyState === 'complete') later();
 else addEventListener('load', later, { once: true });

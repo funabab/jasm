@@ -7,8 +7,8 @@
   },
   "scripts": {
     "prepare": "node tools/verify.ts hook",
-    "format": "oxfmt && node tools/ruff.ts --write",
-    "test": "node --test 'tests/web/*.test.ts'",
+    "format": "oxfmt && node tools/lib/ruff.ts --write",
+    "test": "node --test 'tests/unit/*.test.ts'",
     "verify": "node tools/verify.ts quick",
     "verify:full": "node tools/verify.ts full",
     "verify:release": "node tools/verify.ts release"

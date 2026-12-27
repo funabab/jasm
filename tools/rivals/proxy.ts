@@ -3,7 +3,7 @@
 import http from 'node:http';
 import net from 'node:net';
 import type { Duplex, Readable, Writable } from 'node:stream';
-import { must } from '../args.ts';
+import { must } from '../lib/args.ts';
 /** `url` is where it listens. `seen`: how many bytes came in, and when the last did. */
 export interface Line {
   url: string;

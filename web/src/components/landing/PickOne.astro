@@ -1,0 +1,23 @@
+---
+// The bus and its billboards are landing/ride.ts.
+import Key from '../shared/Key.astro';
+import { total } from '../../build/catalog-files.ts';
+const games = total.toLocaleString('en-US');
+---
+
+<section id="start" class="end" aria-labelledby="end-title">
+  <div class="ride" aria-hidden="true"></div>
+  <div class="wrap">
+    <h2 id="end-title">Pick a game.</h2>
+    <p>
+      Choose from {games} games on the Internet Archive or open your own .jar file. Free to play, with no account or
+      installation.
+    </p>
+    <div class="actions">
+      <Key href="play/" class="cta" lit wipe>
+        <span>Open game library</span>
+      </Key>
+      <a class="passing quiet" hidden></a>
+    </div>
+  </div>
+</section>

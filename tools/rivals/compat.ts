@@ -9,9 +9,9 @@
 // `sheet.py` puts the pictures side by side to be judged by eye.
 import fs from 'node:fs';
 import path from 'node:path';
-import { isText, recordOf } from '../../web/js/shape.ts';
-import { textOf } from '../../web/js/trouble.ts';
-import { Args, must } from '../args.ts';
+import { isText, recordOf } from '../../web/src/shared/guards.ts';
+import { textOf } from '../../web/src/shared/errors.ts';
+import { Args, must } from '../lib/args.ts';
 import { chrome } from './chrome.ts';
 import { emulators } from './emulators.ts';
 import type { Press } from './emulators.ts';

@@ -1,6 +1,6 @@
 // Checks the list of games as it stands in web/catalog/archive.json, without playing anything:
 // that every entry is whole and no game is in it twice, that the landing page's games are all there
-// (their links in web/src/landing/games.ts are put right where an address changed), and, with
+// (their links in web/src/landing/billboard-games.ts are put right where an address changed), and, with
 // --sample N, that N files out of all the packs come from the Internet Archive as the site fetches
 // them, with the size and the fingerprint the list has.
 //
@@ -8,12 +8,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { address } from '../../web/js/sources/names.ts';
-import { allowed } from '../../web/js/hosts.ts';
-import type { Listed, Release } from '../../web/js/sources/game.ts';
-import { isText, listOf, recordOf } from '../../web/js/shape.ts';
-import { textOf } from '../../web/js/trouble.ts';
-import { Args, must } from '../args.ts';
+import { address } from '../../web/src/emulator/games/game-addresses.ts';
+import { allowed } from '../../web/src/emulator/games/allowed-hosts.ts';
+import type { Listed, Release } from '../../web/src/emulator/games/game.ts';
+import { isText, listOf, recordOf } from '../../web/src/shared/guards.ts';
+import { textOf } from '../../web/src/shared/errors.ts';
+import { Args, must } from '../lib/args.ts';
 import { readJson, readList, readShowcase } from './list.ts';
 const args = new Args();
 const sample = args.number('--sample', 0);
@@ -86,7 +86,7 @@ say(
 );
 
 // The landing page.
-const page = web + '/src/landing/games.ts';
+const page = web + '/src/landing/billboard-games.ts';
 const was = fs.readFileSync(page, 'utf8');
 let now = was;
 const lost: string[] = [];

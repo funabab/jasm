@@ -7,7 +7,7 @@ a phone app) carries it out with whatever its platform has and hands back an ans
 
 This page is for someone writing or changing a host. The definitions it describes are in
 `core/port.blood`; the three hosts that exist are `cli/host.blood` (a pretend one for tests),
-`web/js/worker.ts` with `files.ts` and `camera.ts`, and `native/ports.m`.
+`web/src/emulator/workers/player-worker.ts` with `files.ts` and `camera.ts`, and `native/ports.m`.
 
 ## The four calls
 
@@ -196,7 +196,7 @@ missing bit is dropped by the compiler: the natives and the classes that only th
 
 | | HTTP | Sockets | Files | Camera | Bluetooth | Screens |
 |---|---|---|---|---|---|---|
-| WebAssembly (`sh tools/wasm.sh`) | no | no | yes | yes | no | yes |
+| WebAssembly (`sh tools/emulator/build-wasm.sh`) | no | no | yes | yes | no | yes |
 | Native library and command line | yes | yes | yes | yes | yes | yes |
 
 Handing out the screens takes 15 KB of the browser build, 6 KB once compressed.
@@ -234,7 +234,7 @@ behind the classes, apart from `UUID`, is in the native build only. In `core/api
 is the difference between `names bluetooth` (classes everywhere, code where built) and
 `needs socket` (neither). The mock costs the browser build 9.4 KB, 2.3 KB once compressed.
 
-`tools/selftest.py` checks the table three times: in the command-line build with a host that
+`tests/emulator/class_library.py` checks the table three times: in the command-line build with a host that
 offers nothing, and in the browser build. To change what a build carries, edit `BUILT` and
 build again.
 
@@ -242,8 +242,8 @@ build again.
 
 **Test host** (`cli/host.blood`, `--host BITS` on the command line). All five capabilities, with
 nothing real behind them: a web server and sockets that echo, files in memory, a camera that
-shows stripes, one other Bluetooth phone that offers whatever the game offers. `tools/selftest.py`
-plays `tests/Checks.java` with every bit and with none, and with none in the browser build.
+shows stripes, one other Bluetooth phone that offers whatever the game offers. `tests/emulator/class_library.py`
+plays `tests/games/Checks.java` with every bit and with none, and with none in the browser build.
 
 **Web player** (`web/js/`). Files are kept in the browser's private file system (OPFS) under
 `files/NAME/DRIVE/`, written from the worker; `NAME` is the `files` option of `Player`, so games
@@ -251,11 +251,11 @@ may share a folder or each have their own. The camera is `getUserMedia`, opened 
 the game first asks, which is when the browser asks its user; the camera facing away from the
 player is preferred. Bit 8 is said only when `enumerateDevices` lists a camera. A photo without a
 size in its ask is at most 640 by 480.
-`node tools/webhost.ts PROBE.jar` runs `tests/Probe.java` in headless Chrome against these two,
+`node tests/browser/host-requests.ts PROBE.jar` runs `tests/games/Probe.java` in headless Chrome against these two,
 with Chrome's test pattern for a camera.
 
 The phone's own screens are shown by `screens.ts` and `screens.css` when `Player` is opened with
-`screens: true`; `python3 tools/selftest.py --screens OUT.jar && node tools/screens.ts OUT.jar`
+`screens: true`; `python3 tests/emulator/class_library.py --screens OUT.jar && node tests/emulator/phone-screens.ts OUT.jar`
 plays every kind of them through the interface and, drawn by the core, with keys and a finger.
 
 **macOS player** (`native/ports.m`). It leaves the phone's own screens to the core. HTTP through `NSURLSession`, sockets and listening sockets
@@ -271,6 +271,6 @@ IOBluetooth, and its side of asks 40 to 46 remains to be written.
 2. After each `jm_advance`, while `jm_state(game, 9)` is not 0, fetch an ask with `jm_ask` and
    start on it. Do not block: answer from a callback, a promise or a later frame.
 3. Close every handle and turn the camera off when the game is closed.
-4. Build `tests/Probe.java` (`python3 tools/selftest.py --probe OUT.jar`) and play it in the new
+4. Build `tests/games/Probe.java` (`python3 tests/emulator/class_library.py --probe OUT.jar`) and play it in the new
    host with a JAD that sets `probe.files`, `probe.camera`, `probe.http` (an address) or
    `probe.socket` (`host:port`). It prints `ok NAME` or `FAIL NAME` for each check.

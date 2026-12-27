@@ -9,6 +9,6 @@
     "allowJs": true,
     "checkJs": true
   },
-  "include": ["js/**/*.ts", "src/**/*.ts", "src/play/first.js", "astro.config.ts"],
-  "exclude": ["dist", "js/worker.ts", "js/finder-worker.ts", "js/size-worker.ts", "js/opener.ts", "js/files.ts"]
+  "include": ["src/**/*.ts", "src/player/early-layout.js", "astro.config.ts"],
+  "exclude": ["dist", "src/emulator/workers", "src/emulator/audio", "src/service-worker"]
 }

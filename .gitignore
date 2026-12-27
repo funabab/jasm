@@ -1,4 +1,4 @@
-# Build output: sh tools/wasm.sh, sh native/mac.sh, blood build
+# Build output: sh tools/emulator/build-wasm.sh, sh native/mac.sh, blood build
 .blood/
 web/bin/
 web/dist/

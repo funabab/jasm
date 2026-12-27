@@ -10,8 +10,8 @@
     "wasm/",
     "web/assets.json",
     "web/catalog/",
-    "web/js/artcnn-weights.ts",
-    "tools/known.json",
+    "web/src/emulator/picture/artcnn-weights.ts",
+    "tools/library/known.json",
     "tools/library/looked.json"
   ]
 }

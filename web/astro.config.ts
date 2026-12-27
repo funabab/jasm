@@ -1,7 +1,7 @@
 import { defineConfig } from 'astro/config';
-import { CONNECT } from './js/hosts.ts';
-import offline from './src/offline.ts';
-import extras from './src/extras.ts';
+import { CONNECT } from './src/emulator/games/allowed-hosts.ts';
+import offline from './src/integrations/service-worker.ts';
+import extras from './src/integrations/site-extras.ts';
 
 // The site's address, for the links that need a whole one (canonical, sitemap, the picture shown
 // with a shared link): SITE_URL=https://example.org npm run build. Without it those are left out.

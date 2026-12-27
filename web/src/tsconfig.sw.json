@@ -1,5 +1,0 @@
-{
-  "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "lib": ["ESNext", "WebWorker", "WebWorker.AsyncIterable"], "allowJs": true, "checkJs": true },
-  "files": ["sw.d.ts", "sw.js"]
-}

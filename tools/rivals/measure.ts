@@ -3,9 +3,9 @@
 // usage: node tools/rivals/measure.ts GAME.jar OUT.json [--only a,b] [--secs 20] [--size 240x320] [--runs 3]
 import fs from 'node:fs';
 import path from 'node:path';
-import { isRecord } from '../../web/js/shape.ts';
-import { textOf } from '../../web/js/trouble.ts';
-import { Args, must } from '../args.ts';
+import { isRecord } from '../../web/src/shared/guards.ts';
+import { textOf } from '../../web/src/shared/errors.ts';
+import { Args, must } from '../lib/args.ts';
 import { launch } from './chrome.ts';
 import { proxy } from './proxy.ts';
 import { emulators } from './emulators.ts';

@@ -1,6 +1,6 @@
 """The pictures of the games for shared links, web/pictures/CARD.png.  cards.py WORK JOBS [SECONDS]
 Plays each game to the moment play.py found for it, has the picture drawn (cards.ts, card.html) and packs it into 128 colours.
-What is there already is not made again. Pictures no game of the list has any more are left: `node tools/assets.ts release pictures` leaves them out."""
+What is there already is not made again. Pictures no game of the list has any more are left: `node tools/emulator/release-files.ts release pictures` leaves them out."""
 
 import base64
 import concurrent.futures as cf

@@ -1,10 +1,10 @@
 ---
 import Page from '../layouts/Page.astro';
-import Player from '../components/Player.astro';
+import Player from '../components/player/Player.astro';
 import sans from '../fonts/dmsans.woff2?url';
 import showcase from '../../catalog/showcase.json?url';
-import '../play/all.css';
-import { index, total } from '../list.ts';
+import '../player/player.css';
+import { index, total } from '../build/catalog-files.ts';
 const games = total.toLocaleString('en-US');
 ---
 

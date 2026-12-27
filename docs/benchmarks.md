@@ -6,7 +6,7 @@ Measured on 24 December 2026 on the same two machines. On 25 December Jasm was m
 
 | Emulator | What it is | Version |
 | --- | --- | --- |
-| Jasm | This one. An interpreter and class library in Blood, compiled to WebAssembly; `web/js/jit.ts` translates hot code to more WebAssembly | this commit |
+| Jasm | This one. An interpreter and class library in Blood, compiled to WebAssembly; `web/src/emulator/machine/jit.ts` translates hot code to more WebAssembly | this commit |
 | [J2ME-Loader](https://github.com/nikita36078/J2ME-Loader) | The Android app this is a port of. Converts a game's classes to Android's own format, which Android compiles to machine code | 1.9.1-play, the newest on Google Play |
 | [j2me-web](https://github.com/MyHoldFast/j2me-web) | Mozilla's pluotsorbet, a Java virtual machine in JavaScript with its own compiler, kept up to date | commit `159aa59`, served locally |
 | [freej2me-web](https://github.com/zb3/freej2me-web) | FreeJ2ME, a desktop emulator in Java, run by CheerpJ | the page at zb3.me, 14 December 2026 |
@@ -32,7 +32,7 @@ What someone goes through who has never opened the page: an empty Chrome on the 
 
 ## Processor time and key response
 
-[tests/Reply.java](../tests/Reply.java) draws 30 simple pictures a second and flips the upper half of its screen at every key press. Thirty presses; the middle one counts. The processor time is that of all of Chrome's processes over 12 seconds without a key press. On the Mac the emulators took turns for five rounds, and the middle value of each is shown. Jasm used its `Pixels` look, which does what the others do: enlarge the picture and nothing more.
+[tests/games/Reply.java](../tests/games/Reply.java) draws 30 simple pictures a second and flips the upper half of its screen at every key press. Thirty presses; the middle one counts. The processor time is that of all of Chrome's processes over 12 seconds without a key press. On the Mac the emulators took turns for five rounds, and the middle value of each is shown. Jasm used its `Pixels` look, which does what the others do: enlarge the picture and nothing more.
 
 On the Mac:
 
@@ -55,7 +55,7 @@ On the phone (a single run each, so read small differences as none; J2ME-Loader'
 
 ## Speed
 
-[tests/Bench.java](../tests/Bench.java) is one JAR with thirteen kinds of work, the same for everyone, using nothing outside CLDC 1.1 and MIDP 2.0. The numbers are pieces of work a second, so more is better. Every piece has a known answer that is checked. Each test warms up for as long as it is measured, because all of these emulators but wie compile code while it runs. The better of two rounds is shown.
+[tests/games/Bench.java](../tests/games/Bench.java) is one JAR with thirteen kinds of work, the same for everyone, using nothing outside CLDC 1.1 and MIDP 2.0. The numbers are pieces of work a second, so more is better. Every piece has a known answer that is checked. Each test warms up for as long as it is measured, because all of these emulators but wie compile code while it runs. The better of two rounds is shown.
 
 | Test | A piece of work |
 | --- | --- |
@@ -144,12 +144,12 @@ J2ME-Loader was not part of this, because it cannot be driven the same way.
 ## Making them again
 
 ```sh
-sh tools/wasm.sh
-node tools/serve.ts 8123 &
+sh tools/emulator/build-wasm.sh
+node tools/website/serve.ts 8123 &
 (cd j2me-web && python3 server.py 8131) &         # a clone of its repository
 npm install
-python3 tools/selftest.py --bench .blood/bench.jar
-python3 tools/selftest.py --reply .blood/reply.jar
+python3 tests/emulator/class_library.py --bench .blood/bench.jar
+python3 tests/emulator/class_library.py --reply .blood/reply.jar
 node tools/rivals/measure.ts GAME.jar visit.json --runs 3 --secs 10
 node tools/rivals/bench.ts .blood/bench.jar bench1.json --secs 200
 node tools/rivals/reply.ts .blood/reply.jar reply.json --look pixels     # five times, and the middle values

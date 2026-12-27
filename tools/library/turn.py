@@ -18,7 +18,7 @@ WORK = os.path.abspath(sys.argv[1])
 JOBS = int(sys.argv[2])
 END = time.time() + float(sys.argv[3]) if len(sys.argv) > 3 else 9e18
 H = os.path.dirname(os.path.abspath(__file__))
-sys.path[:0] = [H + "/..", H]
+sys.path[:0] = [H]
 import packs
 
 WORDS = set(

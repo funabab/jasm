@@ -1,7 +1,7 @@
 {
   // What every part is checked with. The parts are apart because each runs somewhere else and has other
-  // things at hand: a page (web/), its workers (web/js/tsconfig.json), the sound (web/js/tsconfig.sound.json),
-  // the service worker (web/src/tsconfig.sw.json), and Node (tsconfig.json).
+  // things at hand: a page (web/), its workers (web/src/emulator/workers/tsconfig.json), the sound (web/src/emulator/audio/tsconfig.json),
+  // the service worker (web/src/service-worker/tsconfig.json), and Node (tsconfig.json).
   "compilerOptions": {
     "target": "ESNext",
     "module": "ESNext",

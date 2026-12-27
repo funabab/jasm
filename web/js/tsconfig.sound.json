@@ -1,5 +1,0 @@
-{
-  "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "lib": ["ESNext", "WebWorker"], "allowJs": true, "checkJs": true },
-  "files": ["speaker.d.ts", "speaker.js"]
-}

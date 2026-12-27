@@ -14,9 +14,9 @@ import net from 'node:net';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
-import { isTexts } from '../web/js/shape.ts';
-import { textOf } from '../web/js/trouble.ts';
-import { Args, must } from './args.ts';
+import { isTexts } from '../web/src/shared/guards.ts';
+import { textOf } from '../web/src/shared/errors.ts';
+import { Args, must } from './lib/args.ts';
 import { readJson, readList } from './library/list.ts';
 const top = path.join(import.meta.dirname, '..');
 const at = (...p: string[]) => path.join(top, ...p);
@@ -87,7 +87,7 @@ async function syntax(): Promise<void> {
   // The settings of TypeScript have remarks in them, and it reads them itself (`types`).
   const plain = like(/\.json$/).filter((f) => !/tsconfig[\w.]*\.json$/.test(f));
   await each(plain, async (f) => {
-    // A name that is there twice loses what stands at the first one, without a word (tools/known.json did).
+    // A name that is there twice loses what stands at the first one, without a word (tools/library/known.json did).
     const text = read(f);
     JSON.parse(text);
     if (/^tools\/.*\.json$|^web\/assets/.test(f)) {
@@ -108,7 +108,14 @@ const tool = (name: string, ...a: string[]) => {
 const format = () => tool('oxfmt', '--check');
 const lint = () => tool('oxlint', '--format', 'unix');
 /** The parts that run somewhere else each, see tsconfig.base.json. */
-const PARTS = ['tools', 'web/tsconfig.astro.json', 'web/js', 'web/js/tsconfig.sound.json', 'web/src/tsconfig.sw.json'];
+const PARTS = [
+  'tools',
+  'tests',
+  'web/src/emulator/workers',
+  'web/tsconfig.astro.json',
+  'web/src/emulator/audio',
+  'web/src/service-worker',
+];
 async function types(): Promise<void> {
   wrong(
     like(/\.(m?ts|m?js|astro)$/).filter(
@@ -131,14 +138,14 @@ function repository(): void {
   );
   wrong(
     files.filter((f) => fs.statSync(at(f)).size > 1e6 && f !== 'web/catalog/archive.json'),
-    'files of more than a megabyte belong into a release (tools/assets.ts), not into the repository',
+    'files of more than a megabyte belong into a release (tools/emulator/release-files.ts), not into the repository',
   );
   wrong(like(/(^|\/)(\.env.*|.*\.(pem|key|p12)|credentials.*)$/), 'these look like secrets');
 }
 function design(): void {
   // docs/design.md: corners are cut from dots, never rounded.
   wrong(
-    like(/^web\/src\/.*\.(css|astro)$/).flatMap((f) =>
+    like(/^web\/src\/(?!emulator\/).*\.(css|astro)$/).flatMap((f) =>
       read(f)
         .split('\n')
         .flatMap((l, n) => (/border-(\w+-)*radius\s*:(?!\s*0)/.test(l) ? [`${f}:${n + 1}`] : [])),
@@ -161,7 +168,9 @@ function budgets(): string {
   const sw = fs.readFileSync(dist('sw.js'), 'utf8');
   const list: unknown = JSON.parse(/\[("[^\]]*")\]/.exec(sw)?.[0] ?? 'null');
   if (!isTexts(list) || /VERSION|\/\* FILES/.test(sw))
-    throw new Error('sw.js was not filled in: web/src/offline.ts did not find its marks in web/src/sw.js');
+    throw new Error(
+      'sw.js was not filled in: web/src/integrations/service-worker.ts did not find its marks in web/src/service-worker/service-worker.js',
+    );
   const kept = list.map((f) => (/\/$|^$/.test(f) ? f + 'index.html' : f));
   wrong(
     kept.filter((f) => !fs.existsSync(dist(f))),
@@ -223,10 +232,10 @@ function built(): void {
 }
 const jar = async (name: string) => {
   const f = at('.blood', `${name}.jar`);
-  const from = at('tests', `${name.slice(0, 1).toUpperCase()}${name.slice(1)}.java`);
+  const from = at('tests/games', `${name.slice(0, 1).toUpperCase()}${name.slice(1)}.java`);
   fs.mkdirSync(at('.blood'), { recursive: true });
   if (!fs.existsSync(f) || fs.statSync(f).mtimeMs < fs.statSync(from).mtimeMs)
-    await run('python3', ['tools/selftest.py', `--${name}`, f]);
+    await run('python3', ['tests/emulator/class_library.py', `--${name}`, f]);
   return f;
 };
 let server: Promise<string> | undefined;
@@ -239,14 +248,14 @@ const site = () =>
         s.close(() => (a && typeof a === 'object' ? ok(a.port) : no(new Error('no port is free'))));
       });
     });
-    const p = spawn(process.execPath, ['tools/serve.ts', String(port)], {
+    const p = spawn(process.execPath, ['tools/website/serve.ts', String(port)], {
       cwd: top,
       stdio: ['ignore', 'pipe', 'inherit'],
     });
     process.on('exit', () => p.kill());
     await new Promise<unknown>((ok, no) => {
       p.stdout.once('data', ok);
-      p.once('exit', () => no(new Error('tools/serve.ts ended')));
+      p.once('exit', () => no(new Error('tools/website/serve.ts ended')));
     });
     return `http://localhost:${port}`;
   })());
@@ -255,7 +264,7 @@ const LAST = 'sound,controller,dropped,typing,typing by controller,in a hurry'; 
 // Its minutes cost money, so a part comes in here only if it is short and guards what a visitor would lose.
 const WORKS = 'pages,files,storage,moved,offline,adult,damaged,only the list,site down,app';
 async function browser(...which: string[]): Promise<string> {
-  const out = await node('tools/app.ts', await site(), ...which).catch((e: unknown) => {
+  const out = await node('tests/browser/run.ts', await site(), ...which).catch((e: unknown) => {
     throw new Error(
       textOf(e)
         .split('\n')
@@ -279,28 +288,28 @@ const CHECKS: Check[] = [
   [
     'python',
     'quick',
-    () => node('tools/ruff.ts'),
+    () => node('tools/lib/ruff.ts'),
     'npm run format mends the layout and the imports, the rest is by hand',
   ],
   [
     'unit',
     'quick',
-    () => run(process.execPath, ['--test', '--test-reporter=dot', 'tests/web/*.test.ts']),
-    "node --test 'tests/web/*.test.ts' tells more",
+    () => run(process.execPath, ['--test', '--test-reporter=dot', 'tests/unit/*.test.ts']),
+    "node --test 'tests/unit/*.test.ts' tells more",
   ],
   [
     'list',
     'quick',
     () => node('tools/library/check.ts'),
-    'the list is written by tools/library/build.sh, never by hand; decisions go into tools/known.json and tools/library/doubles.txt',
+    'the list is written by tools/library/build.sh, never by hand; decisions go into tools/library/known.json and tools/library/doubles.txt',
   ],
   ['repository', 'quick', repository, 'take the files out of the commit'],
   ['design', 'quick', design, 'docs/design.md says how it is done instead'],
   [
     'emulator',
     'ci',
-    () => node('tools/assets.ts', 'check'),
-    'the site only builds with a released emulator: commit and push the source, then node tools/assets.ts release core',
+    () => node('tools/emulator/release-files.ts', 'check'),
+    'the site only builds with a released emulator: commit and push the source, then node tools/emulator/release-files.ts release core',
   ],
   ['build', 'ci', () => run('npm', ['run', 'build', '--prefix', 'web']), 'npm run build --prefix web'],
   ['budgets', 'ci', budgets, 'make it smaller, or agree on another limit with the owner', 'build'],
@@ -308,36 +317,36 @@ const CHECKS: Check[] = [
   [
     'java',
     'ci',
-    () => run('python3', ['tools/selftest.py', '--browser']),
-    'the class library in the emulator does not do what tests/Checks.java expects',
+    () => run('python3', ['tests/emulator/class_library.py', '--browser']),
+    'the class library in the emulator does not do what tests/games/Checks.java expects',
     'build',
   ],
   [
     'screens',
     'ci',
-    async () => node('tools/screens.ts', await jar('screens')),
-    'node tools/screens.ts .blood/screens.jar',
+    async () => node('tests/emulator/phone-screens.ts', await jar('screens')),
+    'node tests/emulator/phone-screens.ts .blood/screens.jar',
     'java',
   ],
   [
     'letters',
     'ci',
-    async () => node('tools/letters.ts', await jar('letters')),
-    'node tools/letters.ts .blood/letters.jar',
+    async () => node('tests/emulator/text-entry.ts', await jar('letters')),
+    'node tests/emulator/text-entry.ts .blood/letters.jar',
     'screens',
   ],
   [
     'damage',
     'full',
-    () => node('tools/fuzz.ts', '--count', '1200'),
-    'node tools/fuzz.ts --case NUMBER --keep FILE.jar makes the damaged file again; tools/fuzz.ts says more',
+    () => node('tests/emulator/damaged-games.ts', '--count', '1200'),
+    'node tests/emulator/damaged-games.ts --case NUMBER --keep FILE.jar makes the damaged file again; tests/emulator/damaged-games.ts says more',
     'letters',
   ],
   [
     'browser',
     'ci',
     () => (level === 'ci' ? browser('--only', WORKS) : browser('--not', LAST)),
-    'node tools/app.ts --only NAME, with a server as its first lines say; --shots DIR shows what it saw',
+    'node tests/browser/run.ts --only NAME, with a server as its first lines say; --shots DIR shows what it saw',
     'letters',
   ],
   [
@@ -354,7 +363,13 @@ const CHECKS: Check[] = [
     'it failed twice: run it alone, node tools/verify.ts full --only timing, while the computer does nothing else',
     'browser',
   ],
-  ['storage', 'ci', async () => node('tools/keep.ts', await site()), 'node tools/keep.ts', 'timing'],
+  [
+    'storage',
+    'ci',
+    async () => node('tests/browser/download-cache.ts', await site()),
+    'node tests/browser/download-cache.ts',
+    'timing',
+  ],
   [
     'core',
     'release',
@@ -362,16 +377,17 @@ const CHECKS: Check[] = [
       if (spawnSync('blood', ['--version']).error) return 'left out: Blood is not installed';
       await run('blood', ['test']);
       await run('blood', ['build', 'jasm.cli.main', '-o', '.blood/jasm']);
-      await run('python3', ['tools/selftest.py']);
+      await run('python3', ['tests/emulator/class_library.py']);
       return '';
     },
-    'blood test; python3 tools/selftest.py',
+    'blood test; python3 tests/emulator/class_library.py',
     'storage',
   ],
 ];
 const now = CHECKS.filter(([name, l]) => (only ? only.includes(name) : rank(l) <= rank(level)));
 const ends = new Map<string, Promise<boolean>>();
 let bad = 0;
+let noSite = false;
 if (only)
   wrong(
     only.filter((n) => !CHECKS.some(([m]) => m === n)),
@@ -387,8 +403,8 @@ for (const [name, , check, help] of now) {
   ends.set(
     name,
     (async () => {
-      if (after && !(await ends.get(after)) && ['build', 'java'].includes(after)) {
-        console.log(`--    ${name}: left out, since ${after} failed`);
+      if (after && !(await ends.get(after)) && (noSite || after === 'java')) {
+        console.log(`--    ${name}: left out, since ${noSite ? 'build' : after} failed`);
         bad++;
         return false;
       }
@@ -402,6 +418,7 @@ for (const [name, , check, help] of now) {
         return true;
       } catch (e) {
         bad++;
+        if (name === 'build') noSite = true;
         console.log(
           `FAIL  ${name}, ${took()}\n${textOf(e)
             .split('\n')

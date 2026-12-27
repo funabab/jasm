@@ -4,7 +4,7 @@
   "categories": { "correctness": "error" },
   "options": { "reportUnusedDisableDirectives": "error", "typeAware": true },
   "env": { "browser": true, "worker": true, "node": true, "es2024": true },
-  "ignorePatterns": ["web/js/artcnn-weights.ts", "web/catalog/", "web/dist/", "core/", "wasm/"],
+  "ignorePatterns": ["web/src/emulator/picture/artcnn-weights.ts", "web/catalog/", "web/dist/", "core/", "wasm/"],
   "rules": {
     "eslint/one-var": ["error", "never"],
     "eslint/prefer-const": ["error", { "destructuring": "all" }],
@@ -41,11 +41,18 @@
   "overrides": [
     {
       // The rules of AGENTS.md: the browser host knows nothing of the pages.
-      "files": ["web/js/**"],
+      "files": ["web/src/emulator/**", "web/src/shared/**"],
       "rules": {
         "eslint/no-restricted-imports": [
           "error",
-          { "patterns": [{ "group": ["**/src/**"], "message": "web/js/ never imports from web/src/ (AGENTS.md)." }] },
+          {
+            "patterns": [
+              {
+                "group": ["**/landing/**", "**/player/{game,library,interface}/**", "**/components/**", "**/build/**"],
+                "message": "The emulator's host knows nothing of the pages (AGENTS.md).",
+              },
+            ],
+          },
         ],
       },
     },
@@ -56,24 +63,28 @@
           "error",
           {
             "name": "localStorage",
-            "message": "Read and write it with web/js/stored.ts, which checks what comes back.",
+            "message": "Read and write it with web/src/emulator/storage/web-storage.ts, which checks what comes back.",
           },
           {
             "name": "sessionStorage",
-            "message": "Read and write it with web/js/stored.ts, which checks what comes back.",
+            "message": "Read and write it with web/src/emulator/storage/web-storage.ts, which checks what comes back.",
           },
-          { "name": "indexedDB", "message": "web/js/store.ts does it." },
+          { "name": "indexedDB", "message": "web/src/emulator/storage/database.ts does it." },
         ],
       },
     },
     {
       // The two that are meant to, and the one that runs before any module does.
-      "files": ["web/js/stored.ts", "web/js/store.ts", "web/src/play/first.js"],
+      "files": [
+        "web/src/emulator/storage/web-storage.ts",
+        "web/src/emulator/storage/database.ts",
+        "web/src/player/early-layout.js",
+      ],
       "rules": { "eslint/no-restricted-globals": "off" },
     },
     {
       // Everything has its type, and nothing gets one by being told so. What comes from outside is `unknown`
-      // until web/js/shape.ts has looked at it.
+      // until web/src/shared/guards.ts has looked at it.
       "files": ["**/*.ts", "**/*.astro"],
       "rules": {
         "typescript/no-explicit-any": "error",
@@ -108,28 +119,28 @@
       // Loops over pixels, samples and the emulator's memory, where an index is known to be inside and
       // `?? 0` would cost time at every step. There, and only for that, `x[i]!`.
       "files": [
-        "web/js/dither.ts",
-        "web/js/finder-worker.ts",
-        "web/js/jit.ts",
-        "web/js/letters.ts",
-        "web/js/screen.ts",
-        "tools/app/landing.ts",
-        "tools/fuzz.ts",
+        "web/src/shared/dither.ts",
+        "web/src/emulator/workers/preview-finder-worker.ts",
+        "web/src/emulator/machine/jit.ts",
+        "web/src/emulator/player/text-entry.ts",
+        "web/src/emulator/picture/game-picture.ts",
+        "tests/browser/landing.ts",
+        "tests/emulator/damaged-games.ts",
         "tools/library/ask.ts",
-        "tools/upscalers.ts",
-        "web/src/landing/board.ts",
-        "web/src/landing/drawings.ts",
-        "web/src/landing/glow.ts",
-        "web/src/landing/hand.ts",
-        "web/src/landing/nav.ts",
-        "web/src/landing/play.ts",
-        "web/src/landing/ride.ts",
-        "web/src/landing/scene.ts",
-        "web/src/landing/snake.ts",
-        "web/src/landing/speed.ts",
-        "web/src/play/drawing.ts",
-        "web/src/play/glow.ts",
-        "web/src/play/library.ts",
+        "tests/browser/upscaler-accuracy.ts",
+        "web/src/landing/features-board.ts",
+        "web/src/landing/feature-drawings.ts",
+        "web/src/landing/game-glow.ts",
+        "web/src/landing/take-over-hand.ts",
+        "web/src/landing/navigation.ts",
+        "web/src/landing/game-demo.ts",
+        "web/src/landing/bus-ride.ts",
+        "web/src/landing/hero-scene.ts",
+        "web/src/landing/footer-snake.ts",
+        "web/src/landing/speed-tag.ts",
+        "web/src/shared/controller-drawing.ts",
+        "web/src/player/library/cover-glow.ts",
+        "web/src/player/library/library.ts",
       ],
       "rules": { "typescript/no-non-null-assertion": "off" },
     },
@@ -137,13 +148,13 @@
     { "files": ["web/src/pages/**"], "rules": { "typescript/explicit-module-boundary-types": "off" } },
     { "files": ["**/*.astro"], "globals": { "Astro": "readonly" } },
     {
-      "files": ["web/js/speaker.js"],
+      "files": ["web/src/emulator/audio/audio-worklet.js"],
       "globals": { "AudioWorkletProcessor": "readonly", "registerProcessor": "readonly", "sampleRate": "readonly" },
     },
-    { "files": ["web/src/sw.js"], "env": { "serviceworker": true } },
+    { "files": ["web/src/service-worker/service-worker.js"], "env": { "serviceworker": true } },
     {
-      // Every opcode and register has its name here, used or not: tests/web/abi.test.ts compares them with the core's.
-      "files": ["web/js/jit.ts"],
+      // Every opcode and register has its name here, used or not: tests/unit/emulator-constants.test.ts compares them with the core's.
+      "files": ["web/src/emulator/machine/jit.ts"],
       "rules": { "eslint/no-unused-vars": ["error", { "varsIgnorePattern": "^[A-Z][A-Z0-9]+$" }] },
     },
     {

@@ -1,5 +1,5 @@
 """Tries the JARs of every game until one plays.  play.py WORK JOBS [SECONDS]        WORK/jasm is the command line player, `blood build jasm.cli.main -o WORK/jasm`
-Asks each for its screen, plays it by scripted keys at that size (tools/survey.py), and finds the moment for its picture. What is known of a JAR is not asked again."""
+Asks each for its screen, plays it by scripted keys at that size (tools/library/survey.py), and finds the moment for its picture. What is known of a JAR is not asked again."""
 
 import base64
 import concurrent.futures as cf
@@ -20,7 +20,7 @@ JOBS = int(sys.argv[2])
 END = time.time() + float(sys.argv[3]) if len(sys.argv) > 3 else 9e18
 SAID = json.load(open(WORK + "/attrs.json")) if os.path.exists(WORK + "/attrs.json") else {}  # by jads.py
 H = os.path.dirname(os.path.abspath(__file__))
-sys.path[:0] = [H + "/..", H]
+sys.path[:0] = [H]
 import resource
 import signal
 

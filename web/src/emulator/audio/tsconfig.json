@@ -1,0 +1,5 @@
+{
+  "extends": "../../../../tsconfig.base.json",
+  "compilerOptions": { "lib": ["ESNext", "WebWorker"], "allowJs": true, "checkJs": true },
+  "files": ["audio-worklet.d.ts", "audio-worklet.js"]
+}

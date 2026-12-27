@@ -1,0 +1,105 @@
+---
+import Bars from './BenchmarkBars.astro';
+import data from '../../data/benchmarks.json';
+interface Test {
+  label: string;
+  title: string;
+  device: string;
+  higher?: boolean;
+  unit?: string;
+  digits?: number;
+  /** One for each emulator: a figure, why there is none, or null where it is left out. */
+  values: (number | string | null)[];
+  notes?: Record<string, string>;
+}
+const all: Test[] = data.tests;
+const say = (v: number | string, t: Test, j: number) =>
+  typeof v === 'number'
+    ? v.toLocaleString('en-US', { minimumFractionDigits: t.digits ?? 0 }) + (t.unit ?? '') + (t.notes?.[j] ?? '')
+    : v;
+const tests = all.map((t) => {
+  const rows = t.values.flatMap((value, j) =>
+    value === null ? [] : [{ name: data.emulators[j] ?? '', value, text: say(value, t, j) }],
+  );
+  const worth = (v: number | string) => (typeof v === 'number' ? (t.higher ? v : -v) : -Infinity);
+  rows.sort((a, b) => (worth(a.value) === worth(b.value) ? 0 : worth(b.value) - worth(a.value)));
+  return {
+    ...t,
+    rows,
+    max: Math.max(...t.values.filter((v) => typeof v === 'number')),
+    better: t.higher ? 'Higher is better' : 'Lower is better',
+  };
+});
+const { of, device, values } = data.starts;
+---
+
+<section id="speed" class="speed" aria-labelledby="speed-title">
+  <div class="wrap">
+    <h2 id="speed-title" data-come>
+      Under the hood.
+    </h2>
+    <p class="lede">JASM runs the original .jar file. Its JIT compiler speeds up the code each game uses most.</p>
+    <div class="benchmark">
+      <div class="metrics" role="group" aria-label="Benchmark metric">
+        {tests.map((t, i) => (
+          <button class="key" type="button" aria-pressed={i === 0 ? 'true' : 'false'}>
+            {t.label}
+          </button>
+        ))}
+        <span class="pick key">
+          <select aria-label="Benchmark metric">
+            {tests.map((t) => (
+              <option>{t.label}</option>
+            ))}
+          </select>
+          <i></i>
+        </span>
+      </div>
+      <div class="chart" aria-live="polite" aria-atomic="true">
+        {tests.map((t, i) => (
+          <div hidden={i > 0}>
+            <div class="legend">
+              <strong>{t.title}</strong>
+              <span>
+                {t.device} · {t.better}
+              </span>
+            </div>
+            <Bars label={`${t.title}, ${t.device}, ${t.better}`} rows={t.rows} max={t.max} />
+          </div>
+        ))}
+      </div>
+      <details class="method">
+        <summary>How we measured · {data.short}</summary>
+        <p>
+          {data.when}. Chrome 159 on an M2 MacBook and a Helio G99 Android phone. J2ME-Loader runs natively on Android.
+          Its size is the installed app. All other sizes include the first game.
+        </p>
+        <p>
+          Each synthetic scene draws a 240 × 320 tile map, 40 sprites and a line of text off screen. This measures
+          drawing speed, independent of the screen’s refresh rate.
+        </p>
+      </details>
+    </div>
+    <section class="compatibility" aria-labelledby="compatibility-title">
+      <div class="context">
+        <h3 id="compatibility-title" data-come>
+          How many games start?
+        </h3>
+        <p>Each web emulator was tested on the same {of} randomly selected games.</p>
+        <p class="aside">JASM was developed against the same pack, giving it an advantage here.</p>
+      </div>
+      <div class="starts">
+        <div class="legend">
+          <strong>Games started out of {of}</strong>
+          <span>{device} · Higher is better</span>
+        </div>
+        <Bars
+          label={`Games started out of ${of}, ${device}, higher is better`}
+          rows={Object.entries(values).map(([name, value]) => ({ name, value, text: value }))}
+          max={of}
+        />
+        <p class="criterion">A title screen, menu or gameplay counted as a start.</p>
+      </div>
+    </section>
+  </div>
+</section>

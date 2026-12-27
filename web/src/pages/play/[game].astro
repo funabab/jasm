@@ -3,14 +3,14 @@
 // picture of the game's own for search engines and for links in chats. There are thousands, so what
 // they have in common, styles and the start of the list, is in files they share.
 import Page from '../../layouts/Page.astro';
-import Player from '../../components/Player.astro';
+import Player from '../../components/player/Player.astro';
 import sans from '../../fonts/dmsans.woff2?url';
-import { name } from '../../look.ts';
-import { games, index } from '../../list.ts';
-import { pictures } from '../../pictures.ts';
-import { title, says, listed, facts } from '../../game.ts';
+import { name } from '../../build/player-styles.ts';
+import { games, index } from '../../build/catalog-files.ts';
+import { pictures } from '../../build/share-pictures.ts';
+import { title, says, listed, facts } from '../../build/game-page.ts';
 export const getStaticPaths = () => games.map((g) => ({ params: { game: g.slug }, props: { g } }));
-import type { Entry } from '../../list.ts';
+import type { Entry } from '../../build/catalog-files.ts';
 interface Props {
   g: Entry;
 }

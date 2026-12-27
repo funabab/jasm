@@ -1,5 +1,0 @@
-{
-  // The linter looks for the types of a file beside it. `tsc -p tools` checks these files too.
-  "extends": "../../tools/tsconfig.json",
-  "include": ["*.ts", "../../web/js/browser.d.ts"]
-}

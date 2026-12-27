@@ -18,7 +18,7 @@ import zipfile
 P, PL, JD, ZJ = (sys.argv[1] + x for x in ("/picks.json", "/plays.jsonl", "/jars", "/zips.json"))
 H = os.path.dirname(os.path.abspath(__file__))
 OUT = sys.argv[2] if len(sys.argv) > 2 else H + "/../../web/catalog/archive.json"
-sys.path.insert(0, H + "/..")
+sys.path.insert(0, H)
 SAID = json.load(open(sys.argv[1] + "/attrs.json"))
 SHOW = {
     base64.urlsafe_b64decode(g["sum"] + "==").hex(): g for g in json.load(open(H + "/../../web/catalog/showcase.json"))
@@ -362,7 +362,7 @@ for i, g in enumerate(GAMES):
         attrs={**SAID.get(j["sha"], {}), **(o or {}).get("attrs", {}), **k.get("attrs", {})} or None,
     )
     if k.get("turn"):
-        e["turn"] = k["turn"]  # drawn sideways (web/js/turn.ts)
+        e["turn"] = k["turn"]  # drawn sideways (web/src/emulator/player/rotation.ts)
     e = {k: x for k, x in e.items() if x or k == "still"}
     speaks, asks = speech(j)
     other = {}

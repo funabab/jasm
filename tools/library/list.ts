@@ -3,10 +3,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { isListed } from '../../web/js/sources/game.ts';
-import type { Line } from '../../web/js/sources/game.ts';
-import { isNumber, isRecord, isText, listOf, mapOf, recordOf } from '../../web/js/shape.ts';
-import type { Is } from '../../web/js/shape.ts';
+import { isListed } from '../../web/src/emulator/games/game.ts';
+import type { Line } from '../../web/src/emulator/games/game.ts';
+import { isNumber, isRecord, isText, listOf, mapOf, recordOf } from '../../web/src/shared/guards.ts';
+import type { Is } from '../../web/src/shared/guards.ts';
 
 export const catalog: string = path.join(import.meta.dirname, '../../web/catalog');
 /** A file of the Internet Archive that games of the list are in, as it was when they were checked. */

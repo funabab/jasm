@@ -1,7 +1,7 @@
 // How to give each web emulator a JAR and its keys, the way a visitor would: with its own file
 // button. `open` answers with the time at which the game was started: when the file was handed
 // over, or, where starting is a separate step, when that step was taken.
-import { must } from '../args.ts';
+import { must } from '../lib/args.ts';
 import type { Part, Tab, Taste } from './tab.ts';
 
 /** The keys of the phone that the tools here press. */
@@ -56,7 +56,7 @@ export const emulators: Record<string, Emulator> = {
       if (o.swift || o.look) {
         await p.evaluate(
           async (o) => {
-            const store = await import('/raw/js/store.ts');
+            const store = await import('/raw/src/emulator/storage/database.ts');
             const had = await store.raw('kv', 'settings');
             await store.put('kv', 'settings', {
               ...(typeof had === 'object' && had),
@@ -76,7 +76,7 @@ export const emulators: Record<string, Emulator> = {
           globalThis.Worker = class extends W {
             constructor(...a: ConstructorParameters<typeof Worker>) {
               super(...a);
-              if (!/\/worker/.test(String(a[0]))) return;
+              if (!/\/player-worker/.test(String(a[0]))) return;
               this.addEventListener('message', ({ data }: MessageEvent<unknown>) => {
                 if (typeof data !== 'object' || !data || !('id' in data) || data.id !== 'log') return;
                 if ('value' in data && data.value) console.log(data.value);

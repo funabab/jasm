@@ -17,7 +17,7 @@
 #   pick      the files of each game worth trying, best first, and the language they are in
 #   tongues   what they are written in; more files where English or another language is missing
 #   jads      what the descriptors beside them say that a game needs
-#   play      asks each for its screen (web/js/size.ts), plays it by a script, finds the moment for its picture
+#   play      asks each for its screen (web/src/emulator/discovery/screen-size.ts), plays it by a script, finds the moment for its picture
 #   speak     which of its languages a file can be had in: by the phone's, by asking, or not at all
 #   turn      which are drawn sideways, for a phone held so: finds those to look at (macOS)
 #   write     joins the last doubles (doubles.py), then one entry for a game, by the best file that
@@ -43,13 +43,13 @@ for s in "$FROM" "$UNTIL"; do case " $STEPS " in *" $s "*) ;; *) echo "No step $
 
 site() {
   cd "$R"; mkdir -p .blood
-  [ .blood/screens.jar -nt tests/Screens.java ] || python3 tools/selftest.py --screens .blood/screens.jar
-  [ .blood/letters.jar -nt tests/Letters.java ] || python3 tools/selftest.py --letters .blood/letters.jar
+  [ .blood/screens.jar -nt tests/games/Screens.java ] || python3 tests/emulator/class_library.py --screens .blood/screens.jar
+  [ .blood/letters.jar -nt tests/games/Letters.java ] || python3 tests/emulator/class_library.py --letters .blood/letters.jar
   ASTRO_TELEMETRY_DISABLED=1 npm --prefix web run build
-  node tools/serve.ts 8129 > "$W/serve.log" 2>&1 & server=$!; trap 'kill $server' EXIT; sleep 1
-  node tools/letters.ts .blood/letters.jar
-  node tools/app.ts http://localhost:8129
-  node tools/keep.ts http://localhost:8129
+  node tools/website/serve.ts 8129 > "$W/serve.log" 2>&1 & server=$!; trap 'kill $server' EXIT; sleep 1
+  node tests/emulator/text-entry.ts .blood/letters.jar
+  node tests/browser/run.ts http://localhost:8129
+  node tests/browser/download-cache.ts http://localhost:8129
 }
 on=
 for s in $STEPS; do
@@ -63,7 +63,7 @@ for s in $STEPS; do
     write) cp "$R/web/catalog/archive.json" "$W/before.json"; python3 "$H/write.py" "$W";;
     cards) python3 "$H/cards.py" "$W" "$JOBS" $TIME;;
     check) if [ -f "$W/before.json" ]; then node "$H/check.ts" --sample 60 --before "$W/before.json"; else node "$H/check.ts" --sample 60; fi;;
-    watch) node "$R/tools/watch.ts" --report "$W/changed.md";;
+    watch) node "$R/tools/library/watch-packs.ts" --report "$W/changed.md";;
     site) site;;
     *) python3 -I "$H/$s.py" "$W";;
   esac

@@ -4,8 +4,8 @@
 // something before.
 import { spawnSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
-import { isRecord, isText, listOf, recordOf } from '../../web/js/shape.ts';
-import { must } from '../args.ts';
+import { isRecord, isText, listOf, recordOf } from '../../web/src/shared/guards.ts';
+import { must } from '../lib/args.ts';
 import type { Launched, Tab } from './tab.ts';
 const PORT = 9333;
 const HOME = 'http://localhost:8123/404#rivals';
