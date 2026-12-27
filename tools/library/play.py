@@ -88,7 +88,7 @@ def ask(q, limit=400):
         mine.p = None  # its memory only grows
     if getattr(mine, "p", None) is None or mine.p.poll() is not None:
         mine.p = subprocess.Popen(
-            ["node", H + "/ask.mjs"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+            ["node", H + "/ask.ts"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
         )
     try:
         mine.p.stdin.write((json.dumps(q) + "\n").encode())

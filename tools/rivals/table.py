@@ -2,8 +2,8 @@
 """Prints the tables of docs/benchmarks.md from what the tools beside it measured.
 
 usage: table.py bench  ROUND.json ROUND.json ...   the best of the rounds, for each emulator
-       table.py visit  VISIT.json                  (measure.mjs)
-       table.py reply  REPLY.json                  (reply.mjs)
+       table.py visit  VISIT.json                  (measure.ts)
+       table.py reply  REPLY.json                  (reply.ts)
 """
 
 import json

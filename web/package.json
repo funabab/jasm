@@ -3,9 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "predev": "node ../tools/assets.mjs",
+    "predev": "node ../tools/assets.ts",
     "dev": "astro dev",
-    "prebuild": "node ../tools/assets.mjs",
+    "prebuild": "node ../tools/assets.ts",
     "build": "astro build"
   },
   "devDependencies": {

@@ -145,15 +145,15 @@ J2ME-Loader was not part of this, because it cannot be driven the same way.
 
 ```sh
 sh tools/wasm.sh
-node tools/serve.mjs 8123 &
+node tools/serve.ts 8123 &
 (cd j2me-web && python3 server.py 8131) &         # a clone of its repository
 npm install
 python3 tools/selftest.py --bench .blood/bench.jar
 python3 tools/selftest.py --reply .blood/reply.jar
-node tools/rivals/measure.mjs GAME.jar visit.json --runs 3 --secs 10
-node tools/rivals/bench.mjs .blood/bench.jar bench1.json --secs 200
-node tools/rivals/reply.mjs .blood/reply.jar reply.json --look pixels     # five times, and the middle values
-node tools/rivals/compat.mjs GAMES.txt OUT --only jasm
+node tools/rivals/measure.ts GAME.jar visit.json --runs 3 --secs 10
+node tools/rivals/bench.ts .blood/bench.jar bench1.json --secs 200
+node tools/rivals/reply.ts .blood/reply.jar reply.json --look pixels     # five times, and the middle values
+node tools/rivals/compat.ts GAMES.txt OUT --only jasm
 python3 tools/rivals/sheet.py OUT GAMES.txt OUT/sheet- jasm j2meweb freej2me plus wie
 python3 tools/rivals/table.py bench bench1.json bench2.json
 ```

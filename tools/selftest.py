@@ -13,10 +13,10 @@ The test is compiled with javac against empty classes made from core/api/*.api, 
 JAR and played by the command-line build (default .blood/jasm). It is never run on a JVM. Every
 check prints `ok NAME` or `FAIL NAME ...`; the script fails unless all pass and `done` is seen.
 `--browser` tries only the browser build, web/bin/jasm.wasm, which needs no Blood.
-`--probe` only builds tests/Probe.java, a MIDlet for trying a real host (tools/webhost.mjs, the
+`--probe` only builds tests/Probe.java, a MIDlet for trying a real host (tools/webhost.ts, the
 macOS player), as a JAR and runs nothing; `--bench` does so with tests/Bench.java,
-`--reply` with tests/Reply.java, `--screens` with tests/Screens.java, which tools/screens.mjs plays,
-and `--letters` with tests/Letters.java, which tools/letters.mjs plays.
+`--reply` with tests/Reply.java, `--screens` with tests/Screens.java, which tools/screens.ts plays,
+and `--letters` with tests/Letters.java, which tools/letters.ts plays.
 Needs a JDK (JAVA_HOME, or the newest one `/usr/libexec/java_home` knows).
 """
 
@@ -276,7 +276,7 @@ module, node = os.path.join(root, "web", "bin", "jasm.wasm"), shutil.which("node
 module_wanted = os.path.exists(module) and node
 if only:
     if not module_wanted:
-        sys.exit("selftest: no web/bin/jasm.wasm (node tools/assets.mjs), or no Node")
+        sys.exit("selftest: no web/bin/jasm.wasm (node tools/assets.ts), or no Node")
     open(os.path.join(tmp, "attrs.jad"), "w").write(
         "Checks-Extra: from the jad\n@microedition.locale: de-DE\n@checks.own: yes\n@checks.host: no\n"
     )
@@ -284,7 +284,7 @@ for way in ([], ["all"]) if module_wanted else ():
     # Once interpreted and once with everything translated to WebAssembly.
     name = "browser build" + (", translated" if way else "")
     run = subprocess.run(
-        [node, os.path.join(root, "tools", "selftest.mjs"), module, jar, os.path.join(tmp, "attrs.jad"), *way],
+        [node, os.path.join(root, "tools", "selftest.ts"), module, jar, os.path.join(tmp, "attrs.jad"), *way],
         capture_output=True,
         text=True,
     )

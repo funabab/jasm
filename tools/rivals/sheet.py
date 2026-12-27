@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Puts the pictures compat.mjs took side by side, a row for each game and a column for each
+"""Puts the pictures compat.ts took side by side, a row for each game and a column for each
 emulator, to be judged by eye. usage: sheet.py OUTDIR GAMES.txt SHEETS-PREFIX ID... [--rows 10]
 Each cell has the pictures after two thirds and all of the time. Needs Pillow."""
 

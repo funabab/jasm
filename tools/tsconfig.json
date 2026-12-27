@@ -1,0 +1,11 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ESNext", "DOM", "DOM.Iterable", "DOM.AsyncIterable"],
+    "types": ["node"],
+    // Under /raw/ tools/serve.ts hands out web/ as it is.
+    "paths": { "/raw/*": ["../web/*"] },
+    "resolveJsonModule": true
+  },
+  "include": ["**/*.ts", "../tests/web/*.ts", "../web/js/browser.d.ts"]
+}

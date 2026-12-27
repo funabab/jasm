@@ -1,7 +1,7 @@
 """Which languages a file with several of them can be had in.  speak.py WORK JOBS [SECONDS]
 A file has words of a language in it, but a visitor may never get to see them: some games go by the language of the phone,
 some ask for one themselves, and many do neither, because what else they have is a leftover. Each file is started once for
-every language (ask.mjs), to see whether its pictures change; and it is looked through for the names of languages, as a
+every language (ask.ts), to see whether its pictures change; and it is looked through for the names of languages, as a
 game that asks has them. Writes [sha, {"follows": [...], "asks": [...]}] to WORK/speak.jsonl, and goes on where it stopped."""
 
 import concurrent.futures as cf
@@ -101,7 +101,7 @@ if __name__ == "__main__":
                 mine.p.kill()
                 mine.p.wait()
             mine.p = subprocess.Popen(
-                ["node", H + "/ask.mjs"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+                ["node", H + "/ask.ts"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
             )
         mine.n = getattr(mine, "n", 0) + 1
         try:

@@ -2,8 +2,8 @@ import javax.microedition.lcdui.*;
 import javax.microedition.midlet.MIDlet;
 
 /**
- * A game that has letters on its number keys and draws them itself, for tools/letters.mjs and
- * tools/app.mjs. Key 1 in the menu asks for a name the common way: large letters, # takes one away.
+ * A game that has letters on its number keys and draws them itself, for tools/letters.ts and
+ * tools/app.ts. Key 1 in the menu asks for a name the common way: large letters, # takes one away.
  * Key 2 does it as others do: the digit comes first, then small letters, and the clear key takes one
  * away. Fire is the end of the name. Says each name on its way.
  */

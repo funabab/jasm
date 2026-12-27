@@ -251,11 +251,11 @@ may share a folder or each have their own. The camera is `getUserMedia`, opened 
 the game first asks, which is when the browser asks its user; the camera facing away from the
 player is preferred. Bit 8 is said only when `enumerateDevices` lists a camera. A photo without a
 size in its ask is at most 640 by 480.
-`node tools/webhost.mjs PROBE.jar` runs `tests/Probe.java` in headless Chrome against these two,
+`node tools/webhost.ts PROBE.jar` runs `tests/Probe.java` in headless Chrome against these two,
 with Chrome's test pattern for a camera.
 
 The phone's own screens are shown by `screens.ts` and `screens.css` when `Player` is opened with
-`screens: true`; `python3 tools/selftest.py --screens OUT.jar && node tools/screens.mjs OUT.jar`
+`screens: true`; `python3 tools/selftest.py --screens OUT.jar && node tools/screens.ts OUT.jar`
 plays every kind of them through the interface and, drawn by the core, with keys and a finger.
 
 **macOS player** (`native/ports.m`). It leaves the phone's own screens to the core. HTTP through `NSURLSession`, sockets and listening sockets

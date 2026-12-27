@@ -92,7 +92,7 @@ if __name__ == "__main__":
             r = json.loads(
                 talk(
                     "ask",
-                    ["node", H + "/ask.mjs"],
+                    ["node", H + "/ask.ts"],
                     json.dumps(
                         dict(
                             views=f"{WORK}/jars/{s}.jar",

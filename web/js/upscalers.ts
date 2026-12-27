@@ -2,7 +2,7 @@
 //
 // ScaleFX, xBR, Super-xBR and OmniScale are their authors' algorithms, written again for WebGL 2
 // from the sources named at each: the same decisions and numbers, with the reads and sums that
-// change nothing taken out. Their licences are in public/licenses.txt. tools/upscalers.mjs draws
+// change nothing taken out. Their licences are in public/licenses.txt. tools/upscalers.ts draws
 // test pictures with the authors' own code and with this, and compares.
 //
 // A pass: { code, in: { sampler: texture }, to: [textures], at: size as a multiple of the game's,

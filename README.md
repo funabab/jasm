@@ -9,7 +9,7 @@ Plays J2ME games in a browser tab. A port of [J2ME-Loader](https://github.com/ni
 ```sh
 npm --prefix web ci           # once: Astro, which builds the site (Node 24 or later)
 npm --prefix web run build    # the site, into web/dist/
-node tools/serve.mjs 8080     # then open http://localhost:8080/
+node tools/serve.ts 8080     # then open http://localhost:8080/
 ```
 
 This needs no Blood. The emulator is not in the repository but in its releases, and the build fetches it, see [The emulator's releases](#the-emulators-releases).
@@ -28,9 +28,9 @@ The player can be installed as an app. [sw.js](web/src/sw.js) keeps its page and
 
 ## The emulator's releases
 
-`web/assets.json` names a release and the size and SHA-256 of the emulator in it. `tools/assets.mjs` fetches it before a build when it is missing and refuses a file that is not the one named, so a commit always gets the emulator it was made with. It is served with the site: browsers may not load files from GitHub's releases, and playing without a connection needs it here.
+`web/assets.json` names a release and the size and SHA-256 of the emulator in it. `tools/assets.ts` fetches it before a build when it is missing and refuses a file that is not the one named, so a commit always gets the emulator it was made with. It is served with the site: browsers may not load files from GitHub's releases, and playing without a connection needs it here.
 
-After changing the emulator (`core/`, `wasm/`), `sh tools/wasm.sh` builds it to try it here. To put it online, commit and push it to a branch, run `node tools/assets.mjs release core`, and commit `web/assets.json`.
+After changing the emulator (`core/`, `wasm/`), `sh tools/wasm.sh` builds it to try it here. To put it online, commit and push it to a branch, run `node tools/assets.ts release core`, and commit `web/assets.json`.
 
 An emulator made here is used when it was built from the source as it is now. When the source has changed and there is neither such a build nor a release, the build of the site stops, on GitHub too: `web/js/` and the emulator have to fit each other.
 
@@ -52,10 +52,10 @@ Browsers need WebAssembly SIMD and OffscreenCanvas: Safari 16.4, Chrome 91, Fire
 ```sh
 npm install                      # once: the tools for all this, and the check before every commit
 npm run format                   # lays out TypeScript, CSS, Astro and JSON with Oxfmt, Python with Ruff
-node tools/verify.mjs quick      # seconds: layout, lint (Oxlint, Ruff), types, unit tests, the list of games, the repository
-node tools/verify.mjs ci         # a minute or two: also builds the site and sees that games play; needs Chrome, Python and a JDK
-node tools/verify.mjs full       # minutes: also how everything looks, moves and is reached in Chrome; before pushing
-node tools/verify.mjs release    # also Safari's engine, and the emulator from its source where Blood is installed
+node tools/verify.ts quick      # seconds: layout, lint (Oxlint, Ruff), types, unit tests, the list of games, the repository
+node tools/verify.ts ci         # a minute or two: also builds the site and sees that games play; needs Chrome, Python and a JDK
+node tools/verify.ts full       # minutes: also how everything looks, moves and is reached in Chrome; before pushing
+node tools/verify.ts release    # also Safari's engine, and the emulator from its source where Blood is installed
 ```
 
 A check that fails says what to do about it. GitHub runs `ci` for every pull request ([check.yml](.github/workflows/check.yml)). [AGENTS.md](AGENTS.md) has the rules for changing things, for people and for agents. The parts one by one, and the tools that need games or a phone:
@@ -64,19 +64,19 @@ A check that fails says what to do about it. GitHub runs `ci` for every pull req
 | --- | --- |
 | Unit tests | `npm test` for the website ([tests/web](tests/web)), `blood test` for the emulator |
 | The class library, from a MIDlet run in the emulator (needs a JDK to compile it). It is played four times: with a test host that has a network, files, a camera and Bluetooth, with a host that has none, and with none in the browser build, interpreted and then with all its code translated, when `web/bin/jasm.wasm` and Node are there | `python3 tools/selftest.py` |
-| A real host: files and the camera in headless Chrome | `python3 tools/selftest.py --probe .blood/probe.jar`, then `node tools/webhost.mjs .blood/probe.jar` |
-| The phone's own screens (forms, lists, alerts, menus), shown by a host and drawn by the core | `python3 tools/selftest.py --screens .blood/screens.jar`, then `node tools/screens.mjs .blood/screens.jar [OUT.png]` |
+| A real host: files and the camera in headless Chrome | `python3 tools/selftest.py --probe .blood/probe.jar`, then `node tools/webhost.ts .blood/probe.jar` |
+| The phone's own screens (forms, lists, alerts, menus), shown by a host and drawn by the core | `python3 tools/selftest.py --screens .blood/screens.jar`, then `node tools/screens.ts .blood/screens.jar [OUT.png]` |
 | AMR and SMAF decoding, against OpenCORE and ffmpeg (`brew install opencore-amr ffmpeg`) | `python3 tools/sounds_test.py [FILE.amr FILE.mmf ...]` |
-| Damaged games: none may crash the emulator or keep it busy for good | `node tools/fuzz.mjs [--seconds N] [GAME.jar...]`; `--case NUMBER --keep FILE.jar` makes one of the damaged files again |
-| Same pictures and sound from two builds | `python3 tools/same.py OLD NEW GAME.jar...`, and `node tools/same.mjs OLD.wasm NEW.wasm GAME.jar...` for the browser build. `node tools/same.mjs X.wasm:plain X.wasm GAME.jar...` compares interpreted with translated play |
+| Damaged games: none may crash the emulator or keep it busy for good | `node tools/fuzz.ts [--seconds N] [GAME.jar...]`; `--case NUMBER --keep FILE.jar` makes one of the damaged files again |
+| Same pictures and sound from two builds | `python3 tools/same.py OLD NEW GAME.jar...`, and `node tools/same.ts OLD.wasm NEW.wasm GAME.jar...` for the browser build. `node tools/same.ts X.wasm:plain X.wasm GAME.jar...` compares interpreted with translated play |
 | How many games of a folder play | `python3 tools/survey.py .blood/jasm DIR OUT.json --work 20000`, then `--report` |
 | Speed, start, load and compatibility against other emulators, in Chrome on this machine or on an Android phone | [tools/rivals](tools/rivals), as [docs/benchmarks.md](docs/benchmarks.md) says |
-| Typing into a game's own name entry: found, found only there, and every letter as typed | `python3 tools/selftest.py --letters .blood/letters.jar`, then `node tools/letters.mjs .blood/letters.jar` |
-| The keys that lead a game into play, and the moment worth a picture | `node tools/opening.mjs GAME.jar OUT.png --keys "3000:-5 ..."` lays its pictures out; `tools/library/ask.mjs` finds the moments |
-| The built site: landing page, library, game view, links, files of one's own, everything by controller alone, play without a connection, and that games come from nowhere but the list | `npm --prefix web run build`, then `node tools/app.mjs [--shots DIR] [--only NAME]` with `node tools/serve.mjs 8123` running and `.blood/screens.jar` and `.blood/letters.jar` made as above |
-| The upscalers: each against its author's own code, their speed, and what the player does on a device too slow for them | `node tools/upscalers.mjs [PICTURE.png...]` |
+| Typing into a game's own name entry: found, found only there, and every letter as typed | `python3 tools/selftest.py --letters .blood/letters.jar`, then `node tools/letters.ts .blood/letters.jar` |
+| The keys that lead a game into play, and the moment worth a picture | `node tools/opening.ts GAME.jar OUT.png --keys "3000:-5 ..."` lays its pictures out; `tools/library/ask.ts` finds the moments |
+| The built site: landing page, library, game view, links, files of one's own, everything by controller alone, play without a connection, and that games come from nowhere but the list | `npm --prefix web run build`, then `node tools/app.ts [--shots DIR] [--only NAME]` with `node tools/serve.ts 8123` running and `.blood/screens.jar` and `.blood/letters.jar` made as above |
+| The upscalers: each against its author's own code, their speed, and what the player does on a device too slow for them | `node tools/upscalers.ts [PICTURE.png...]` |
 | What games use that the class library lacks | `python3 tools/refs.py DIR...` |
-| Speed of the browser build | `node tools/bench.mjs web/bin/jasm.wasm 20000 "$(cat tools/keys.txt)" GAME.jar...`, and `node tools/phone.mjs GAME.jar...` for Chrome with its CPU throttled as a rough stand-in for a phone |
+| Speed of the browser build | `node tools/bench.ts web/bin/jasm.wasm 20000 "$(cat tools/keys.txt)" GAME.jar...`, and `node tools/phone.ts GAME.jar...` for Chrome with its CPU throttled as a rough stand-in for a phone |
 | What the browser build is made of | `python3 tools/wasm_sections.py web/bin/jasm.wasm` |
 
 What matches J2ME-Loader and what does not is in [docs/parity.md](docs/parity.md). How Jasm compares with it and with four emulators for the browser, in numbers, is in [docs/benchmarks.md](docs/benchmarks.md).
@@ -105,9 +105,9 @@ Nobody can make the site load a JAR from an address, neither by typing one nor w
 1. A link names a game of the list, `play/bounce-tales/`, and nothing else. Any other link opens the library.
 2. `web/js/hosts.ts` names the servers a game may be asked for. There is one, archive.org. Redirects count.
 3. Each game of the list has a fingerprint, `sum`, the first half of the JAR's SHA-256. Whatever comes back is opened only if it is that very file, and so is a copy kept from an earlier visit. A file somebody swaps at the Archive is refused.
-4. The browser holds the pages to a content security policy (`web/astro.config.mjs`): scripts only from the site, connections only to the site and the hosts of `hosts.ts`, no forms, no frames.
+4. The browser holds the pages to a content security policy (`web/astro.config.ts`): scripts only from the site, connections only to the site and the hosts of `hosts.ts`, no forms, no frames.
 
-A game itself runs in a worker, inside WebAssembly. In the browser it has no network at all and sees only the files that games here keep for themselves; an address it wants opened is shown as text. The camera needs the visitor's permission, and its pictures stay in the browser. `node tools/app.mjs` tries links, addresses, swapped files and the policy.
+A game itself runs in a worker, inside WebAssembly. In the browser it has no network at all and sees only the files that games here keep for themselves; an address it wants opened is shown as text. The camera needs the visitor's permission, and its pictures stay in the browser. `node tools/app.ts` tries links, addresses, swapped files and the policy.
 
 An entry of the list:
 
@@ -121,7 +121,7 @@ An entry of the list:
 
 `"turn"` marks a game that was drawn lying on its side, for a phone held so: `"ccw"` has to be turned against the clock to stand upright, `"cw"` with it. The player then turns the picture, the arrows, the digits, the soft keys and touches (`web/js/turn.ts`); the game knows nothing of it. `turn.py` finds such games by reading the text in their pictures upright and turned, a person looks at what it found, and `tools/known.json` has the decision. Anybody can turn a game by hand under Settings, Game, which is also the way for files of their own.
 
-`sh tools/library/build.sh WORK` does the whole of it, from the Archive to the checked site, and says at its top what each step is for. `-f STEP` and `-u STEP` do a part of it. It downloads the collections and puts the files of one game together: files with the same name are the same game, and so are files with other names that share most of their pictures and sounds, unless a number or a season tells them apart. `doubles.py` looks a second time, for names that differ only by a phone or a publisher. `tongues.py` reads what language each file is in; a file may have words of a language that nobody gets to see, so after the playing `speak.py` starts each file with several of them once for every language and looks whether its pictures change. Then the best files of each game are played by a script, at the screen the game itself asks for (`web/js/size.ts`), and one that reached moving pictures is kept, with one for each other language. At the end `check.mjs` looks for doubles and missing data, compares a sample with the files in the Archive, and says which games are new and which are gone; then the site is built and used in Chrome.
+`sh tools/library/build.sh WORK` does the whole of it, from the Archive to the checked site, and says at its top what each step is for. `-f STEP` and `-u STEP` do a part of it. It downloads the collections and puts the files of one game together: files with the same name are the same game, and so are files with other names that share most of their pictures and sounds, unless a number or a season tells them apart. `doubles.py` looks a second time, for names that differ only by a phone or a publisher. `tongues.py` reads what language each file is in; a file may have words of a language that nobody gets to see, so after the playing `speak.py` starts each file with several of them once for every language and looks whether its pictures change. Then the best files of each game are played by a script, at the screen the game itself asks for (`web/js/size.ts`), and one that reached moving pictures is kept, with one for each other language. At the end `check.ts` looks for doubles and missing data, compares a sample with the files in the Archive, and says which games are new and which are gone; then the site is built and used in Chrome.
 
 Run in the same folder again, it only does what is new: a pack that changed is fetched and read again, and games it has not met are played. What a person decided is in files the steps read, not in the steps. `tools/library/looked.json` has the names and screens of the first 1,357 games, `tools/library/doubles.txt` says which names are one game (`compare.py` helps to find out), and `tools/known.json` has what no script can tell, such as the one screen size a game runs on, a better moment for its picture (`"still"`), or the language of a game that writes with pictures. No step reads the list it makes, so the same packs give the same list.
 
@@ -129,15 +129,15 @@ A game with `"adult": true` stays in the list; the library shows its cover and a
 
 The page does not load the list whole. `web/src/list.ts` cuts it into pages of 100 games when the site is built, and the library fetches those that scroll into view. The names are one more file, fetched when the visitor first searches: `web/src/play/search.ts` looks for the words as typed and then, with MiniSearch, for near misses.
 
-`packs` in the list has the size and SHA-1 of every file of the Archive that games come from. `node tools/watch.mjs` compares them with the Archive's own notes, and the workflow does so every day: when a pack was uploaded again, its games leave the site and an issue says what was added and what is gone. They come back when somebody has run `build.sh` again and committed the list.
+`packs` in the list has the size and SHA-1 of every file of the Archive that games come from. `node tools/watch.ts` compares them with the Archive's own notes, and the workflow does so every day: when a pack was uploaded again, its games leave the site and an issue says what was added and what is gone. They come back when somebody has run `build.sh` again and committed the list.
 
 Each game has a page, `play/bounce-tales/`. It is the player, which opens the game at once; what is its own is the title, the description and the picture that search engines and chats show ([game.ts](web/src/game.ts)). A page is 10 KB, and all of them share their styles, their scripts and the start of the list; the build writes them in a few seconds. Games without a known maker or picture, and those for adults, ask search engines not to list them.
 
-The pictures for shared links are 1200 × 630, one for each game, with its name and the moment `still` stands for, or for adult games and those without such a moment the cover the library paints. `tools/library/cards.py` makes them in `web/pictures`, which is not in the repository: `node tools/assets.mjs release pictures` puts the new ones into a release, and `node tools/assets.mjs pictures` fetches them all, as the workflow does. A site built without them shows its own picture instead.
+The pictures for shared links are 1200 × 630, one for each game, with its name and the moment `still` stands for, or for adult games and those without such a moment the cover the library paints. `tools/library/cards.py` makes them in `web/pictures`, which is not in the repository: `node tools/assets.ts release pictures` puts the new ones into a release, and `node tools/assets.ts pictures` fetches them all, as the workflow does. A site built without them shows its own picture instead.
 
-The library itself uses none of these. `web/js/finder.ts` takes them in the visitor's browser: it runs the game unseen, as fast as the device can, up to the moment `still` in the list names (`a12500` is 12.5 seconds in, by the keys called `a` in `web/js/opening.ts`), and keeps the picture in IndexedDB. The clock and the portions of work are the same everywhere, so the picture is too. `tools/library/ask.mjs` found the moments; where it says `""` the game shows nothing worth a picture.
+The library itself uses none of these. `web/js/finder.ts` takes them in the visitor's browser: it runs the game unseen, as fast as the device can, up to the moment `still` in the list names (`a12500` is 12.5 seconds in, by the keys called `a` in `web/js/opening.ts`), and keeps the picture in IndexedDB. The clock and the portions of work are the same everywhere, so the picture is too. `tools/library/ask.ts` found the moments; where it says `""` the game shows nothing worth a picture.
 
-A game is downloaded once. `web/js/keep.ts` keeps the JARs and the pictures in IndexedDB, and whoever wants a game that is on its way (a picture, the preview, play) waits for the same download. Games may take 150 MB, some 600 of them at the usual size; Settings in the library offers 50 and 500 as well. Past the limit the games unused the longest go, and one that was played counts as used a month later than it was. Files the visitor added, saves and saved moments are never removed. `node tools/keep.mjs` checks it.
+A game is downloaded once. `web/js/keep.ts` keeps the JARs and the pictures in IndexedDB, and whoever wants a game that is on its way (a picture, the preview, play) waits for the same download. Games may take 150 MB, some 600 of them at the usual size; Settings in the library offers 50 and 500 as well. Past the limit the games unused the longest go, and one that was played counts as used a month later than it was. Files the visitor added, saves and saved moments are never removed. `node tools/keep.ts` checks it.
 
 `web/catalog/showcase.json` lists the well-known games the landing page picks from. Each comes with its `opening`: the keys that lead through its menus, pressed out of sight before the first picture, and those that show it off until the visitor presses one. `web/js/showcase.ts` fetches, opens and falls back.
 

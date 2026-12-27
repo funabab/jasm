@@ -27,7 +27,7 @@ const isRaw = (g: unknown): g is Raw =>
 const read = (name: string, from: Record<string, unknown>) => from[`../catalog/${name}.json`];
 
 const PER = 100;
-// Packs whose file in the Internet Archive is not the one that was checked (tools/watch.mjs). Their games wait until somebody has looked.
+// Packs whose file in the Internet Archive is not the one that was checked (tools/watch.ts). Their games wait until somebody has looked.
 const catalog = import.meta.glob<unknown>('../catalog/{archive,hidden}.json', { eager: true, import: 'default' });
 const all = read('archive', catalog);
 if (!isRecord(all) || !isText(all.base) || !Array.isArray(all.games) || !all.games.every(isRaw))

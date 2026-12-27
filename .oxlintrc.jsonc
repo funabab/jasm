@@ -74,7 +74,7 @@
     {
       // Everything has its type, and nothing gets one by being told so. What comes from outside is `unknown`
       // until web/js/shape.ts has looked at it.
-      "files": ["web/**/*.ts", "web/**/*.astro"],
+      "files": ["**/*.ts", "**/*.astro"],
       "rules": {
         "typescript/no-explicit-any": "error",
         "typescript/consistent-type-assertions": ["error", { "assertionStyle": "never" }],
@@ -92,8 +92,11 @@
         "typescript/explicit-module-boundary-types": "error",
         "typescript/restrict-template-expressions": "error",
         // A promise nobody waits for says so with `void`, by somebody who looked at what happens when it fails.
-        // `dissolve` only draws and never fails.
-        "typescript/no-floating-promises": ["error", { "allowForKnownSafeCalls": ["dissolve"] }],
+        // `dissolve` only draws and never fails; Node waits for each `test` itself.
+        "typescript/no-floating-promises": [
+          "error",
+          { "allowForKnownSafeCalls": ["dissolve", { "from": "package", "package": "node:test", "name": "test" }] },
+        ],
         "typescript/no-misused-promises": "error",
         "typescript/await-thenable": "error",
         "typescript/only-throw-error": "error",
@@ -110,6 +113,10 @@
         "web/js/jit.ts",
         "web/js/letters.ts",
         "web/js/screen.ts",
+        "tools/app/landing.ts",
+        "tools/fuzz.ts",
+        "tools/library/ask.ts",
+        "tools/upscalers.ts",
         "web/src/landing/board.ts",
         "web/src/landing/drawings.ts",
         "web/src/landing/glow.ts",
@@ -135,39 +142,19 @@
     },
     { "files": ["web/src/sw.js"], "env": { "serviceworker": true } },
     {
-      // Every opcode and register has its name here, used or not: tests/web/abi.test.mjs compares them with the core's.
+      // Every opcode and register has its name here, used or not: tests/web/abi.test.ts compares them with the core's.
       "files": ["web/js/jit.ts"],
       "rules": { "eslint/no-unused-vars": ["error", { "varsIgnorePattern": "^[A-Z][A-Z0-9]+$" }] },
     },
     {
       // They hand functions to a page, where a name of their own surroundings may be taken again.
       "files": ["tools/**", "tests/**"],
-      // Nor is it known there what a list holds, until these are TypeScript too.
-      "rules": { "eslint/no-shadow": "off", "typescript/require-array-sort-compare": "off" },
+      "rules": { "eslint/no-shadow": "off" },
     },
-    // What a page has, for the functions these run in it.
+    // What there is and what is not, TypeScript knows better: also what is only there inside a page.
+    { "files": ["tools/**/*.ts", "tests/**/*.ts"], "rules": { "eslint/no-undef": "off" } },
     {
-      "files": ["tools/app.mjs"],
-      "globals": {
-        "bared": "readonly",
-        "began": "readonly",
-        "hold": "readonly",
-        "launched": "readonly",
-        "opened": "readonly",
-        "players": "readonly",
-        "reads": "writable",
-        "stick": "readonly",
-        "test": "readonly",
-      },
-    },
-    {
-      "files": ["tools/keep.mjs"],
-      "globals": { "age": "readonly", "game": "readonly", "has": "readonly", "keep": "readonly", "store": "readonly" },
-    },
-    { "files": ["tools/upscalers.mjs"], "globals": { "behaves": "readonly", "cost": "readonly", "same": "readonly" } },
-    { "files": ["tools/rivals/reply.mjs"], "globals": { "noted": "readonly" } },
-    {
-      "files": ["tools/rivals/phone.mjs"],
+      "files": ["tools/rivals/phone.ts"],
       "rules": { "eslint/no-new-func": "off", "typescript/no-implied-eval": "off" },
     },
   ],

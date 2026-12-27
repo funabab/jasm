@@ -1,5 +1,5 @@
 // The functions of the emulator's module that this host calls, as wasm/abi.blood exports them.
-// tests/web/abi.test.mjs compares the two, and a site is only built with the emulator that was made from
+// tests/web/abi.test.ts compares the two, and a site is only built with the emulator that was made from
 // that file. `h` is the game; a pointer and a length stand for bytes in the module's memory.
 export interface Abi {
   readonly memory: WebAssembly.Memory;

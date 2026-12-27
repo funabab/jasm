@@ -1,5 +1,5 @@
 // The games on the billboards of the ride, in the order of their pictures in art/boards.webp. The
-// links name games of the site's list; `node tools/app.mjs` checks that they are there.
+// links name games of the site's list; `node tools/app.ts` checks that they are there.
 export const GAMES: { title: string; href: string }[] = [
   { title: 'Bounce Tales', href: 'play/bounce-tales/' },
   { title: "Assassin's Creed", href: 'play/assassins-creed/' },

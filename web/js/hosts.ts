@@ -1,6 +1,6 @@
 // The only other places on the web this site talks to. Games are fetched from here and from
 // nowhere else: js/sources/catalog.ts asks before it fetches, and the same list is the page's
-// content security policy (astro.config.mjs), so that the browser refuses the rest by itself.
+// content security policy (astro.config.ts), so that the browser refuses the rest by itself.
 export const HOSTS = ['archive.org'];
 
 const of = (url: string) => {

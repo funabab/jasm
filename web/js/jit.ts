@@ -13,7 +13,7 @@
 // their processors take five times as long as a laptop's to read back what was just written.
 //
 // Budget is spent at the same places in the same way, so a game plays the same to the last
-// picture with and without this file. tools/same.mjs checks that.
+// picture with and without this file. tools/same.ts checks that.
 
 import type { Abi } from './abi.ts';
 

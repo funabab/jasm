@@ -46,10 +46,10 @@ site() {
   [ .blood/screens.jar -nt tests/Screens.java ] || python3 tools/selftest.py --screens .blood/screens.jar
   [ .blood/letters.jar -nt tests/Letters.java ] || python3 tools/selftest.py --letters .blood/letters.jar
   ASTRO_TELEMETRY_DISABLED=1 npm --prefix web run build
-  node tools/serve.mjs 8129 > "$W/serve.log" 2>&1 & server=$!; trap 'kill $server' EXIT; sleep 1
-  node tools/letters.mjs .blood/letters.jar
-  node tools/app.mjs http://localhost:8129
-  node tools/keep.mjs http://localhost:8129
+  node tools/serve.ts 8129 > "$W/serve.log" 2>&1 & server=$!; trap 'kill $server' EXIT; sleep 1
+  node tools/letters.ts .blood/letters.jar
+  node tools/app.ts http://localhost:8129
+  node tools/keep.ts http://localhost:8129
 }
 on=
 for s in $STEPS; do
@@ -62,8 +62,8 @@ for s in $STEPS; do
     turn) if [ "$(uname)" = Darwin ]; then python3 "$H/turn.py" "$W" "$JOBS" $TIME; else echo 'Only on macOS, which reads text in pictures.'; fi;;
     write) cp "$R/web/catalog/archive.json" "$W/before.json"; python3 "$H/write.py" "$W";;
     cards) python3 "$H/cards.py" "$W" "$JOBS" $TIME;;
-    check) if [ -f "$W/before.json" ]; then node "$H/check.mjs" --sample 60 --before "$W/before.json"; else node "$H/check.mjs" --sample 60; fi;;
-    watch) node "$R/tools/watch.mjs" --report "$W/changed.md";;
+    check) if [ -f "$W/before.json" ]; then node "$H/check.ts" --sample 60 --before "$W/before.json"; else node "$H/check.ts" --sample 60; fi;;
+    watch) node "$R/tools/watch.ts" --report "$W/changed.md";;
     site) site;;
     *) python3 -I "$H/$s.py" "$W";;
   esac

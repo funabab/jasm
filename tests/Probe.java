@@ -1,4 +1,4 @@
-// A MIDlet for trying a real host: the browser (tools/webhost.mjs) or the macOS player. It uses
+// A MIDlet for trying a real host: the browser (tools/webhost.ts) or the macOS player. It uses
 // what the host says it has, by the properties `probe.files`, `probe.camera`, `probe.http` (an
 // address that answers "hello from the test server") and `probe.socket` (host:port of a server
 // that sends back what it gets). Each check prints `ok NAME` or `FAIL NAME`, then `done`.

@@ -6,12 +6,12 @@
     "node": ">=24"
   },
   "scripts": {
-    "prepare": "node tools/verify.mjs hook",
-    "format": "oxfmt && node tools/ruff.mjs --write",
-    "test": "node --test 'tests/web/*.test.mjs'",
-    "verify": "node tools/verify.mjs quick",
-    "verify:full": "node tools/verify.mjs full",
-    "verify:release": "node tools/verify.mjs release"
+    "prepare": "node tools/verify.ts hook",
+    "format": "oxfmt && node tools/ruff.ts --write",
+    "test": "node --test 'tests/web/*.test.ts'",
+    "verify": "node tools/verify.ts quick",
+    "verify:full": "node tools/verify.ts full",
+    "verify:release": "node tools/verify.ts release"
   },
   "devDependencies": {
     "@astral-sh/ruff-wasm-nodejs": "0.17.8",

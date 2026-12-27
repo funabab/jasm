@@ -13,12 +13,12 @@ on:
         'core/**',
         'wasm/**',
         'workspace.blood',
-        'tools/assets.mjs',
+        'tools/assets.ts',
         'tools/wasm.sh',
         '.github/workflows/site.yml',
       ]
   workflow_dispatch:
-  # Once a day it looks whether the packs in the Internet Archive are still the ones that were checked (tools/watch.mjs).
+  # Once a day it looks whether the packs in the Internet Archive are still the ones that were checked (tools/watch.ts).
   schedule:
     - cron: '17 4 * * *'
 permissions:
@@ -49,7 +49,7 @@ jobs:
       - run: gh release download packs-1 --dir packs || echo 'No names of the packs are kept, so the report is shorter.'
       - id: look
         run: |
-          node tools/watch.mjs --names packs --report report.md
+          node tools/watch.ts --names packs --report report.md
           now=$(sha256sum web/catalog/hidden.json | cut -c1-16)
           issue=$(gh issue list --app github-actions --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number // empty')
           was=$([ -n "$issue" ] && gh issue view "$issue" --json body --jq .body | sed -n 's/^<!-- \(.*\) -->$/\1/p' || true)
@@ -85,16 +85,16 @@ jobs:
         with:
           name: hidden
           path: web/catalog
-      - run: node tools/assets.mjs
+      - run: node tools/assets.ts
         env:
           GH_TOKEN: ${{ github.token }} # only needed while the repository is private
-      - run: node tools/assets.mjs pictures
+      - run: node tools/assets.ts pictures
         env:
           GH_TOKEN: ${{ github.token }}
       - run: npm ci --prefix web
       - run: npm run build --prefix web
       # The pull request has shown that games play (check.yml). This looks at what is about to be published.
-      - run: node tools/verify.mjs ci --only syntax,unit,list,repository,design,emulator,budgets,pages
+      - run: node tools/verify.ts ci --only syntax,unit,list,repository,design,emulator,budgets,pages
       # _headers is for hosts that read it; GitHub Pages would show it as a page.
       - run: rm web/dist/_headers
       - uses: actions/upload-pages-artifact@v5

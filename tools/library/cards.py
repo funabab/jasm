@@ -1,6 +1,6 @@
 """The pictures of the games for shared links, web/pictures/CARD.png.  cards.py WORK JOBS [SECONDS]
-Plays each game to the moment play.py found for it, has the picture drawn (cards.mjs, card.html) and packs it into 128 colours.
-What is there already is not made again. Pictures no game of the list has any more are left: `node tools/assets.mjs release pictures` leaves them out."""
+Plays each game to the moment play.py found for it, has the picture drawn (cards.ts, card.html) and packs it into 128 colours.
+What is there already is not made again. Pictures no game of the list has any more are left: `node tools/assets.ts release pictures` leaves them out."""
 
 import base64
 import concurrent.futures as cf
@@ -43,7 +43,7 @@ def ask(q, limit=90):
         mine.p = None
     if getattr(mine, "p", None) is None or mine.p.poll() is not None:
         mine.p = subprocess.Popen(
-            ["node", H + "/ask.mjs"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+            ["node", H + "/ask.ts"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
         )
         every.append(mine.p)
     try:
@@ -136,12 +136,12 @@ if __name__ == "__main__":
     G = [
         json.loads(l)
         for l in subprocess.run(
-            ["node", H + "/cards.mjs", "list", OUT], capture_output=True, text=True, check=True
+            ["node", H + "/cards.ts", "list", OUT], capture_output=True, text=True, check=True
         ).stdout.splitlines()
     ]
     print(len(G), "pictures to make", flush=True)
     draw = subprocess.Popen(
-        ["node", H + "/cards.mjs", "draw", tmp], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+        ["node", H + "/cards.ts", "draw", tmp], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
     )
 
     def one(g):
