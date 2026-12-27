@@ -1,0 +1,10 @@
+/* Everything the player looks like. Its own page has it written in, so that nothing has to be asked for
+   before the first picture; the pages of the games share one file (pages/play/[game].astro). */
+@import "../styles/tokens.css";
+@import "../styles/key.css";
+@import "../styles/compare.css";
+@import "./library.css";
+@import "../../screens.css";
+@import "./panels.css";
+@import "./play.css";
+@import "./controls.css";

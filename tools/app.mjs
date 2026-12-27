@@ -12,6 +12,8 @@ import { createHash } from 'node:crypto';
 import { chromium, webkit } from './rivals/node_modules/playwright-core/index.mjs';
 const args = process.argv.slice(2), option = (n) => (args.includes(n) ? args.splice(args.indexOf(n), 2)[1] : null), shots = option('--shots'), only = option('--only')?.split(','), site = args[0] ?? 'http://localhost:8123';
 const top = path.join(import.meta.dirname, '..'), route = fs.readFileSync(top + '/web/demo/red-route.jar'), forms = top + '/.blood/screens.jar', named = top + '/.blood/letters.jar', sum = createHash('sha256').update(route).digest().subarray(0, 16).toString('base64url');
+// Another file for the copies in other languages: the same game with a byte of comment at the end of its ZIP.
+const copy = Buffer.concat([route, Buffer.from('.')]); copy.writeUInt16LE(1, route.length - 2); const copySum = createHash('sha256').update(copy).digest().subarray(0, 16).toString('base64url'), copies = new Set();
 const b = await chromium.launch({ channel: 'chrome', headless: true });
 const safari = await webkit.launch().catch(() => null); // its engine; without it, one part is left out
 let good = 0, bad = 0;
@@ -38,13 +40,13 @@ async function run(name, how, f) {
   // Nothing is ever asked of anybody else.
   p.elsewhere = []; await c.route((u) => /^http/.test(u.protocol) && u.origin !== new URL(site).origin && u.hostname !== 'archive.org', (r) => { p.elsewhere.push(r.request().url()); r.abort(); });
   p.archive = 0; p.parts = new Set();
-  const lists = async (r) => { const a = await r.fetch(), d = await a.json(); p.parts.add(r.request().url()); for (const g of d) { Object.assign(g, { size: route.length, sum }, p.adult && g.slug === p.adult && { adult: true }); for (const e of Object.values(g.in ?? {})) Object.assign(e, { size: route.length, sum }); } return r.fulfill({ response: a, json: d }); };
+  const lists = async (r) => { const a = await r.fetch(), d = await a.json(); p.parts.add(r.request().url()); for (const g of d) { Object.assign(g, { size: route.length, sum }, p.adult && g.slug === p.adult && { adult: true }); for (const e of Object.values(g.in ?? {})) { Object.assign(e, { size: copy.length, sum: copySum }); copies.add(e.file); } } return r.fulfill({ response: a, json: d }); };
   await c.route(/\/(catalog\/\w+\/\d+|showcase\.[\w-]+)\.json$/, (r) => (p.gone ? r.abort('internetdisconnected') : lists(r).catch(() => {}))); // a page may close while it asks
   await c.route('https://archive.org/**', async (r) => {
     const u = decodeURIComponent(r.request().url()), headers = { 'access-control-allow-origin': '*' }; p.archive++;
     if (p.gone) return r.abort('internetdisconnected');
     await new Promise((go) => setTimeout(go, 100));
-    return r.fulfill({ headers, body: p.false ?? route });
+    return r.fulfill({ headers, body: p.false ?? (copies.has(r.request().url()) ? copy : route) });
   });
   // For a picture WebKit is given a stylesheet by Playwright, which the site rightly refuses.
   p.shot = (n) => shots && (p.mayBlock ||= !!apple, p).screenshot({ path: `${shots}/${name}-${n}.png` });
@@ -89,7 +91,7 @@ await Promise.all([
     ok('its links lead to games that are there', await p.evaluate(async () => {
       const { GAMES } = await import('/raw/src/landing/games.js'), { address } = await import('/raw/js/sources/names.js');
       const all = new Set(address((await (await fetch('/raw/catalog/archive.json')).json()).games).map((g) => g.slug));
-      return GAMES.length > 5 && GAMES.every((g) => all.has(new URL(g.href, location.href).searchParams.get('game')));
+      return GAMES.length > 5 && GAMES.every((g) => all.has(/^play\/([^/]+)\/$/.exec(g.href)?.[1]));
     }));
     const eaten = () => p.evaluate(() => parseInt(document.querySelector('.snake-score').textContent)), field = () => p.evaluate(() => document.querySelector('.snake').toDataURL()), foot = () => p.evaluate(() => scrollTo({ top: 1e6, behavior: 'instant' })), away = async () => { await p.evaluate(() => scrollTo({ top: 0, behavior: 'instant' })); await p.waitForTimeout(300); };
     const eats = () => p.until(() => parseInt(document.querySelector('.snake-score').textContent) > 2);
@@ -106,7 +108,7 @@ await Promise.all([
     const name = await p.textContent('#name');
     await p.click('#go');
     ok('Play takes it over', await p.playing());
-    const at = query(p); ok(`its address is short (${at})`, /^\/play\/\?game=[a-z0-9-]+$/.test(at));
+    const at = query(p); ok(`its address is short (${at})`, /^\/play\/[a-z0-9-]+\/$/.test(at));
     await p.waitForTimeout(500); await p.shot('game');
     await p.keyboard.press('Escape'); ok('Escape opens the settings', await p.isVisible('#panel')); await p.keyboard.press('Escape');
     await p.leave(); await p.waitForTimeout(1200);
@@ -123,13 +125,82 @@ await Promise.all([
   }),
   ...[['Italian', 'it-IT', '1Contro 100', /1Contro100/], ['English', 'en-GB', '1 vs 100', /1_vs_100/], ['Swedish', 'sv-SE', '1 vs 100', /1_vs_100/]].map(([name, locale, title, file]) => part(name, { ...WIDE, locale }, async (p, ok) => {
     const asked = []; p.on('request', (r) => { if (/archive\.org/.test(r.url())) asked.push(decodeURIComponent(r.url())); });
-    await p.goto(site + '/play/?game=1-vs-100'); await p.waitForSelector('html.ready', { state: 'attached' });
+    await p.goto(site + '/play/1-vs-100/'); await p.waitForSelector('html.ready', { state: 'attached' });
     ok('the game comes in the language of the browser', await p.until((t) => document.querySelector('#name').textContent === t || document.querySelector('#game-title')?.textContent === t, title) && await p.until(() => document.querySelector('#play.shown #wait.gone')) && asked.some((u) => file.test(u)));
-    ok('under one address', query(p) === '/play/?game=1-vs-100');
+    ok('under one address', query(p) === '/play/1-vs-100/');
     await p.leave(); await p.waitForTimeout(800); await p.shot('shelf');
     const found = async (q) => { await p.keyboard.type(q); await p.waitForTimeout(500); const t = await p.evaluate(() => [...document.querySelectorAll('#hits li')].map((e) => e.textContent)); await p.keyboard.press('Escape'); await p.waitForTimeout(400); return t; };
     const one = await found('1 vs 100'), two = await found('1contro'); ok(`and is found by either name, once (${one.length}, ${two.length})`, one.filter((t) => t.includes(title)).length === 1 && two[0]?.includes(title) && two.filter((t) => t.includes(title)).length === 1);
   })),
+  // Red Route stands in for a game drawn sideways: it is upright itself, so here it is seen lying down.
+  part('sideways', PHONE, async (p, ok, c) => {
+    await c.addInitScript(() => { const send = Worker.prototype.postMessage; self.sent = []; Worker.prototype.postMessage = function (m, ...a) { if (m?.t === 'key' && m.down === true) sent.push(m.code); if (m?.t === 'pointer') sent.push([m.what, Math.round(m.x), Math.round(m.y)]); return send.call(this, m, ...a); }; });
+    await p.goto(site + '/play/amazing-cowboy/'); await p.playing(); await p.waitForTimeout(800);
+    const box = (q) => p.evaluate((q) => { const r = document.querySelector(q).getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, r: r.right, b: r.bottom }; }, q);
+    const sent = async (f) => { await p.evaluate(() => { sent.length = 0; }); await f(); await p.waitForTimeout(120); return p.evaluate(() => JSON.stringify(sent)); }, key = (k) => sent(() => p.keyboard.press(k, { delay: 60 }));
+    const up = await box('.glass'); ok('a game drawn sideways stands upright, and wide', Math.abs(up.w / up.h - 4 / 3) < .02 && up.w > 370); await p.shot('upright');
+    ok('its arrows are turned with it', await key('ArrowUp') + await key('ArrowRight') + await key('ArrowDown') + await key('ArrowLeft') === '[-4][-2][-3][-1]');
+    ok('and its digits', await key('2') + await key('1') + await key('5') === '[54][51][53]');
+    ok('the soft keys change places', await key('q') + await key('e') === '[-7][-6]');
+    // The upper left of what is seen is the upper right of what the game draws.
+    const touch = async (x, y) => JSON.parse(await sent(() => p.mouse.click(x, y)))[0]?.slice(1), near = (a, x, y) => !!a && Math.hypot(a[0] - x, a[1] - y) < 4;
+    ok('a touch lands where it is seen', near(await touch(up.x + up.w * .1, up.y + up.h * .1), 216, 32));
+    ok('a phone that has no full screen for pages has the button all the same', await p.isVisible('#full'));
+    await p.tap('#full'); await p.waitForTimeout(500);
+    const wide = await box('.glass'), all = await Promise.all(['.ring', '.digits', '[data-key=softl]', '[data-key=softr]', '#leave', '#pause', '#keep', '#loud', '#tune', '#full'].map(box));
+    ok('in full screen it lies across the whole display', await p.evaluate(() => document.documentElement.classList.contains('spun')) && wide.h > up.w * 1.2); await p.shot('across');
+    ok('with every key and tool beside the game and on the page', all.every((r) => r.w > 20 && r.x >= -.5 && r.y >= -.5 && r.r <= 390.5 && r.b <= 844.5 && (r.b <= wide.y + 1 || r.y >= wide.y + wide.h - 1)));
+    ok('arrows and soft keys on one side, digits on the other', [0, 2, 3].every((i) => all[i].b <= wide.y + 1) && all[1].y >= wide.y + wide.h - 1);
+    ok('a touch still lands where it is seen', near(await touch(wide.r - wide.w * .1, wide.y + wide.h * .1), 216, 32));
+    ok('the arrows on the screen too', await sent(() => p.touchscreen.tap(all[0].r - 14, all[0].y + all[0].h / 2)) === '[-4]');
+    await p.tap('#tune'); await p.waitForTimeout(500);
+    await p.locator('[data-f=over]').click(); await p.waitForSelector('#ask[open]'); await p.waitForTimeout(300); const dlg = await box('#ask');
+    ok('a question lies the same way', dlg.h > dlg.w && dlg.x >= 0 && dlg.r <= 390 && dlg.y >= 0 && dlg.b <= 844); await p.shot('asked');
+    await p.click('#ask button:first-of-type');
+    await p.locator('[data-f=turnnone]').click(); await p.waitForTimeout(400);
+    ok('turned off by hand it is as it was drawn', await p.evaluate(() => { const g = document.querySelector('.glass'); return g.offsetWidth < g.offsetHeight; }));
+    await p.locator('[data-f=done]').click(); await p.waitForTimeout(300); ok('with the keys of the phone', await key('ArrowUp') + await key('q') === '[-1][-6]');
+    await p.tap('#full'); await p.waitForTimeout(400); ok('back out of full screen', !await p.evaluate(() => document.documentElement.classList.contains('spun')));
+    await p.reload(); await p.playing(); await p.waitForTimeout(500); ok('the choice is kept', await p.evaluate(() => { const g = document.querySelector('.glass'); return g.offsetWidth < g.offsetHeight; }));
+    // A file of one's own, about which nobody knows anything.
+    await p.goto(site + '/play/'); await p.setInputFiles('#files', forms); await p.yes(); await p.sized(); await p.until(() => /^mine/.test(JSON.parse(sessionStorage['jasm.at'] ?? '{}').id)); await p.click('#go'); await p.playing(); await p.waitForTimeout(500);
+    await p.tap('#tune'); await p.waitForTimeout(400); await p.locator('[data-f=turncw]').click(); await p.waitForTimeout(300);
+    ok('one of one’s own is turned by hand', await p.evaluate(() => { const g = document.querySelector('.glass'); return g.offsetWidth > g.offsetHeight; }));
+    await p.locator('[data-f=done]').click(); await p.waitForTimeout(200); ok('the phone’s own screens keep their keys', await key('ArrowUp') === '[-1]'); await p.shot('own');
+  }),
+  part('language', { ...WIDE, locale: 'en-GB' }, async (p, ok) => {
+    const asked = [], row = '#panel select[data-f=tongue]', is = () => p.evaluate((q) => { const s = document.querySelector(q); return s && s.options[s.selectedIndex].text; }, row), title = (t) => p.until((t) => document.querySelector('#game-title').textContent === t, t);
+    p.on('request', (r) => { if (/archive\.org/.test(r.url())) asked.push(decodeURIComponent(r.url())); });
+    const tune = async () => { await p.mouse.move(700, 20); await p.click('#tune'); await p.waitForTimeout(300); }, turn = async (l, yes = true) => { await p.selectOption(row, l); await p.click('[data-f=speak]'); await p.waitForSelector('#ask[open]'); const t = await p.textContent('#ask'); await p.click(yes ? '#ask .key.lit' : '#ask .key:not(.lit)'); return t; };
+    await p.goto(site + '/play/driver-vegas/'); await p.playing(); await tune(); await p.waitForTimeout(400);
+    ok('a game in one language offers none', !await p.$(row));
+    await p.goto(site + '/play/1-vs-100/'); await p.playing(); await tune(); await p.waitForSelector(row);
+    ok(`one in several says which it is in (${await is()})`, await is() === 'English' && !await p.isVisible('[data-f=speak]')); await p.shot('row');
+    asked.length = 0; const said = await turn('it', false); await p.waitForTimeout(300);
+    ok('another is another copy, and that is said first', /in Italian/.test(said) && /saves of its own/.test(said) && /beginning/.test(said) && !asked.length && await title('1 vs 100'));
+    await turn('it'); const now = [await title('1Contro 100'), await p.playing(), asked.some((u) => /1Contro100/.test(u)), await p.until(() => document.querySelector('#panel').hidden)]; ok(`it plays then (${now})`, now.every(Boolean));
+    ok('under the same address', query(p) === '/play/1-vs-100/'); await p.waitForTimeout(1500);
+    await tune(); await p.waitForSelector(row); ok('and is what the row says', await is() === 'Italian');
+    const back = await turn('en'); const again = [/goes on where/.test(back), await title('1 vs 100'), await p.until(() => /Back where you left off/.test(document.querySelector('.sill-mark').textContent))]; ok(`the first goes on where it was left (${again})`, again.every(Boolean));
+    await tune(); await p.waitForSelector(row); await turn('it'); await title('1Contro 100'); await p.playing(); await p.waitForTimeout(600);
+    await p.leave(); await p.waitForTimeout(1200);
+    const shelf = await p.evaluate(() => document.querySelector('#name').textContent); ok('the shelf has that one too', shelf === '1Contro 100');
+    await p.goto(site + '/play/'); await p.waitForSelector('html.ready #go'); await p.waitForTimeout(500);
+    ok('and Recent has the game once', await p.evaluate(async () => (await indexedDB.databases()).length > 0) && (await p.textContent('#name')) === '1Contro 100' && !/1 vs 100/.test(await p.getAttribute('#next', 'aria-label') ?? ''));
+    await p.goto(site + '/play/1-vs-100/'); ok('its address leads to it from now on', await title('1Contro 100') && await p.playing());
+    await p.goto(site + '/play/snake-iii/'); await p.playing(); await tune(); await p.waitForSelector(row); asked.length = 0;
+    const again2 = await turn('de'); await p.waitForTimeout(400); ok('a file with several languages starts again in another', /starts again/.test(again2) && await p.playing() && !asked.length && await p.evaluate(() => /"snake-iii":"de"/.test(localStorage.getItem('jasm.languages'))));
+    await tune(); await p.waitForSelector(row); ok('and says so', await is() === 'German');
+    ok('a game is told the language as its files spell it', await p.evaluate(async () => {
+      const { localeOf } = await import('/raw/js/locale.js'), zip = (...names) => { // no more than a directory of names
+        const all = names.map((n) => { const b = new Uint8Array(46 + n.length); new DataView(b.buffer).setUint32(0, 0x02014b50, true); new DataView(b.buffer).setUint16(28, n.length, true); b.set(new TextEncoder().encode(n), 46); return [...b]; }).flat(), end = new DataView(new ArrayBuffer(22));
+        end.setUint32(0, 0x06054b50, true); end.setUint16(10, names.length, true); return new Uint8Array([...all, ...new Uint8Array(end.buffer)]).buffer; }, nokia = zip('A.class', 'lang.de', 'lang.es-ES', 'lang.pt-PT', 'lang.xx');
+      return [localeOf(nokia, 'de'), localeOf(nokia, 'de-AT'), localeOf(nokia, 'es'), localeOf(nokia, 'pt-BR'), localeOf(nokia, 'fr'), localeOf(zip('A.class'), 'de'), localeOf(new ArrayBuffer(3), 'en-GB')].join(' ');
+    }) === 'de de es-ES pt-PT fr-FR de-DE en-GB');
+    await p.goto(site + '/play/driver-la-undercover/'); await p.playing(); await tune(); await p.waitForSelector(row);
+    p.gone = true; await turn('ru'); ok('a copy that cannot be fetched leaves the game as it is', await p.until(() => /did not come/.test(document.querySelector('#ask h2')?.textContent)));
+    await p.click('#ask .key.lit'); await p.waitForTimeout(300); ok('with the panel as before', await is() === 'English' && await p.isVisible('#panel') && !await p.evaluate(() => /driver/.test(localStorage.getItem('jasm.languages'))));
+  }),
   // Without the worker that keeps pages of the list for days without a connection: here some are to be missing.
   part('list', { ...WIDE, serviceWorkers: 'block' }, async (p, ok, c) => {
     await p.goto(site + '/play/?live=0'); await p.waitForSelector('html.ready #go'); await p.waitForTimeout(600);
@@ -160,30 +231,67 @@ await Promise.all([
     const last = `**/catalog/*/${index.first.length - 3}.json`; p.mayMiss = true; await c.route(last, (r) => r.fulfill({ status: 404 })); await Promise.all([p.waitForEvent('load'), p.evaluate((nth) => { sessionStorage.setItem('jasm.at', JSON.stringify({ nth, section: 'All games' })); location.reload(); }, (index.first.length - 3) * index.per + 50)]);
     await p.waitForSelector('html.ready #sub', { state: 'attached' }); ok('a newer list is offered', await p.until(() => /newer list/.test(document.querySelector('#sub').textContent)));
   }),
-  part('adult', WIDE, async (p, ok) => {
+  part('adult', WIDE, async (p, ok, c) => {
     const slug = await (async () => { await p.goto(site + '/play/?live=0'); return JSON.parse(await p.textContent('#list')).first[4]; })(); p.adult = slug;
-    const asked = p.archive; await p.goto(site + '/play/?game=' + slug); await p.waitForSelector('#ask[open]'); await p.waitForTimeout(300); await p.shot('warning');
+    const asked = p.archive; await p.goto(site + `/play/${slug}/`); await p.waitForSelector('#ask[open]'); await p.waitForTimeout(300); await p.shot('warning');
     ok('a link to a game for adults warns first', /is for adults/.test(await p.textContent('#ask h2')) && /18/.test(await p.textContent('#ask')) && !await p.isVisible('#play.shown') && await p.evaluate(() => document.activeElement.textContent) === 'Back');
     await p.keyboard.press('Escape'); await p.waitForTimeout(1500);
     ok('Back leaves it in the library, with its mark and no preview', !await p.isVisible('#play.shown') && query(p) === '/play/' && /18\+/.test(await p.textContent('#sub')) && !await p.evaluate(() => document.querySelector('.board.focus').matches('.live') || !!document.querySelector('.board.focus .photo.on')) && p.archive - asked < 7); await p.shot('mark');
-    await p.click('#go'); await p.yes(); ok('who says so plays it', await p.playing() && query(p) === '/play/?game=' + slug);
+    await p.click('#go'); await p.yes(); ok('who says so plays it', await p.playing() && query(p) === `/play/${slug}/`);
+    const again = async (what, go) => { await go(); ok(what, await p.playing() && !await p.isVisible('#ask[open]') && query(p) === `/play/${slug}/`); };
+    await again('and is not asked again after a reload', () => p.reload());
+    await p.leave(); await p.waitForTimeout(1200); await again('nor when it is opened from the library again', () => p.click('#go'));
+    const other = await c.newPage(); await other.goto(site + `/play/${slug}/`); ok('a link to it in another tab warns again, before it starts', await other.waitForSelector('#ask[open]').then(() => true, () => false) && !await other.isVisible('#play.shown')); await other.close();
+  }),
+  // Each game's own page: what it says to those who do not run its script, and that it is the player all the same.
+  part('pages', WIDE, async (p, ok) => {
+    await p.goto(site + '/play/zuma/'); const title = await p.title(); ok('a game’s page plays the game at once', await p.playing() && /^Zuma · /.test(title) && await p.title() === title);
+    await p.leave(); await p.waitForTimeout(900); const library = await p.title(); ok('the library has its own title again', query(p) === '/play/' && /Play J2ME games/.test(library));
+    await p.click('#go'); await p.playing(); ok('and a game opened there gets the title of its page', await p.title() === title);
+    const got = await p.evaluate(async (base) => {
+      const all = (await import('/raw/js/sources/names.js')).address((await (await fetch('/raw/catalog/archive.json')).json()).games), some = all.filter((g, i) => i % 457 === 0 || !/^[\x20-\x7e]*$/.test(g.title)).slice(0, 60), adult = all.filter((g) => g.adult).slice(0, 5), wrong = [];
+      for (const g of [...some, ...adult]) {
+        const r = await fetch(`${base}/play/${encodeURIComponent(g.slug)}/`), d = new DOMParser().parseFromString(await r.text(), 'text/html'), says = d.querySelector('meta[name=description]')?.content ?? '';
+        if (!r.ok || !d.title.startsWith(g.title + ' · ') || !says.includes(g.title) || d.querySelector('#name').textContent !== g.title || (!g.adult && g.maker && !says.includes(g.maker)) || (g.adult && !(/for adults/.test(says) && d.querySelector('meta[name=robots]').content === 'noindex'))) wrong.push(g.slug);
+      }
+      return [some.length + adult.length, wrong];
+    }, base);
+    ok(`${got[0]} pages say what game they are${got[1].length ? ', not: ' + got[1].join(' ') : ''}`, got[0] > 30 && !got[1].length);
+    p.mayMiss = true; await p.goto(site + '/play/no-such-game-at-all/'); await p.waitForURL(/\/play\/$/); await p.waitForSelector('html.ready #go'); ok('a name that is not on the list leads to the library', query(p) === '/play/');
+  }),
+  // A game taken up where it was left plays at once, and the browser keeps it silent until somebody does something. What this
+  // script asks a page counts as that, so here the page tells by itself how it is.
+  part('sound', WIDE, async (p, ok, c) => {
+    await p.goto(site + '/play/zuma/?live=0'); await p.playing(); await p.waitForTimeout(2500); await p.leave(); await p.waitForTimeout(1500); await p.close();
+    for (const [what, act] of [['a click on the game', (q) => q.mouse.click(720, 450)], ['a key', (q) => q.keyboard.press('ArrowLeft')], ['its button', null], ['the key M', (q) => q.keyboard.press('m')]]) {
+      const q = await c.newPage(); let now = {}; q.on('console', (m) => { if (m.text().startsWith('{"sound"')) now = JSON.parse(m.text()); });
+      await q.addInitScript(() => {
+        let ear, ctx; const connect = AudioNode.prototype.connect;
+        AudioNode.prototype.connect = function (to, ...a) { if (to instanceof AudioDestinationNode && !ear) { ctx = this.context; ear = ctx.createAnalyser(); connect.call(this, ear); } return connect.call(this, to, ...a); };
+        setInterval(() => { const b = document.querySelector('#loud'), d = new Float32Array(2048); ear?.getFloatTimeDomainData(d); const r = b?.getBoundingClientRect(); console.log(JSON.stringify({ sound: ctx?.state, loud: Math.max(...d) > .001, does: b?.getAttribute('aria-label'), plays: !!document.querySelector('#play.shown #wait.gone'), back: /left off/.test(document.querySelector('.sill-mark')?.textContent), at: r && [r.x + r.width / 2, r.y + r.height / 2] })); }, 100);
+      });
+      const until = async (f) => { for (let i = 0; i < 100; i++) { if (f(now)) return true; await new Promise((go) => setTimeout(go, 100)); } console.log(now); return false; };
+      await q.goto(site + '/play/zuma/'); const silent = await until((n) => n.plays && n.back && n.sound === 'suspended' && n.does === 'Sound on');
+      await new Promise((go) => setTimeout(go, 700)); const still = now.sound === 'suspended';
+      if (act) await act(q); else { await q.mouse.move(700, 20); await new Promise((go) => setTimeout(go, 500)); await q.mouse.click(...now.at); }
+      ok(`a game gone on with is silent at first, and ${what} brings its sound`, silent && still && await until((n) => n.sound === 'running' && n.does === 'Mute' && n.loud)); await q.close();
+    }
   }),
   part('links', WIDE, async (p, ok, c) => {
     const n = await c.newPage(); n.until = p.until;
     for (const [what, to, title, then] of [
-      ['a game', '/play/?game=zuma', 'Zuma', '/play/?game=zuma'],
-      ['a game, as addresses were before', '/play/#/play/bounce-tales', 'Bounce Tales', '/play/?game=bounce-tales'],
+      ['a game', '/play/zuma/', 'Zuma', '/play/zuma/'],
     ]) {
       await p.goto('about:blank'); await p.goto(site + to);
       ok(what, await p.playing() && await p.textContent('#game-title') === title && query(p) === then);
     }
-    // Before, a link could bring a place of its own.
+    // No other address leads to a game, least of all one that brings a place of its own.
     const asked = p.archive;
-    for (const to of ['?game=two-words&from=archive.org%2Fdetails%2Fshelf', '#/play/other?from=archive.org%2Fdetails%2Fshelf', '?game=zuma&from=github.com%2Fsomebody%2Fgames', '?game=https%3A%2F%2Fexample.com%2Fgame.jar', '?game=archive%2F..%2F..%2Fx.jar', '?jar=https%3A%2F%2Fexample.com%2Fgame.jar', '#https://example.com/game.jar']) {
+    for (const to of ['?game=zuma', '#/play/zuma', '?game=two-words&from=archive.org%2Fdetails%2Fshelf', '#/play/other?from=archive.org%2Fdetails%2Fshelf', '?game=zuma&from=github.com%2Fsomebody%2Fgames', '?game=https%3A%2F%2Fexample.com%2Fgame.jar', '?game=archive%2F..%2F..%2Fx.jar', '?jar=https%3A%2F%2Fexample.com%2Fgame.jar', '#https://example.com/game.jar']) {
       await p.goto('about:blank'); await p.goto(site + '/play/' + to); await p.waitForSelector('html.ready', { state: 'attached' }); await p.waitForTimeout(400);
       ok(`${to} opens the library and no game`, !await p.isVisible('#play.shown') && await p.isVisible('#go') && !/game=/.test(p.url()));
     }
-    ok('and asks nobody for one', p.archive - asked <= 7 * 5); // the previews of the popular games may
+    ok('and asks nobody for one', p.archive - asked <= 9 * 5); // the previews of the popular games may
   }),
   part('files', WIDE, async (p, ok) => {
     await p.addInitScript(() => { Object.defineProperty(window, 'launchQueue', { value: { setConsumer(f) { window.launched = f; } } }); const W = Worker; globalThis.Worker = class extends W { constructor(...a) { super(...a); if (/\/worker/.test(a[0])) this.addEventListener('message', ({ data }) => { if (data.t === 'opened') globalThis.began = performance.now(); }); } }; });
@@ -210,6 +318,13 @@ await Promise.all([
     await p.evaluate(async () => { const f = new File([await (await fetch('/raw/demo/red-route.jar')).arrayBuffer()], 'Red Route.jar'); launched({ files: [{ getFile: async () => f }] }); }); await p.yes(); ok('a game says which screen it was made for', /240 × 320/.test(await p.sized()));
     ok('a file opened with the installed app plays', await p.playing() && /Red Route/.test(await p.textContent('#game-title')));
     await p.reload(); ok('and again after a reload', await p.playing());
+    // The browser's own window for folders cannot be worked from here; a folder of its private files stands in for one.
+    await p.goto(site + '/play/'); await p.waitForSelector('#go');
+    await p.evaluate(async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('Old phone', { create: true }), w = await (await d.getFileHandle('Red Route.jar', { create: true })).createWritable(); await w.write(await (await fetch('/raw/demo/red-route.jar')).arrayBuffer()); await w.close(); globalThis.showDirectoryPicker = async () => d; });
+    const row = p.locator('#drawer .rows li', { hasText: 'Old phone' }), open = async () => { if (!await p.isVisible('#drawer')) await p.click('.add'); await p.waitForSelector('#drawer .rows'); };
+    await open(); await p.click('#drawer >> text=Choose a folder'); await p.yes(); await p.waitForFunction(() => !document.querySelector('#drawer').open);
+    await open(); ok('a folder is among the places games come from', await row.count() === 1 && /1 game/.test(await row.textContent()));
+    await row.locator('text=Remove').click(); ok('and can be removed, once that is confirmed', /Remove .Old phone/.test(await p.yes())); await p.waitForTimeout(500); await open(); ok('then it is gone', await row.count() === 0);
   }),
   ...['from the beginning', 'from the beginning, by touch'].map((name, k) => part(name, k ? PHONE : WIDE, async (p, ok, c) => {
     // The sign shows play, led there by keys pressed out of sight. Whoever presses Play begins at the title and the questions of the game.
@@ -218,7 +333,7 @@ await Promise.all([
     await p.goto(site + '/play/'); ok('the sign shows a game that plays', await p.until(() => document.querySelector('.board.focus.live')) && await last() === 'led');
     await (k ? p.tap('#go') : p.click('#go')); ok('Play begins it anew', await p.playing() && await last() === 'new'); await p.waitForTimeout(1500); await p.shot('begun');
     if (!k) await p.leave(); else await p.tap('#leave'); await p.waitForTimeout(1500); await p.click('#go'); ok('left and opened again, it goes on where it was', await p.playing() && await last() === 'left off');
-    await p.goto(site + '/play/?game=metal-slug'); ok('a game opened by its address begins at its beginning', await p.playing() && await last() === 'new');
+    await p.goto(site + '/play/metal-slug/'); ok('a game opened by its address begins at its beginning', await p.playing() && await last() === 'new');
   })),
   part('controller', WIDE, async (p, ok, c) => {
     // A made-up controller and display, and the emulator's worker within reach, to send what a game would.
@@ -233,7 +348,7 @@ await Promise.all([
     // Controllers are read once a frame, and on a busy computer 80 ms may pass without one.
     const seen = (ms) => p.evaluate(async (ms) => { await new Promise((go) => setTimeout(go, ms)); for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame); }, ms);
     const press = async (i, ms = 80) => { await p.evaluate((n) => test.hold(n, true), i); await seen(ms); await p.evaluate((n) => test.hold(n, false), i); await seen(80); };
-    await p.goto(site + '/play/?game=zuma&live=0'); ok('a game plays', await p.playing());
+    await p.goto(site + '/play/zuma/?live=0'); ok('a game plays', await p.playing());
     ok('the display stays on', await p.evaluate(() => test.lit) === 1);
     await press(0); await p.evaluate(() => { test.say({ t: 'buzz', ms: 90 }); test.say({ t: 'url', url: 'https://example.com/more' }); });
     ok('the controller rumbles', await p.evaluate(() => test.rumbled) === 90);
@@ -242,7 +357,7 @@ await Promise.all([
     const at = () => p.evaluate(() => document.activeElement.dataset.f);
     ok('its marks are on the keys it works', await p.evaluate(() => ['.word.search', '#go', '.digits [data-key="5"]', '.ring .ok', '.sill [data-key=softl]', '.tools'].every((s) => document.querySelector(s + ' .pm')) && document.querySelector('.digits [data-key="2"] .pm').textContent === 'R'));
     const first = await at(); await press(13, 900); const far = await at();
-    ok(`a held direction goes on (${first} to ${far})`, await p.evaluate(([a, b]) => { const all = [...document.querySelectorAll('#panel :is(button, input, summary)')].filter((x) => x.checkVisibility()).map((x) => x.dataset.f); return all.indexOf(b) - all.indexOf(a) > 2; }, [first, far]));
+    ok(`a held direction goes on (${first} to ${far})`, await p.evaluate(([a, b]) => { const all = [...document.querySelectorAll('#panel :is(button, input, select, summary)')].filter((x) => x.checkVisibility()).map((x) => x.dataset.f); return all.indexOf(b) - all.indexOf(a) > 2; }, [first, far]));
     for (let i = 0; i < 4; i++) await press(5);
     await p.focus('#panel input[type=range]'); const was = +await p.inputValue('#panel input[type=range]'); await press(14);
     ok('left and right move a slider', +await p.inputValue('#panel input[type=range]') < was && await at() === 'volume');
@@ -360,7 +475,7 @@ await Promise.all([
     await c.addInitScript(() => { const pad = { index: 0, id: 'Xbox', connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }; globalThis.hold = (i, on) => { pad.buttons[i] = { pressed: on, value: +on }; }; navigator.getGamepads = () => [pad]; });
     const button = async (i) => { for (const on of [true, false]) { await p.evaluate(([i, on]) => hold(i, on), [i, on]); await p.evaluate(async () => { for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame); }); } };
     const cell = (f) => p.textContent(`#panel [data-f="${f}"]`), is = (f, t) => p.until(([f, t]) => document.querySelector(`#panel [data-f="${f}"]`)?.textContent === t, [f, t]), open = (f) => p.click(`#panel [data-f="${f}"]`), shut = () => p.until(() => !document.querySelector('#ask').open);
-    await p.goto(site + '/play/?game=zuma&live=0'); await p.playing(); await p.click('#glass, .glass', { force: true }); await p.keyboard.press('Escape'); await p.click('text=Controls'); await p.click('[data-f=boardkeyboard]');
+    await p.goto(site + '/play/zuma/?live=0'); await p.playing(); await p.click('#glass, .glass', { force: true }); await p.keyboard.press('Escape'); await p.click('text=Controls'); await p.click('[data-f=boardkeyboard]');
     const had = await cell('keyboardsoftl'); await open('keyboardsoftl'); await p.waitForSelector('#ask[open]'); await p.waitForTimeout(300); await p.shot('key');
     ok('changing a key opens a dialog of its own', /Press a key for Left soft key/.test(await p.textContent('#ask')) && await p.evaluate(() => { const r = document.querySelector('#ask').getBoundingClientRect(), b = document.querySelector('#panel .bind').getBoundingClientRect(); return r.height < 400 && b.height < 60; }));
     await p.keyboard.press('Escape'); ok('Escape closes it and leaves the settings open, and the key as it was', await shut() && await p.isVisible('#panel') && await cell('keyboardsoftl') === had);
@@ -386,15 +501,15 @@ await Promise.all([
     await p.click('.moments >> text=Delete'); await p.yes(); ok('but by Delete', await p.until(() => !document.querySelector('.moments .moment')));
     await p.click('#panel >> text=Game'); await p.click('[data-f=over]'); ok('starting over is asked', /Start over/.test(await p.yes()) && await p.playing());
     await p.keyboard.press('Escape'); if (!await p.isVisible('#panel')) await p.keyboard.press('Escape');
-    await p.click('#panel >> text=Game'); ok('Automatic names its size', /Automatic, \d+ × \d+/.test(await p.textContent('#panel select option')));
-    await p.selectOption('#panel select', '176x182'); ok('a size waits for its button', await p.isVisible('[data-f=resize]') && !await p.isVisible('#ask')); await p.locator('.sized').scrollIntoViewIfNeeded(); await p.shot('screen'); await p.click('[data-f=resize]'); await p.yes(); ok('and is kept', await p.until(() => document.querySelector('#panel select')?.value === '176x182'));
+    await p.click('#panel >> text=Game'); ok('Automatic names its size', /Automatic, \d+ × \d+/.test(await p.textContent('#panel [data-f=screen] option')));
+    await p.selectOption('#panel [data-f=screen]', '176x182'); ok('a size waits for its button', await p.isVisible('[data-f=resize]') && !await p.isVisible('#ask')); await p.locator('.sized', { hasText: 'Screen size' }).scrollIntoViewIfNeeded(); await p.shot('screen'); await p.click('[data-f=resize]'); await p.yes(); ok('and is kept', await p.until(() => document.querySelector('#panel [data-f=screen]')?.value === '176x182'));
   }),
   part('only the list', WIDE, async (p, ok) => {
     p.false = Buffer.concat([route.subarray(0, -1), Buffer.from([1])]);
-    await p.goto(site + '/play/?game=zuma&live=0');
+    await p.goto(site + '/play/zuma/?live=0');
     ok('a file that is not the one on the list is not opened', await p.until(() => /not the file/.test(document.querySelector('#wait-say').textContent)));
     ok('nor kept', await p.evaluate(async () => !(await (await import('/raw/js/store.js')).keys('jars')).length));
-    p.false = Buffer.concat([route, route]); await p.goto('about:blank'); await p.goto(site + '/play/?game=zuma&live=0');
+    p.false = Buffer.concat([route, route]); await p.goto('about:blank'); await p.goto(site + '/play/zuma/?live=0');
     ok('nor one that is longer', await p.until(() => /not the file/.test(document.querySelector('#wait-say').textContent)));
     p.false = null;
     ok('no address but the Archive’s is asked', await p.evaluate(async () => {
@@ -416,7 +531,7 @@ await Promise.all([
     ok('and no other site may show this one in a frame', /frame-ancestors 'none'/.test(h['content-security-policy']) && h['x-content-type-options'] === 'nosniff');
   }),
   part('phone', PHONE, async (p, ok) => {
-    await p.goto(site + '/play/?game=zuma'); ok('a game plays', await p.playing());
+    await p.goto(site + '/play/zuma/'); ok('a game plays', await p.playing());
     await p.waitForTimeout(500); await p.shot('game');
     const share = await p.evaluate(() => document.querySelector('.glass').getBoundingClientRect().width / innerWidth);
     ok(`it is as wide as the phone (${Math.round(share * 100)}%)`, share > 0.94);
@@ -468,7 +583,7 @@ await Promise.all([
     ok('a zoom and the map show another part', await p.locator('.whole i').getAttribute('style') !== view && await p.locator('.halves > img').evaluate((e) => e.getBoundingClientRect().right >= e.parentElement.getBoundingClientRect().right - 1));
     // A setting kept from when the site had a network of its own.
     await p.evaluate(async () => { const store = await import('/raw/js/store.js'); await store.put('kv', 'settings', { look: 'detail', strength: 0.5, tier: 'high' }); });
-    await p.goto(site + '/play/?game=zuma&live=0'); await p.playing(); await p.waitForTimeout(500); await p.keyboard.press('Escape'); await p.click('#panel [data-f=tabPicture]');
+    await p.goto(site + '/play/zuma/?live=0'); await p.playing(); await p.waitForTimeout(500); await p.keyboard.press('Escape'); await p.click('#panel [data-f=tabPicture]');
     const mine = p.locator('#panel .chooser-now'), over = p.locator('#play .halves'), split = p.locator('#play .divider');
     ok('the old setting becomes ScaleFX-Hybrid', /^ScaleFX-Hybrid1 of 8/.test(await mine.textContent()));
     ok('the held game is compared with the original', await over.evaluate((e) => e.offsetHeight > 0 && e.offsetHeight === e.parentElement.offsetHeight) && await p.isVisible('#halved')); await p.waitForTimeout(500); await p.shot('settings');
@@ -499,7 +614,7 @@ await Promise.all([
   }),
   // Safari's engine: every page of a browser started like this is a private window.
   part('private Safari', { ...WIDE, apple: true }, async (p, ok) => {
-    await p.goto(site + '/play/?game=zuma&live=0'); ok('a game plays', await p.playing()); await p.waitForTimeout(700);
+    await p.goto(site + '/play/zuma/?live=0'); ok('a game plays', await p.playing()); await p.waitForTimeout(700);
     await p.keyboard.press('Escape'); await p.click('#panel [data-f=tabSaves]'); await p.click('[data-f=keep]'); ok('a moment is kept', await p.until(() => document.querySelectorAll('.moments .moment').length === 1));
     ok('with its picture', await p.until(() => document.querySelector('.moments img').naturalWidth > 0)); await p.click('.moments .moment'); await p.yes(); ok('and can be gone back to', await p.playing() && await p.until(() => /Back at the saved/.test(document.querySelector('.sill-mark').textContent)));
     await p.leave(); await p.waitForTimeout(1200); await p.goto(site + '/play/?live=0'); await p.waitForSelector('html.ready #go'); ok('the game is among the recent ones', /Recent/.test(await p.textContent('.top nav')) && (await p.textContent('#name')).trim() === 'Zuma');
@@ -508,7 +623,7 @@ await Promise.all([
   }),
   part('moved', { ...WIDE, disk: true }, async (p, ok) => {
     // A game that was played, kept a moment, and then left the list under its old name; and one of which nothing is known any more.
-    await p.goto(site + '/play/?game=zuma&live=0'); await p.playing(); await p.waitForTimeout(600); await p.keyboard.press('Escape'); await p.click('#panel [data-f=tabSaves]'); await p.click('[data-f=keep]'); await p.waitForSelector('.moments .moment'); await p.keyboard.press('Escape'); await p.leave(); await p.waitForTimeout(900);
+    await p.goto(site + '/play/zuma/?live=0'); await p.playing(); await p.waitForTimeout(600); await p.keyboard.press('Escape'); await p.click('#panel [data-f=tabSaves]'); await p.click('[data-f=keep]'); await p.waitForSelector('.moments .moment'); await p.keyboard.press('Escape'); await p.leave(); await p.waitForTimeout(900);
     const id = await p.evaluate(async () => {
       const s = await import('/raw/js/store.js'), [[k, g]] = await s.under('games', 'seen/'), old = 'archive/Old/Gone.jar', all = await s.under('states', g.id + '/');
       for (const [n, v] of all) { await s.put('states', old + n.slice(g.id.length), v); await s.del('states', n); }
@@ -518,7 +633,7 @@ await Promise.all([
     });
     await p.goto(site + '/play/?live=0'); await p.waitForSelector('html.ready #go'); const name = (await p.textContent('#name')).trim();
     ok(`a game that left the list is still among the recent ones (${name})`, name === 'Gone' && /Recent/.test(await p.textContent('.top nav')));
-    const asked = p.archive; await p.goto(site + '/play/?game=zuma&live=0'); ok('the entry that is the same file plays without another download', await p.playing() && p.archive === asked);
+    const asked = p.archive; await p.goto(site + '/play/zuma/?live=0'); ok('the entry that is the same file plays without another download', await p.playing() && p.archive === asked);
     const kept = await p.evaluate(async () => { const s = await import('/raw/js/store.js'), seen = await s.under('games', 'seen/'), now = seen.find(([, g]) => g.title !== 'Lost')[1]; return { n: seen.length, old: (await Promise.all(['jars', 'saves', 'states'].map(async (t) => (await s.keys(t)).filter((k) => /Gone/.test(k)).map((k) => t + ' ' + k)))).flat(), save: (await s.get('saves', now.id))?.length, moments: (await s.under('states', now.id + '/')).length, jar: !!await s.get('jars', now.id), sum: now.sum }; });
     ok(`and has its save, its moments and its file (${JSON.stringify(kept)})`, kept.n === 2 && !kept.old.length && kept.save > 0 && kept.moments >= 1 && kept.jar && !!kept.sum);
     await p.waitForTimeout(500); await p.keyboard.press('Escape'); await p.click('#panel [data-f=tabSaves]'); await p.click('.moments .moment >> nth=0'); await p.yes(); ok('from its moment too', await p.playing() && !await p.isVisible('#wait b'));
@@ -528,7 +643,7 @@ await Promise.all([
     ok('but kept', await p.evaluate(async () => (await (await import('/raw/js/store.js')).under('states', '')).filter(([, x]) => !x.auto && x.size === '100x100').length) === 1); await p.shot('size');
   }),
   part('offline', WIDE, async (p, ok, c) => {
-    await p.goto(site + '/play/?game=zuma'); await p.playing();
+    await p.goto(site + '/play/zuma/'); await p.playing();
     await p.evaluate(() => caches.open('another-site')); // others may live at the same origin
     const kept = async () => { for (let i = 0; i < 60; i++) { if (await p.evaluate(async () => !!navigator.serviceWorker.controller && (await caches.keys()).filter((k) => k.startsWith('jasm-')).length === 1)) return true; await p.waitForTimeout(250); } return false; };
     ok('the first visit keeps the player', await kept());
@@ -537,13 +652,13 @@ await Promise.all([
     ok('and leaves what other sites keep', names[0].includes('another-site'));
     await p.goto('about:blank');
     await c.setOffline(true); p.gone = true; const asked = p.archive;
-    await p.goto(site + '/play/?game=zuma'); ok('without a connection the game plays', await p.playing());
+    await p.goto(site + '/play/zuma/'); ok('without a connection the game plays', await p.playing());
     await p.leave(); await p.waitForTimeout(800); ok('and the library is there', await p.isVisible('#go') && p.archive === asked);
     await p.goto('about:blank'); await p.goto(site + '/'); await p.waitForSelector('html.ready #go');
     ok('the landing page’s address opens the library then', query(p) === '/play/');
     const first = await c.newPage(); await first.goto(site + '/play/?live=0'); await first.waitForSelector('html.ready #go'); // as an app that was just opened
     ok('which begins with the games that are here', (await first.textContent('#name')).trim() === 'Zuma' && /Downloaded/.test(await first.textContent('.top nav'))); if (shots) await first.screenshot({ path: shots + '/offline-library.png' }); await first.close();
-    await p.goto('about:blank'); await p.goto(site + '/play/?game=metal-slug');
+    await p.goto('about:blank'); await p.goto(site + '/play/metal-slug/');
     ok('a game that is not here says so', await p.until(() => /No connection/.test(document.querySelector('#wait-say').textContent + document.querySelector('#sub').textContent)));
   }),
 ]);

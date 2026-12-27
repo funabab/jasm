@@ -3,7 +3,7 @@
 import * as sources from '../../js/sources/index.js'
 import * as folder from '../../js/sources/folder.js'
 import * as mine from '../../js/sources/mine.js'
-import { List, edition } from '../../js/sources/catalog.js'
+import { List, edition, languages, tongue } from '../../js/sources/catalog.js'
 import { letter, plain } from '../../js/sources/names.js'
 import * as finder from '../../js/finder.js'
 import * as keep from '../../js/keep.js'
@@ -12,14 +12,17 @@ import * as keys from '../../js/keys.js'
 import * as conf from './config.js'
 import { load, probe } from '../../js/core.js'
 import { sizeFor } from '../../js/sizing.js'
-import { Player, picture as frame, volume } from '../../js/player.js'
+import { Player, picture as frame, volume, sound, hushed, heard } from '../../js/player.js'
 import { Screens } from '../../js/screens.js'
 import { Pads } from '../../js/pads.js'
 import { Showcase } from '../../js/showcase.js'
 import { sleep } from './ui.js'
+import { TOP } from './address.js'
 
-export { Player, Screens, Pads, frame, volume, store, keep, folder, keys, conf, probe }
+export { link, asked, PLAY } from './address.js'
+export { Player, Screens, Pads, frame, volume, sound, hushed, heard, store, keep, folder, keys, conf, probe }
 export const attrs = sources.attrs
+export { tongue }
 const CORE = new URL('../../bin/jasm.wasm', import.meta.url)
 export const ready = () => load(() => fetch(CORE))
 /** Which build this is: a saved moment opens only in the one it was saved by. */
@@ -33,20 +36,38 @@ export const initial = (g) => letter(plain(g.title))
 const byName = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare
 export const sort = (games) => games.map((g) => [order(g), g]).sort((a, b) => byName(a[0], b[0])).map(([, g]) => g)
 
-/** The list the site comes with. What it needs from the start is in the page (src/list.js). */
-const index = JSON.parse(document.getElementById('list').textContent), FIXED = { kind: 'catalog', id: 'archive', name: 'Internet Archive', fixed: true }
-export const list = new List(index, new URL('../catalog/', location.href), FIXED)
+/** The list the site comes with. What it needs from the start is in the page, or in a file the page names (src/list.js). */
+const LIST = document.getElementById('list'), index = LIST.href ? await fetch(LIST.href).then((r) => r.json()) : JSON.parse(LIST.textContent), FIXED = { kind: 'catalog', id: 'archive', name: 'Internet Archive', fixed: true }
+export const list = new List(index, new URL('catalog/', TOP), FIXED)
 /** Folders the visitor added. Older versions kept addresses here too; those are not read any more. */
 const added = async () => ((await store.get('kv', 'sources').catch(() => null)) ?? []).filter((p) => p.kind === 'folder')
 /** The places games come from: the site's list, added files, and the visitor's folders. */
 export const places = async () => [FIXED, MINE, ...await added()]
+/**
+ * The languages a game of the list can be had in, as `languages` of catalog.js has them, and which it is in `now`. None for
+ * the visitor's own, for one that is there in one language only, and without a connection where its page of the list is not here.
+ */
+export async function speech(g) {
+  if (g.source.kind !== 'catalog') return []
+  const had = g.whole ? g : await list.find(g.slug).catch(() => null); if (!had) return []
+  const all = languages(had.whole), here = all.filter((o) => o.file === g.file), now = here.find((o) => o.all.includes(tongue(g.slug))) ?? here[0]
+  return all.length > 1 ? all.map((o) => ({ ...o, now: o === now, game: had })) : []
+}
+/** The game as it will be in a language of `speech`: the one it is now, or another file. */
+export const inLanguage = ({ game, language }) => { const e = edition({ ...game.whole, slug: game.slug }, language); return { ...e, id: `${FIXED.id}/${e.file}`, nth: game.nth, source: game.source } }
+/** From now on the game is in this language, wherever it is opened from. */
+export const speak = ({ game, language }) => list.speak(game, language)
+/** How a game has to be turned to stand upright (js/turn.js). What is kept of it here may be older than the list. */
+export const turnOf = async (g) => (g.source.kind === 'catalog' && await list.find(g.slug).then((x) => x?.file === g.file && x, () => null) || g).turn ?? ''
+/** What the phone tells a game of its language, if the visitor chose another than the browser's. */
+export const told = (g) => { const l = g.slug && tongue(g.slug); return l && l !== tongue() ? l : undefined }
 /** Every game of one place; a place that cannot be read answers an empty list and why. */
 export async function gamesOf(place) {
   if (place === FIXED) return { games: list }
   try { return { games: await sources.list(place) } } catch (e) { return { games: [], error: e.message, ask: e.ask } }
 }
 /** The ten well-known games that are known to reach real play. They are in the list too, under the same `id`; one that is not on it now is left out. */
-export const showcase = () => Showcase.list().then((all) => all.map((g, i) => { const [nth, slug, other] = index.popular[i], e = edition({ ...g, in: other }); return { ...e, id: e.file === g.file ? g.id : `${FIXED.id}/${e.file}`, nth, slug } }).filter((g) => g.slug), () => [])
+export const showcase = () => Showcase.list().then((all) => all.map((g, i) => { const [nth, slug, other] = index.popular[i], e = edition({ ...g, in: other, slug }); return { ...e, id: e.file === g.file ? g.id : `${FIXED.id}/${e.file}`, nth, slug } }).filter((g) => g.slug), () => [])
 export async function addFolder(place) {
   place.id = 's' + Date.now().toString(36)
   await store.put('kv', 'sources', [...await added(), place])
@@ -54,10 +75,8 @@ export async function addFolder(place) {
 }
 export async function dropFolder(id) { await store.put('kv', 'sources', (await added()).filter((p) => p.id !== id)) }
 
-/** A game's address on this page: a name on the site's list, or what only this browser knows it by. */
-export const link = (g) => './?' + new URLSearchParams({ game: g.source.kind === 'catalog' ? g.slug : g.id })
 /** The game that an address names: one of the visitor's `own` games, or of the list. An address can only choose from what is here; it cannot bring anything. */
-export const named = async (name, own) => own.find((g) => g.id === name) ?? await list.find(name)
+export const named = async ({ slug, id }, own) => slug ? list.find(slug) : own.find((g) => g.id === id)
 
 /** Looks at files before anything is kept of them: which are no JAR at all, and which were never here. */
 export async function look(files) {
@@ -98,12 +117,14 @@ export async function addGames(games, sizes) {
 }
 /** What is kept of a game beside its file, enough to open it again without the list. */
 export function record(g) {
-  const { id, title, maker, size, sum, screen, cover, file, slug, jad, attrs, still, adult } = g, { handle, ...source } = g.source
-  return { id, title, maker, size, sum, screen, cover, file, slug, source: handle ? { ...source, handle } : source, ...(g.handle && { handle: g.handle, paper: g.paper }), jad, attrs, ...(still !== undefined && { still }), ...(adult && { adult }) }
+  const { id, title, maker, size, sum, screen, turn, cover, file, slug, jad, attrs, still, adult } = g, { handle, ...source } = g.source
+  return { id, title, maker, size, sum, screen, ...(turn && { turn }), cover, file, slug, source: handle ? { ...source, handle } : source, ...(g.handle && { handle: g.handle, paper: g.paper }), jad, attrs, ...(still !== undefined && { still }), ...(adult && { adult }) }
 }
 const played = async () => (await store.under('games', 'seen/').catch(() => [])).map(([, g]) => g).filter((g) => g.source?.kind in sources.KINDS)
 /** Games played here, newest first, with the picture of where they were left. One of which it is not known what file it was cannot be opened and is not offered; its saves stay. */
-export const recent = async () => (await played()).filter((g) => g.source.kind !== 'catalog' || g.sum).sort((a, b) => b.last - a.last)
+export const recent = async () => once((await played()).filter((g) => g.source.kind !== 'catalog' || g.sum).sort((a, b) => b.last - a.last))
+/** A game played in two languages is there twice, by two files. It is shown once, as the first of them. */
+const once = (games) => { const seen = new Set(); return games.filter((g) => g.source.kind !== 'catalog' || !seen.has(g.slug) && seen.add(g.slug)) }
 /** The list may have a game under another name or from another place than when it was played here. If it is the very same file, it goes on with its saves. */
 export async function claim(g) {
   if (g.source.kind !== 'catalog' || await store.get('games', 'seen/' + g.id)) return
@@ -130,7 +151,8 @@ async function moved(from, to) {
 /** The games of the list that are kept here, as far as it is known what they are. */
 export async function downloaded() {
   const [all, before] = await Promise.all([keep.jars.list().catch(() => []), played()]), was = new Map(before.map((g) => [g.id, g]))
-  return all.map(([id, m]) => m.of ?? was.get(id)).filter((g) => g?.sum)
+  const last = (g) => was.get(g.id)?.last ?? 0
+  return once(all.map(([id, m]) => m.of ?? was.get(id)).filter((g) => g?.sum).sort((a, b) => last(b) - last(a)))
 }
 
 // ---------------------------------------------------------------- one game
@@ -198,7 +220,7 @@ export function live(g, holder, tell) {
       const note = await finder.find(bare(g), { signal, jar: data })
       signal.throwIfAborted()
       if (note.kind !== 'play' && note.kind !== 'moving') { tell('still'); return }
-      player = new Player(holder, { jar: data, attrs: a, width, height, silent: true, can: 0, look: 'crisp', opening: { keys: note.keys, until: note.until } })
+      player = new Player(holder, { jar: data, attrs: a, width, height, silent: true, can: 0, look: 'crisp', turn: g.turn, opening: { keys: note.keys, until: note.until } })
       const p = player
       p.addEventListener('lively', () => { p.lively = true }, { once: true })
       p.addEventListener('opening', (e) => { if (!signal.aborted) tell('starting', e.detail.part) })

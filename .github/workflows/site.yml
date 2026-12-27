@@ -79,6 +79,9 @@ jobs:
       - run: node tools/assets.mjs
         env:
           GH_TOKEN: ${{ github.token }} # only needed while the repository is private
+      - run: node tools/assets.mjs pictures
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: npm ci --prefix web
       - run: npm run build --prefix web
       # _headers is for hosts that read it; GitHub Pages would show it as a page.

@@ -5,6 +5,7 @@
 import MiniSearch from 'minisearch'
 import * as E from './engine.js'
 import { tongue } from '../../js/sources/catalog.js'
+import { plain as address } from '../../js/sources/names.js'
 
 const norm = (s) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[’']/g, '')
 const words = (s) => norm(s).match(/\p{L}+|\p{N}+/gu) ?? []
@@ -19,12 +20,12 @@ const known = { fields: ['title', 'maker', 'also'], tokenize: terms, processTerm
 /** What there is to search in: every game as `{ title, maker }` with `nth` for the list's and all it has for the visitor's `own`. */
 async function open(own) {
   const w = await (ready ??= E.list.names().catch((e) => { ready = null; throw e }))
-  if (made?.own === own) return made
-  // A game is found by its name in every language, and shown by the visitor's.
-  const here = tongue(), all = [...own, ...w.titles.map((en, nth) => ({ nth, title: w.also?.[nth]?.[here] ?? en, ...(w.also?.[nth] && { also: [en, ...Object.values(w.also[nth])].join(' ') }), maker: w.makers[w.by[nth]] || undefined, adult: w.grown.has(nth) }))]
+  if (made?.own === own && made.turns === E.list.turns) return made
+  // A game is found by its name in every language, and shown by the visitor's, or by that of the language chosen for it.
+  const all = [...own, ...w.titles.map((en, nth) => ({ nth, title: (w.also?.[nth] && w.also[nth][tongue(address(en))]) ?? en, ...(w.also?.[nth] && { also: [en, ...Object.values(w.also[nth])].join(' ') }), maker: w.makers[w.by[nth]] || undefined, adult: w.grown.has(nth) }))]
   const docs = all.map((g, id) => ({ id, title: g.title, maker: g.maker ?? '', also: g.also ?? '' })), index = new MiniSearch(known); index.addAll(docs)
   const by = new Map(); for (const g of all) if (g.maker) by.set(g.maker, (by.get(g.maker) ?? 0) + 1)
-  return made = { own, all, index, plain: all.map((g) => [norm(g.title), norm(g.maker ?? ''), norm(g.also ?? '')]), makers: [...by].map(([maker, n]) => ({ maker, n })).sort((a, b) => b.n - a.n || a.maker.localeCompare(b.maker)) }
+  return made = { own, turns: E.list.turns, all, index, plain: all.map((g) => [norm(g.title), norm(g.maker ?? ''), norm(g.also ?? '')]), makers: [...by].map(([maker, n]) => ({ maker, n })).sort((a, b) => b.n - a.n || a.maker.localeCompare(b.maker)) }
 }
 /** `{ makers, games, near }` for what was typed; `near` when no name has it as it is. */
 export async function search(typed, own) {

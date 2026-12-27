@@ -1,0 +1,8 @@
+// The sitemap, once the site's address is known (SITE_URL): the two pages and every game that is to be listed.
+import { games } from '../list.js';
+import { listed } from '../game.js';
+export const getStaticPaths = () => import.meta.env.SITE ? [{ params: { map: 'sitemap' } }] : [];
+export const GET = ({ site }) => {
+  const at = (p) => new URL(import.meta.env.BASE_URL + p, site).href, all = ['', 'play/', ...games.filter(listed).map((g) => `play/${encodeURIComponent(g.slug)}/`)];
+  return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${all.map((p) => `  <url><loc>${at(p)}</loc></url>\n`).join('')}</urlset>\n`, { headers: { 'content-type': 'application/xml' } });
+};

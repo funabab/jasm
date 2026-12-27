@@ -123,9 +123,9 @@ export function panels({ said, jump, enter, leave, playing, rest }) {
       h('p.aside', null, 'Files are copied into this browser and go nowhere else. You can also drop them anywhere on the shelf.'),
       out,
       h('h3', null, 'Where the games come from'),
-      h('ul.rows', null, L.placed.map(({ place, games, error, ask }) => h('li', null,
+      h('ul.rows', null, L.placed.map(({ place, games, error, ask: closed }) => h('li', null,
         h('button.row', { type: 'button', onclick: () => toSource(place), disabled: !games.length }, h('b', null, place.name), h('small', { className: error ? 'bad' : '' }, error || (games.length ? count(games.length) : 'None yet'))),
-        ask && h('button.key.small', { type: 'button', onclick: async () => { if (await E.folder.allowed(place, true)) { await L.gather(); drawer('add') } } }, h('span', null, 'Allow')),
+        closed && h('button.key.small', { type: 'button', onclick: async () => { if (await E.folder.allowed(place, true)) { await L.gather(); drawer('add') } } }, h('span', null, 'Allow')),
         !place.fixed && h('button.key.small', { type: 'button', 'aria-label': `Remove ${place.name}`, onclick: async () => { if (!await ask({ title: `Remove “${place.name}”?`, text: 'Its games leave the library. The files on your disk stay, and so do your saves.', yes: 'Remove' })) return; await E.dropFolder(place.id); await L.gather(); L.shelf(null, L.current()); drawer('add') } }, h('span', null, 'Remove'))))),
     ]
   }

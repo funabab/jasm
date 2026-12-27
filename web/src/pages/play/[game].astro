@@ -1,0 +1,22 @@
+---
+// The page of each game: the player, which opens the game at once, with a title, a description and a
+// picture of the game's own for search engines and for links in chats. There are thousands, so what
+// they have in common, styles and the start of the list, is in files they share.
+import Page from '../../layouts/Page.astro';
+import Player from '../../components/Player.astro';
+import sans from '../../fonts/dmsans.woff2?url';
+import { name } from '../../look.js';
+import { games, index } from '../../list.js';
+import { pictures } from '../../pictures.js';
+import { title, says, listed, facts } from '../../game.js';
+export const getStaticPaths = () => games.map((g) => ({ params: { game: g.slug }, props: { g } }));
+const { g } = Astro.props, picture = pictures.has(g.card) ? `og/${g.card}.png` : 'og-play.png', top = import.meta.env.BASE_URL;
+---
+<Page title={title(g)} description={says(g)} {picture} pictureSays={`${g.title}: play it in your browser`} quiet={!listed(g)} facts={listed(g) && ((at, here) => [facts(g, at, here, at(picture))])}>
+  <Fragment slot="head">
+    <link rel="stylesheet" href={`${top}look/${name}.css`} />
+    <link rel="preload" as="font" type="font/woff2" href={sans} crossorigin />
+    <link rel="preload" as="fetch" href={`${top}catalog/${index.version}/index.json`} crossorigin id="list" />
+  </Fragment>
+  <Player game={g} />
+</Page>

@@ -17,10 +17,16 @@ export const reach = (scope) => $$('button, input, select, summary', scope).filt
 /** A controller moves a list by one: it cannot open it. */
 export function turnList(list, by) { const i = list.selectedIndex + by; if (i < 0 || i >= list.length) return; list.selectedIndex = i; list.dispatchEvent(new Event('change')) }
 
+/** Where something is to the eye, also while the page shows the game on its side (play.js). */
+export function box(el) {
+  const r = el.getBoundingClientRect(); if (!html.classList.contains('spun')) return r
+  const right = innerWidth - r.left, top = innerWidth - r.right
+  return { left: r.top, right: r.bottom, top, bottom: right, width: r.height, height: r.width }
+}
 /** The nearest of `all` from `at` in that direction, or none. */
 function next(all, at, dir) {
-  const back = dir === 'up' || dir === 'left', r = at.getBoundingClientRect(), far = (a0, a1, b0, b1) => Math.max(0, b0 - a1, a0 - b1)
-  const there = all.filter((x) => x !== at).map((x) => [x, x.getBoundingClientRect()])
+  const back = dir === 'up' || dir === 'left', r = box(at), far = (a0, a1, b0, b1) => Math.max(0, b0 - a1, a0 - b1)
+  const there = all.filter((x) => x !== at).map((x) => [x, box(x)])
   if (dir === 'left' || dir === 'right') {
     const row = there.filter(([, q]) => Math.min(q.bottom, r.bottom) - Math.max(q.top, r.top) > Math.min(q.height, r.height) / 2 && (back ? q.right <= r.left + 4 : q.left >= r.right - 4))
     return row.sort(([, a], [, b]) => (back ? b.right - a.right : a.left - b.left))[0]?.[0]

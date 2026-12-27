@@ -1,6 +1,7 @@
 """The list for the site from what was found out.  write.py WORK [OUT.json]
 A game is on it when one of its JARs plays. One entry for a game: by an English file when one plays, and `in` has
-the best file of every language that one does not speak, {"it": {"title", "file", ...}}."""
+the best file of every language that one does not speak, {"it": {"title", "file", ...}}. `speaks` are the languages a
+file can really be had in (speak.py), because it goes by the phone's or, with `asks`, asks for one; English alone is not said."""
 import math,multiprocessing as mp,sys,os,re,json,base64,collections,hashlib,urllib.parse,zipfile,io
 P,PL,JD,ZJ=(sys.argv[1]+x for x in('/picks.json','/plays.jsonl','/jars','/zips.json'));H=os.path.dirname(os.path.abspath(__file__));OUT=sys.argv[2] if len(sys.argv)>2 else H+'/../../web/catalog/archive.json';sys.path.insert(0,H+'/..')
 SAID=json.load(open(sys.argv[1]+'/attrs.json'));SHOW={base64.urlsafe_b64decode(g['sum']+'==').hex():g for g in json.load(open(H+'/../../web/catalog/showcase.json'))}
@@ -28,7 +29,9 @@ def title(t):
     t=re.sub(r"\b(Dont|Cant|Wont|Lets|Its a|Worlds|Assassins|Schumachers|Clancys|Sids|Meiers|Hells|Beckhams|Tonys|Hawks|Conans|Devils|Kings|Ripleys|Whos|Thats|Im)\b(?= )",lambda m:{'Dont':"Don't",'Cant':"Can't",'Wont':"Won't",'Lets':"Let's",'Its a':"It's a",'Assassins':"Assassin's",'Schumachers':"Schumacher's",'Clancys':"Clancy's",'Meiers':"Meier's",'Whos':"Who's",'Thats':"That's",'Im':"I'm",'Ripleys':"Ripley's"}.get(m[1],m[1]),t)
     return t[:1].upper()+t[1:]
 # Names that promise nudity, and what the game itself says of itself.
-ADULT=re.compile(r'\bxxx|\bsex(y|ual|o|iest)?\b|sexo\b|\bplay ?(mate|boy)|tones ?of ?love|\bstrip(per|pers|tease|ping|poker)?\b|striptease|\berot|porn|\bnudes?\b|\bnaked|\bnudist|kama ?sutra|hentai|\bboobs?|bikini|\bbabes?\b|\badults?\b|lingerie|\bputas?\b|sperm|condom|hooters|\bpenis|\bmilfs?\b|topless|\bescort|brothel|\bbdsm|\bfetish|\bhorny|\bslut|\bwhore|\borgasm|pin-?up|undress|\bcum\b|\btits?\b|\bmanga girls|\bsluts?|gigolo|\bhot (girls?|chicks?)|girls gone wild|penthouse|hustler|private (dancer|show)|dirty (jack|girls|sanchez)|virgin(s|ity)?\b(?! (mobile|racing))|kissing (?!game)|love position|\bg-?string|peep ?show|voyeur|jenna jameson',re.I)
+ADULT=re.compile(r'(?<![av])xxx\b|\bxxx|\bsex(?!t(et|ant|on)|s?mith)|sexo\b|\bplay ?(mate|boy)|tones ?of ?love|\bstrip(per|pers|tease|ping|poker)?\b|striptease|\berot|porn|\bnudes?\b|\bnaked|\bnudist|kama ?sutra|hentai|\bboobs?|bikini|\bbabes?\b|\badults?\b|lingerie|\bputas?\b|sperm|condom|hooters|\bpenis|\bmilfs?\b|topless|\bescort|brothel|\bbdsm|\bfetish|\bhorny|\bslut|\bwhore|\borgasm|pin-?up|undress|\bcum\b|\btits?\b|\bmanga girls|\bsluts?|gigolo|\bhot (girls?|chicks?)|girls gone wild|penthouse|hustler|private (dancer|show)|dirty (jack|girls|sanchez)|virgin(s|ity)?\b(?! (mobile|racing))|kissing (?!game)|love position|\bg-?string|peep ?show|voyeur|jenna jameson',re.I)
+# The folders the collections keep such games in; their names alone say nothing ("Winter Tale", "GoldGirl: Anna").
+KEPT=re.compile(r'(^|/)((Se)?XXX(_\(\d+\))?|Erotic|[^/]*\(XXX\))/')
 NOT=re.compile(r'air ?strip|strip ?(mall|mine|cartoon)|comic strip|babes? in toyland|sussex|essex|\bbabe ?ruth|baby',re.I)
 STRONG=re.compile(rb'(?<![a-z])(striptease|undress|topless|erotic|boobs|nipple|porn|horny|orgasm|penis|vagina|panties|hentai|blowjob|tits|masturbat|naked|nude|stripper)(?:s|es|ed|ing|ion)?(?![a-z])')
 def words(sha):
@@ -56,18 +59,35 @@ def address(at):
     return 'https://archive.org/download/'+urllib.parse.quote(item)+'/'+urllib.parse.quote(z)+'/'+'/'.join(urllib.parse.quote(x) for x in n.split('/'))
 def summ(h):return base64.urlsafe_b64encode(bytes.fromhex(h)).decode().rstrip('=')
 for s,g in was.items():plays.setdefault(s,dict(sha=s,md5='',screen=g['screen'],still=g.get('still',''),verdict='plays')) # tried before
+for r in plays.values(): # a screen a person found, also for a file that was played before that
+    if x:=survey.KNOWN.get(r['md5'],{}).get('screen'):r['screen']=x
 area=lambda s:math.prod(map(int,s.split('x')))
 def fit(screen,j,L=None):
     # The screen it really has, then the language, then the order it was picked in.
     w,h=map(int,screen.split('x'));s=4 if (w,h)==(240,320) else 3.6 if w==240 and 260<=h<=330 else 3 if w==240 else 2.6 if 200<=w<240 else 2.4 if w in(320,352) else 2.2 if w>=170 else 1.4 if w>=128 else 1
     L=L or j.get('langs') or [j['lang']]
     return s-(0 if 'en' in L else .6 if '?' in L else 9)+.2*(len(L)>1)-.5*(len(L)==2 and L[1]=='en')+(1.5 if j['sha'] in was else 0)+(99 if j['sha'] in SHOW else 0)-g['jars'].index(j)*.05
+SPEAK=dict(json.loads(l) for l in open(sys.argv[1]+'/speak.jsonl')) if os.path.exists(sys.argv[1]+'/speak.jsonl') else {}
+def speech(j):
+    """The languages a visitor can have the file in, and whether it asks for one. Of the words it has of others nobody gets to see any."""
+    L=j.get('langs') or [j['lang']];k=survey.KNOWN.get(plays[j['sha']]['md5'],{})
+    if 'langs' in k or len(L)<2:return L,bool(k.get('asks'))
+    s=SPEAK.get(j['sha'],{});f,a=s.get('follows') or [],s.get('asks') or []
+    # One that goes by the phone may ask besides; what it goes by is enough then, if that is as much.
+    if f and len(f)>=len(a):return f,False
+    if len(a)>2:return a,True # the names of two may be in any text
+    unclear[j['sha']]=L;return L[:1],False
+unclear={};odd=[]
 rows=[];why=collections.Counter();notes=[];untried=0;ask=[];rank={}
 GAMES,LEFT=doubles.join(json.load(open(P)),json.load(open(sys.argv[1]+'/groups.json.links')),maker)
-CALLED=collections.defaultdict(collections.Counter);FROM={j['sha']:j['at'] for g in GAMES for j in g['jars']};AT={j['sha']:i for i,g in enumerate(GAMES) for j in g['jars']}
+CALLED=collections.defaultdict(collections.Counter);SHELF=collections.defaultdict(set);FROM={j['sha']:j['at'] for g in GAMES for j in g['jars']};AT={j['sha']:i for i,g in enumerate(GAMES) for j in g['jars']}
 for x in json.load(open(sys.argv[1]+'/groups.json')):
     i=next((AT[j['sha']] for j in x['jars'] if j['sha'] in AT),None)
-    if i is not None:CALLED[i].update(j['name'] for j in x['jars'])
+    if i is not None:CALLED[i].update(j['name'] for j in x['jars']);SHELF[i].update(a[2].rpartition('/')[0]+'/' for j in x['jars'] for a in j['at'])
+for g in GAMES:
+    for j in g['jars']:
+        # Seen by a person: known.json has the languages of files that show none of their words, or others.
+        if L:=survey.KNOWN.get(plays.get(j['sha'],{}).get('md5'),{}).get('langs'):j['langs']=L;j['lang']=L[0]
 for i,g in enumerate(GAMES):
     g['title']=doubles.name(g,CALLED[i]);ok=[j for j in g['jars'] if (r:=plays.get(j['sha'])) and (r['verdict']=='plays' or survey.KNOWN.get(r['md5'],{}).get('plays')) and int(r['screen'].split('x')[0])>=96]
     j=max(ok,key=lambda j:fit(plays[j['sha']]['screen'],j),default=None)
@@ -78,13 +98,18 @@ for i,g in enumerate(GAMES):
     r=plays[j['sha']];o=was.get(j['sha']);t=SHOW[j['sha']]['title'] if j['sha'] in SHOW else title(g['title']);k=survey.KNOWN.get(r['md5'],{})
     if len(t)<2 or re.fullmatch(r'(?=.*\d)(?=.*[a-z][A-Z])(?=.*[A-Z]{3})\w{8,}|\d+_\w+|(?=(?:.*\d){5})[A-Fa-f\d]{10,}|Bluetooth_\w+',t) or re.fullmatch(r'[\d\W]+',t) and len(t)>5:why['no name']+=1;continue
     v=next((m for m in [maker(j['vendor'])]+[maker(x['vendor']) for x in g['jars']]+[o and o.get('maker')] if m),None)
-    e=dict(title=t,maker=v,file=SHOW[j['sha']]['file'] if j['sha'] in SHOW else address(j['at']),size=j['size'],sum=summ(j['sha']),screen=o['screen'] if o else r['screen'],still=o['still'] if o else r.get('still',''),attrs={**SAID.get(j['sha'],{}),**(o or {}).get('attrs',{}),**k.get('attrs',{})} or None)
-    e={k:x for k,x in e.items() if x or k=='still'};speaks=set(j.get('langs') or [j['lang']]);other={}
-    for l in sorted({l for x in ok for l in x.get('langs') or ()}-speaks-{'en','?'}):
-        x=max((x for x in ok if l in x.get('langs',())),key=lambda x:fit(plays[x['sha']]['screen'],x,['en'])+(x['langs'][0]==l));p=plays[x['sha']];kx=survey.KNOWN.get(p['md5'],{})
-        if x['langs'][0]!=l and len(x['langs'])<2:continue
+    e=dict(title=t,maker=v,file=SHOW[j['sha']]['file'] if j['sha'] in SHOW else address(j['at']),size=j['size'],sum=summ(j['sha']),screen=k.get('screen') or (o or r)['screen'],still=k.get('still') or (o['still'] if o else r.get('still','')),attrs={**SAID.get(j['sha'],{}),**(o or {}).get('attrs',{}),**k.get('attrs',{})} or None)
+    if k.get('turn'):e['turn']=k['turn'] # drawn sideways (web/js/turn.js)
+    e={k:x for k,x in e.items() if x or k=='still'};speaks,asks=speech(j);other={}
+    if '?' in speaks:speaks=['und']
+    if j['sha'] in unclear:odd.append((t,unclear[j['sha']]))
+    if speaks!=['en']:e['speaks']=sorted(speaks,key=lambda l:l!='en')
+    if asks:e['asks']=True
+    for l in sorted({l for x in ok for l in speech(x)[0]}-{*speaks,'en','?'}):
+        x=max((x for x in ok if l in speech(x)[0]),key=lambda x:fit(plays[x['sha']]['screen'],x,['en'])+(x.get('langs',[''])[0]==l));p=plays[x['sha']];kx=survey.KNOWN.get(p['md5'],{})
         if math.sqrt(area(p['screen'])/area(r['screen']))<.6:why['edition for a much smaller screen']+=1;continue
-        q=dict(title=x.get('called') and title(x['called']),file=address(x['at']),size=x['size'],sum=summ(x['sha']),screen=p['screen'],still=p.get('still',''),attrs={**SAID.get(x['sha'],{}),**(was.get(x['sha']) or {}).get('attrs',{}),**kx.get('attrs',{})} or None)
+        q=dict(title=x.get('called') and title(x['called']),file=address(x['at']),size=x['size'],sum=summ(x['sha']),screen=p['screen'],still=kx.get('still') or p.get('still',''),asks=speech(x)[1] or None,attrs={**SAID.get(x['sha'],{}),**(was.get(x['sha']) or {}).get('attrs',{}),**kx.get('attrs',{})} or None)
+        if kx.get('turn'):q['turn']=kx['turn']
         other[l]={k:v for k,v in q.items() if v or k=='still'}
     if other:e['in']=other
     rows.append(e);rank[id(rows[-1])]=fit(r['screen'],j);ask.append(([t,j['inside'],urllib.parse.unquote(e['file']).split('/')[-1]],j['sha']))
@@ -95,7 +120,7 @@ new=[s for _,s in ask if s not in W]
 with mp.get_context('fork').Pool(6) as p:W.update(zip(new,p.imap(words,new,chunksize=20)))
 json.dump(W,open(WD,'w'))
 for r,(names,s) in zip(rows,ask):
-    ad=grown(names,W[s])
+    ad=grown(names,W[s]) or any(map(KEPT.search,SHELF[AT[s]])) and 'folder'
     if ad:r['adult']=True
     if ad=='text':notes.append(r['title'])
 # One spelling for a maker: the one most of its games have.
@@ -128,6 +153,7 @@ with open(OUT,'w') as f:
     f.write('{\n "name": %s,\n "base": %s,\n "packs": {\n  %s\n },\n "games": [\n  '%(json.dumps(old['name']),json.dumps(old['base']),',\n  '.join(json.dumps(k)+': '+json.dumps(v) for k,v in sorted(packs.items())))+',\n  '.join(json.dumps(r,ensure_ascii=False) for r in rows)+'\n ]\n}\n')
 print(len(rows),'games,',untried,'not tried yet, left out:',dict(why),'| adult',sum('adult' in r for r in rows),'of them by their text',len(notes),notes[:40]);print(used.most_common(50));print('packs without a checksum',[p for p,v in packs.items() if not v])
 tongues=collections.Counter(l for r in rows for l in r.get('in',{}));print('games with another edition for a language',sum('in' in r for r in rows),tongues.most_common())
+print('several languages in one file',sum(len(r.get('speaks',()))>1 for r in rows),'of them ask',sum('asks' in r for r in rows),'| neither goes by the phone nor asks',len(odd),odd[:60])
 print('without a maker',sum('maker' not in r for r in rows),'without a still',sum(not r['still'] for r in rows))
 gone=[g['title'] for s,g in was.items() if summ(s) not in {r['sum'] for r in rows}];print('of the first list now by another file or gone:',len(gone))
 # Pairs that share half of their pictures or more and are two games by their names: for a person to look at, see doubles.txt.

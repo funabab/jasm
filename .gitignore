@@ -3,6 +3,7 @@
 web/bin/
 web/dist/
 web/.astro/
+web/pictures/
 web/catalog/hidden.json
 *.a
 *.dylib

@@ -6,11 +6,15 @@
 // usage: node tools/assets.mjs                    fetches it if it is missing; runs before every build of the site
 //        node tools/assets.mjs check              only looks whether web/assets.json fits the source
 //        node tools/assets.mjs release core       builds and tests the emulator, puts it in a new release
+//        node tools/assets.mjs pictures           fetches the pictures of the games for shared links (web/pictures), hundreds of MB;
+//                                                a site built without them shows its own picture instead
+//        node tools/assets.mjs release pictures   puts those that are in no release yet in a new one
 //        node tools/assets.mjs built              notes what web/bin was built from (tools/wasm.sh does it)
 //
 // `release` needs gh, signed in, and changes web/assets.json, which is then to be committed. While
 // the repository is private, fetching needs gh too. JASM_ASSETS=http://... fetches from another place.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -35,7 +39,7 @@ function source() {
 
 // Beside the files stands where they came from, so that one made here is never taken for an old
 // download, nor an old download for one made here: { file: { sum, source } }, `source` when built.
-const note = (group) => at(DIR[group], '.from.json');
+const note = (group) => at(DIR[group] ?? `web/${group}`, '.from.json');
 const notes = (group) => { try { return JSON.parse(fs.readFileSync(note(group), 'utf8')); } catch { return {}; } };
 const jot = (group, name, o) => fs.writeFileSync(note(group), JSON.stringify({ ...notes(group), [name]: o }));
 
@@ -86,7 +90,7 @@ async function get() {
 }
 
 async function release(group) {
-  if (!DIR[group]) stop('release core');
+  if (!DIR[group]) stop('release core, or release pictures');
   if (group === 'core') {
     if (run('git', ['status', '--porcelain', '--', 'core', 'wasm', 'workspace.blood', 'tools/wasm.sh'])) stop('the emulator has changes that are not committed');
     run('sh', ['tools/wasm.sh'], { stdio: 'inherit' });
@@ -111,9 +115,42 @@ async function release(group) {
   console.log(`${tag} is made. Now commit web/assets.json.`);
 }
 
+// The pictures of the games (tools/library/cards.py) come in packs, each a release: a later one only has what is new.
+const SHOWN = at('web/pictures');
+async function pictures() {
+  fs.mkdirSync(SHOWN, { recursive: true });
+  const had = new Set(notes('pictures').packs);
+  for (const p of list.pictures?.packs ?? []) {
+    if (had.has(p.release)) continue;
+    const file = path.join(SHOWN, 'pictures.tar'); await fetchTo(file, p.release, 'pictures.tar', p);
+    run('tar', ['-xf', file, '-C', SHOWN]);
+    jot('pictures', 'names', [...new Set([...(notes('pictures').names ?? []), ...run('tar', ['-tf', file], { maxBuffer: 1 << 26 }).split('\n').map((n) => n.replace(/\.png$/, ''))])]); fs.rmSync(file);
+    had.add(p.release); jot('pictures', 'packs', [...had]); console.log(`pictures: ${size(p.size)} from ${p.release}`);
+  }
+}
+async function releasePictures() {
+  const { card } = await import('../web/src/card.js'), games = JSON.parse(fs.readFileSync(at('web/catalog/archive.json'), 'utf8')).games, want = [...new Set(games.map(card))];
+  const none = want.filter((c) => !fs.existsSync(path.join(SHOWN, `${c}.png`)));
+  if (none.length) stop(`${none.length} of ${want.length} pictures are missing. tools/library/build.sh WORK -f cards -u cards makes them.`);
+  const packs = list.pictures?.packs ?? [], out = new Set(notes('pictures').names ?? []), fresh = want.filter((c) => !out.has(c));
+  if (packs.some((p) => !(notes('pictures').packs ?? []).includes(p.release))) stop('get those that are out already first: node tools/assets.mjs pictures');
+  if (!fresh.length) { console.log('no new pictures'); return; }
+  const head = run('git', ['rev-parse', 'HEAD']); if (!run('git', ['branch', '-r', '--contains', head])) stop('push this commit first');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pictures-')), tar = path.join(dir, 'pictures.tar'), names = path.join(dir, 'names');
+  fs.writeFileSync(names, fresh.map((c) => `${c}.png\n`).join('')); run('tar', ['-cf', tar, '-C', SHOWN, '-T', names], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
+  // The number says when the newest of them was drawn, which the day of the release need not be: year, month, day, hour and minute, in UTC.
+  const drawn = new Date(Math.max(...fresh.map((c) => fs.statSync(path.join(SHOWN, `${c}.png`)).mtimeMs))).toISOString().replace(/\D/g, '').slice(2, 12), tag = `share-pictures-${drawn}`;
+  const p = { release: tag, size: fs.statSync(tar).size, sum: await sum(tar) };
+  console.log(run('gh', ['release', 'create', tag, tar, '-R', list.repo, '--target', head, '--title', `Share pictures ${drawn}`, '--notes', `${fresh.length.toLocaleString('en')} pictures of games, shown where a link to one is shared. Made by tools/library/cards.py. The site's build fetches them.`, '--latest=false']));
+  list.pictures = { packs: [...packs, p] }; fs.writeFileSync(LIST, JSON.stringify(list, null, 2) + '\n');
+  jot('pictures', 'packs', list.pictures.packs.map((p) => p.release)); jot('pictures', 'names', [...out, ...fresh]);
+  fs.rmSync(dir, { recursive: true }); console.log(`${tag} is made, ${size(p.size)}. Now commit web/assets.json.`);
+}
+
 const [what, group] = process.argv.slice(2);
 if (!what) await get();
 else if (what === 'check') { if (source() !== list.core.source) stop(stale); console.log(`the emulator's source is the one ${list.core.release} was built from`); }
-else if (what === 'release') await release(group);
+else if (what === 'pictures') await pictures();
+else if (what === 'release') await (group === 'pictures' ? releasePictures() : release(group));
 else if (what === 'built') jot('core', 'jasm.wasm', { sum: await sum(at('web/bin/jasm.wasm')), source: source() });
 else stop(`no such command: ${what}`);

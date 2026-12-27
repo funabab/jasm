@@ -1,6 +1,7 @@
 // Covers for games nobody has a picture of yet: a small poster in greys with the game's name in
 // pixel letters, made from its title, so the same game always has the same one.
 import { FACES, measure } from './fonts.js'
+import { shape } from '../../js/turn.js'
 let c, W, H, R
 const round = Math.round, abs = Math.abs, floor = Math.floor, min = Math.min, max = Math.max
 export function hash(s) {
@@ -318,7 +319,7 @@ export const clean = (t) => t.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').
 
 /** The size of a game's cover in art pixels: about the same area for any screen shape. */
 export function signSize(g) {
-  const [a, d] = (g.screen || '240x320').split('x').map(Number), r = a / d
+  const [a, d] = shape(g.turn, ...(g.screen || '240x320').split('x').map(Number)), r = a / d
   let w = Math.sqrt(32400 * r), h = Math.sqrt(32400 / r)
   const k = min(1, 200 / h, 224 / w)
   return [round(w * k), round(h * k)]

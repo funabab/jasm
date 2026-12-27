@@ -16,7 +16,7 @@ let busy = 0, running = 0
 /** The note kept for a game: `{ kind, until, keys, rate, png }`, or undefined when nobody looked yet. */
 export async function kept(g) {
   const n = await keep.pictures.read(g.id)
-  return n?.v === V ? n : undefined
+  return n?.v === V && (n.turn ?? '') === (g.turn ?? '') ? n : undefined
 }
 /**
  * The game's note, found now if it was not kept. Those asked for last come first; a `signal` calls
@@ -44,9 +44,9 @@ async function turn() {
     try {
       signal?.throwIfAborted()
       const [width, height] = (await sizeFor(g, jar, attrs)).split('x').map(Number)
-      out = await work({ core: loaded(), jar, attrs, width, height, still: g.still || undefined, debug })
+      out = await work({ core: loaded(), jar, attrs, width, height, still: g.still || undefined, turn: g.turn, debug })
     } finally { if (line.length) line.pop()(); else running-- }
-    const note = { v: V, ...(out.note ?? { kind: null }), png: out.png ?? null, ms: out.ms, log: out.log, fault: out.fault || undefined }
+    const note = { v: V, ...(out.note ?? { kind: null }), png: out.png ?? null, turn: g.turn, ms: out.ms, log: out.log, fault: out.fault || undefined }
     if (debug) note.screens = out.screens
     keep.pictures.write(g.id, note).catch(() => {})
     ok(note)

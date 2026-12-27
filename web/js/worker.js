@@ -4,6 +4,7 @@ import { openScreen } from './screen.js';
 import { Files, hasFiles } from './files.js';
 import { play, Round, DAWN } from './opening.js';
 import { Letters, has } from './letters.js';
+import { shape, spin } from './turn.js';
 
 // How much work a millisecond on the phone allows, in calls and loops, handed out in portions.
 // WORK is several times what a fast phone managed: a game has it as long as this device keeps
@@ -38,12 +39,15 @@ let jar = null, letters = null, takes = false, asking = null, typed = [], presse
 const keysDown = new Set();
 // Where the page shows the pictures (player.js): how many are on their way, and whether a later one waits.
 let sent = 0, owed = false;
+// How the picture is turned (turn.js), and the turned picture.
+let bent = '', upright = null;
+const draw = (px) => { if (bent) px = upright = spin(bent, px, machine.width, machine.height, upright); screen.frame(px, ...shape(bent, machine.width, machine.height)); };
 const say = (t, o = {}, move = []) => postMessage({ t, ...o }, move);
 
 const handlers = {
   async init({ canvas, core, look }) {
     // The module uses fixed-width SIMD, which every browser has had since Safari 16.4 (2023).
-    if (!WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]))) throw new Error('this browser is too old for it (it needs Safari 16.4, Chrome 91 or Firefox 89)');
+    if (!WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]))) throw new Error('this browser is too old for it (it needs Safari 16.4, Chrome 91 or Firefox 105)');
     await load(typeof core === 'string' ? fetch(core) : core);
     const own = canvas ?? new OffscreenCanvas(1, 1);
     screen = openScreen(own, look, (using, why) => say('drawn', { using, why }));
@@ -73,6 +77,7 @@ const handlers = {
     machine.frameMs = o.frameMs ?? 0;
     letters?.close(); letters = asking = null; takes = false; typed = []; jar = o.jar; pressed = performance.now(); tries = 0; keysDown.clear();
     era++; this.host(o);
+    bent = o.turn ?? '';
     tell = o.aside !== false;
     swift = !!o.swift; background = !!o.background; hidden = away && !background;
     paused = false; last = 0;
@@ -91,6 +96,7 @@ const handlers = {
     if (!paused && !hidden) next(-1);
   },
   look(o) { screen?.set(o.look); },
+  bend({ turn }) { bent = turn; if (machine) draw(machine.pixels()); },
   /** The page has shown a picture. While two are on their way there, the next one waits, and only the latest does. */
   got() { sent--; if (owed) { owed = false; screen.draw(); } },
   size({ w, h }) { screen?.resize(w, h); },
@@ -117,7 +123,7 @@ const handlers = {
   fill({ track, samples, channels, rate }) { machine?.fill(track, samples, channels, rate); },
   /** The whole machine, for a save state. */
   snapshot({ id }) { if (!machine) { say('answer', { id }); return; } const s = { ...machine.snapshot(), clock }; say('answer', { id, value: s }, [s.memory.buffer]); },
-  shot({ id }) { if (!machine) { say('answer', { id }); return; } const px = machine.pixels(); say('answer', { id, value: { px, w: machine.width, h: machine.height } }, [px.buffer]); },
+  shot({ id }) { if (!machine) { say('answer', { id }); return; } let px = machine.pixels(); if (bent) px = spin(bent, px, machine.width, machine.height); const [w, h] = shape(bent, machine.width, machine.height); say('answer', { id, value: { px, w, h } }, [px.buffer]); },
   log({ id }) { say('answer', { id, value: machine?.log ?? '' }); },
   close({ id }) { keep(); machine?.close(); machine = null; letters?.close(); letters = asking = null; say('answer', { id, value: true }); },
 };
@@ -218,7 +224,7 @@ function slice() {
     // Many games repaint the same picture over and over. Those cost nothing further.
     const px = machine.picture();
     if (px) {
-      screen.frame(px, machine.width, machine.height);
+      draw(px);
       // Tell once when the game has drawn anything at all, and once when there is something to look at: many open on a black screen.
       if (!begun) { const a = new Uint32Array(px.buffer, px.byteOffset, px.length >> 2); if (a.some((x) => x !== a[0])) { begun = true; say('begun'); } }
       if (!lively) { const a = new Uint32Array(px.buffer, px.byteOffset, px.length >> 2), hues = new Set(); for (let i = 0; i < a.length && hues.size < 6; i += 7) hues.add(a[i]); if (hues.size > 5) { lively = true; say('lively'); } }

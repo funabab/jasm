@@ -1,0 +1,17 @@
+---
+// The whole player. `game`: the page is that game's, and it is opened at once; without, it is the library.
+import Library from './Library.astro';
+import Sheets from './Sheets.astro';
+import Game from './Game.astro';
+import first from '../play/first.js?raw';
+import { createHash } from 'node:crypto';
+const { game } = Astro.props;
+// The one script written into a page as text: the security policy lets it run by its fingerprint.
+const early = first.replace(/^\/\/.*\n/gm, '').replace(/\n\s*/g, '\n').trim();
+Astro.csp?.insertScriptHash(`sha256-${createHash('sha256').update(early).digest('base64')}`);
+---
+<Library {game} />
+<script is:inline set:html={early} />
+<Sheets />
+<Game />
+<script>import '../play/library.js';</script>

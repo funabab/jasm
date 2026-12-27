@@ -3,6 +3,7 @@
 // at the top (trail.js) is the map of the whole shelf. The game itself runs in the same page (play.js).
 import { painted, signSize, RAMP, BAYER } from './covers.js'
 import { dissolve, wipe } from '../../js/dither.js'
+import { shape } from '../../js/turn.js'
 import { glow } from './glow.js'
 import { trail } from './trail.js'
 import { panels } from './panels.js'
@@ -17,9 +18,6 @@ import { steer, steering, focus, push, way } from './steer.js'
 
 icons($('#play'))
 for (const b of $$('[data-wipe]')) wipe(b)
-// Addresses of the first version: #/play/NAME.
-const old = /^#\/play\/([\w-]+)$/.exec(location.hash)
-if (old) history.replaceState(null, '', './?game=' + old[1])
 const params = new URLSearchParams(location.search), forced = import.meta.env.DEV && params.get('state') // ?state=failed, while developing: see one state without the game
 const main = $('#library'), shelfEl = $('#shelf')
 export const prefs = Object.assign({ live: true }, JSON.parse(localStorage.getItem('jasm.prefs') || '{}'))
@@ -187,7 +185,7 @@ function fill(L, g) {
 }
 /** Every shape of screen fits in the same box, so another shape moves nothing around it. */
 function size(L, gw, gh) {
-  if (gw) { L.gw = gw; L.gh = gh } else if (!L.gw) [L.gw, L.gh] = (L.g.screen || '240x320').split('x').map(Number)
+  if (gw) { L.gw = gw; L.gh = gh } else if (!L.gw) [L.gw, L.gh] = shape(L.g.turn, ...(L.g.screen || '240x320').split('x').map(Number))
   const f = Math.min(view.box / L.gh, view.most / L.gw), r = view.r
   L.w = Math.round(L.gw * f * r) / r; L.h = Math.round(L.gh * f * r) / r
   L.el.style.width = L.w + 'px'; L.el.style.height = L.h + 'px'
@@ -342,7 +340,7 @@ function settle() {
     if (!lively() || L.g.pending || L.g.adult || L.g.id === leftAt) return
     running = E.live(L.g, L.screen, (s, part) => {
       if (boards.get(target) !== L) return
-      if (s === 'playing' && running?.player) { size(L, running.player.width, running.player.height); place() }
+      if (s === 'playing' && running?.player) { size(L, ...running.player.shape); place() }
       state(L, s, part, part)
     })
   }, 380)
@@ -374,7 +372,15 @@ function rest(come, L) {
 }
 async function fly(L, css) { L.el.classList.add('flying'); void L.el.offsetWidth; L.el.style.transform = css; await after(L.el, reduced.matches ? 0 : 380); L.el.classList.remove('flying') }
 /** Before a game for adults. Its name is all that tells, so it is said with care. */
-const grown = (g) => ask({ title: `“${g.title}” is for adults`, text: ['It may show nudity or sexual content.', 'Go on only if you are 18 or older.'], yes: 'I am 18 or older', no: 'Back' })
+const called = (g) => g.slug ?? g.id // whatever language it is in
+const warned = new Set(JSON.parse(sessionStorage.getItem('jasm.grown') || '[]'))
+/** Asked once for each game in a tab, wherever it is opened from: the shelf, the search, its own page or a link to it. */
+async function grown(g) {
+  if (warned.has(called(g))) return true
+  const yes = await ask({ title: `“${g.title}” is for adults`, text: ['It may show nudity or sexual content.', 'Go on only if you are 18 or older.'], yes: 'I am 18 or older', no: 'Back' })
+  if (yes) { warned.add(called(g)); sessionStorage.setItem('jasm.grown', JSON.stringify([...warned])) }
+  return yes
+}
 /** `again`: the browser's way forward leads to it, so its address is there already. */
 async function enter(again) {
   if (inside || enter.busy) return
@@ -400,13 +406,22 @@ async function enter(again) {
   play.reveal()
   enter.busy = false
 }
+/** The game that plays is another file now, for its language: it takes the old one's place on the shelf. Answers its cover. */
+function turned(old, now) {
+  const is = (g) => g?.source?.kind === 'catalog' && g.slug === old.slug
+  for (const all of new Set([popular, recents, ...sections.map((s) => s.games)])) if (Array.isArray(all)) all.forEach((g, i) => { if (is(g)) all[i] = now })
+  for (const L of boards.values()) if (is(L.g)) { L.pic = null; L.photo.classList.remove('on'); fill(L, now); size(L) }
+  history.replaceState({ play: now.id }, '', E.link(now)); name()
+  return cover(now)
+}
 function reframe() { const L = boards.get(target); if (inside && L) L.el.style.transform = over(L, play.glassRect()) }
 async function leave(fromHistory) {
   if (!play.open() || leave.busy) return
   leave.busy = true
+  await play.upright()
   const g = play.game(), to = play.glassRect(), was = current(), shot = await play.close()
   // A game opened by its address has no library behind it in the history: this becomes one.
-  if (!fromHistory) { if (pushed) history.back(); else history.replaceState(null, '', './') }
+  if (!fromHistory) { if (pushed) history.back(); else history.replaceState(null, '', E.PLAY) }
   pushed = false
   recents = await E.recent(); if (recents.length) localStorage.setItem('jasm.back', '1')
   inside = false
@@ -430,7 +445,7 @@ async function leave(fromHistory) {
 addEventListener('popstate', async () => {
   if (play.open()) return leave(true)
   const id = history.state?.play; if (!id) return
-  const i = indexOf(id), g = i < 0 && await E.named(new URLSearchParams(location.search).get('game'), own).catch(() => null)
+  const i = indexOf(id), g = i < 0 && await E.named(E.asked(), own).catch(() => null)
   if (i >= 0) jump(i); else if (g) shelf(null, { id: g.id, nth: g.nth }); else return
   enter(true)
 })
@@ -526,20 +541,21 @@ await gather(false)
 ;[popular, recents] = await Promise.all([E.showcase(), params.has('fresh') ? [] : E.recent()])
 if (!navigator.onLine) here = E.sort([...await E.downloaded(), ...own])
 measure()
-await play.setup({ rumble: (ms) => pads.rumble(ms), leave: () => leave(), said, moved: () => reframe(), pads: () => { pads.dead = E.conf.cfg.dead; const { cfg } = E.conf, eight = (s) => cfg.diagonals !== 'off' || /^\d$/.test(cfg.pad[s + '-up']); pads.diagonals = { l: eight('l'), r: eight('r') } } })
-// A link can name a game that is here or on the list and nothing else. One of the first version that brought its own source (`from`) opens the library.
-const address = params.get('game'), last = JSON.parse(sessionStorage.getItem('jasm.at') || 'null'); let linked, lost
-if (address && !params.has('from')) try { linked = [...popular, ...recents, ...here].find((g) => g.source.kind === 'catalog' && g.slug === address) ?? await E.named(address, own) } catch (e) { lost = e }
+await play.setup({ rumble: (ms) => pads.rumble(ms), leave: () => leave(), said, turned, moved: () => reframe(), pads: () => { pads.dead = E.conf.cfg.dead; const { cfg } = E.conf, eight = (s) => cfg.diagonals !== 'off' || /^\d$/.test(cfg.pad[s + '-up']); pads.diagonals = { l: eight('l'), r: eight('r') } } })
+// A link can name a game that is here or on the list and nothing else.
+const address = E.asked(), last = JSON.parse(sessionStorage.getItem('jasm.at') || 'null'); let linked, lost
+if (address) try { linked = [...popular, ...recents, ...here].find((g) => g.source.kind === 'catalog' && g.slug === address.slug) ?? await E.named(address, own) } catch (e) { lost = e }
 // Back in the middle of the list, its page comes first, so that nothing changes once it is seen.
 if (!linked && last?.section === 'All games' && last.nth < E.list.length) await E.list.load(last.nth).catch(() => {})
 shelf(null, linked ? { id: linked.id, nth: linked.nth } : !params.has('fresh') && last || {})
-if (linked?.adult) { history.replaceState(null, '', './'); enter() } else if (linked) {
+// The warning comes over the library, before anything of the game is fetched or shown; who turns back is there.
+if (linked?.adult && !warned.has(called(linked))) { history.replaceState(null, '', E.PLAY); document.title = play.TITLE; enter() } else if (linked) {
   // A game opened by its address: the library waits behind it.
   const L = boards.get(target), to = play.prepare(linked, cover(linked))
   inside = true; L.el.classList.add('chosen'); L.el.style.transform = over(L, to); main.classList.add('inside'); main.inert = true
   history.replaceState({ play: linked.id }, '', E.link(linked))
   play.start(linked, forced); play.reveal()
-} else if (address) { history.replaceState(null, '', './'); if (lost) missing(lost) }
+} else if (address) { history.replaceState(null, '', E.PLAY); if (lost) missing(lost) }
 document.documentElement.classList.add('ready')
 E.ready().catch(() => {})
 if (brought.length) open(brought)

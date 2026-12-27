@@ -1,17 +1,17 @@
 ---
 // The shelf (play/library.js). A first visit begins with the first of the popular games; its name is in
-// the page already, so that it is there before the scripts are.
+// the page already, so that it is there before the scripts are. The page of one game (`game`) has that one's.
 import Key from './Key.astro';
 import Icon from './Icon.astro';
 import popular from '../../catalog/showcase.json';
-const [first] = popular;
+const { game } = Astro.props, first = game ?? popular[0];
 ---
 <main id="library">
   <canvas class="glow" aria-hidden="true"></canvas>
   <div class="shelf" id="shelf"></div>
   <header class="top">
     <div class="bar-in">
-      <a class="brand" href="../"><span class="mark" aria-hidden="true"></span><span>JASM</span></a>
+      <a class="brand" href={import.meta.env.BASE_URL}><span class="mark" aria-hidden="true"></span><span>JASM</span></a>
       <nav aria-label="Shelf"></nav>
       <div class="actions">
         <button class="word search" type="button" aria-label="Search" aria-keyshortcuts="/"><i class="pms" data-pad="b3" aria-hidden="true"></i><Icon name="search" /><span>Search</span></button>
@@ -22,7 +22,7 @@ const [first] = popular;
   </header>
   <section class="now" aria-labelledby="name">
     <h1 id="name">{first.title}</h1>
-    <p class="sub" id="sub"><button class="maker" type="button" aria-label={`All games by ${first.maker}`}>{first.maker}</button></p>
+    <p class="sub" id="sub"><button class="maker" type="button" aria-label={`All games by ${first.maker ?? 'unknown makers'}`}>{first.maker ?? 'Unknown maker'}</button></p>
     <div class="hand">
       <Key id="prev" class="step" aria-label="Previous game"><Icon name="previous" /></Key>
       <Key id="go" lit wipe aria-label={`Play ${first.title}`}><i class="pms" data-pad="b0" aria-hidden="true"></i><span>Play</span></Key>

@@ -8,7 +8,7 @@
 # with a step and `-u` ends after one. After a change in the Archive the same command does what is
 # new: it fetches the packs that changed and plays the games in them that it does not know.
 # WORK/zips may be deleted after `ingest`. Needs web/bin/jasm.wasm, blood, Python, Node 24, and for
-# `site` Chrome and a JDK.
+# `cards` Chrome and Pillow, and for `site` Chrome and a JDK.
 #
 # The list
 #   get       downloads the collections and checks them
@@ -18,8 +18,11 @@
 #   tongues   what they are written in; more files where English or another language is missing
 #   jads      what the descriptors beside them say that a game needs
 #   play      asks each for its screen (web/js/size.js), plays it by a script, finds the moment for its picture
+#   speak     which of its languages a file can be had in: by the phone's, by asking, or not at all
+#   turn      which are drawn sideways, for a phone held so: finds those to look at (macOS)
 #   write     joins the last doubles (doubles.py), then one entry for a game, by the best file that
 #             plays, its editions in other languages, and the checksums of the packs
+#   cards     draws each game's picture for shared links into web/pictures, from the moment `play` found
 # The checks
 #   check     that the list is whole and has no game twice, that the landing page's games are in it,
 #             and that a sample out of every pack comes from the Archive as the list says; what is new and gone
@@ -35,7 +38,7 @@ set -e
 mkdir -p "$1"; W=$(cd "$1" && pwd); H=$(cd "$(dirname "$0")" && pwd); R=$(cd "$H/../.." && pwd); shift
 JOBS=4; TIME=; FROM=get; UNTIL=site
 while getopts j:t:f:u: o; do case $o in j) JOBS=$OPTARG;; t) TIME=$OPTARG;; f) FROM=$OPTARG;; u) UNTIL=$OPTARG;; *) exit 2;; esac; done
-STEPS="get ingest group pick tongues jads play write check watch site"
+STEPS="get ingest group pick tongues jads play speak turn write cards check watch site"
 for s in "$FROM" "$UNTIL"; do case " $STEPS " in *" $s "*) ;; *) echo "No step $s. There are: $STEPS"; exit 2;; esac; done
 
 site() {
@@ -55,7 +58,10 @@ for s in $STEPS; do
   echo "== $s, $(date +%H:%M:%S)"
   case $s in
     play) [ -x "$W/jasm" ] || (cd "$R" && blood build jasm.cli.main -o "$W/jasm"); python3 "$H/play.py" "$W" "$JOBS" $TIME;;
+    speak) python3 "$H/speak.py" "$W" "$JOBS" $TIME;;
+    turn) if [ "$(uname)" = Darwin ]; then python3 "$H/turn.py" "$W" "$JOBS" $TIME; else echo 'Only on macOS, which reads text in pictures.'; fi;;
     write) cp "$R/web/catalog/archive.json" "$W/before.json"; python3 "$H/write.py" "$W";;
+    cards) python3 "$H/cards.py" "$W" "$JOBS" $TIME;;
     check) if [ -f "$W/before.json" ]; then node "$H/check.mjs" --sample 60 --before "$W/before.json"; else node "$H/check.mjs" --sample 60; fi;;
     watch) node "$R/tools/watch.mjs" --report "$W/changed.md";;
     site) site;;

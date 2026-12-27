@@ -1,6 +1,8 @@
 ---
 import Page from '../layouts/Page.astro';
 import Key from '../components/Key.astro';
+import '../styles/tokens.css';
+import '../styles/key.css';
 const top = import.meta.env.BASE_URL; // this page is shown at any address
 ---
 <Page title="Not found · JASM" description="There is no page here." hidden>
@@ -9,6 +11,11 @@ const top = import.meta.env.BASE_URL; // this page is shown at any address
     <h1>There is no page here.</h1>
     <p><Key href={top} lit>JASM</Key> <Key href={`${top}play/`}>Games</Key></p>
   </main>
+  <script>
+    // The address of a game that is on the list no more leads to the library.
+    const play = import.meta.env.BASE_URL + 'play/', [, name] = location.pathname.startsWith(play) ? /^([^/]+)\/?$/.exec(location.pathname.slice(play.length)) ?? [] : [];
+    if (name) location.replace(play);
+  </script>
 </Page>
 <style>
   :global(body) { margin: 0; background: var(--ground); color: var(--ink); font: 17px/1.5 var(--sans); }

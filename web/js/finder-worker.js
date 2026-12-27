@@ -7,6 +7,7 @@
 // opening, bring the game to the very same picture.
 import { load, Machine } from './core.js'
 import { way, rate, DAWN } from './opening.js'
+import { shape, spin } from './turn.js'
 
 const WORK = 100000, TURNS = 12, STEP = 5, TAP = 90 // as in opening.js
 const LOOK = 100 // ms of the phone's time between looks at the screen
@@ -275,8 +276,9 @@ onmessage = async ({ data: o }) => {
     const { best, log, ms, open, phone, fault, seen } = find(o)
     const picture = (px) => {
       for (let i = 0; i < px.length; i += 4) { const b = px[i]; px[i] = px[i + 2]; px[i + 2] = b; px[i + 3] = 255 }
-      const c = new OffscreenCanvas(o.width, o.height)
-      c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.buffer), o.width, o.height), 0, 0)
+      const size = shape(o.turn, o.width, o.height), c = new OffscreenCanvas(...size)
+      if (o.turn) px = spin(o.turn, px, o.width, o.height)
+      c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.buffer), ...size), 0, 0)
       return c.convertToBlob({ type: 'image/png' })
     }
     const png = best ? await picture(best.px) : null

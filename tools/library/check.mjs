@@ -27,7 +27,7 @@ say('packs whose checksum is missing', [...new Set(files.map(([, g]) => pack(g))
 // The landing page.
 const page = web + '/src/landing/games.js', was = fs.readFileSync(page, 'utf8'); let now = was; const lost = [];
 for (const s of showcase) {
-  const g = games.find((g) => g.sum === s.sum && g.file === s.file), quoted = JSON.stringify(s.title).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), link = new RegExp(`(title: ${quoted}, href: "play/\\?game=)[^"]*`);
+  const g = games.find((g) => g.sum === s.sum && g.file === s.file), quoted = JSON.stringify(s.title).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), link = new RegExp(`(title: ${quoted}, href: "play/)[^"/]*`);
   if (!g || !link.test(now)) lost.push(s.title); else now = now.replace(link, `$1${g.slug}`);
 }
 say('games of the landing page that the list has no more', lost);

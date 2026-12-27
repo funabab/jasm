@@ -8,26 +8,48 @@
 // index.js): what comes back is played only if it is that very file. Without `size` and `sum`, or
 // from a server that is not in js/hosts.js, a game is refused. `attrs` is what its .jad file said,
 // `adult` marks a game the visitor is warned about first. `in` has the files of the same game in other
-// languages, { "it": { "title", "file", "size", "sum", … } }: who has the browser in one of them gets that.
+// languages, { "it": { "title", "file", "size", "sum", … } }: who has the browser in one of them, or chose it, gets that.
+// `turn` says that a game is drawn sideways, and which way it has to be turned (turn.js).
+// `speaks` are the languages of a file that goes by the phone's, or that asks for one itself (`asks`); English where it is not there.
 //
 // The site is built with that list cut into pages (src/list.js), and only those the visitor comes
 // near are fetched. `List` stands for the whole: it has a length and an `at(k)` like an array.
 import { allowed, answers } from '../hosts.js';
-import { key } from './names.js';
+import { key, plain } from './names.js';
 
-/** The language the browser is in, `it`. */
-export const tongue = () => navigator.language?.split('-')[0].toLowerCase() ?? 'en';
+/** What the visitor chose for single games, { 'bounce': 'it' } by their addresses. */
+const CHOSEN = 'jasm.languages', kept = () => { try { return globalThis.document ? JSON.parse(localStorage.getItem(CHOSEN)) : null; } catch { return null; } };
+let chosen = kept() ?? {};
+function choose(slug, language) {
+  chosen = { ...kept() ?? chosen, [slug]: language }; // another tab may have added some
+  try { localStorage.setItem(CHOSEN, JSON.stringify(chosen)); } catch { /* then it holds until the page goes */ }
+}
+/** The language for the game with this address: the one chosen for it, or the browser's, `it`. */
+export const tongue = (slug) => (slug && chosen[slug]) || (navigator.language?.split('-')[0].toLowerCase() ?? 'en');
 /** The game as a visitor with this language gets it. Its address stays that of the English one. */
-export function edition({ in: all, ...g }, language = tongue()) {
+export function edition({ in: all, ...g }, language = tongue(g.slug)) {
   if (!all?.[language]) return g;
-  const { attrs, still, ...rest } = g; // these belong to the file
+  const { attrs, still, speaks, asks, turn, ...rest } = g; // these belong to the file
   return { ...rest, ...all[language] };
+}
+/**
+ * What there is to choose from for a game of the list, one line for each language: [{ language, all, file }]. `all` has
+ * more than one where a file asks for the language itself, which nobody can answer for it.
+ */
+export function languages({ in: other = {}, ...g }) {
+  const out = [], add = (e, speaks) => {
+    if (!e.asks) out.push(...speaks.map((l) => ({ language: l, all: [l], file: e.file })));
+    else { const had = out.find((o) => o.file === e.file); if (had) had.all.push(...speaks); else out.push({ language: speaks[0], all: [...speaks], file: e.file }); }
+  };
+  add(g, g.speaks ?? ['en']);
+  for (const [l, e] of Object.entries(other)) add(e, [l]);
+  return out;
 }
 
 export class List {
   /** `index` is what src/list.js wrote into the page; `folder` is where the pages are. */
   constructor(index, folder, source) {
-    Object.assign(this, { ...index, folder, source: { ...source, base: index.base }, length: index.total, pages: new Map(), coming: new Map(), ids: new Map(), words: null });
+    Object.assign(this, { ...index, folder, source: { ...source, base: index.base }, length: index.total, pages: new Map(), coming: new Map(), ids: new Map(), words: null, turns: 0 });
     this.keys = index.first.map(key);
   }
   async #get(file) {
@@ -40,15 +62,22 @@ export class List {
   /** The game that stands at `k`. Until its page is here, one that is `pending`, with a title if the names are known. */
   at(k) {
     const had = this.pages.get(Math.floor(k / this.per))?.[k % this.per], w = this.words;
-    return had ?? { nth: k, pending: true, ...(w && { title: w.also?.[k]?.[tongue()] ?? w.titles[k], maker: w.makers[w.by[k]] || undefined, adult: w.grown.has(k) }) };
+    return had ?? { nth: k, pending: true, ...(w && { title: w.also?.[k]?.[tongue(plain(w.titles[k]))] ?? w.titles[k], maker: w.makers[w.by[k]] || undefined, adult: w.grown.has(k) }) };
   }
   /** Fetches the page `k` stands on. */
   load(k) {
     const p = Math.floor(k / this.per);
     if (!this.coming.has(p)) this.coming.set(p, this.#get(p).then((all) => {
-      this.pages.set(p, all.map((x, i) => { const g = edition(x), nth = p * this.per + i, id = `${this.source.id}/${g.file}`; this.ids.set(id, nth); return { ...g, id, nth, source: this.source }; }));
+      this.pages.set(p, all.map((x, i) => this.#game(x, p * this.per + i)));
     }).catch((e) => { this.coming.delete(p); throw e; }));
     return this.coming.get(p);
+  }
+  /** A line of the list as the visitor gets it; `whole` is the line, with all its languages. */
+  #game(x, nth) { const g = edition(x), id = `${this.source.id}/${g.file}`; this.ids.set(id, nth); return { ...g, id, nth, source: this.source, whole: x }; }
+  /** Changes the language of a game and answers what it is now. */
+  speak(g, language) {
+    choose(g.slug, language); this.turns++;
+    return this.pages.get(Math.floor(g.nth / this.per))[g.nth % this.per] = this.#game(g.whole, g.nth);
   }
   /** Where a game stands, as far as that is known without asking. */
   where({ nth, id }) { return nth ?? this.ids.get(id) ?? -1; }

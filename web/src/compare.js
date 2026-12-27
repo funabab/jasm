@@ -3,6 +3,7 @@
 // Their looks are styles/compare.css.
 import { h } from './play/ui.js'
 import ICONS from './icons.js'
+import { within } from '../js/turn.js'
 
 function drawn(name) {
   const [w, t, d] = ICONS[name], NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path')
@@ -60,7 +61,7 @@ export function divider(area, label, move) {
   let at = 0.5
   const el = h('div.divider', { role: 'slider', tabIndex: 0, 'aria-label': label, 'aria-valuemin': '0', 'aria-valuemax': '100' })
   const put = (v) => { at = Math.min(1, Math.max(0, v)); el.style.left = at * 100 + '%'; el.setAttribute('aria-valuenow', Math.round(at * 100)) }
-  const go = (v) => { put(v); move(at) }, to = (e) => { const r = area.getBoundingClientRect(); go((e.clientX - r.left) / r.width) }
+  const go = (v) => { put(v); move(at) }, to = (e) => { go(within(e, area)[0]) }
   let held = null
   // A finger may be about to scroll the page, so the line waits until it moves sideways or lets go.
   area.addEventListener('pointerdown', (e) => { if (e.button) return; held = e.pointerId; area.setPointerCapture(held); if (e.pointerType === 'mouse') to(e) })

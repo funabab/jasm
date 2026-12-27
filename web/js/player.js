@@ -2,6 +2,8 @@
 import { CODE, Presser } from './keys.js';
 import { Camera, hasCamera } from './camera.js';
 import { loaded } from './core.js';
+import { localeOf } from './locale.js';
+import { keyed, shape, spot, within } from './turn.js';
 
 const DIGIT = { up: '2', down: '8', left: '4', right: '6', fire: '5' };
 // The files a game's worker and the speaker need; written out so that a bundler finds them.
@@ -27,11 +29,17 @@ export function sound() {
     // A phone takes the speaker away for a call, an alarm or another app (Safari says
     // `interrupted`); it comes back on the next touch, or by itself on returning to the page.
     const wake = () => { if (ctx.state !== 'running' && !audio.idle && !document.hidden) ctx.resume().catch(() => {}); };
-    for (const e of ['pointerdown', 'keydown', 'touchend']) addEventListener(e, wake, true);
+    // A page may make no sound before its visitor has done something on it, and a game taken up where it was
+    // left plays on by itself. It is played silently until then, and its sound joins in where it is. Browsers
+    // differ in what counts, a controller's button for one, so it is also looked at whether anything has.
+    for (const e of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(e, wake, true);
+    const look = setInterval(() => { if (ctx.state === 'running') { clearInterval(look); return; } if (navigator.userActivation?.hasBeenActive) wake(); }, 250);
     document.addEventListener('visibilitychange', wake);
     // While nothing plays, games stop sending sound; what was queued before is old by then.
     ctx.addEventListener('statechange', () => {
       const on = ctx.state === 'running';
+      if (on) audio.free = true;
+      for (const f of hears) f();
       if (audio.idle) return;
       if (on && performance.now() - audio.since > 500) audio.node.then((n) => n.port.postMessage('flush'));
       for (const p of players) p.post('sound', { on });
@@ -42,12 +50,11 @@ export function sound() {
   audio.wake();
   return audio;
 }
+/** Whether the browser still keeps the page silent, and who wants to know when that changes. */
+export const hushed = () => !!audio && !audio.free && audio.ctx.state !== 'running';
+const hears = new Set();
+export const heard = (f) => hears.add(f);
 export function volume(v) { const a = sound(); a.gain.gain.setTargetAtTime(v * v, a.ctx.currentTime, 0.02); }
-
-/** The browser's language as phones gave it, language and country: `de-DE`. */
-function locale() {
-  try { const l = new Intl.Locale(navigator.language).maximize(); return l.region ? `${l.language}-${l.region}` : 'en-US'; } catch { return 'en-US'; }
-}
 
 export class Player extends EventTarget {
   /**
@@ -61,11 +68,13 @@ export class Player extends EventTarget {
    * game off until somebody presses a key, which is a `taken` event. `digits` turns the arrows
    * and fire into 2 4 6 8 and 5, for games that know nothing else. With `screens` the phone's own
    * screens come as `screen` events for a Screens (screens.js) to show; without it the core draws them.
-   * @param {{jar?: ArrayBuffer, width: number, height: number, save?: Uint8Array, attrs?: string, maker?: number, frameMs?: number, aside?: boolean, props?: Record<string, string>, look?: string, state?: object, silent?: boolean, can?: number, files?: string, background?: boolean, swift?: boolean, opening?: {keys: string, until: number, again?: string, span?: number, rounds?: number}, digits?: boolean, screens?: boolean}} game
+   * `turn` is how a game drawn sideways is turned to stand upright (turn.js), and its keys and touches with
+   * it; with `still` the keys stay as they are. `bend` changes both later.
+   * @param {{turn?: string, still?: boolean, jar?: ArrayBuffer, width: number, height: number, save?: Uint8Array, attrs?: string, maker?: number, frameMs?: number, aside?: boolean, props?: Record<string, string>, look?: string, state?: object, silent?: boolean, can?: number, files?: string, background?: boolean, swift?: boolean, opening?: {keys: string, until: number, again?: string, span?: number, rounds?: number}, digits?: boolean, screens?: boolean}} game
    */
   constructor(holder, game) {
     super();
-    this.game = game; this.width = game.width; this.height = game.height;
+    this.game = game; this.width = game.width; this.height = game.height; this.turn = game.turn ?? ''; this.still = !!game.still;
     this.fit = new ResizeObserver(([e]) => {
       const box = e.devicePixelContentBoxSize?.[0], r = devicePixelRatio;
       const w = box ? box.inlineSize : Math.round(e.contentRect.width * r), h = box ? box.blockSize : Math.round(e.contentRect.height * r);
@@ -74,7 +83,13 @@ export class Player extends EventTarget {
     const canvas = this.surface();
     holder.replaceChildren(canvas);
     this.asks = new Map(); this.n = 0; this.paused = false; this.info = {};
-    this.presser = new Presser((name, down) => { this.post('key', { code: CODE[game.digits && DIGIT[name] || name], down }); this.emit('press', { name, down }); });
+    // What a key was when it went down it is when it comes up, whatever has changed since.
+    const sent = new Map();
+    this.presser = new Presser((name, down) => {
+      if (down) { if (!game.silent) audio?.wake(); sent.set(name, this.keysTurn ? keyed(this.turn, name, this.info.on) : name); }
+      const key = sent.get(name) ?? name;
+      this.post('key', { code: CODE[game.digits && DIGIT[key] || key], down }); this.emit('press', { name, down });
+    });
     this.worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
     this.worker.onmessage = ({ data }) => this.hear(data);
     this.worker.onerror = (e) => this.emit('state', { fault: `The emulator stopped: ${e.message}` });
@@ -86,7 +101,7 @@ export class Player extends EventTarget {
     if (!game.silent) this.listen();
     // System properties the game may ask for. Its language is the browser's unless told otherwise,
     // as J2ME-Loader gives it the phone's.
-    const props = { 'microedition.locale': game.opening ? 'en-US' : locale(), ...game.props };
+    const props = { 'microedition.locale': game.opening ? 'en-US' : localeOf(game.jar, game.language ?? navigator.language), ...game.props };
     const attrs = (game.attrs ? game.attrs.replace(/\s*$/, '\n') : '') + Object.entries(props).map(([k, v]) => `@${k}: ${String(v).replace(/[\r\n]+/g, ' ')}\n`).join('');
     // Whether there is a camera takes the browser a moment to say, and the game has to know
     // from its first instruction. What is posted meanwhile waits behind `open`.
@@ -94,7 +109,7 @@ export class Player extends EventTarget {
     this.able(game).then((can) => {
       const held = this.held;
       this.held = null;
-      this.post('open', { jar: game.jar, save: game.save, attrs, width: game.width, height: game.height, maker: game.maker, frameMs: game.frameMs, swift: game.swift, aside: game.aside, state: game.state, opening: game.opening, zone: -new Date().getTimezoneOffset() * 60000, can, files: game.files, background: game.background });
+      this.post('open', { jar: game.jar, save: game.save, attrs, width: game.width, height: game.height, maker: game.maker, frameMs: game.frameMs, swift: game.swift, aside: game.aside, state: game.state, opening: game.opening, zone: -new Date().getTimezoneOffset() * 60000, can, turn: this.turn, files: game.files, background: game.background });
       for (const [m, move] of held) this.worker.postMessage(m, move);
     });
     // Out of sight a game stands still: no work, and what it saved is written out first.
@@ -129,6 +144,8 @@ export class Player extends EventTarget {
     if (m.t === 'ask') { (this.camera ??= new Camera()).serve(m.q).then(([status, data]) => { if (m.q.id) this.post('told', { id: m.q.id, of: m.of, status, data }, data ? [data.buffer] : []); }); return; }
     if (m.t === 'state' || m.t === 'letters' || m.t === 'stats' || m.t === 'drawn') Object.assign(this.info, m);
     if (m.t === 'opened') { this.width = m.width; this.height = m.height; this.up = true; }
+    // The phone's own screens stand upright whichever way the game is drawn, so their keys do too.
+    if (m.t === 'screen') this.faced = !!m.face && (m.face.kind !== 'canvas' || m.face.menu != null);
     if (m.t === 'begun' || m.t === 'screen') this.begun = true; // there is something of the game to be seen
     this.emit(m.t, m);
   }
@@ -151,6 +168,11 @@ export class Player extends EventTarget {
     } catch { /* silence: AMR and others no browser plays */ }
     this.post('fill', { track, samples, channels, rate }, [samples.buffer]);
   }
+  /** The size of the picture as it is shown. */
+  get shape() { return shape(this.turn, this.width, this.height); }
+  /** Whether the keys are turned with the picture now. */
+  get keysTurn() { return !!this.turn && !this.still && !this.faced; }
+  bend(turn, still) { this.presser.clear(); this.still = !!still; if (turn !== this.turn) { this.turn = turn; this.post('bend', { turn }); } }
   press(name, by, down) { if (!this.paused || !down) this.presser.set(name, by, down); }
   /** Typed characters, for text fields. */
   type(ch) { if (ch !== '\b') { this.post('key', { code: ch.codePointAt(0), down: 2 }); return; } this.post('key', { code: -8, down: true }); this.post('key', { code: -8, down: false }); }
@@ -160,7 +182,7 @@ export class Player extends EventTarget {
   act(o) { if (!this.paused) this.post('act', o); }
   touch() {
     const c = this.canvas;
-    const at = (e) => { const r = c.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * this.width, y: (e.clientY - r.top) / r.height * this.height }; };
+    const at = (e) => { const [x, y] = spot(this.turn, ...within(e, c)); return { x: x * this.width, y: y * this.height }; };
     let down = false;
     c.addEventListener('pointerdown', (e) => { if (e.button) return; down = true; c.setPointerCapture(e.pointerId); this.post('pointer', { ...at(e), what: 0 }); });
     c.addEventListener('pointermove', (e) => { if (down) this.post('pointer', { ...at(e), what: 2 }); });

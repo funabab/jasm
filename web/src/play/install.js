@@ -2,11 +2,12 @@
 // when Install is pressed; on an iPhone or iPad only the Share menu can do it, so they say where it is.
 // Other browsers have it in a menu, or not at all, and nothing is shown.
 import { h } from './ui.js'
+import { TOP } from './address.js'
 import { settle } from '../../js/store.js'
 
 let ask = null, done = false, again = () => {}
 /** Keeps the player in this browser, for days without a connection (sw.js). */
-export const keep = () => navigator.serviceWorker?.register('../sw.js').catch(() => {})
+export const keep = () => navigator.serviceWorker?.register(TOP + 'sw.js').catch(() => {})
 addEventListener('beforeinstallprompt', (e) => { ask = e; again() })
 addEventListener('appinstalled', () => { ask = null; done = true; keep(); settle(); again() })
 // An app's saves should last as long as the app.

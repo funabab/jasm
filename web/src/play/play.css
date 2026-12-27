@@ -112,8 +112,8 @@
 .play:not(.phone) .typer.spell { position: absolute; z-index: 3; left: 14px; top: 50%; translate: 0 -50%; width: max(260px, calc(var(--side) - 28px)); }
 .by-pad .play.spelling:not(.phone) .keypad { visibility: hidden; }
 .by-pad .play.tall .typer.spell { width: 100%; padding: 8px 6px; } .by-pad .play.tall.spelling .keypad { display: none; }
-.play.flat .typer.spell { position: absolute; z-index: 3; left: 12px; top: 44px; bottom: 6px; align-content: center; width: calc(var(--side) - 24px); } .play.flat .typer.spell button { min-height: 38px; padding: 0; }
-.by-pad .play.flat.spelling .ring { visibility: hidden; }
+.play.flat .typer.spell { grid-area: 2 / 1 / -1 / span 6; width: calc(100% - 8px); align-content: center; } .play.flat .typer.spell button { min-height: 38px; padding: 0; }
+.by-pad .play.flat.spelling :is(.ring, .soft) { display: none; }
 /* The phone's keyboard takes the keypad's room. */
 html:not(.by-pad) .play.tall.spelling .keypad { display: none; }
 
@@ -166,21 +166,38 @@ html:not(.by-pad) .play.tall.spelling .keypad { display: none; }
 .play.tall .device { margin: auto 0; }
 .play.tall .keypad { flex-direction: row; justify-content: space-between; align-items: center; width: 100%; padding: 8px 6px; gap: 12px; --ks: 1; }
 .play.tall .ring { width: 162px; height: 162px; }
-.play.tall .digits { flex: 1; max-width: 228px; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 36px; gap: 6px; }
+.play.tall .digits { flex: 1; max-width: 228px; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 35px; gap: 8px; }
 .play.tall .digits button { flex-direction: row; gap: 5px; }
 .play.tall .digits b { font-size: 16px; }
 .play.tall .panel { left: 0; right: 0; top: auto; bottom: 0; width: auto; height: max(var(--under, 44dvh), 44dvh); padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
-/* Phones on their side: arrows left of the game, digits right */
-.play.flat .bar { height: 44px; }
-.play.flat .stage { justify-content: space-between; gap: 10px; padding: 4px 12px 6px; }
-.play.flat .keypad { display: contents; --ks: 1; }
-.play.flat .ring { order: -1; width: 150px; height: 150px; }
-.play.flat .digits { order: 1; grid-template-columns: repeat(3, 50px); grid-auto-rows: 36px; gap: 6px; }
-.play.flat .digits button { flex-direction: row; gap: 4px; }
+/* A controller's first press takes the keypad away on a phone, so its marks would only crowd the keys. */
+.play.phone .keypad .pms { display: none; }
+/* Phones on their side: the game over the whole height, and a column on either side with everything
+   else: tools, soft keys and arrows left, tools and digits right. Everything stands in one grid, so
+   the boxes they lie in otherwise are gone. The sizes come from play.js. */
+.play.flat { display: grid; grid-template: 44px minmax(40px, 1fr) auto / repeat(6, calc(var(--left) / 6)) var(--gw) repeat(6, calc(var(--right) / 6)); align-items: center; justify-items: center; --ks: 1; }
+.play.flat :is(.bar, .tools, .stage, .device, .sill, .keypad) { display: contents; }
+.play.flat :is(.bar h2, .tools > .pms) { display: none; }
+.play.flat .tool { min-width: 42px; padding: 0; }
+.play.flat #leave { grid-area: 1 / 1 / auto / span 2; } .play.flat #pause { grid-area: 1 / 3 / auto / span 2; } .play.flat #keep { grid-area: 1 / 5 / auto / span 2; }
+.play.flat #loud { grid-area: 1 / 8 / auto / span 2; } .play.flat #tune { grid-area: 1 / 10 / auto / span 2; } .play.flat #full { grid-area: 1 / 12 / auto / span 2; }
+.play.flat #type { grid-area: 2 / 12 / auto / span 2; align-self: start; }
+.play.flat .glass { grid-area: 1 / 7 / -1 / auto; }
+.play.flat .soft { align-self: end; width: calc(100% - 6px); height: 40px; margin-bottom: 14px; padding: 0 6px; justify-content: center; background: var(--surface); gap: 4px; }
+.play.flat .soft[data-key=softl] { grid-area: 2 / 1 / auto / span 3; } .play.flat .soft[data-key=softr] { grid-area: 2 / 4 / auto / span 3; }
+.play.flat .soft span { font-size: var(--text-xs); } .play.flat .soft .pm + .pm { display: none; }
+.play.flat .sill-mark { grid-area: 2 / 8 / auto / span 6; padding: 0 6px; } .play.flat #type:not([hidden]) + .type-field { left: 0; right: auto; }
+.play.flat .ring { grid-area: 3 / 1 / auto / span 6; width: var(--ring); height: var(--ring); margin-bottom: 12px; }
+.play.flat .digits { grid-area: 3 / 8 / auto / span 6; grid-template-columns: repeat(3, var(--cell)); grid-auto-rows: var(--row); gap: var(--gap) 8px; margin-bottom: 12px; }
+.play.flat .digits button { min-width: 0; }
 .play.flat .digits small { display: none; }
-.play.flat { --sill: 38px; }
-.play.flat .soft { height: 32px; }
-.play.flat .panel { top: 0; right: 0; bottom: 0; width: min(380px, 48vw); }
+.play.flat .panel { top: 0; right: 0; bottom: 0; width: min(380px, 60%); }
+.play.flat .stats { top: 46px; left: calc(10px + env(safe-area-inset-left)); }
+/* While the phone's keyboard is up only the picture has room. */
+html:not(.by-pad) .play.flat.spelling :is(.ring, .digits, .soft) { display: none; }
+/* The page drawn on its side, on a phone that does not turn it: its top is the display's right edge. */
+.spun .play { inset: auto; top: 0; left: 0; width: var(--long); height: var(--short); transform-origin: 0 0; transform: translateX(var(--short)) rotate(90deg); padding: env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) env(safe-area-inset-top); }
+.spun .ask { inset: auto; left: 50%; top: 50%; margin: 0; translate: -50% -50%; rotate: 90deg; width: min(460px, 100vh - 32px); max-height: calc(100vw - 24px); }
 
 @media (prefers-reduced-motion: reduce) {
   .sill-mark, .play:not(.phone) .keypad { transition: none; }

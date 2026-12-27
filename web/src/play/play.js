@@ -2,9 +2,11 @@
 // a keypad faint in the room on its left, settings in the room on its right, and a bar that goes
 // when it is not wanted. None of them moves or resizes the game.
 import * as E from './engine.js'
+import * as words from '../game.js'
 import { $, $$, h, icon, icons, kb, coarse, after } from './ui.js'
-import { steer, way, reach, push, focus } from './steer.js'
+import { steer, way, reach, push, focus, box } from './steer.js'
 import { dissolve } from '../../js/dither.js'
+import { shape, within } from '../../js/turn.js'
 import { LOOKS, named } from '../../js/looks.js'
 import { ask, tell, form, press as catchKey, asking } from './ask.js'
 import { called, hint, rehint, mark, padId, padName, standard } from './marks.js'
@@ -15,8 +17,11 @@ import { Typer } from './typer.js'
 import { Typing } from './typing.js'
 
 const { conf, store } = E, { KEYS, LABEL, codeName } = E.keys, cfg = conf.cfg
-const TITLE = document.title, root = $('#play'), holder = $('#holder'), panelEl = $('#panel')
+export const TITLE = 'Play J2ME games in your browser · JASM', root = $('#play'), holder = $('#holder'), panelEl = $('#panel')
 let hooks, player = null, faces = null, typer = null, game = null, jar = null, attrs = '', size = [240, 320], fitted = '240x320', started = 0, played = 0
+let natural = '' // how the game has to be turned to stand upright, as the list knows it
+let onSide = false // a phone shows a wide picture across its whole display
+let speech = [] // the languages there are of it
 let typing // letters for a game's own name entry
 let isOpen = false, tab = 'Game', padded = false, buzzing = 0, noteTimer, fitNote = '', suite = []
 const more = new Set() // the groups whose rarer settings are open
@@ -54,8 +59,8 @@ function hold(el) {
 function thumb(ring) {
   const on = new Map(), ALL = ['right', 'down', 'left', 'up']
   const point = (e) => {
-    const r = ring.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2
-    if (Math.hypot(x, y) < r.width * .17) return ['fire']
+    const [x, y] = within(e, ring).map((v) => v - .5)
+    if (Math.hypot(x, y) < .17) return ['fire']
     const t = Math.atan2(y, x) / (Math.PI / 2), near = Math.round(t), off = t - near, dirs = [ALL[(near + 4) % 4]]
     if (cfg.diagonals !== 'off' && Math.abs(off) > .3) dirs.push(ALL[(near + Math.sign(off) + 4) % 4])
     if (dirs.length < 2 || cfg.diagonals !== 'numbers') return dirs
@@ -96,12 +101,21 @@ export async function setup(given) {
   $('#leave').onclick = () => hooks.leave()
   $('#pause').onclick = () => { if (!panelEl.hidden) panel(false); else if (player && !player.over) player.pause(!player.paused) }
   $('#keep').onclick = () => keep()
-  $('#loud').onclick = () => { conf.set('volume', cfg.volume ? 0 : .8); E.volume(cfg.volume); loud(); if (!panelEl.hidden) fill() }
+  // Silent until the browser lets it play, the button starts the sound; it does not switch off what nobody heard.
+  let first = false
+  for (const e of ['pointerdown', 'keydown']) $('#loud').addEventListener(e, () => { first = E.hushed() })
+  E.heard(() => loud())
+  $('#loud').onclick = () => {
+    if ((first || E.hushed()) && cfg.volume) { first = false; E.sound(); return }
+    first = false
+    conf.set('volume', cfg.volume ? 0 : .8); E.volume(cfg.volume); loud(); if (!panelEl.hidden) fill()
+  }
   $('#keyset').onclick = () => { conf.set('keypad', cfg.keypad === 'none' ? 'all' : 'none'); keypad(); if (!panelEl.hidden) fill() }
   $('#tune').onclick = () => panel(panelEl.hidden)
   $('#full').onclick = full
-  if (!document.fullscreenEnabled) $('#full').hidden = true
-  document.addEventListener('fullscreenchange', () => { const on = !!document.fullscreenElement; icon($('#full'), on ? 'small' : 'full'); $('#full').setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen'); layout() })
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) onSide = false; layout() })
+  // A phone's keyboard comes from the foot of the page, so the page stands upright while it is written in.
+  for (const e of ['focusin', 'focusout']) holder.addEventListener(e, () => { if (onSide) setTimeout(layout) })
   const away = () => { if (player && !player.over) { remember(); autosave() } }
   addEventListener('pagehide', away)
   document.addEventListener('visibilitychange', () => { if (document.hidden) away(); else awake(lit) })
@@ -138,23 +152,46 @@ function near(e) {
   const far = Math.hypot(Math.max(l - e.clientX, 0, e.clientX - r), Math.max(t - e.clientY, 0, e.clientY - d))
   pad.classList.toggle('near', far < 120)
 }
-function full() { document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen({ navigationUI: 'hide' }).catch(() => say('The browser allows full screen only after a key or a click.')) }
-function loud() { icon($('#loud'), cfg.volume ? 'loud' : 'muted'); $('#loud').setAttribute('aria-label', cfg.volume ? 'Mute' : 'Sound on'); $('#loud').title = (cfg.volume ? 'Mute' : 'Sound on') + ' (M)' }
+/** The picture's size as it is shown, turned upright. */
+const picture = () => player?.shape ?? shape(bent(), ...size), wide = () => { const [w, h] = picture(); return w > h }
+/**
+ * Full screen. A wide picture has the phone's whole length: the display is turned where the browser lets
+ * a page do that; else (every iPhone) the page is drawn on its side, until the phone turns it itself.
+ */
+async function full() {
+  if (document.fullscreenElement || onSide) { await upright(); return }
+  const across = coarse.matches && wide()
+  if (document.fullscreenEnabled) try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }) } catch { say('The browser allows full screen only after a key or a click.'); if (!across) return }
+  if (!across) return
+  try { await globalThis.screen.orientation.lock('landscape') } catch { /* not here */ }
+  onSide = isOpen; layout()
+}
+/** Back out of full screen, before anything looks where the game is. */
+export async function upright() {
+  if (!onSide && !document.fullscreenElement) return
+  onSide = false
+  if (document.fullscreenElement) {
+    const back = new Promise((ok) => { addEventListener('resize', ok, { once: true }); setTimeout(ok, 400) })
+    await document.exitFullscreen().catch(() => {}); await back
+  }
+  layout()
+}
+function loud() { const on = cfg.volume && !E.hushed(), does = on ? 'Mute' : 'Sound on'; icon($('#loud'), on ? 'loud' : 'muted'); $('#loud').setAttribute('aria-label', does); $('#loud').title = does + ' (M)' }
 function keypad() { const on = cfg.keypad !== 'none'; $('#keyset').setAttribute('aria-pressed', on); $('#keyset').setAttribute('aria-label', on ? 'Hide the keypad' : 'Show the keypad'); layout() }
 
 // ---------------------------------------------------------------- in and out
 /** Lays the game screen out out of sight, with the sign's picture in the glass, and says where the glass is. */
-export function prepare(g, poster) {
-  game = g; isOpen = true; padded = false; since = performance.now()
+export function prepare(g, poster, there) {
+  game = g; natural = g.turn ?? ''; speech = []; isOpen = true; padded = false; since = performance.now()
   arrived = new Promise((ok) => { land = ok })
-  root.hidden = false; root.classList.remove('shown')
-  $('#game-title').textContent = g.title; document.title = `${g.title} · JASM`
+  root.hidden = false; if (!there) root.classList.remove('shown')
+  $('#game-title').textContent = g.title; document.title = g.source.kind === 'catalog' ? words.title(g) : `${g.title} · JASM`
   size = (g.screen || '240x320').split('x').map(Number)
   const c = $('#poster'), pw = poster.naturalWidth || poster.width, ph = poster.naturalHeight || poster.height
   c.width = pw; c.height = ph
   try { c.getContext('2d').drawImage(poster, 0, 0) } catch { /* a picture still loading */ }
   holder.replaceChildren()
-  softs()
+  softs([])
   wait('fetching', 0)
   root.classList.remove('held')
   layout()
@@ -174,6 +211,7 @@ export function reveal() {
 export async function start(g, forced) {
   await E.claim(g).catch(() => {})
   await conf.choose(g.id); loud(); keypad(); apply('pad')
+  E.speech(g).then((all) => { if (game !== g) return; speech = all.sort((a, b) => inWords(a).localeCompare(inWords(b))); if (!panelEl.hidden && tab === 'Game') fill() })
   if (forced && forced !== 'playing') { wait(forced, .55, offline ? 'offline' : 'stopped'); return }
   try {
     jar = await E.jar(g, (p) => { if (game === g) wait('fetching', p) })
@@ -182,8 +220,9 @@ export async function start(g, forced) {
     await E.ready()
     if (game !== g) return
     wait('starting')
-    fitted = await E.size(g, jar, attrs)
+    fitted = await E.size(g, jar, attrs); const known = await E.turnOf(g)
     if (game !== g) return
+    natural = known
     let auto = await lastMoment(true)
     // Left off on a screen of another size than the game has now: it begins anew, and the place stays among its moments.
     const other = auto && auto.size && auto.size !== screen().join('x')
@@ -209,13 +248,14 @@ async function run(state) {
   const one = suite.find(([n]) => n === cfg.midlet)
   const p = player = new E.Player(holder, {
     jar, attrs: one ? `${attrs}\nMIDlet-1: ${one[1]}\n` : attrs, width: screen()[0], height: screen()[1], state, save: await store.get('saves', game.id).catch(() => null),
-    screens: true, background: cfg.background, swift: cfg.swift, maker: +cfg.maker, frameMs: cfg.frameMs, look: cfg.look,
+    screens: true, background: cfg.background, swift: cfg.swift, maker: +cfg.maker, frameMs: cfg.frameMs, look: cfg.look, turn: bent(), still: !cfg.bend,
+    language: E.told(game),
   })
   typing.clear()
   p.addEventListener('letters', (e) => { if (p === player) typing.heard(e.detail) })
   // The phone's own screens (forms, lists, menus) are part of the page.
   const its = faces = new E.Screens(holder, p)
-  p.addEventListener('screen', () => { if (its === faces) capital() })
+  p.addEventListener('screen', () => { if (its === faces) { capital(); softs() } })
   E.volume(cfg.volume); loud(); awake(true)
   p.tune({ speed: cfg.speed })
   started = performance.now(); played = 0
@@ -249,7 +289,7 @@ async function run(state) {
     const u = new URL(e.detail.url)
     note(`The game wanted to open ${u.hostname}.`); say(`The game wanted to open ${u.hostname}`)
   })
-  p.addEventListener('state', (e) => { const s = e.detail; softs(s.left, s.right); if (s.fault || s.ended) over(s) })
+  p.addEventListener('state', (e) => { const s = e.detail; softs([s.left, s.right]); if (s.fault || s.ended) over(s) })
   layout()
 }
 /** The display stays on while a game plays. The browser takes this back whenever the page is hidden. */
@@ -276,6 +316,7 @@ function stats(s) {
   if (cfg.stats) el.textContent = s ? `${Math.round(s.fps)} fps · ${Math.round(s.load * 100)}% busy${s.cost ? ` · ${named(s.using).name} ${s.cost < 5 ? 'under 5' : Math.round(s.cost)} ms` : ''}` : '…'
 }
 /** The screen size the game runs at: its own, unless the visitor chose one for it. */
+const bent = () => (cfg.turn === 'auto' ? natural : cfg.turn === 'none' ? '' : cfg.turn)
 const screen = () => (cfg.screen !== 'auto' ? cfg.screen : fitted).split('x').map(Number)
 async function over(s) {
   const p = player; if (!p || p.over) return
@@ -294,7 +335,7 @@ export async function close() {
   panel(false); typing.clear()
   let thumb = null
   if (player && !player.over) { thumb = await remember(); await autosave() }
-  if (document.fullscreenElement) await document.exitFullscreen().catch(() => {})
+  await upright()
   // The last picture stays in the glass until the sign has taken it over.
   if (thumb && player) await createImageBitmap(thumb).then((b) => {
     const c = $('#poster'); c.width = b.width; c.height = b.height; c.getContext('2d').drawImage(b, 0, 0); b.close()
@@ -355,7 +396,11 @@ function note(text, action, fn, stay) {
   m.classList.toggle('on', !!text)
   if (text && !stay) noteTimer = setTimeout(() => note(''), 12000)
 }
-function softs(l, r) {
+/** What the soft keys do, written on them. Of a game turned upright they have changed places. */
+let does = []
+function softs(now = does) {
+  does = now
+  const [l, r] = player?.keysTurn ? [now[1], now[0]] : now
   for (const [k, t] of [['softl', l], ['softr', r]]) {
     const b = $(`.sill [data-key="${k}"]`, root)
     b.querySelector('span').textContent = t || ''
@@ -364,37 +409,55 @@ function softs(l, r) {
 }
 
 // ---------------------------------------------------------------- the size of the picture
+const KEYPAD = 190 // the least room beside the game on a wide screen in which the keypad shows
+const COLUMN = 146 // the least a column beside the game takes, on a phone on its side: three tools, or three digits
 export function layout() {
   if (root.hidden) return
   // The phone's keyboard leaves the page less height, and may push it up.
   const eye = typing?.on && typing.touch ? visualViewport : null
   root.style.height = eye ? eye.height + 'px' : ''; root.style.top = eye ? eye.offsetTop + 'px' : ''
-  const W = innerWidth, H = eye?.height ?? innerHeight, phone = coarse.matches || W < 700 || H < 480, tall = innerHeight >= W
-  const cl = root.classList
+  // On its side, the page's length is the game's width.
+  const spun = onSide && innerHeight > innerWidth && !(typing.on && typing.touch) && !faces?.writing, html = document.documentElement
+  html.classList.toggle('spun', spun)
+  root.style.setProperty('--long', innerHeight + 'px'); root.style.setProperty('--short', innerWidth + 'px')
+  const W = spun ? innerHeight : innerWidth, H = spun ? innerWidth : eye?.height ?? innerHeight, phone = coarse.matches || W < 700 || H < 480, tall = !spun && innerHeight >= W
+  const cl = root.classList, on = onSide || !!document.fullscreenElement, button = $('#full')
+  button.hidden = !document.fullscreenEnabled && !(coarse.matches && wide()) && !on
+  if (button.classList.contains('in') !== on) { button.classList.toggle('in', on); icon(button, on ? 'small' : 'full'); button.setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen') }
   cl.toggle('phone', phone); cl.toggle('tall', phone && tall); cl.toggle('flat', phone && !tall)
   cl.toggle('bare', cfg.keypad === 'none' || padded); cl.toggle('few', cfg.keypad === 'few'); cl.toggle('tuning', !panelEl.hidden)
   if (phone && $('.bar', root).classList.contains('away')) { $('.bar', root).classList.remove('away'); dissolve($('.bar', root), true, 0) }
   const css = getComputedStyle(root), edge = (n) => parseFloat(css.getPropertyValue('padding-' + n)) || 0
   const sill = $('.sill', root).offsetHeight, rim = parseFloat(css.getPropertyValue('--rim')) || 0
-  const gw = player?.width ?? size[0], gh = player?.height ?? size[1]
+  const [gw, gh] = picture(), across = W - edge('left') - edge('right'), high = H - edge('top') - edge('bottom')
   // The game's room never depends on what else shows: the keypad keeps its place hidden or not,
   // settings and the bar lie over the ground.
-  let rw, rh
+  let rw, rh, left = COLUMN, right = COLUMN
   if (phone && tall) {
     const bar = $('.bar', root).offsetHeight, under = $('#keypad').offsetHeight
     rw = W - 16 - edge('left') - edge('right'); rh = H - bar - sill - under - edge('bottom') - edge('top') - 6
     root.style.setProperty('--under', under + 'px')
   } else if (phone) {
-    const bar = $('.bar', root).offsetHeight, side = 2 * (Math.max($('.ring', root).offsetWidth, $('.digits', root).offsetWidth) + 20)
-    rw = W - side - 24 - edge('left') - edge('right'); rh = H - bar - sill - 10 - edge('top') - edge('bottom')
+    // Letters for a controller need more than a column; the digits are gone then.
+    if (typing.on && typing.typer) left = 250
+    rw = across - left - right; rh = high
   } else {
     const m = 6 + rim
     rw = W - 2 * m; rh = H - 2 * m - sill
+    // A wide picture gives up a little so that the keypad has room beside it.
+    const beside = W - 2 * (KEYPAD + rim)
+    if (beside < rw && beside / gw > .85 * Math.min(rw / gw, rh / gh)) rw = beside
   }
   const r = devicePixelRatio, fill = Math.max(.25, Math.min(rw / gw, rh / gh)), whole = Math.max(1, Math.floor(fill * r)) / r
   const k = cfg.fit === 'whole' ? whole : cfg.fit === 'half' ? fill * .6 : fill, w = Math.round(gw * k * r) / r, hh = Math.round(gh * k * r) / r
   root.style.setProperty('--gw', w + 'px'); root.style.setProperty('--gh', hh + 'px')
-  if (phone) root.style.setProperty('--side', (W - w) / 2 - rim + 'px')
+  if (phone && !tall) {
+    // What the picture leaves is shared by the two columns, and their keys grow with it.
+    const more = (across - left - right - w) / 2
+    left += more; right += more
+    const keys = Math.min(left, right) - 10, rest = high - 100
+    for (const [k, v] of [['--left', left], ['--right', right], ['--side', left], ['--ring', Math.min(176, keys, rest)], ['--cell', Math.min(58, (keys - 16) / 3)], ['--row', Math.min(44, (rest - 27) / 4)], ['--gap', Math.min(11, Math.max(6, (rest - 160) / 8))]]) root.style.setProperty(k, v + 'px')
+  } else if (phone) root.style.setProperty('--side', (W - w) / 2 - rim + 'px')
   else {
     // The room beside the game, the same on both sides; the keypad scales to it.
     const side = (W - w - 2 * rim) / 2, ks = Math.min(1.25, (side - 56) / 212, (H - 140) / 446)
@@ -447,7 +510,7 @@ async function remember() {
   let thumb = was?.thumb ?? null
   const s = await Promise.race([player.ask('shot'), new Promise((ok) => setTimeout(ok, 500))])
   if (s && new Set(new Uint32Array(s.px.buffer).filter((_, i) => i % 37 === 0)).size > 12) thumb = await new Promise((ok) => E.frame(s).toBlob(ok, 'image/webp', .9))
-  await store.put('games', 'seen/' + g.id, { ...E.record(g), last: Date.now(), secs: (was?.secs ?? 0) + secs, thumb })
+  await store.put('games', 'seen/' + g.id, { ...E.record({ ...g, turn: bent() }), last: Date.now(), secs: (was?.secs ?? 0) + secs, thumb })
   return thumb
 }
 
@@ -481,6 +544,7 @@ function apply(k) {
   if (k === 'pad') buttons()
   if (k === 'stats') stats(null)
   if (!player) return
+  if (k === 'turn' || k === 'bend') { player.bend(bent(), !cfg.bend); softs(); layout(); compare() }
   if (k === 'look') player.look({ look: cfg.look })
   if (['speed', 'frameMs', 'background', 'swift'].includes(k)) player.tune({ [k]: cfg[k] })
   // It shows its first frame before the open settings hold it.
@@ -508,6 +572,48 @@ function screens() {
   const list = sizeList({ first: [['auto', `Automatic, ${shown(fitted)}`]], value: cfg.screen, label: 'Screen size', id: 'screen', change: (v) => { use.hidden = v === cfg.screen } })
   return h('fieldset.sized', null, h('legend', null, 'Screen size'), list.el, use)
 }
+// ---------------------------------------------------------------- the language of a game
+const EITHER = new Intl.ListFormat('en', { type: 'disjunction' }), EVERY = new Intl.ListFormat('en')
+const inWords = (o) => EITHER.format(o.all.map((l) => words.tongue(l)))
+/** The same for the list, which has room for three. */
+const short = (o) => (o.all.length < 4 ? inWords(o) : `${words.tongue(o.all[0])} and ${o.all.length - 1} more`)
+/** The languages this game can be had in: chosen first, then used, like the screen's size. */
+function tongues() {
+  const now = speech.find((o) => o.now), at = (v) => speech.find((o) => o.language === v)
+  const use = h('button.key', { type: 'button', hidden: true, 'data-f': 'speak', onclick: () => speak(at(list.value), use) }), about = h('p.aside', { role: 'status' })
+  const list = h('select', { 'aria-label': 'Language', 'data-f': 'tongue', onchange: () => turn() }, speech.map((o) => h('option', { value: o.language }, short(o))))
+  const turn = () => {
+    const o = at(list.value); use.hidden = o === now; use.textContent = o.all.length > 1 ? 'Play this copy' : `Play in ${inWords(o)}`
+    about.textContent = o.all.length > 1 ? `This copy is in ${EVERY.format(o.all.map(words.tongue))}. Choose in the game, at its start or in its options.` : o === now ? (E.told(game) ? 'You chose this for the game.' : o.all.includes(E.tongue()) ? 'Chosen to match your browser.' : 'There is no copy in your browser’s language.') : o.file === now.file ? 'The game starts again.' : 'This is another copy of the game, with saves of its own.'
+  }
+  list.value = now.language; turn()
+  return [h('fieldset.sized', null, h('legend', null, 'Language'), h('div.key.choose', null, list, h('i')), use), about]
+}
+/** Changes to another language: the same file told another one, or another file, which is fetched before this one is left. */
+async function speak(o, key) {
+  const g = game, next = E.inLanguage(o), same = next.id === g.id, name = o.all.length > 1 ? 'the other copy' : `in ${inWords(o)}`
+  const back = !same && (await store.under('states', next.id + '/').catch(() => [])).some(([, s]) => s.auto)
+  if (!await ask({ title: `Play ${name}?`, text: same ? `The game starts again. ${LOST}` : `This is another copy of the game, with saves of its own. It ${back ? 'goes on where you left it' : 'starts from its beginning'}, and this one stays as it is for when you come back to it.`, yes: `Play ${name}` })) return
+  if (!same) try {
+    key.disabled = true
+    await E.jar(next, (part) => { key.textContent = `Fetching, ${Math.round(part * 100)}%` })
+  } catch (e) {
+    if (game === g) { fill(); await tell({ title: 'The other copy did not come', text: e.offline || !navigator.onLine ? 'There is no connection. The game stays as it is.' : `${e.message} The game stays as it is.` }) }
+    return
+  }
+  if (game !== g) return
+  const into = E.speak(o)
+  if (same) await clearAuto(); else {
+    if (player && !player.over) { await remember(); await autosave() }
+    await conf.follow(g.id, into.id)
+  }
+  const old = player; player = null; await old?.close()
+  if (game !== g) return
+  const poster = hooks.turned(g, into)
+  panel(false); prepare(into, poster, true); land()
+  $('.glass', root).focus({ preventScroll: true, focusVisible: false })
+  await start(into)
+}
 const alone = () => h('button.toggle', { type: 'button', role: 'switch', 'aria-checked': String(conf.alone()), 'data-f': 'alone', onclick: async () => {
   if (conf.alone() && conf.differs() && !await ask({ title: 'Use the shared settings?', text: 'What you chose for this game alone is forgotten. It then looks, sounds and plays as you set it for all games.', yes: 'Use shared' })) return
   conf.keepAlone(!conf.alone()); for (const k of ['look', 'volume', 'keypad', 'fit', 'pad', 'stats']) apply(k); fill()
@@ -529,7 +635,7 @@ function compare() {
   if (on) {
     // In the middle of what the settings leave of the picture.
     holder.after(halves)
-    const g = halves.getBoundingClientRect(), p = panelEl.getBoundingClientRect(), beside = p.left > g.left && p.top < g.top + g.height / 2
+    const g = box(halves), p = box(panelEl), beside = p.left > g.left && p.top < g.top + g.height / 2
     at = ((beside ? Math.min(g.right, p.left) : g.right) - g.left) / 2 / g.width
     line(at)
   }
@@ -537,6 +643,7 @@ function compare() {
 }
 const TABS = {
   Game: () => [
+    ...(speech.length ? tongues() : []),
     suite.length > 1 && pick('midlet', suite.map(([n, what], i) => [i ? n : 0, what.split(',')[0].trim() || `Program ${n}`]), 'Program'),
     suite.length > 1 && h('p.aside', null, 'This file holds more than one. The game starts again.'),
     pick('speed', [[0.5, 'Half'], [1, 'Normal'], [2, 'Double'], [4, '4×']], 'Speed'),
@@ -544,6 +651,9 @@ const TABS = {
     h('p.aside', null, 'Whose keys the game expects. Try another if the arrows or soft keys do nothing. The game starts again.'),
     screens(),
     h('p.aside', null, 'Automatic is the size this game was made for.'),
+    pick('turn', [['auto', 'Automatic'], ['none', 'Not turned'], ['ccw', 'To the left'], ['cw', 'To the right']], 'Turn the picture'),
+    h('p.aside', null, natural ? `This game was drawn for a phone held sideways. Automatic turns it to the ${natural === 'cw' ? 'right' : 'left'}.` : 'For games that were drawn for a phone held sideways.'),
+    bent() && toggle('bend', 'Turn the arrows and digits with it'),
     h('div.row2', null,
       h('button.key', { type: 'button', 'data-f': 'over', onclick: async () => { if (await ask({ title: 'Start over?', text: LOST, yes: 'Start over', grave: true })) { panel(false); restart() } } }, 'Start over'),
       h('button.key', { type: 'button', 'data-f': 'leave', onclick: () => hooks.leave() }, 'Leave game')),
