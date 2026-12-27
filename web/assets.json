@@ -9,5 +9,14 @@
         "sum": "36084dfe671e897328962d6440c74ecaf511921462d6a2dedc338cc0a0ecf99d"
       }
     }
+  },
+  "pictures": {
+    "packs": [
+      {
+        "release": "share-pictures-2612270806",
+        "size": 515820544,
+        "sum": "4bbd88e3e6c2793d69a9d0b2281a564f80c3c2457cc625bc0b79d989a6856db5"
+      }
+    ]
   }
 }
