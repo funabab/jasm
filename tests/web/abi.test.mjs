@@ -10,7 +10,7 @@ const consts = (f) => Object.fromEntries([...read(f).matchAll(/^(?:pub )?const (
 const jit = read('web/js/jit.js'), core = read('web/js/core.js'), abi = read('wasm/abi.blood');
 
 test('the opcodes of the translator are those of core/op.blood', () => {
-  const list = /const \[(NOP[^\]]+)\] = Array\((\d+)\)\.keys\(\)/.exec(jit), names = list[1].split(',').map((s) => s.trim()).filter(Boolean);
+  const list = /const \[\s*(NOP[^\]]+)\] = Array\((\d+)\)\.keys\(\)/.exec(jit), names = list[1].split(',').map((s) => s.trim()).filter(Boolean);
   assert.equal(names.length, +list[2], 'as many names as numbers');
   assert.deepEqual(Object.fromEntries(names.map((n, i) => [n, i])), consts('core/op.blood'));
 });
@@ -21,7 +21,7 @@ test('places in guest memory are those of the core', () => {
   assert.ok(found.length >= 20, 'they are still written the way this test reads them');
   for (const [n, v] of found) assert.equal(v, blood[n === 'CHAIN' ? 'CHAIN_LEN' : n], n);
   assert.equal(+/G_COLOR = (\d+)/.exec(ours)[1], consts('core/nat_lcdui.blood').G_COLOR);
-  const [, base, lines] = /LINES = (0x[\dA-F]+) - (\d+) \* 16/.exec(ours);
+  const [, base, lines] = /LINES = (0x[\dA-Fa-f]+) - (\d+) \* 16/.exec(ours);
   assert.equal(+lines, blood.LINES); assert.equal(+base, blood.STACK_BASE + blood.STACK_COUNT * blood.STACK_SIZE);
 });
 

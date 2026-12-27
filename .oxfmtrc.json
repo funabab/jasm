@@ -1,0 +1,17 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 120,
+  "singleQuote": true,
+  "sortPackageJson": false,
+  "ignorePatterns": [
+    "**/*.md",
+    "**/package-lock.json",
+    "core/",
+    "wasm/",
+    "web/assets.json",
+    "web/catalog/",
+    "web/js/artcnn-weights.js",
+    "tools/known.json",
+    "tools/library/looked.json"
+  ]
+}

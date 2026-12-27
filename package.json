@@ -2,15 +2,22 @@
   "name": "jasm",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "prepare": "node tools/verify.mjs hook",
+    "format": "oxfmt && node tools/ruff.mjs --write",
     "test": "node --test 'tests/web/*.test.mjs'",
     "verify": "node tools/verify.mjs quick",
     "verify:full": "node tools/verify.mjs full",
     "verify:release": "node tools/verify.mjs release"
   },
   "devDependencies": {
+    "@astral-sh/ruff-wasm-nodejs": "0.17.8",
+    "@astrojs/compiler-rs": "0.6.0",
+    "oxfmt": "0.84.0",
+    "oxlint": "1.99.0",
     "playwright-core": "1.66.1"
   }
 }
