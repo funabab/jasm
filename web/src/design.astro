@@ -12,42 +12,225 @@ import Bars from './components/Bars.astro';
 import ICONS from './icons.js';
 const css = fs.readFileSync('src/styles/tokens.css', 'utf8');
 const all = [...css.matchAll(/^\s+--([\w-]+): ([^;]+);/gm)].map(([, name, value]) => ({ name, value }));
-const colours = all.filter((t) => /^#/.test(t.value)), texts = all.filter((t) => /^text-/.test(t.name)), faces = [['display', 800, 'J2ME emulator under 1 MB'], ['sans', 400, 'Pick a J2ME game from the library.'], ['mono', 400, 'jasm.wasm 888 KB']];
+const colours = all.filter((t) => /^#/.test(t.value));
+const texts = all.filter((t) => /^text-/.test(t.name));
+const faces = [
+  ['display', 800, 'J2ME emulator under 1 MB'],
+  ['sans', 400, 'Pick a J2ME game from the library.'],
+  ['mono', 400, 'jasm.wasm 888 KB'],
+];
 ---
+
 <Page title="Design · JASM" description="Every colour, key and icon." hidden>
   <main>
     <h1>Design</h1>
     <h2>Colours</h2>
-    <ul class="colours">{colours.map((c) => <li><i data-c={c.name}></i><b>--{c.name}</b><span>{c.value}</span></li>)}</ul>
+    <ul class="colours">
+      {colours.map((c) => (
+        <li>
+          <i data-c={c.name}></i>
+          <b>--{c.name}</b>
+          <span>{c.value}</span>
+        </li>
+      ))}
+    </ul>
     <h2>Type</h2>
-    {faces.map(([f, w, t]) => <p class:list={['face', f]}>{t}<span>--{f}, {w}</span></p>)}
-    {texts.map((t) => <p data-t={t.name}>--{t.name}, {t.value}</p>)}
+    {faces.map(([f, w, t]) => (
+      <p class:list={['face', f]}>
+        {t}
+        <span>
+          --{f}, {w}
+        </span>
+      </p>
+    ))}
+    {texts.map((t) => (
+      <p data-t={t.name}>
+        --{t.name}, {t.value}
+      </p>
+    ))}
     <h2>Keys</h2>
-    <p class="row"><Key>Key</Key><Key lit>Lit</Key><Key lit wipe><span>Lit, wipe</span></Key><Key wipe><span>Wipe</span></Key><Key class="held">Held</Key><Key aria-pressed="true">Chosen</Key><Key><Icon name="previous" /></Key><Key href="/">Link</Key></p>
+    <p class="row">
+      <Key>Key</Key>
+      <Key lit>Lit</Key>
+      <Key lit wipe>
+        <span>Lit, wipe</span>
+      </Key>
+      <Key wipe>
+        <span>Wipe</span>
+      </Key>
+      <Key class="held">Held</Key>
+      <Key aria-pressed="true">Chosen</Key>
+      <Key>
+        <Icon name="previous" />
+      </Key>
+      <Key href="/">Link</Key>
+    </p>
     <h2>Icons</h2>
-    <p class="row icons">{Object.keys(ICONS).map((n) => <span><Icon name={n} />{n}</span>)}</p>
+    <p class="row icons">
+      {Object.keys(ICONS).map((n) => (
+        <span>
+          <Icon name={n} />
+          {n}
+        </span>
+      ))}
+    </p>
     <h2>Mark, disc and cut</h2>
-    <p class="row"><span class="mark"></span><i class="disc"></i><i class="cut"></i></p>
+    <p class="row">
+      <span class="mark"></span>
+      <i class="disc"></i>
+      <i class="cut"></i>
+    </p>
     <h2>Bars</h2>
-    <Bars label="Example" max={100} rows={[{ name: 'JASM', value: 100, text: '100' }, { name: 'Another', value: 56, text: '56' }, { name: 'None', value: null, text: 'Not on Mac' }]} />
+    <Bars
+      label="Example"
+      max={100}
+      rows={[
+        { name: 'JASM', value: 100, text: '100' },
+        { name: 'Another', value: 56, text: '56' },
+        { name: 'None', value: null, text: 'Not on Mac' },
+      ]}
+    />
   </main>
 </Page>
 <style is:global>
-  body { margin: 0; background: var(--ground); }
-  main { width: min(1100px, 100% - 40px); margin: 40px auto 80px; font: 17px/1.5 var(--sans); color: var(--ink); }
-  h1, h2 { font-family: var(--display); font-weight: 800; letter-spacing: -.035em; line-height: 1; } h1 { font-size: 64px; } h2 { font-size: 30px; margin: 56px 0 20px; }
-  ul { list-style: none; padding: 0; } .colours { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px; }
-  .colours i { display: block; height: 72px; } .colours b, .colours span { display: block; } .colours span, .face span { color: var(--ink-3); font-size: var(--text-sm); }
-  .face { font-size: 30px; margin: 0 0 12px; } .face span { display: block; font: var(--text-sm) var(--sans); letter-spacing: 0; } .display { font-family: var(--display); font-weight: 800; letter-spacing: -.045em; } .mono { font-family: var(--mono); }
-  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; } .row .key { padding: 12px 24px 16px; text-decoration: none; font-size: 17px; } .row .key svg { display: block; width: 22px; height: 22px; fill: currentColor; shape-rendering: crispEdges; }
-  .icons span { display: grid; justify-items: center; gap: 8px; color: var(--ink-3); font-size: var(--text-sm); } .icons svg { width: 33px; height: 33px; fill: var(--ink); shape-rendering: crispEdges; }
-  .disc, .cut { width: 96px; height: 96px; background: var(--raised); clip-path: var(--disc); } .cut { clip-path: var(--cut); }
-  table { width: 100%; } td:nth-child(2) { width: 70%; } th { text-align: left; width: 140px; } .track { display: block; height: 14px; background: var(--raised); } .track i { display: block; height: 100%; background: var(--tone); } .jasm .track i { background: var(--red); }
+  body {
+    margin: 0;
+    background: var(--ground);
+  }
+  main {
+    width: min(1100px, 100% - 40px);
+    margin: 40px auto 80px;
+    font: 17px/1.5 var(--sans);
+    color: var(--ink);
+  }
+  h1,
+  h2 {
+    font-family: var(--display);
+    font-weight: 800;
+    letter-spacing: -0.035em;
+    line-height: 1;
+  }
+  h1 {
+    font-size: 64px;
+  }
+  h2 {
+    font-size: 30px;
+    margin: 56px 0 20px;
+  }
+  ul {
+    list-style: none;
+    padding: 0;
+  }
+  .colours {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 16px;
+  }
+  .colours i {
+    display: block;
+    height: 72px;
+  }
+  .colours b,
+  .colours span {
+    display: block;
+  }
+  .colours span,
+  .face span {
+    color: var(--ink-3);
+    font-size: var(--text-sm);
+  }
+  .face {
+    font-size: 30px;
+    margin: 0 0 12px;
+  }
+  .face span {
+    display: block;
+    font: var(--text-sm) var(--sans);
+    letter-spacing: 0;
+  }
+  .display {
+    font-family: var(--display);
+    font-weight: 800;
+    letter-spacing: -0.045em;
+  }
+  .mono {
+    font-family: var(--mono);
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+  }
+  .row .key {
+    padding: 12px 24px 16px;
+    text-decoration: none;
+    font-size: 17px;
+  }
+  .row .key svg {
+    display: block;
+    width: 22px;
+    height: 22px;
+    fill: currentColor;
+    shape-rendering: crispEdges;
+  }
+  .icons span {
+    display: grid;
+    justify-items: center;
+    gap: 8px;
+    color: var(--ink-3);
+    font-size: var(--text-sm);
+  }
+  .icons svg {
+    width: 33px;
+    height: 33px;
+    fill: var(--ink);
+    shape-rendering: crispEdges;
+  }
+  .disc,
+  .cut {
+    width: 96px;
+    height: 96px;
+    background: var(--raised);
+    clip-path: var(--disc);
+  }
+  .cut {
+    clip-path: var(--cut);
+  }
+  table {
+    width: 100%;
+  }
+  td:nth-child(2) {
+    width: 70%;
+  }
+  th {
+    text-align: left;
+    width: 140px;
+  }
+  .track {
+    display: block;
+    height: 14px;
+    background: var(--raised);
+  }
+  .track i {
+    display: block;
+    height: 100%;
+    background: var(--tone);
+  }
+  .jasm .track i {
+    background: var(--red);
+  }
 </style>
 <script>
   import { wipe } from '../js/dither.js';
-  document.querySelectorAll('[data-c]').forEach((i) => { i.style.background = `var(--${i.dataset.c})`; });
-  document.querySelectorAll('[data-t]').forEach((p) => { p.style.fontSize = `var(--${p.dataset.t})`; });
-  document.querySelectorAll('[data-part]').forEach((i) => { i.style.width = i.dataset.part + '%'; });
+  document.querySelectorAll('[data-c]').forEach((i) => {
+    i.style.background = `var(--${i.dataset.c})`;
+  });
+  document.querySelectorAll('[data-t]').forEach((p) => {
+    p.style.fontSize = `var(--${p.dataset.t})`;
+  });
+  document.querySelectorAll('[data-part]').forEach((i) => {
+    i.style.width = i.dataset.part + '%';
+  });
   document.querySelectorAll('[data-wipe]').forEach(wipe);
 </script>

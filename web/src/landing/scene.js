@@ -5,8 +5,17 @@
 import day from './art/day.webp?url';
 import still from './art/day.png?url';
 import { reduced } from '../../js/dither.js';
-const W = 880, H = 330, STOP = 590;
-const TABLE = { rows: 743, sky: [0, 0, 330], hills: [330, 243, 17], sea: [347, 260, 70], stop: [417, 187, 143], front: [560, 147, 183] };
+const W = 880;
+const H = 330;
+const STOP = 590;
+const TABLE = {
+  rows: 743,
+  sky: [0, 0, 330],
+  hills: [330, 243, 17],
+  sea: [347, 260, 70],
+  stop: [417, 187, 143],
+  front: [560, 147, 183],
+};
 const VERT = 'attribute vec2 a; void main(){ gl_Position = vec4(a, 0., 1.); }';
 const FRAG = `precision highp float;
 uniform sampler2D art; uniform float rows, t, born, lift, held; uniform vec2 size, origin, lean;
@@ -61,90 +70,203 @@ void main(){
 
 class Scene {
   constructor(el) {
-    this.el = el; this.host = el.parentElement; 
-    this.canvas = document.createElement('canvas'); this.seen = false; this.frame = 0; this.last = 0; this.start = 0;
-    this.px = this.tx = this.held = this.goal = 0; this.wake = new Float32Array(24); this.w = 0; this.turn = 0; this.ring = [0, 0, 1]; this.ringAt = -1e9;
+    this.el = el;
+    this.host = el.parentElement;
+    this.canvas = document.createElement('canvas');
+    this.seen = false;
+    this.frame = 0;
+    this.last = 0;
+    this.start = 0;
+    this.px = this.tx = this.held = this.goal = 0;
+    this.wake = new Float32Array(24);
+    this.w = 0;
+    this.turn = 0;
+    this.ring = [0, 0, 1];
+    this.ringAt = -1e9;
     this.host.addEventListener('pointermove', (e) => this.point(e), { passive: true });
-    this.host.addEventListener('pointerdown', (e) => { if (!e.target.closest('a,button')) this.press(e); });
-    new IntersectionObserver(([e]) => { this.seen = e.isIntersecting; if (this.seen) this.wakeUp(); }).observe(this.host);
-    this.width = 0; const coarse = matchMedia('(pointer: coarse)').matches;
-    new ResizeObserver(() => { if (!coarse || innerWidth !== this.width) this.fit(); }).observe(this.host);
+    this.host.addEventListener('pointerdown', (e) => {
+      if (!e.target.closest('a,button')) this.press(e);
+    });
+    new IntersectionObserver(([e]) => {
+      this.seen = e.isIntersecting;
+      if (this.seen) this.wakeUp();
+    }).observe(this.host);
+    this.width = 0;
+    const coarse = matchMedia('(pointer: coarse)').matches;
+    new ResizeObserver(() => {
+      if (!coarse || innerWidth !== this.width) this.fit();
+    }).observe(this.host);
   }
   async load() {
-    const img = new Image(); img.src = day;
+    const img = new Image();
+    img.src = day;
     try {
       const gl = this.canvas.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'low-power' });
       if (!gl) throw new Error('no WebGL');
-      await img.decode(); this.gl = gl;
-      const make = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
-      const p = gl.createProgram(); gl.attachShader(p, make(gl.VERTEX_SHADER, VERT)); gl.attachShader(p, make(gl.FRAGMENT_SHADER, FRAG)); gl.bindAttribLocation(p, 0, 'a'); gl.linkProgram(p);
+      await img.decode();
+      this.gl = gl;
+      const make = (type, src) => {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, src);
+        gl.compileShader(s);
+        return s;
+      };
+      const p = gl.createProgram();
+      gl.attachShader(p, make(gl.VERTEX_SHADER, VERT));
+      gl.attachShader(p, make(gl.FRAGMENT_SHADER, FRAG));
+      gl.bindAttribLocation(p, 0, 'a');
+      gl.linkProgram(p);
       // The shader is built beside the page, not while the page waits.
       const side = gl.getExtension('KHR_parallel_shader_compile');
-      while (side && !gl.isContextLost() && !gl.getProgramParameter(p, side.COMPLETION_STATUS_KHR)) await new Promise((ok) => setTimeout(ok, 30));
+      while (side && !gl.isContextLost() && !gl.getProgramParameter(p, side.COMPLETION_STATUS_KHR))
+        await new Promise((ok) => setTimeout(ok, 30));
       if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || 'no shader');
       gl.useProgram(p);
-      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-      gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img);
-      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-      const at = {}; this.u = new Proxy(at, { get: (o, n) => (o[n] ??= gl.getUniformLocation(p, n)) });
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+      gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img);
+      for (const [k, v] of [
+        [gl.TEXTURE_MIN_FILTER, gl.NEAREST],
+        [gl.TEXTURE_MAG_FILTER, gl.NEAREST],
+        [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE],
+        [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
+      ])
+        gl.texParameteri(gl.TEXTURE_2D, k, v);
+      const at = {};
+      this.u = new Proxy(at, { get: (o, n) => (o[n] ??= gl.getUniformLocation(p, n)) });
       gl.uniform1f(this.u.rows, TABLE.rows);
       for (const n of ['sky', 'hills', 'sea', 'stop', 'front']) gl.uniform3f(this.u[n], ...TABLE[n]);
       this.canvas.addEventListener('webglcontextlost', () => this.still());
-      this.el.append(this.canvas); this.ready = true;
-    } catch { this.still(); }
+      this.el.append(this.canvas);
+      this.ready = true;
+    } catch {
+      this.still();
+    }
     this.fit();
   }
   /** A file is held over the page, or no more. */
-  hold(on) { this.goal = on ? 1 : 0; this.wakeUp(); }
+  hold(on) {
+    this.goal = on ? 1 : 0;
+    this.wakeUp();
+  }
   /** A ring of light from where something was let go. */
-  press(e) { if (reduced.matches || !this.ready) return; const r = this.canvas.getBoundingClientRect(); this.ring = [(e.clientX - r.left) / this.k, (e.clientY - r.top) / this.k, 0]; this.ringAt = performance.now(); }
-  still() { this.ready = false; this.flat = true; this.canvas.remove(); this.fit(); }
+  press(e) {
+    if (reduced.matches || !this.ready) return;
+    const r = this.canvas.getBoundingClientRect();
+    this.ring = [(e.clientX - r.left) / this.k, (e.clientY - r.top) / this.k, 0];
+    this.ringAt = performance.now();
+  }
+  still() {
+    this.ready = false;
+    this.flat = true;
+    this.canvas.remove();
+    this.fit();
+  }
   /** One dot is a whole number of screen pixels, the stop keeps its place, the picture covers the window. */
   fit() {
-    const dpr = devicePixelRatio || 1, vw = this.host.clientWidth, vh = this.host.clientHeight, narrow = vw < 700, at = narrow ? 0.5 : 0.68;
+    const dpr = devicePixelRatio || 1;
+    const vw = this.host.clientWidth;
+    const vh = this.host.clientHeight;
+    const narrow = vw < 700;
+    const at = narrow ? 0.5 : 0.68;
     this.width = innerWidth;
-    const wish = narrow ? Math.min(vw / 200, vh / 410) : vh / 430, cover = Math.max((vw * at) / STOP, (vw * (1 - at)) / (W - STOP));
-    const k = this.k = Math.max(Math.round(wish * dpr), Math.ceil(cover * dpr)) / dpr;
-    const cols = this.cols = Math.ceil(vw / k), rows = this.rows = Math.ceil(vh / k);
-    this.ox = Math.round(STOP - (vw * at) / k); this.oy = H - rows; 
-    if (this.flat) { Object.assign(this.el.style, { background: `url(${still}) ${-this.ox * k}px 100% / ${W * k}px ${H * k}px no-repeat` }); return; }
+    const wish = narrow ? Math.min(vw / 200, vh / 410) : vh / 430;
+    const cover = Math.max((vw * at) / STOP, (vw * (1 - at)) / (W - STOP));
+    const k = (this.k = Math.max(Math.round(wish * dpr), Math.ceil(cover * dpr)) / dpr);
+    const cols = (this.cols = Math.ceil(vw / k));
+    const rows = (this.rows = Math.ceil(vh / k));
+    this.ox = Math.round(STOP - (vw * at) / k);
+    this.oy = H - rows;
+    if (this.flat) {
+      Object.assign(this.el.style, {
+        background: `url(${still}) ${-this.ox * k}px 100% / ${W * k}px ${H * k}px no-repeat`,
+      });
+      return;
+    }
     if (!this.ready) return;
-    this.canvas.width = cols; this.canvas.height = rows; Object.assign(this.canvas.style, { width: `${cols * k}px`, height: `${rows * k}px` });
-    this.gl.viewport(0, 0, cols, rows); this.gl.uniform2f(this.u.size, cols, rows); this.gl.uniform2f(this.u.origin, this.ox, this.oy);
-    this.gl.uniform3f(this.u.ground, ...getComputedStyle(this.host).backgroundColor.match(/\d+/g).slice(0, 3).map((v) => v / 255));
+    this.canvas.width = cols;
+    this.canvas.height = rows;
+    Object.assign(this.canvas.style, { width: `${cols * k}px`, height: `${rows * k}px` });
+    this.gl.viewport(0, 0, cols, rows);
+    this.gl.uniform2f(this.u.size, cols, rows);
+    this.gl.uniform2f(this.u.origin, this.ox, this.oy);
+    this.gl.uniform3f(
+      this.u.ground,
+      ...getComputedStyle(this.host)
+        .backgroundColor.match(/\d+/g)
+        .slice(0, 3)
+        .map((v) => v / 255),
+    );
     this.wakeUp();
   }
   point(e) {
     if (e.pointerType !== 'mouse' || reduced.matches || !this.ready) return;
     this.tx = (e.clientX / innerWidth) * 2 - 1;
-    const r = this.canvas.getBoundingClientRect(), x = (e.clientX - r.left) / this.k, y = (e.clientY - r.top) / this.k, i = this.turn * 3;
-    if (Math.hypot(x - this.wake[i], y - this.wake[i + 1]) > 9 || this.wake[i + 2] < 0.3) this.turn = (this.turn + 1) % 8;
-    this.wake.set([x, y, 1], this.turn * 3); this.wakeUp();
+    const r = this.canvas.getBoundingClientRect();
+    const x = (e.clientX - r.left) / this.k;
+    const y = (e.clientY - r.top) / this.k;
+    const i = this.turn * 3;
+    if (Math.hypot(x - this.wake[i], y - this.wake[i + 1]) > 9 || this.wake[i + 2] < 0.3)
+      this.turn = (this.turn + 1) % 8;
+    this.wake.set([x, y, 1], this.turn * 3);
+    this.wakeUp();
   }
-  wakeUp() { if (!this.frame && this.ready) this.frame = requestAnimationFrame((t) => this.draw(t)); }
+  wakeUp() {
+    if (!this.frame && this.ready) this.frame = requestAnimationFrame((t) => this.draw(t));
+  }
   draw(now) {
     this.frame = 0;
     if (!this.seen || !this.ready || document.hidden) return;
-    const top = this.host.getBoundingClientRect().top, still = reduced.matches, dt = Math.min(100, now - (this.last || now));
+    const top = this.host.getBoundingClientRect().top;
+    const still = reduced.matches;
+    const dt = Math.min(100, now - (this.last || now));
     // Thirty pictures a second are enough for water and wind.
-    if (this.last && dt < 30 && !still) { this.wakeUp(); return; }
+    if (this.last && dt < 30 && !still) {
+      this.wakeUp();
+      return;
+    }
     // Everything in it moves in twelve steps a second; only scrolling is followed at once.
-    const tick = Math.floor(now / 83), at = Math.round(top);
-    if (!still && tick === this.tick && at === this.at) { this.wakeUp(); return; }
-    const ticks = tick !== this.tick; this.tick = tick; this.at = at;
+    const tick = Math.floor(now / 83);
+    const at = Math.round(top);
+    if (!still && tick === this.tick && at === this.at) {
+      this.wakeUp();
+      return;
+    }
+    const ticks = tick !== this.tick;
+    this.tick = tick;
+    this.at = at;
     this.last = now;
     if (!this.start) this.start = now;
     const { gl, u } = this;
     const born = still ? 1 : this.start ? Math.min(1, (now - this.start) / 1000) : 0;
-    if (still) this.held = this.goal; else if (ticks) this.held = Math.abs(this.goal - this.held) < .02 ? this.goal : this.held + (this.goal - this.held) * .34;
-    if (ticks) { this.px += (this.tx - this.px) * 0.3; for (let i = 0; i < 8; i++) this.wake[i * 3 + 2] *= i === this.turn ? 0.96 : 0.7; }
+    if (still) this.held = this.goal;
+    else if (ticks)
+      this.held = Math.abs(this.goal - this.held) < 0.02 ? this.goal : this.held + (this.goal - this.held) * 0.34;
+    if (ticks) {
+      this.px += (this.tx - this.px) * 0.3;
+      for (let i = 0; i < 8; i++) this.wake[i * 3 + 2] *= i === this.turn ? 0.96 : 0.7;
+    }
     this.ring[2] = Math.min(1, (now - this.ringAt) / 1300);
-    gl.uniform1f(u.t, still ? 0 : (tick * 83) / 1000); gl.uniform1f(u.born, 1 - (1 - born) ** 2.4);
-    gl.uniform1f(u.lift, still ? 0 : (Math.max(0, -top) / this.k) * 0.3); gl.uniform2f(u.lean, still ? 0 : -this.px, 0);
+    gl.uniform1f(u.t, still ? 0 : (tick * 83) / 1000);
+    gl.uniform1f(u.born, 1 - (1 - born) ** 2.4);
+    gl.uniform1f(u.lift, still ? 0 : (Math.max(0, -top) / this.k) * 0.3);
+    gl.uniform2f(u.lean, still ? 0 : -this.px, 0);
     gl.uniform1f(u.held, this.held);
-    gl.uniform3fv(u['wake'], this.wake); gl.uniform3f(u.ring, ...this.ring);
+    gl.uniform3fv(u['wake'], this.wake);
+    gl.uniform3f(u.ring, ...this.ring);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (!still) this.wakeUp();
   }
 }
-export function start(el) { const s = new Scene(el); s.load(); addEventListener('scroll', () => s.wakeUp(), { passive: true }); reduced.addEventListener('change', () => s.wakeUp()); document.addEventListener('visibilitychange', () => s.wakeUp()); return s; }
+export function start(el) {
+  const s = new Scene(el);
+  s.load();
+  addEventListener('scroll', () => s.wakeUp(), { passive: true });
+  reduced.addEventListener('change', () => s.wakeUp());
+  document.addEventListener('visibilitychange', () => s.wakeUp());
+  return s;
+}

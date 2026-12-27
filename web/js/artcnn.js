@@ -7,17 +7,24 @@
 import WEIGHTS from './artcnn-weights.js';
 
 const numbers = () => {
-  const raw = Uint8Array.from(atob(WEIGHTS), (c) => c.charCodeAt(0)), view = new DataView(raw.buffer);
+  const raw = Uint8Array.from(atob(WEIGHTS), (c) => c.charCodeAt(0));
+  const view = new DataView(raw.buffer);
   return Float32Array.from({ length: raw.length / 2 }, (_, i) => {
-    const h = view.getUint16(i * 2, true), e = h >> 10 & 31, m = h & 1023;
+    const h = view.getUint16(i * 2, true);
+    const e = (h >> 10) & 31;
+    const m = h & 1023;
     return (h & 0x8000 ? -1 : 1) * (e ? (1 + m / 1024) * 2 ** (e - 15) : m * 2 ** -24);
   });
 };
-const four = [0, 1, 2, 3], nine = [...Array(9).keys()], at = (k) => `${k % 3 - 1}, ${(k / 3 | 0) - 1}`;
+const four = [0, 1, 2, 3];
+const nine = [...Array(9).keys()];
+const at = (k) => `${(k % 3) - 1}, ${((k / 3) | 0) - 1}`;
 
 /** One layer: `ins` groups of four channels in (0 is the picture), `outs` out. */
 function layer(head, ins, outs, { relu, plus } = {}) {
-  const o = four.slice(0, outs), i = four.slice(0, ins), names = ins ? [...i.map((n) => `a${n}`), ...(plus ? o.map((n) => `z${n}`) : [])] : ['game'];
+  const o = four.slice(0, outs);
+  const i = four.slice(0, ins);
+  const names = ins ? [...i.map((n) => `a${n}`), ...(plus ? o.map((n) => `z${n}`) : [])] : ['game'];
   const per = 9 * (ins || 1);
   return `${head(names, 'mediump')}
 layout(std140) uniform Data { ${ins ? 'mat4' : 'vec4'} w[${per * outs}]; vec4 b[${outs}]; };
@@ -41,8 +48,11 @@ void main() {
 
 /** `head` and `CUBIC` are those of upscalers.js. */
 export default function artcnn({ head, CUBIC }) {
-  const all = numbers(); let from = 0;
-  const data = (n) => all.subarray(from, from += n), set = (s) => four.map((n) => s + n), ins = (s, n = 'a') => Object.fromEntries(four.map((i) => [n + i, s + i]));
+  const all = numbers();
+  let from = 0;
+  const data = (n) => all.subarray(from, (from += n));
+  const set = (s) => four.map((n) => s + n);
+  const ins = (s, n = 'a') => Object.fromEntries(four.map((i) => [n + i, s + i]));
   const mid = layer(head, 4, 4, { relu: true });
   return [
     { code: layer(head, 0, 4), in: { game: 'game' }, to: set('z'), at: 1, half: true, data: data(160) },
@@ -50,7 +60,14 @@ export default function artcnn({ head, CUBIC }) {
     { code: mid, in: ins('a'), to: set('b'), at: 1, half: true, data: data(2320) },
     { code: mid, in: ins('b'), to: set('a'), at: 1, half: true, data: data(2320) },
     { code: mid, in: ins('a'), to: set('b'), at: 1, half: true, data: data(2320) },
-    { code: layer(head, 4, 4, { plus: true }), in: { ...ins('b'), ...ins('z', 'z') }, to: set('a'), at: 1, half: true, data: data(2320) },
+    {
+      code: layer(head, 4, 4, { plus: true }),
+      in: { ...ins('b'), ...ins('z', 'z') },
+      to: set('a'),
+      at: 1,
+      half: true,
+      data: data(2320),
+    },
     { code: layer(head, 4, 1), in: ins('a'), to: ['q'], at: 1, half: true, data: data(580) },
     { code: join(head), in: { game: 'game', quarters: 'q' }, to: ['e'], at: 2 },
     { code: CUBIC, in: { up: 'e' } },

@@ -364,7 +364,8 @@ const round = (from, a, b, to, at, when) => [
   { code: SX_BACK, in: { from: b }, to: [to], at: at * 2, when },
 ];
 // Two rounds, unless the canvas has no room for the second.
-const large = (k) => k > 2.2, little = (k) => k <= 2.2;
+const large = (k) => k > 2.2;
+const little = (k) => k <= 2.2;
 
 export const UPSCALERS = {
   scalefx: [

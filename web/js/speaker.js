@@ -9,36 +9,77 @@ class Speaker extends AudioWorkletProcessor {
   constructor({ processorOptions: o } = {}) {
     super();
     this.least = o?.least ?? 2600;
-    this.ring = new Float32Array(2 * 32768); this.r = 0; this.w = 0; this.playing = false; this.l = 0; this.rt = 0;
-    this.want = this.least; this.calm = 0; this.resting = false; this.still = 0;
+    this.ring = new Float32Array(2 * 32768);
+    this.r = 0;
+    this.w = 0;
+    this.playing = false;
+    this.l = 0;
+    this.rt = 0;
+    this.want = this.least;
+    this.calm = 0;
+    this.resting = false;
+    this.still = 0;
     const take = (e) => {
-      if (e.data.port) { e.data.port.onmessage = take; return; }
-      if (e.data === 'flush') { this.r = this.w = 0; this.playing = false; return; }
+      if (e.data.port) {
+        e.data.port.onmessage = take;
+        return;
+      }
+      if (e.data === 'flush') {
+        this.r = this.w = 0;
+        this.playing = false;
+        return;
+      }
       // The game fell silent: what is queued plays out, and running dry then is no fault.
-      if (e.data === 'rest') { this.resting = true; return; }
+      if (e.data === 'rest') {
+        this.resting = true;
+        return;
+      }
       const d = e.data;
-      this.resting = false; this.still = 0;
+      this.resting = false;
+      this.still = 0;
       if (this.w - this.r + d.length / 2 > 16384) this.r = this.w - this.want; // far behind: skip ahead
-      for (let i = 0; i < d.length; i += 2) { const k = (this.w++ % 32768) * 2; this.ring[k] = d[i]; this.ring[k + 1] = d[i + 1]; }
+      for (let i = 0; i < d.length; i += 2) {
+        const k = (this.w++ % 32768) * 2;
+        this.ring[k] = d[i];
+        this.ring[k + 1] = d[i + 1];
+      }
     };
     this.port.onmessage = take;
   }
   process(_, [out]) {
-    const n = out[0].length, want = this.want, have = this.w - this.r;
+    const n = out[0].length;
+    const want = this.want;
+    const have = this.w - this.r;
     if (!this.playing && (have > want || (this.resting && have > 2))) this.playing = true;
-    if (this.playing && ++this.calm > 20 * sampleRate / n) { this.calm = 0; this.want = Math.max(this.least, this.want * 0.9); }
-    if (!this.playing && have <= 2 && this.still >= 0 && (this.still += n) > 5 * sampleRate) { this.still = -1; this.port.postMessage('idle'); }
+    if (this.playing && ++this.calm > (20 * sampleRate) / n) {
+      this.calm = 0;
+      this.want = Math.max(this.least, this.want * 0.9);
+    }
+    if (!this.playing && have <= 2 && this.still >= 0 && (this.still += n) > 5 * sampleRate) {
+      this.still = -1;
+      this.port.postMessage('idle');
+    }
     const step = (44100 / sampleRate) * (1 + Math.max(-0.004, Math.min(0.004, (have - want) / 200000)));
     for (let i = 0; i < n; i++) {
       if (this.playing && this.w - this.r > 2) {
-        const f = Math.floor(this.r), t = this.r - f, a = (f % 32768) * 2, b = ((f + 1) % 32768) * 2;
-        this.l = this.ring[a] * (1 - t) + this.ring[b] * t; this.rt = this.ring[a + 1] * (1 - t) + this.ring[b + 1] * t;
+        const f = Math.floor(this.r);
+        const t = this.r - f;
+        const a = (f % 32768) * 2;
+        const b = ((f + 1) % 32768) * 2;
+        this.l = this.ring[a] * (1 - t) + this.ring[b] * t;
+        this.rt = this.ring[a + 1] * (1 - t) + this.ring[b + 1] * t;
         this.r += step;
       } else {
-        if (this.playing) { this.playing = false; this.calm = 0; if (!this.resting) this.want = Math.min(MOST, this.want * 1.5); }
-        this.l *= 0.995; this.rt *= 0.995; // fades instead of clicking
+        if (this.playing) {
+          this.playing = false;
+          this.calm = 0;
+          if (!this.resting) this.want = Math.min(MOST, this.want * 1.5);
+        }
+        this.l *= 0.995;
+        this.rt *= 0.995; // fades instead of clicking
       }
-      out[0][i] = this.l; if (out[1]) out[1][i] = this.rt;
+      out[0][i] = this.l;
+      if (out[1]) out[1][i] = this.rt;
     }
     return true;
   }

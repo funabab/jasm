@@ -1,52 +1,124 @@
-<!doctype html><meta charset="utf-8">
+<!doctype html> <meta charset="utf-8" />
 <!-- The picture of a game for shared links, 1200 x 630: its name, and the game with the light it throws on the dark. cards.mjs asks for it. -->
-<style>@import url(/src/styles/tokens.css);</style><canvas width="1200" height="630"></canvas>
+<style>
+  @import url(/src/styles/tokens.css);
+</style>
+<canvas width="1200" height="630"></canvas>
 <script type="module">
-import { painted, signSize, BAYER } from '/src/play/covers.js';
-import { squares } from '/src/runner.js';
-const c = document.querySelector('canvas'), k = c.getContext('2d', { willReadFrequently: true });
-const DISPLAY = '"Bricolage Grotesque"', INK = '#e6e6e6', TONE = '#8e8e8e', LEFT = 64, CELL = 10, COLS = 13, WORDS = 330; // how high a name may be
-const face = (px, tight) => { k.font = `800 ${px}px ${DISPLAY}`; k.letterSpacing = `${-tight * px}px`; };
-/** The name in as few lines as fit `room`, and those as even as they can be; null when a word is too long for it. */
-function lines(name, room) {
-  const w = name.split(/\s+/), wide = (a, b) => k.measureText(w.slice(a, b).join(' ')).width, best = [[0, 0, 0]]; // lines, widest squared sum, where the last begins
-  for (let i = 1; i <= w.length; i++) for (let a = 0; a < i; a++) {
-    const x = wide(a, i); if (x > room || !best[a]) continue;
-    const n = best[a][0] + 1, s = best[a][1] + x * x; if (!best[i] || n < best[i][0] || (n === best[i][0] && s < best[i][1])) best[i] = [n, s, a];
+  import { painted, signSize, BAYER } from '/src/play/covers.js';
+  import { squares } from '/src/runner.js';
+  const c = document.querySelector('canvas'),
+    k = c.getContext('2d', { willReadFrequently: true });
+  const DISPLAY = '"Bricolage Grotesque"',
+    INK = '#e6e6e6',
+    TONE = '#8e8e8e',
+    LEFT = 64,
+    CELL = 10,
+    COLS = 13,
+    WORDS = 330; // how high a name may be
+  const face = (px, tight) => {
+    k.font = `800 ${px}px ${DISPLAY}`;
+    k.letterSpacing = `${-tight * px}px`;
+  };
+  /** The name in as few lines as fit `room`, and those as even as they can be; null when a word is too long for it. */
+  function lines(name, room) {
+    const w = name.split(/\s+/),
+      wide = (a, b) => k.measureText(w.slice(a, b).join(' ')).width,
+      best = [[0, 0, 0]]; // lines, widest squared sum, where the last begins
+    for (let i = 1; i <= w.length; i++)
+      for (let a = 0; a < i; a++) {
+        const x = wide(a, i);
+        if (x > room || !best[a]) continue;
+        const n = best[a][0] + 1,
+          s = best[a][1] + x * x;
+        if (!best[i] || n < best[i][0] || (n === best[i][0] && s < best[i][1])) best[i] = [n, s, a];
+      }
+    if (!best[w.length]) return null;
+    const out = [];
+    for (let i = w.length; i; i = best[i][2]) out.unshift(w.slice(best[i][2], i).join(' '));
+    return out;
   }
-  if (!best[w.length]) return null;
-  const out = []; for (let i = w.length; i; i = best[i][2]) out.unshift(w.slice(best[i][2], i).join(' '));
-  return out;
-}
-function cut(name, room) { while (name && k.measureText(name + '…').width > room) name = name.slice(0, -1); return name + '…'; }
-async function draw(g) {
-  let from, w, h;
-  if (g.art) { from = new Image(); from.src = g.art; await from.decode(); w = from.width; h = from.height; } else { [w, h] = signSize(g); from = document.createElement('canvas'); painted(g, from, w, h); }
-  k.fillStyle = '#171717'; k.fillRect(0, 0, 1200, 630); k.imageSmoothingEnabled = false;
-  // As high as the card; in whole pixels where that nearly fits, and never wider than leaves room for the name.
-  let s = 630 / h; const n = Math.ceil(s); if (n * h <= 630 * 1.07) s = n;
-  const W = Math.min(560, Math.round(w * s)), x0 = 1200 - W, sw = W / s, sh = 630 / s;
-  k.drawImage(from, (w - sw) / 2, (h - sh) / 2, sw, sh, x0, 0, W, 630);
-  // The light, in dots, as on the shelf (play/glow.js).
-  const P = Math.round(W * .2), px = k.getImageData(x0, 0, P, 630).data;
-  for (let r = 0; r < 63; r++) {
-    const a = [0, 0, 0]; let m = 0;
-    for (let y = Math.max(0, r * 10 - 20); y < Math.min(630, r * 10 + 30); y += 5) for (let x = 0; x < P; x += 5, m++) { const i = (y * P + x) * 4; for (let q = 0; q < 3; q++) a[q] += px[i + q]; }
-    const [R, G, B] = a.map((v) => v / m), l = (.3 * R + .59 * G + .11 * B) / 255;
-    for (let i = 0; i < COLS; i++) {
-      const near = 1 - (i + .5) / COLS; if (Math.min(.75, near ** 1.5 * (.45 + .75 * l)) <= (BAYER[(r & 3) * 4 + (i & 3)] + .5) / 16) continue;
-      k.fillStyle = `rgb(${[R, G, B].map((v) => 22 + v * (.25 + .4 * near) | 0)})`; k.fillRect(x0 - (i + 1) * CELL, r * CELL, CELL, CELL);
+  function cut(name, room) {
+    while (name && k.measureText(name + '…').width > room) name = name.slice(0, -1);
+    return name + '…';
+  }
+  async function draw(g) {
+    let from, w, h;
+    if (g.art) {
+      from = new Image();
+      from.src = g.art;
+      await from.decode();
+      w = from.width;
+      h = from.height;
+    } else {
+      [w, h] = signSize(g);
+      from = document.createElement('canvas');
+      painted(g, from, w, h);
     }
+    k.fillStyle = '#171717';
+    k.fillRect(0, 0, 1200, 630);
+    k.imageSmoothingEnabled = false;
+    // As high as the card; in whole pixels where that nearly fits, and never wider than leaves room for the name.
+    let s = 630 / h;
+    const n = Math.ceil(s);
+    if (n * h <= 630 * 1.07) s = n;
+    const W = Math.min(560, Math.round(w * s)),
+      x0 = 1200 - W,
+      sw = W / s,
+      sh = 630 / s;
+    k.drawImage(from, (w - sw) / 2, (h - sh) / 2, sw, sh, x0, 0, W, 630);
+    // The light, in dots, as on the shelf (play/glow.js).
+    const P = Math.round(W * 0.2),
+      px = k.getImageData(x0, 0, P, 630).data;
+    for (let r = 0; r < 63; r++) {
+      const a = [0, 0, 0];
+      let m = 0;
+      for (let y = Math.max(0, r * 10 - 20); y < Math.min(630, r * 10 + 30); y += 5)
+        for (let x = 0; x < P; x += 5, m++) {
+          const i = (y * P + x) * 4;
+          for (let q = 0; q < 3; q++) a[q] += px[i + q];
+        }
+      const [R, G, B] = a.map((v) => v / m),
+        l = (0.3 * R + 0.59 * G + 0.11 * B) / 255;
+      for (let i = 0; i < COLS; i++) {
+        const near = 1 - (i + 0.5) / COLS;
+        if (Math.min(0.75, near ** 1.5 * (0.45 + 0.75 * l)) <= (BAYER[(r & 3) * 4 + (i & 3)] + 0.5) / 16) continue;
+        k.fillStyle = `rgb(${[R, G, B].map((v) => (22 + v * (0.25 + 0.4 * near)) | 0)})`;
+        k.fillRect(x0 - (i + 1) * CELL, r * CELL, CELL, CELL);
+      }
+    }
+    for (const [x, y, a, b, colour] of squares()) {
+      k.fillStyle = colour;
+      k.fillRect(LEFT + (x + 4) * 5, 56 + y * 5, a * 5, b * 5);
+    }
+    k.textBaseline = 'alphabetic';
+    k.fillStyle = INK;
+    face(34, 0.005);
+    k.fillText('JASM', LEFT + 61, 83);
+    const room = x0 - LEFT - COLS * CELL;
+    let z = 100,
+      set;
+    for (; z >= 40; z -= 4) {
+      face(z, 0.032);
+      set = lines(g.title, room);
+      if (set && set.length * z * 0.98 <= WORDS) break;
+    }
+    if (z < 40) {
+      z = 40;
+      face(z, 0.032);
+      set = [cut(g.title, room)];
+    }
+    const foot = 630 - 56 - 11; // the lower edge of the last line's letters
+    k.fillStyle = TONE;
+    face(44, 0.025);
+    k.fillText('Play it in your browser', LEFT, foot);
+    k.fillStyle = INK;
+    face(z, 0.032);
+    set.forEach((t, i) => k.fillText(t, LEFT - z * 0.03, foot - 62 - (set.length - 1 - i) * z * 0.98));
   }
-  for (const [x, y, a, b, colour] of squares()) { k.fillStyle = colour; k.fillRect(LEFT + (x + 4) * 5, 56 + y * 5, a * 5, b * 5); }
-  k.textBaseline = 'alphabetic'; k.fillStyle = INK; face(34, .005); k.fillText('JASM', LEFT + 61, 83);
-  const room = x0 - LEFT - COLS * CELL; let z = 100, set;
-  for (; z >= 40; z -= 4) { face(z, .032); set = lines(g.title, room); if (set && set.length * z * .98 <= WORDS) break; }
-  if (z < 40) { z = 40; face(z, .032); set = [cut(g.title, room)]; }
-  const foot = 630 - 56 - 11; // the lower edge of the last line's letters
-  k.fillStyle = TONE; face(44, .025); k.fillText('Play it in your browser', LEFT, foot);
-  k.fillStyle = INK; face(z, .032); set.forEach((t, i) => k.fillText(t, LEFT - z * .03, foot - 62 - (set.length - 1 - i) * z * .98));
-}
-await Promise.all([document.fonts.load(`800 100px ${DISPLAY}`), document.fonts.load(`800 34px ${DISPLAY}`)]);
-window.make = async (g) => { await draw(g); return c.toDataURL('image/png').slice(22); };
+  await Promise.all([document.fonts.load(`800 100px ${DISPLAY}`), document.fonts.load(`800 34px ${DISPLAY}`)]);
+  window.make = async (g) => {
+    await draw(g);
+    return c.toDataURL('image/png').slice(22);
+  };
 </script>

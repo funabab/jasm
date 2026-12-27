@@ -7,10 +7,22 @@ let coming;
 export function ready() {
   if (loaded()) return Promise.resolve();
   if (typeof WebAssembly === 'undefined') return Promise.reject(new Trouble('old'));
-  return coming ??= load(() => part(CORE)).catch((e) => { throw e instanceof Trouble ? e : new Trouble('part', 'the emulator did not compile', e); }).finally(() => { coming = null; });
+  return (coming ??= load(() => part(CORE))
+    .catch((e) => {
+      throw e instanceof Trouble ? e : new Trouble('part', 'the emulator did not compile', e);
+    })
+    .finally(() => {
+      coming = null;
+    }));
 }
 let build;
 /** Which build this is, a few digits: a saved moment opens only in the one it was saved by. */
-export const buildId = () => build ??= part(CORE).then((r) => r.arrayBuffer()).then((b) => crypto.subtle.digest('SHA-1', b))
-  .then((d) => [...new Uint8Array(d, 0, 6)].map((x) => x.toString(16).padStart(2, '0')).join(''))
-  .catch((e) => { build = null; throw e instanceof Trouble ? e : new Trouble('part', 'the emulator did not come', e); });
+export const buildId = () =>
+  (build ??= part(CORE)
+    .then((r) => r.arrayBuffer())
+    .then((b) => crypto.subtle.digest('SHA-1', b))
+    .then((d) => [...new Uint8Array(d, 0, 6)].map((x) => x.toString(16).padStart(2, '0')).join(''))
+    .catch((e) => {
+      build = null;
+      throw e instanceof Trouble ? e : new Trouble('part', 'the emulator did not come', e);
+    }));

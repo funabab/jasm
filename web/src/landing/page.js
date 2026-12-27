@@ -10,7 +10,9 @@ document.documentElement.classList.add('js');
 // ---------------------------------------------------------------- the phone's menu
 const menu = document.querySelector('#menu');
 document.querySelector('.menu-open').addEventListener('click', () => menu.showModal());
-menu.addEventListener('click', (e) => { if (e.target === menu || e.target.closest('a')) menu.close(); });
+menu.addEventListener('click', (e) => {
+  if (e.target === menu || e.target.closest('a')) menu.close();
+});
 
 // ---------------------------------------------------------------- pictures and dots
 fade();
@@ -25,7 +27,15 @@ front();
 // ---------------------------------------------------------------- the sections' scripts
 function near(selector, load, margin = '0px') {
   const el = document.querySelector(selector);
-  const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) { io.disconnect(); load().then((m) => m.start(el)); } }, { rootMargin: margin });
+  const io = new IntersectionObserver(
+    ([e]) => {
+      if (e.isIntersecting) {
+        io.disconnect();
+        load().then((m) => m.start(el));
+      }
+    },
+    { rootMargin: margin },
+  );
   io.observe(el);
 }
 function later() {

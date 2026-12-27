@@ -7,7 +7,16 @@ name: Site
 on:
   push:
     branches: [main]
-    paths: ['web/**', 'core/**', 'wasm/**', 'workspace.blood', 'tools/assets.mjs', 'tools/wasm.sh', '.github/workflows/site.yml']
+    paths:
+      [
+        'web/**',
+        'core/**',
+        'wasm/**',
+        'workspace.blood',
+        'tools/assets.mjs',
+        'tools/wasm.sh',
+        '.github/workflows/site.yml',
+      ]
   workflow_dispatch:
   # Once a day it looks whether the packs in the Internet Archive are still the ones that were checked (tools/watch.mjs).
   schedule:

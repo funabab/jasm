@@ -10,50 +10,162 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { address } from '../../web/js/sources/names.js';
 import { allowed } from '../../web/js/hosts.js';
-const args = process.argv.slice(2), option = (n) => (args.includes(n) ? args.splice(args.indexOf(n), 2)[1] : null), sample = +(option('--sample') ?? 0), before = option('--before');
-const web = path.join(import.meta.dirname, '../../web'), read = (f) => JSON.parse(fs.readFileSync(f, 'utf8')), list = read(web + '/catalog/archive.json'), showcase = read(web + '/catalog/showcase.json');
-let bad = 0; const say = (what, all) => { if (all.length) bad++; console.log(all.length ? 'FAIL' : 'ok  ', what + (all.length ? `: ${all.length}, ${all.slice(0, 8).join('; ')}` : '')); };
-const url = (g) => (/^https:/.test(g.file) ? g.file : list.base + g.file), games = address(list.games), files = games.flatMap((g) => [[g.title, g], ...Object.entries(g.in ?? {}).map(([l, e]) => [`${g.title} (${l})`, e])]);
-const pack = (g) => decodeURIComponent(url(g)).replace(/^https:\/\/archive\.org\/(download|cors)\//, '').replace(/^(.+?\.zip)\/.*/, '$1');
-const twice = (of) => { const seen = new Map(); return games.flatMap((g) => { const k = of(g), was = seen.get(k); seen.set(k, g); return k && was ? [`${was.title} / ${g.title}`] : []; }); };
+const args = process.argv.slice(2);
+const option = (n) => (args.includes(n) ? args.splice(args.indexOf(n), 2)[1] : null);
+const sample = +(option('--sample') ?? 0);
+const before = option('--before');
+const web = path.join(import.meta.dirname, '../../web');
+const read = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
+const list = read(web + '/catalog/archive.json');
+const showcase = read(web + '/catalog/showcase.json');
+let bad = 0;
+const say = (what, all) => {
+  if (all.length) bad++;
+  console.log(
+    all.length ? 'FAIL' : 'ok  ',
+    what + (all.length ? `: ${all.length}, ${all.slice(0, 8).join('; ')}` : ''),
+  );
+};
+const url = (g) => (/^https:/.test(g.file) ? g.file : list.base + g.file);
+const games = address(list.games);
+const files = games.flatMap((g) => [
+  [g.title, g],
+  ...Object.entries(g.in ?? {}).map(([l, e]) => [`${g.title} (${l})`, e]),
+]);
+const pack = (g) =>
+  decodeURIComponent(url(g))
+    .replace(/^https:\/\/archive\.org\/(download|cors)\//, '')
+    .replace(/^(.+?\.zip)\/.*/, '$1');
+const twice = (of) => {
+  const seen = new Map();
+  return games.flatMap((g) => {
+    const k = of(g);
+    const was = seen.get(k);
+    seen.set(k, g);
+    return k && was ? [`${was.title} / ${g.title}`] : [];
+  });
+};
 
-say('entries that lack something', files.filter(([, g]) => !g.file || !(g.size > 0) || !/^[\w-]{22}$/.test(g.sum) || !/^\d+x\d+$/.test(g.screen) || typeof g.still !== 'string').map(([n]) => n));
-say('files from elsewhere than the Internet Archive', files.filter(([, g]) => !allowed(url(g))).map(([n]) => n));
-say('one file under two names', twice((g) => g.sum));
-say('one name by one maker twice', twice((g) => g.title.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') + '|' + (g.maker ?? '').toLowerCase()));
-say('editions in a language that is no code', files.length ? games.filter((g) => Object.keys(g.in ?? {}).some((l) => !/^[a-z]{2}$/.test(l) || l === 'en')).map((g) => g.title) : []);
-say('packs whose checksum is missing', [...new Set(files.map(([, g]) => pack(g)))].filter((p) => !list.packs[p]?.sha1));
+say(
+  'entries that lack something',
+  files
+    .filter(
+      ([, g]) =>
+        !g.file ||
+        !(g.size > 0) ||
+        !/^[\w-]{22}$/.test(g.sum) ||
+        !/^\d+x\d+$/.test(g.screen) ||
+        typeof g.still !== 'string',
+    )
+    .map(([n]) => n),
+);
+say(
+  'files from elsewhere than the Internet Archive',
+  files.filter(([, g]) => !allowed(url(g))).map(([n]) => n),
+);
+say(
+  'one file under two names',
+  twice((g) => g.sum),
+);
+say(
+  'one name by one maker twice',
+  twice((g) => g.title.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') + '|' + (g.maker ?? '').toLowerCase()),
+);
+say(
+  'editions in a language that is no code',
+  files.length
+    ? games.filter((g) => Object.keys(g.in ?? {}).some((l) => !/^[a-z]{2}$/.test(l) || l === 'en')).map((g) => g.title)
+    : [],
+);
+say(
+  'packs whose checksum is missing',
+  [...new Set(files.map(([, g]) => pack(g)))].filter((p) => !list.packs[p]?.sha1),
+);
 
 // The landing page.
-const page = web + '/src/landing/games.js', was = fs.readFileSync(page, 'utf8'); let now = was; const lost = [];
+const page = web + '/src/landing/games.js';
+const was = fs.readFileSync(page, 'utf8');
+let now = was;
+const lost = [];
 for (const s of showcase) {
-  const g = games.find((g) => g.sum === s.sum && g.file === s.file), title = s.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), link = new RegExp(`(title:\\s*(["'])${title}\\2,\\s*href:\\s*["']play/)[^"'/]*`);
-  if (!g || !link.test(now)) lost.push(s.title); else now = now.replace(link, (_, front) => front + g.slug);
+  const g = games.find((g) => g.sum === s.sum && g.file === s.file);
+  const title = s.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const link = new RegExp(`(title:\\s*(["'])${title}\\2,\\s*href:\\s*["']play/)[^"'/]*`);
+  if (!g || !link.test(now)) lost.push(s.title);
+  else now = now.replace(link, (_, front) => front + g.slug);
 }
 say('games of the landing page that the list has no more', lost);
-if (now !== was) { fs.writeFileSync(page, now); console.log('     links of the landing page put right'); }
+if (now !== was) {
+  fs.writeFileSync(page, now);
+  console.log('     links of the landing page put right');
+}
 
 if (before) {
-  const old = read(before).games, key = (g) => g.title.toLowerCase(), a = new Set(old.map(key)), b = new Set(games.map(key)), fresh = games.filter((g) => !a.has(key(g))), gone = old.filter((g) => !b.has(key(g)));
+  const old = read(before).games;
+  const key = (g) => g.title.toLowerCase();
+  const a = new Set(old.map(key));
+  const b = new Set(games.map(key));
+  const fresh = games.filter((g) => !a.has(key(g)));
+  const gone = old.filter((g) => !b.has(key(g)));
   console.log(`     ${old.length} games before, ${games.length} now; ${fresh.length} new names, ${gone.length} gone`);
-  if (fresh.length) console.log('     new:', fresh.slice(0, 60).map((g) => g.title).join('; ')); if (gone.length) console.log('     gone:', gone.slice(0, 60).map((g) => g.title).join('; '));
+  if (fresh.length)
+    console.log(
+      '     new:',
+      fresh
+        .slice(0, 60)
+        .map((g) => g.title)
+        .join('; '),
+    );
+  if (gone.length)
+    console.log(
+      '     gone:',
+      gone
+        .slice(0, 60)
+        .map((g) => g.title)
+        .join('; '),
+    );
 }
 if (sample) {
   // One of each pack first, then others by chance.
-  const by = Map.groupBy(files, ([, g]) => pack(g)), any = (v) => v[Math.floor(Math.random() * v.length)], some = [...by.values()].map(any); while (some.length < sample) some.push(any(files));
-  const wrong = [], end = Date.now() + 90000; let good = 0, late = 0;
-  await Promise.all(Array.from({ length: 6 }, async () => {
-    for (let x; (x = some.pop());) {
-      const [name, g] = x; if (Date.now() > end) { late++; continue; }
-      let why = '';
-      for (let i = 0; i < 3; i++) try { // the Archive is busy at times, which says nothing about the file
-        const r = await fetch(url(g), { signal: AbortSignal.timeout(40000) }), d = Buffer.from(await r.arrayBuffer());
-        why = !r.ok ? 'answers ' + r.status : d.length !== g.size || createHash('sha256').update(d).digest().subarray(0, 16).toString('base64url') !== g.sum ? 'another file' : r.headers.get('access-control-allow-origin') ? '' : 'not for browsers';
-        if (!why || r.ok) break;
-      } catch (e) { why = e.message; }
-      if (why) wrong.push(`${name} (${why})`); else good++;
-    }
-  }));
+  const by = Map.groupBy(files, ([, g]) => pack(g));
+  const any = (v) => v[Math.floor(Math.random() * v.length)];
+  const some = [...by.values()].map(any);
+  while (some.length < sample) some.push(any(files));
+  const wrong = [];
+  const end = Date.now() + 90000;
+  let good = 0;
+  let late = 0;
+  await Promise.all(
+    Array.from({ length: 6 }, async () => {
+      for (let x; (x = some.pop());) {
+        const [name, g] = x;
+        if (Date.now() > end) {
+          late++;
+          continue;
+        }
+        let why = '';
+        for (let i = 0; i < 3; i++)
+          try {
+            // the Archive is busy at times, which says nothing about the file
+            const r = await fetch(url(g), { signal: AbortSignal.timeout(40000) });
+            const d = Buffer.from(await r.arrayBuffer());
+            why = !r.ok
+              ? 'answers ' + r.status
+              : d.length !== g.size ||
+                  createHash('sha256').update(d).digest().subarray(0, 16).toString('base64url') !== g.sum
+                ? 'another file'
+                : r.headers.get('access-control-allow-origin')
+                  ? ''
+                  : 'not for browsers';
+            if (!why || r.ok) break;
+          } catch (e) {
+            why = e.message;
+          }
+        if (why) wrong.push(`${name} (${why})`);
+        else good++;
+      }
+    }),
+  );
   say(`files that do not come as the list says, ${good} came${late ? `, ${late} not asked for in time` : ''}`, wrong);
 }
 process.exit(bad ? 1 : 0);

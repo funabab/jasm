@@ -1,31 +1,64 @@
 // A game's files, kept in the browser's private file system (OPFS): the host's side of the
 // file asks in core/port.blood. It runs in the worker, the only place a browser lets a file
 // be written in place.
-const FAILED = -1, ABSENT = -2;
-const STAT = 20, LOAD = 21, SAVE = 22, MAKE = 23, DROP = 24, LIST = 25, MOVE = 26, CUT = 27, ROOM = 28;
-export const hasFiles = typeof navigator !== 'undefined' && !!navigator.storage?.getDirectory
-  && typeof FileSystemFileHandle !== 'undefined' && 'createSyncAccessHandle' in FileSystemFileHandle.prototype;
-const u64 = (...v) => { const d = new DataView(new ArrayBuffer(v.length * 8)); v.forEach((x, i) => d.setBigUint64(i * 8, BigInt(Math.max(0, Math.floor(x))), true)); return new Uint8Array(d.buffer); };
+const FAILED = -1;
+const ABSENT = -2;
+const STAT = 20;
+const LOAD = 21;
+const SAVE = 22;
+const MAKE = 23;
+const DROP = 24;
+const LIST = 25;
+const MOVE = 26;
+const CUT = 27;
+const ROOM = 28;
+export const hasFiles =
+  typeof navigator !== 'undefined' &&
+  !!navigator.storage?.getDirectory &&
+  typeof FileSystemFileHandle !== 'undefined' &&
+  'createSyncAccessHandle' in FileSystemFileHandle.prototype;
+const u64 = (...v) => {
+  const d = new DataView(new ArrayBuffer(v.length * 8));
+  v.forEach((x, i) => d.setBigUint64(i * 8, BigInt(Math.max(0, Math.floor(x))), true));
+  return new Uint8Array(d.buffer);
+};
 const say = (s) => new TextEncoder().encode(s);
 const missing = (e) => e?.name === 'NotFoundError' || e?.name === 'TypeMismatchError';
-const have = (dir, name, folder) => (folder ? dir.getDirectoryHandle(name) : dir.getFileHandle(name)).catch((e) => { if (!missing(e)) throw e; });
-async function write(file, f) { const h = await file.createSyncAccessHandle(); try { f(h); h.flush(); } finally { h.close(); } }
+const have = (dir, name, folder) =>
+  (folder ? dir.getDirectoryHandle(name) : dir.getFileHandle(name)).catch((e) => {
+    if (!missing(e)) throw e;
+  });
+async function write(file, f) {
+  const h = await file.createSyncAccessHandle();
+  try {
+    f(h);
+    h.flush();
+  } finally {
+    h.close();
+  }
+}
 async function weigh(dir, deep) {
   let sum = 0;
-  for await (const h of dir.values()) sum += h.kind === 'file' ? (await h.getFile()).size : deep ? await weigh(h, true) : 0;
+  for await (const h of dir.values())
+    sum += h.kind === 'file' ? (await h.getFile()).size : deep ? await weigh(h, true) : 0;
   return sum;
 }
 
 export class Files {
   /** `name` is the folder that holds the drives of one game, or of all games that share it. */
   constructor(name) {
-    this.top = navigator.storage.getDirectory().then((d) => d.getDirectoryHandle('files', { create: true })).then((d) => d.getDirectoryHandle(name, { create: true }));
+    this.top = navigator.storage
+      .getDirectory()
+      .then((d) => d.getDirectoryHandle('files', { create: true }))
+      .then((d) => d.getDirectoryHandle(name, { create: true }));
     this.top.catch(() => {}); // refused in a private window of Safari: each ask says so to the game
     this.turn = Promise.resolve();
   }
   /** Answers one ask as `[status, bytes]`. Asks are served one at a time, in the order they came. */
   serve(q) {
-    const r = this.turn.then(() => this.one(q)).catch((e) => [missing(e) ? ABSENT : FAILED, say(String(e?.message ?? e))]);
+    const r = this.turn
+      .then(() => this.one(q))
+      .catch((e) => [missing(e) ? ABSENT : FAILED, say(String(e?.message ?? e))]);
     this.turn = r;
     return r;
   }
@@ -34,13 +67,20 @@ export class Files {
     const parts = name.split('/').filter(Boolean);
     if (!parts.length || parts.some((p) => p === '.' || p === '..')) return [FAILED];
     parts[0] = parts[0].replace(/:$/, '');
-    const last = parts[parts.length - 1], drive = parts.length === 1;
-    let parent = await this.top, file, folder;
+    const last = parts[parts.length - 1];
+    const drive = parts.length === 1;
+    let parent = await this.top;
+    let file;
+    let folder;
     try {
-      for (let i = 0; i < parts.length - 1; i++) parent = await parent.getDirectoryHandle(parts[i], { create: i === 0 });
+      for (let i = 0; i < parts.length - 1; i++)
+        parent = await parent.getDirectoryHandle(parts[i], { create: i === 0 });
       if (drive) folder = await parent.getDirectoryHandle(last, { create: true });
       else if (!(file = await have(parent, last, false))) folder = await have(parent, last, true);
-    } catch (e) { if (!missing(e)) throw e; parent = null; }
+    } catch (e) {
+      if (!missing(e)) throw e;
+      parent = null;
+    }
     switch (what) {
       case STAT: {
         if (!file) return folder ? [15, u64(0, 0)] : [0];
@@ -53,7 +93,7 @@ export class Files {
         return [0, new Uint8Array(await (await file.getFile()).arrayBuffer())];
       case SAVE:
         if (!parent || folder) return [FAILED];
-        await write(file ?? await parent.getFileHandle(last, { create: true }), (h) => {
+        await write(file ?? (await parent.getFileHandle(last, { create: true })), (h) => {
           if (h.getSize() < a) h.truncate(a);
           if (data.length) h.write(data, { at: a });
           if (b) h.truncate(a + data.length);
@@ -65,7 +105,7 @@ export class Files {
         await (a ? parent.getDirectoryHandle(last, { create: true }) : parent.getFileHandle(last, { create: true }));
         return [0];
       case DROP:
-        if (drive || !file && !folder) return [ABSENT, say('Unable to delete')];
+        if (drive || (!file && !folder)) return [ABSENT, say('Unable to delete')];
         await parent.removeEntry(last); // a folder with something in it stays, as on a phone
         return [0];
       case LIST: {
@@ -75,15 +115,23 @@ export class Files {
         return [0, say(out)];
       }
       case MOVE: {
-        const to = new TextDecoder().decode(data), h = file ?? folder;
+        const to = new TextDecoder().decode(data);
+        const h = file ?? folder;
         if (drive || !h) return [ABSENT, say('Unable to rename')];
         if (!to || to.includes('/') || to === '.' || to === '..') return [FAILED];
-        if (await have(parent, to, false) || await have(parent, to, true)) return [FAILED, say('File already exists')];
-        if (h.move) { await h.move(to); return [0]; }
+        if ((await have(parent, to, false)) || (await have(parent, to, true)))
+          return [FAILED, say('File already exists')];
+        if (h.move) {
+          await h.move(to);
+          return [0];
+        }
         // A browser that cannot rename: a file is copied over, a folder stays where it is.
         if (!file) return [FAILED, say('Unable to rename')];
         const all = new Uint8Array(await (await file.getFile()).arrayBuffer());
-        await write(await parent.getFileHandle(to, { create: true }), (w) => { w.truncate(0); w.write(all, { at: 0 }); });
+        await write(await parent.getFileHandle(to, { create: true }), (w) => {
+          w.truncate(0);
+          w.write(all, { at: 0 });
+        });
         await parent.removeEntry(last);
         return [0];
       }
@@ -93,10 +141,12 @@ export class Files {
         return [0];
       case ROOM: {
         if (a >= 2) return [0, u64(folder ? await weigh(folder, a === 3) : 0)];
-        const e = await navigator.storage.estimate(), all = e.quota ?? 0;
+        const e = await navigator.storage.estimate();
+        const all = e.quota ?? 0;
         return [0, u64(a ? all : all - (e.usage ?? 0))];
       }
-      default: return [0]; // readable, writable, hidden: a browser's files have no such marks
+      default:
+        return [0]; // readable, writable, hidden: a browser's files have no such marks
     }
   }
 }

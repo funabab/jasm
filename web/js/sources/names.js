@@ -3,11 +3,23 @@
 // from the first name of each page.
 
 /** `Bounce Tales` is `bounce-tales`. */
-export const plain = (t) => t.normalize('NFKD').toLowerCase().replace(/[’'\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+export const plain = (t) =>
+  t
+    .normalize('NFKD')
+    .toLowerCase()
+    .replace(/[’'\u0300-\u036f]/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, '-')
+    .replace(/^-|-$/g, '');
 /** What the list is sorted by: names that start with a letter come last, `the` does not count, and 9 comes before 10. */
-export const key = (slug) => { const s = slug.replace(/^the-(?=.)/, ''); return (/^[a-z]/.test(s) ? '1' : '0') + s.replace(/\d+/g, (d) => d.padStart(8, '0')); };
+export const key = (slug) => {
+  const s = slug.replace(/^the-(?=.)/, '');
+  return (/^[a-z]/.test(s) ? '1' : '0') + s.replace(/\d+/g, (d) => d.padStart(8, '0'));
+};
 /** The letter a name stands under, `#` for all others. */
-export const letter = (slug) => { const k = key(slug); return k[0] === '1' ? k[1].toUpperCase() : '#'; };
+export const letter = (slug) => {
+  const k = key(slug);
+  return k[0] === '1' ? k[1].toUpperCase() : '#';
+};
 /** Gives each game an address of its own: a name that is taken gets its maker added, then a number. */
 export function address(games) {
   const used = new Set();

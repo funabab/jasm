@@ -10,9 +10,19 @@ import { games, index } from '../../list.js';
 import { pictures } from '../../pictures.js';
 import { title, says, listed, facts } from '../../game.js';
 export const getStaticPaths = () => games.map((g) => ({ params: { game: g.slug }, props: { g } }));
-const { g } = Astro.props, picture = pictures.has(g.card) ? `og/${g.card}.png` : 'og-play.png', top = import.meta.env.BASE_URL;
+const { g } = Astro.props;
+const picture = pictures.has(g.card) ? `og/${g.card}.png` : 'og-play.png';
+const top = import.meta.env.BASE_URL;
 ---
-<Page title={title(g)} description={says(g)} {picture} pictureSays={`${g.title}: play it in your browser`} quiet={!listed(g)} facts={listed(g) && ((at, here) => [facts(g, at, here, at(picture))])}>
+
+<Page
+  title={title(g)}
+  description={says(g)}
+  {picture}
+  pictureSays={`${g.title}: play it in your browser`}
+  quiet={!listed(g)}
+  facts={listed(g) && ((at, here) => [facts(g, at, here, at(picture))])}
+>
   <Fragment slot="head">
     <link rel="stylesheet" href={`${top}look/${name}.css`} />
     <link rel="preload" as="font" type="font/woff2" href={sans} crossorigin />

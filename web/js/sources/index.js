@@ -21,28 +21,51 @@ export async function list(source) {
 export const own = (g) => ['folder', 'mine'].includes(g.source.kind);
 export async function open(game, on) {
   const jar = await KINDS[game.source.kind].open(game.source, game, on);
-  if (!await genuine(game, jar)) throw new Trouble('other', 'What came is not the file this list means, so it was not opened.');
+  if (!(await genuine(game, jar)))
+    throw new Trouble('other', 'What came is not the file this list means, so it was not opened.');
   return jar;
 }
 /** A JAR's fingerprint: the first half of its SHA-256, in the letters of base64url. */
 export async function sumOf(jar) {
   const d = new Uint8Array(await crypto.subtle.digest('SHA-256', jar), 0, 16);
-  return btoa(String.fromCharCode(...d)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return btoa(String.fromCharCode(...d))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
 }
 /** Whether these bytes are the game the list means. The visitor's own files are the visitor's business. */
-export const genuine = async (game, jar) => own(game) || jar instanceof ArrayBuffer && (!!game.sum && await sumOf(jar) === game.sum);
+export const genuine = async (game, jar) =>
+  own(game) || (jar instanceof ArrayBuffer && !!game.sum && (await sumOf(jar)) === game.sum);
 
 /** What the game's .jad file says, as text: empty when it has none or it cannot be had. */
 export async function attrs(game) {
   const a = game.attrs;
-  if (a) return typeof a === 'string' ? a : Object.entries(a).map(([k, v]) => `${k}: ${v}\n`).join('');
+  if (a)
+    return typeof a === 'string'
+      ? a
+      : Object.entries(a)
+          .map(([k, v]) => `${k}: ${v}\n`)
+          .join('');
   if (!game.paper) return '';
-  try { return await (await game.paper.getFile()).text(); } catch { return ''; }
+  try {
+    return await (await game.paper.getFile()).text();
+  } catch {
+    return '';
+  }
 }
 
 /** A readable title from a file name: `Bounce_Tales_(240x320).jar` is `Bounce Tales`. The size in a name is often wrong, so it is not used. */
 export function fromFile(path) {
-  const name = path.split('/').pop().replace(/\.jar$/i, '');
-  const title = name.replace(/[([]?\d{3}\s?[xX*_]\s?\d{3}[)\]]?.*$/, '').replace(/[_+]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/\s+/g, ' ').replace(/[\s([-]+$/, '').trim();
+  const name = path
+    .split('/')
+    .pop()
+    .replace(/\.jar$/i, '');
+  const title = name
+    .replace(/[([]?\d{3}\s?[xX*_]\s?\d{3}[)\]]?.*$/, '')
+    .replace(/[_+]+/g, ' ')
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/\s+/g, ' ')
+    .replace(/[\s([-]+$/, '')
+    .trim();
   return { title: title || name };
 }

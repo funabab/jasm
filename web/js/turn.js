@@ -20,16 +20,22 @@ export function spin(turn, px, w, h, out) {
 /** A place on the picture as shown, from 0 to 1 both ways, as a place on the phone's screen. */
 export const spot = (turn, x, y) => (turn === 'ccw' ? [1 - y, x] : turn === 'cw' ? [y, 1 - x] : [x, y]);
 
-const ROUND = ['up', 'right', 'down', 'left'], DIGITS = ['2', '6', '8', '4'], CORNERS = ['1', '3', '9', '7'];
-const by = (n) => Object.fromEntries([ROUND, DIGITS, CORNERS].flatMap((all) => all.map((k, i) => [k, all[(i + n) % 4]])));
+const ROUND = ['up', 'right', 'down', 'left'];
+const DIGITS = ['2', '6', '8', '4'];
+const CORNERS = ['1', '3', '9', '7'];
+const by = (n) =>
+  Object.fromEntries([ROUND, DIGITS, CORNERS].flatMap((all) => all.map((k, i) => [k, all[(i + n) % 4]])));
 // The soft keys lie at the phone's foot, which is on one side now, and the game writes beside them what
 // they do. That of the left one is in the lower right corner then (`ccw`), that of the right one in the
 // lower left (`cw`), so the key of our row in that corner has to be that one: they change places.
-const SOFT = { softl: 'softr', softr: 'softl' }, MAP = { ccw: { ...by(1), ...SOFT }, cw: { ...by(3), ...SOFT } };
+const SOFT = { softl: 'softr', softr: 'softl' };
+const MAP = { ccw: { ...by(1), ...SOFT }, cw: { ...by(3), ...SOFT } };
 /** The phone's key for one pressed on a picture that was turned. `text`: the digits write now, and stay what is on them. */
-export const keyed = (turn, name, text) => (text && /^\d$/.test(name) ? name : MAP[turn]?.[name] ?? name);
+export const keyed = (turn, name, text) => (text && /^\d$/.test(name) ? name : (MAP[turn]?.[name] ?? name));
 /** Where a touch is in an element, from 0 to 1 both ways, also when the page shows it on its side (`spun`, play/play.js). */
 export function within(e, el) {
-  const r = el.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+  const r = el.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width;
+  const y = (e.clientY - r.top) / r.height;
   return document.documentElement.classList.contains('spun') ? [y, 1 - x] : [x, y];
 }

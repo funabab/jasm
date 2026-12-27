@@ -1,46 +1,93 @@
 ---
 import Bars from './Bars.astro';
 import data from '../data/benchmarks.json';
-const say = (v, t, j) => Number.isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: t.digits ?? 0 }) + (t.unit ?? '') + (t.notes?.[j] ?? '') : v;
+const say = (v, t, j) =>
+  Number.isFinite(v)
+    ? v.toLocaleString('en-US', { minimumFractionDigits: t.digits ?? 0 }) + (t.unit ?? '') + (t.notes?.[j] ?? '')
+    : v;
 const tests = data.tests.map((t) => {
-  const rows = t.values.map((value, j) => ({ name: data.emulators[j], value, text: say(value, t, j) })).filter((r) => r.value !== null), n = Number.isFinite;
-  rows.sort((a, b) => n(a.value) && n(b.value) ? (t.higher ? b.value - a.value : a.value - b.value) : n(b.value) - n(a.value));
-  return { ...t, rows, max: Math.max(...t.values.filter(n)), better: t.higher ? 'Higher is better' : 'Lower is better' };
+  const rows = t.values
+    .map((value, j) => ({ name: data.emulators[j], value, text: say(value, t, j) }))
+    .filter((r) => r.value !== null);
+  const n = Number.isFinite;
+  rows.sort((a, b) =>
+    n(a.value) && n(b.value) ? (t.higher ? b.value - a.value : a.value - b.value) : n(b.value) - n(a.value),
+  );
+  return {
+    ...t,
+    rows,
+    max: Math.max(...t.values.filter(n)),
+    better: t.higher ? 'Higher is better' : 'Lower is better',
+  };
 });
 const { of, device, values } = data.starts;
 ---
+
 <section id="speed" class="speed" aria-labelledby="speed-title">
   <div class="wrap">
-    <h2 id="speed-title" data-come>Under the hood.</h2>
+    <h2 id="speed-title" data-come>
+      Under the hood.
+    </h2>
     <p class="lede">JASM runs the original .jar file. Its JIT compiler speeds up the code each game uses most.</p>
     <div class="benchmark">
       <div class="metrics" role="group" aria-label="Benchmark metric">
-        {tests.map((t, i) => <button class="key" type="button" aria-pressed={String(i === 0)}>{t.label}</button>)}
-        <span class="pick key"><select aria-label="Benchmark metric">{tests.map((t) => <option>{t.label}</option>)}</select><i></i></span>
+        {tests.map((t, i) => (
+          <button class="key" type="button" aria-pressed={String(i === 0)}>
+            {t.label}
+          </button>
+        ))}
+        <span class="pick key">
+          <select aria-label="Benchmark metric">
+            {tests.map((t) => (
+              <option>{t.label}</option>
+            ))}
+          </select>
+          <i></i>
+        </span>
       </div>
       <div class="chart" aria-live="polite" aria-atomic="true">
         {tests.map((t, i) => (
           <div hidden={i > 0}>
-            <div class="legend"><strong>{t.title}</strong><span>{t.device} · {t.better}</span></div>
+            <div class="legend">
+              <strong>{t.title}</strong>
+              <span>
+                {t.device} · {t.better}
+              </span>
+            </div>
             <Bars label={`${t.title}, ${t.device}, ${t.better}`} rows={t.rows} max={t.max} />
           </div>
         ))}
       </div>
       <details class="method">
         <summary>How we measured · {data.short}</summary>
-        <p>{data.when}. Chrome 159 on an M2 MacBook and a Helio G99 Android phone. J2ME-Loader runs natively on Android. Its size is the installed app. All other sizes include the first game.</p>
-        <p>Each synthetic scene draws a 240 × 320 tile map, 40 sprites and a line of text off screen. This measures drawing speed, independent of the screen’s refresh rate.</p>
+        <p>
+          {data.when}. Chrome 159 on an M2 MacBook and a Helio G99 Android phone. J2ME-Loader runs natively on Android.
+          Its size is the installed app. All other sizes include the first game.
+        </p>
+        <p>
+          Each synthetic scene draws a 240 × 320 tile map, 40 sprites and a line of text off screen. This measures
+          drawing speed, independent of the screen’s refresh rate.
+        </p>
       </details>
     </div>
     <section class="compatibility" aria-labelledby="compatibility-title">
       <div class="context">
-        <h3 id="compatibility-title" data-come>How many games start?</h3>
+        <h3 id="compatibility-title" data-come>
+          How many games start?
+        </h3>
         <p>Each web emulator was tested on the same {of} randomly selected games.</p>
         <p class="aside">JASM was developed against the same pack, giving it an advantage here.</p>
       </div>
       <div class="starts">
-        <div class="legend"><strong>Games started out of {of}</strong><span>{device} · Higher is better</span></div>
-        <Bars label={`Games started out of ${of}, ${device}, higher is better`} rows={Object.entries(values).map(([name, value]) => ({ name, value, text: value }))} max={of} />
+        <div class="legend">
+          <strong>Games started out of {of}</strong>
+          <span>{device} · Higher is better</span>
+        </div>
+        <Bars
+          label={`Games started out of ${of}, ${device}, higher is better`}
+          rows={Object.entries(values).map(([name, value]) => ({ name, value, text: value }))}
+          max={of}
+        />
         <p class="criterion">A title screen, menu or gameplay counted as a start.</p>
       </div>
     </section>

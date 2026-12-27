@@ -11,37 +11,69 @@ export async function proxy({ rate = 20e6 / 8, delay = 50 } = {}) {
     let timer = null;
     const pump = () => {
       timer = null;
-      while (queue.length && queue[0][0] <= performance.now() + 0.5) { const [, d] = queue.shift(); if (!to.destroyed) { if (d) to.write(d); else to.end(); } }
+      while (queue.length && queue[0][0] <= performance.now() + 0.5) {
+        const [, d] = queue.shift();
+        if (!to.destroyed) {
+          if (d) to.write(d);
+          else to.end();
+        }
+      }
       if (queue.length) timer = setTimeout(pump, Math.max(queue[0][0] - performance.now(), 1));
     };
-    const put = (d) => { const at = performance.now() + when(d); queue.push([Math.max(at, queue.at(-1)?.[0] ?? 0), d]); timer ??= setTimeout(pump, 0); };
-    from.on('data', put); from.on('end', () => put(null));
+    const put = (d) => {
+      const at = performance.now() + when(d);
+      queue.push([Math.max(at, queue.at(-1)?.[0] ?? 0), d]);
+      timer ??= setTimeout(pump, 0);
+    };
+    from.on('data', put);
+    from.on('end', () => put(null));
   };
-  const carry = (from, to) => pass(from, to, (d) => {
-    const now = performance.now();
-    if (!d) return delay / 2;
-    seen.bytes += d.length; seen.last = Date.now();
-    free = Math.max(free, now) + d.length / rate * 1000;
-    if (free - now > 100) { from.pause(); setTimeout(() => from.resume(), free - now - 50); } // no more is taken in than the line can carry
-    return free - now + delay / 2;
-  });
+  const carry = (from, to) =>
+    pass(from, to, (d) => {
+      const now = performance.now();
+      if (!d) return delay / 2;
+      seen.bytes += d.length;
+      seen.last = Date.now();
+      free = Math.max(free, now) + (d.length / rate) * 1000;
+      if (free - now > 100) {
+        from.pause();
+        setTimeout(() => from.resume(), free - now - 50);
+      } // no more is taken in than the line can carry
+      return free - now + delay / 2;
+    });
   const up = (from, to) => pass(from, to, () => delay / 2);
   const quiet = (...s) => s.forEach((x) => x.on('error', () => s.forEach((y) => y.destroy())));
   const server = http.createServer((q, a) => {
     const u = new URL(q.url);
-    const r = http.request({ host: u.hostname, port: u.port || 80, path: u.pathname + u.search, method: q.method, headers: q.headers }, (s) => {
-      setTimeout(() => { a.writeHead(s.statusCode, s.headers); carry(s, a); }, delay);
-    });
-    r.on('error', () => a.destroy()); q.pipe(r);
+    const r = http.request(
+      { host: u.hostname, port: u.port || 80, path: u.pathname + u.search, method: q.method, headers: q.headers },
+      (s) => {
+        setTimeout(() => {
+          a.writeHead(s.statusCode, s.headers);
+          carry(s, a);
+        }, delay);
+      },
+    );
+    r.on('error', () => a.destroy());
+    q.pipe(r);
   });
   server.on('connect', (q, client, head) => {
-    const i = q.url.lastIndexOf(':'), s = net.connect(+q.url.slice(i + 1), q.url.slice(0, i), () => {
+    const i = q.url.lastIndexOf(':');
+    const s = net.connect(+q.url.slice(i + 1), q.url.slice(0, i), () => {
       setTimeout(() => client.write('HTTP/1.1 200 OK\r\n\r\n'), delay);
       if (head.length) s.write(head);
-      carry(s, client); up(client, s);
+      carry(s, client);
+      up(client, s);
     });
     quiet(client, s);
   });
   await new Promise((f) => server.listen(0, '127.0.0.1', f));
-  return { url: `http://127.0.0.1:${server.address().port}`, seen, close: () => { server.closeAllConnections(); server.close(); } };
+  return {
+    url: `http://127.0.0.1:${server.address().port}`,
+    seen,
+    close: () => {
+      server.closeAllConnections();
+      server.close();
+    },
+  };
 }

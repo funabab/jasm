@@ -9,48 +9,131 @@ import { chooser, divider } from '../compare.js';
 // ---------------------------------------------------------------- the comparison
 /** A still picture as the game drew it, and right of a line drawn large by the player's own upscalers. */
 function comparison(cell) {
-  const stage = cell.querySelector('.halves'), own = stage.querySelector('img'), made = stage.querySelector('.made'), large = made.firstElementChild;
-  const say = cell.querySelector('.look-say'), whole = cell.querySelector('.whole'), frame = whole.querySelector('i'), zooms = [...cell.querySelectorAll('[data-zoom]')];
+  const stage = cell.querySelector('.halves');
+  const own = stage.querySelector('img');
+  const made = stage.querySelector('.made');
+  const large = made.firstElementChild;
+  const say = cell.querySelector('.look-say');
+  const whole = cell.querySelector('.whole');
+  const frame = whole.querySelector('i');
+  const zooms = [...cell.querySelectorAll('[data-zoom]')];
   const looks = LOOKS.filter((l) => l.id !== 'pixels'); // that one is on the left
-  let zoom = 2, x = 0.38, y = 0.64, split = 0.5, screen = null, chosen = looks[0].id;
-  const words = (l) => (l.by ? `${l.short} By ${l.by}.` : l.short), crisp = (v) => Math.round(v * devicePixelRatio) / devicePixelRatio;
+  let zoom = 2;
+  let x = 0.38;
+  let y = 0.64;
+  let split = 0.5;
+  let screen = null;
+  let chosen = looks[0].id;
+  const words = (l) => (l.by ? `${l.short} By ${l.by}.` : l.short);
+  const crisp = (v) => Math.round(v * devicePixelRatio) / devicePixelRatio;
   const wide = () => Math.max(stage.clientWidth, stage.clientHeight * 1.5) * zoom; // of the whole picture
   function place() {
-    const W = stage.clientWidth, H = stage.clientHeight, w = wide(), h = w / 1.5, half = [W / w / 2, H / h / 2];
-    x = Math.min(1 - half[0], Math.max(half[0], x)); y = Math.min(1 - half[1], Math.max(half[1], y));
-    for (const el of [own, large]) Object.assign(el.style, { width: `${w}px`, height: `${h}px`, transform: `translate(${crisp(W / 2 - x * w)}px, ${crisp(H / 2 - y * h)}px)` });
+    const W = stage.clientWidth;
+    const H = stage.clientHeight;
+    const w = wide();
+    const h = w / 1.5;
+    const half = [W / w / 2, H / h / 2];
+    x = Math.min(1 - half[0], Math.max(half[0], x));
+    y = Math.min(1 - half[1], Math.max(half[1], y));
+    for (const el of [own, large])
+      Object.assign(el.style, {
+        width: `${w}px`,
+        height: `${h}px`,
+        transform: `translate(${crisp(W / 2 - x * w)}px, ${crisp(H / 2 - y * h)}px)`,
+      });
     made.style.clipPath = `inset(0 0 0 ${split * 100}%)`;
-    Object.assign(frame.style, { left: `${(x - half[0]) * 100}%`, top: `${(y - half[1]) * 100}%`, width: `${half[0] * 200}%`, height: `${half[1] * 200}%` });
+    Object.assign(frame.style, {
+      left: `${(x - half[0]) * 100}%`,
+      top: `${(y - half[1]) * 100}%`,
+      width: `${half[0] * 200}%`,
+      height: `${half[1] * 200}%`,
+    });
   }
   // At the size it is shown, as in the player, up to a limit for the memory it takes. The limit is not a
   // whole number: at one, Smooth is the same picture as the original.
-  function fit() { const k = Math.min(10.5, (wide() * devicePixelRatio) / 240); screen?.resize(Math.round(240 * k), Math.round(160 * k)); }
+  function fit() {
+    const k = Math.min(10.5, (wide() * devicePixelRatio) / 240);
+    screen?.resize(Math.round(240 * k), Math.round(160 * k));
+  }
   async function open() {
     const { openScreen } = await import('../../js/screen.js');
     await own.decode();
-    const w = own.naturalWidth, h = own.naturalHeight, g = Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d');
+    const w = own.naturalWidth;
+    const h = own.naturalHeight;
+    const g = Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d');
     g.drawImage(own, 0, 0);
     const px = g.getImageData(0, 0, w, h).data;
     for (let i = 0; i < px.length; i += 4) [px[i], px[i + 2]] = [px[i + 2], px[i]]; // blue first, as from the emulator
     screen = openScreen(large, chosen, (using, why) => {
       large.style.imageRendering = using === 'pixels' ? 'pixelated' : 'auto';
-      say.textContent = why ? `${named(chosen).name} does not work in this browser. This is ${named(using).name}.` : words(named(chosen));
+      say.textContent = why
+        ? `${named(chosen).name} does not work in this browser. This is ${named(using).name}.`
+        : words(named(chosen));
     });
-    fit(); screen.frame(new Uint8Array(px.buffer), w, h);
+    fit();
+    screen.frame(new Uint8Array(px.buffer), w, h);
   }
-  cell.querySelector('.upscalers').append(chooser({ items: looks.map((l) => [l.id, l.name, l.by]), value: chosen, label: 'Upscaler', change(id) { chosen = id; say.textContent = words(named(id)); screen?.set({ look: id }); } }));
-  divider(stage, 'The line between the original and the upscaled picture', (v) => { split = v; place(); });
-  for (const b of zooms) b.addEventListener('click', () => { zoom = +b.dataset.zoom; for (const o of zooms) o.setAttribute('aria-pressed', o === b); place(); fit(); });
-  const go = (nx, ny) => { x = nx; y = ny; place(); }, point = (e) => { const r = whole.getBoundingClientRect(); go((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); };
-  whole.addEventListener('pointerdown', (e) => { if (e.button) return; whole.setPointerCapture(e.pointerId); point(e); });
-  whole.addEventListener('pointermove', (e) => { if (whole.hasPointerCapture(e.pointerId)) point(e); });
+  cell.querySelector('.upscalers').append(
+    chooser({
+      items: looks.map((l) => [l.id, l.name, l.by]),
+      value: chosen,
+      label: 'Upscaler',
+      change(id) {
+        chosen = id;
+        say.textContent = words(named(id));
+        screen?.set({ look: id });
+      },
+    }),
+  );
+  divider(stage, 'The line between the original and the upscaled picture', (v) => {
+    split = v;
+    place();
+  });
+  for (const b of zooms)
+    b.addEventListener('click', () => {
+      zoom = +b.dataset.zoom;
+      for (const o of zooms) o.setAttribute('aria-pressed', o === b);
+      place();
+      fit();
+    });
+  const go = (nx, ny) => {
+    x = nx;
+    y = ny;
+    place();
+  };
+  const point = (e) => {
+    const r = whole.getBoundingClientRect();
+    go((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
+  };
+  whole.addEventListener('pointerdown', (e) => {
+    if (e.button) return;
+    whole.setPointerCapture(e.pointerId);
+    point(e);
+  });
+  whole.addEventListener('pointermove', (e) => {
+    if (whole.hasPointerCapture(e.pointerId)) point(e);
+  });
   whole.addEventListener('keydown', (e) => {
     const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-    if (d) { e.preventDefault(); go(x + d[0] * 0.05, y + d[1] * 0.07); }
+    if (d) {
+      e.preventDefault();
+      go(x + d[0] * 0.05, y + d[1] * 0.07);
+    }
   });
-  new ResizeObserver(() => { place(); fit(); }).observe(stage);
+  new ResizeObserver(() => {
+    place();
+    fit();
+  }).observe(stage);
   place();
-  new IntersectionObserver(([e], io) => { if (e.isIntersecting) { io.disconnect(); open().catch((e) => console.warn('The upscalers did not load:', e)); } }, { rootMargin: '600px' }).observe(stage);
+  new IntersectionObserver(
+    ([e], io) => {
+      if (e.isIntersecting) {
+        io.disconnect();
+        open().catch((e) => console.warn('The upscalers did not load:', e));
+      }
+    },
+    { rootMargin: '600px' },
+  ).observe(stage);
 }
 
 // ---------------------------------------------------------------- the drawings
@@ -58,77 +141,176 @@ function comparison(cell) {
 function snug(canvas, cols, most) {
   const fit = () => {
     if (!canvas.isConnected) return seen.disconnect(); // another one has taken its place
-    const d = devicePixelRatio || 1, w = Math.min(most * cols, canvas.parentElement.clientWidth); if (w) canvas.style.width = `${(Math.max(1, Math.floor((w * d) / cols + 0.01)) * cols) / d}px`;
+    const d = devicePixelRatio || 1;
+    const w = Math.min(most * cols, canvas.parentElement.clientWidth);
+    if (w) canvas.style.width = `${(Math.max(1, Math.floor((w * d) / cols + 0.01)) * cols) / d}px`;
   };
-  const seen = new ResizeObserver(fit); seen.observe(canvas.parentElement); fit();
+  const seen = new ResizeObserver(fit);
+  seen.observe(canvas.parentElement);
+  fit();
 }
 const STEP = 83;
 /** A feature's drawing. It moves once when it is first seen, and again when it is pointed at or touched. */
 class Drawing {
   constructor(canvas) {
-    const g = canvas.getContext('2d'); g.scale(3, 3);
-    this.c = canvas; this.g = g; this.pen = pen(g); this.art = ART[canvas.dataset.art]; this.timer = 0;
-    this.show(-1); snug(canvas, W, 3);
+    const g = canvas.getContext('2d');
+    g.scale(3, 3);
+    this.c = canvas;
+    this.g = g;
+    this.pen = pen(g);
+    this.art = ART[canvas.dataset.art];
+    this.timer = 0;
+    this.show(-1);
+    snug(canvas, W, 3);
     const cell = canvas.closest('article');
     for (const e of ['pointerenter', 'pointerdown']) cell.addEventListener(e, () => this.play());
   }
-  show(t) { this.g.clearRect(0, 0, W, H); this.art.draw(this.pen, t); }
+  show(t) {
+    this.g.clearRect(0, 0, W, H);
+    this.art.draw(this.pen, t);
+  }
   play() {
     if (this.timer || reduced.matches) return;
     let t = 0;
-    const next = () => { const on = t < this.art.time; this.show(on ? t++ : -1); this.timer = on ? setTimeout(next, STEP) : 0; };
+    const next = () => {
+      const on = t < this.art.time;
+      this.show(on ? t++ : -1);
+      this.timer = on ? setTimeout(next, STEP) : 0;
+    };
     next();
   }
 }
 // What the controller does by itself: steps of 83 ms, and the inputs that are down meanwhile.
-const PLAYED = [[8, 'l-right'], [2, 'l-right', 'b0'], [7, 'l-right'], [2, 'l-right', 'b0'], [3, 'l-right', 'l-up'], [5], [2, 'b2'], [2], [2, 'b2'], [3], [4, 'b15'], [2], [3, 'b13'], [2, 'b13', 'b1'], [4], [7, 'l-left', 'b7'], [2, 'l-left', 'b7', 'b0'], [4, 'l-left'], [4], [2, 'b3'], [3], [6, 'r-right'], [4, 'r-up'], [4], [3, 'b4'], [3, 'b5'], [6], [2, 'b9'], [8]];
+const PLAYED = [
+  [8, 'l-right'],
+  [2, 'l-right', 'b0'],
+  [7, 'l-right'],
+  [2, 'l-right', 'b0'],
+  [3, 'l-right', 'l-up'],
+  [5],
+  [2, 'b2'],
+  [2],
+  [2, 'b2'],
+  [3],
+  [4, 'b15'],
+  [2],
+  [3, 'b13'],
+  [2, 'b13', 'b1'],
+  [4],
+  [7, 'l-left', 'b7'],
+  [2, 'l-left', 'b7', 'b0'],
+  [4, 'l-left'],
+  [4],
+  [2, 'b3'],
+  [3],
+  [6, 'r-right'],
+  [4, 'r-up'],
+  [4],
+  [3, 'b4'],
+  [3, 'b5'],
+  [6],
+  [2, 'b9'],
+  [8],
+];
 const LIKE = { PlayStation: 'DualShock', Xbox: 'Xbox', Nintendo: 'Pro Controller', Controller: '' }; // names that `brand` knows them by
 const REST = 6000;
 /** The controller of the settings. It plays by itself while it is in sight; one that the visitor holds
  *  takes over, in its own shape, until nothing was pressed for a while. */
 function controller(cell) {
-  const place = cell.querySelector('.pad-place'), keys = [...cell.querySelectorAll('[data-make]')];
-  let pic, make, seen = false, timer = 0, at = 0, own = -Infinity;
+  const place = cell.querySelector('.pad-place');
+  const keys = [...cell.querySelectorAll('[data-make]')];
+  let pic;
+  let make;
+  let seen = false;
+  let timer = 0;
+  let at = 0;
+  let own = -Infinity;
   const show = (m) => {
     if (m === make) return;
-    make = m; pic = drawing(LIKE[m]); place.replaceChildren(pic.el); snug(pic.el, 113, 6);
+    make = m;
+    pic = drawing(LIKE[m]);
+    place.replaceChildren(pic.el);
+    snug(pic.el, 113, 6);
     for (const k of keys) k.setAttribute('aria-pressed', k.dataset.make === m);
   };
   const next = () => {
     timer = 0;
     if (!seen || reduced.matches) return;
     const wait = own + REST - performance.now();
-    if (wait > 0) { timer = setTimeout(next, wait); return; }
+    if (wait > 0) {
+      timer = setTimeout(next, wait);
+      return;
+    }
     const [n, ...on] = PLAYED[at++ % PLAYED.length];
-    pic.press(on); timer = setTimeout(next, n * STEP);
+    pic.press(on);
+    timer = setTimeout(next, n * STEP);
   };
   for (const k of keys) k.addEventListener('click', () => show(k.dataset.make));
   show('PlayStation');
-  const pads = new Pads(() => { if (seen) { own = performance.now(); pic.press(pads.held.keys()); } }, (pad) => { if (pad) show(brand(pad.id)); else { own = -Infinity; pic.press([]); } });
-  new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (seen && !timer) next(); }).observe(place);
+  const pads = new Pads(
+    () => {
+      if (seen) {
+        own = performance.now();
+        pic.press(pads.held.keys());
+      }
+    },
+    (pad) => {
+      if (pad) show(brand(pad.id));
+      else {
+        own = -Infinity;
+        pic.press([]);
+      }
+    },
+  );
+  new IntersectionObserver(([e]) => {
+    seen = e.isIntersecting;
+    if (seen && !timer) next();
+  }).observe(place);
 }
 
 // The cells come one after the other in the order they are read, and in each the drawing, its title and
 // its text. What is seen later, on a phone or by a slow scroll, comes when it is seen.
-const CELL = 110, PART = 90;
+const CELL = 110;
+const PART = 90;
 function arrivals(all) {
   if (reduced.matches) return;
-  const parts = new Map(); let last = -Infinity;
-  const io = new IntersectionObserver((entries) => {
-    const now = performance.now();
-    for (const e of entries) if (e.isIntersecting) {
-      const { cell, after, come } = parts.get(e.target); io.unobserve(e.target);
-      cell.from ??= last = Math.max(now, last + CELL);
-      setTimeout(come, Math.max(0, cell.from + after * PART - now));
-    }
-  }, { threshold: 0.5 });
+  const parts = new Map();
+  let last = -Infinity;
+  const io = new IntersectionObserver(
+    (entries) => {
+      const now = performance.now();
+      for (const e of entries)
+        if (e.isIntersecting) {
+          const { cell, after, come } = parts.get(e.target);
+          io.unobserve(e.target);
+          cell.from ??= last = Math.max(now, last + CELL);
+          setTimeout(come, Math.max(0, cell.from + after * PART - now));
+        }
+    },
+    { threshold: 0.5 },
+  );
   all.forEach((d, n) => {
-    const cell = {}, add = (el, after, come) => { parts.set(el, { cell, after, come }); io.observe(el); };
+    const cell = {};
+    const add = (el, after, come) => {
+      parts.set(el, { cell, after, come });
+      io.observe(el);
+    };
     // What is already on the screen stays there.
-    const later = d.c.getBoundingClientRect().top > innerHeight, start = () => setTimeout(() => d.play(), 350 + (n % 3) * 450);
+    const later = d.c.getBoundingClientRect().top > innerHeight;
+    const start = () => setTimeout(() => d.play(), 350 + (n % 3) * 450);
     if (later) d.c.style.opacity = 0;
-    add(d.c, 0, () => { if (later) dissolve(d.c, true, 280); start(); });
-    if (later) d.c.closest('article').querySelectorAll('h3, p').forEach((el, i) => { el.style.opacity = 0; add(el, i + 1, () => dissolve(el, true, 280)); });
+    add(d.c, 0, () => {
+      if (later) dissolve(d.c, true, 280);
+      start();
+    });
+    if (later)
+      d.c
+        .closest('article')
+        .querySelectorAll('h3, p')
+        .forEach((el, i) => {
+          el.style.opacity = 0;
+          add(el, i + 1, () => dissolve(el, true, 280));
+        });
   });
 }
 export function start(board) {

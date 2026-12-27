@@ -3,14 +3,34 @@
 // shelf and over a game (play/ask.js).
 import Key from './Key.astro';
 ---
+
 <dialog id="find" class="sheet find" aria-label="Search games">
   <div class="sheet-in">
     <header>
-      <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Game or maker" role="combobox" aria-expanded="true" aria-controls="hits" aria-label="Search by game or maker">
-      <form method="dialog"><Key class="shut" type="submit" wipe><i class="pms" data-pad="b1" aria-hidden="true"></i><span>Close</span></Key></form>
+      <input
+        id="q"
+        type="search"
+        autocomplete="off"
+        spellcheck="false"
+        placeholder="Game or maker"
+        role="combobox"
+        aria-expanded="true"
+        aria-controls="hits"
+        aria-label="Search by game or maker"
+      />
+      <form method="dialog">
+        <Key class="shut" type="submit" wipe>
+          <i class="pms" data-pad="b1" aria-hidden="true"></i>
+          <span>Close</span>
+        </Key>
+      </form>
     </header>
     <div class="typer" id="typer" role="group" aria-label="Letters to type with" hidden></div>
-    <section id="index"><h3>Letters</h3><div id="abc"></div><h3>Makers</h3></section>
+    <section id="index">
+      <h3>Letters</h3>
+      <div id="abc"></div>
+      <h3>Makers</h3>
+    </section>
     <p class="empty" id="none" role="status" hidden></p>
     <ol id="hits" class="hits" tabindex="-1" role="listbox" aria-label="Games found"></ol>
   </div>
@@ -18,10 +38,18 @@ import Key from './Key.astro';
 
 <dialog id="drawer" class="sheet" aria-labelledby="drawer-title">
   <div class="sheet-in">
-    <header><h2 id="drawer-title"></h2><Key class="shut" wipe><i class="pms" data-pad="b1" aria-hidden="true"></i><span>Close</span></Key></header>
+    <header>
+      <h2 id="drawer-title"></h2>
+      <Key class="shut" wipe>
+        <i class="pms" data-pad="b1" aria-hidden="true"></i>
+        <span>Close</span>
+      </Key>
+    </header>
     <div></div>
   </div>
 </dialog>
 <dialog id="ask" class="ask" aria-labelledby="ask-title" aria-describedby="ask-text"></dialog>
-<input type="file" id="files" accept=".jar,.jad" multiple hidden>
-<div class="drop" id="drop" hidden><p>Drop .jar files or a folder here</p></div>
+<input type="file" id="files" accept=".jar,.jad" multiple hidden />
+<div class="drop" id="drop" hidden>
+  <p>Drop .jar files or a folder here</p>
+</div>

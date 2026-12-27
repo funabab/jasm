@@ -5,23 +5,55 @@ import '../styles/tokens.css';
 import '../styles/key.css';
 const top = import.meta.env.BASE_URL; // this page is shown at any address
 ---
+
 <Page title="Not found · JASM" description="There is no page here." hidden>
   <main>
     <span class="mark" aria-hidden="true"></span>
     <h1>There is no page here.</h1>
-    <p><Key href={top} lit>JASM</Key> <Key href={`${top}play/`}>Games</Key></p>
+    <p>
+      <Key href={top} lit>JASM</Key> <Key href={`${top}play/`}>Games</Key>
+    </p>
   </main>
   <script>
     // The address of a game that is on the list no more leads to the library.
-    const play = import.meta.env.BASE_URL + 'play/', [, name] = location.pathname.startsWith(play) ? /^([^/]+)\/?$/.exec(location.pathname.slice(play.length)) ?? [] : [];
+    const play = import.meta.env.BASE_URL + 'play/';
+    const [, name] = location.pathname.startsWith(play)
+      ? (/^([^/]+)\/?$/.exec(location.pathname.slice(play.length)) ?? [])
+      : [];
     if (name) location.replace(play);
   </script>
 </Page>
 <style>
-  :global(body) { margin: 0; background: var(--ground); color: var(--ink); font: 17px/1.5 var(--sans); }
-  .mark { --dot: 8px; }
-  main { min-height: 100svh; display: grid; place-content: center; justify-items: center; gap: 24px; padding: 20px; text-align: center; }
-  h1 { margin: 0; font: 800 clamp(32px, 5vw, 56px)/1 var(--display); letter-spacing: -0.045em; }
-  p { margin: 0; display: flex; gap: 6px; }
-  main :global(.key) { padding: 12px 24px 16px; text-decoration: none; }
+  :global(body) {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font: 17px/1.5 var(--sans);
+  }
+  .mark {
+    --dot: 8px;
+  }
+  main {
+    min-height: 100svh;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 24px;
+    padding: 20px;
+    text-align: center;
+  }
+  h1 {
+    margin: 0;
+    font: 800 clamp(32px, 5vw, 56px)/1 var(--display);
+    letter-spacing: -0.045em;
+  }
+  p {
+    margin: 0;
+    display: flex;
+    gap: 6px;
+  }
+  main :global(.key) {
+    padding: 12px 24px 16px;
+    text-decoration: none;
+  }
 </style>

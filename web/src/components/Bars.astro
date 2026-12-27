@@ -3,14 +3,24 @@
 // that is not a number has no bar. landing/bench.js gives the bars their length, since the page's policy allows no style in the markup.
 const { label, rows, max } = Astro.props;
 ---
+
 <table aria-label={label}>
   <tbody>
     {rows.map(({ name, value, text }) => (
       <tr class:list={{ jasm: name === 'JASM' }}>
         <th scope="row">{name}</th>
-        {Number.isFinite(value)
-          ? <><td aria-hidden="true"><span class="track"><i data-part={(100 * value / max).toFixed(3)}></i></span></td><td>{text}</td></>
-          : <td colspan="2">{text}</td>}
+        {Number.isFinite(value) ? (
+          <>
+            <td aria-hidden="true">
+              <span class="track">
+                <i data-part={((100 * value) / max).toFixed(3)}></i>
+              </span>
+            </td>
+            <td>{text}</td>
+          </>
+        ) : (
+          <td colspan="2">{text}</td>
+        )}
       </tr>
     ))}
   </tbody>

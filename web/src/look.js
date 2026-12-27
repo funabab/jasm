@@ -2,4 +2,5 @@
 // best for two pages and not for thousands.) Its name is its fingerprint, so it never changes.
 import { createHash } from 'node:crypto';
 import css from './play/all.css?inline';
-export const styles = css, name = createHash('sha256').update(css).digest('hex').slice(0, 10);
+export const styles = css;
+export const name = createHash('sha256').update(css).digest('hex').slice(0, 10);

@@ -3,13 +3,25 @@
 // robots.txt says where the sitemap is (pages/[map].xml.js).
 import fs from 'node:fs';
 
-let site, base;
+let site;
+let base;
 export default () => ({
   name: 'extras',
   hooks: {
-    'astro:config:setup'({ command, injectRoute }) { if (command === 'dev') injectRoute({ pattern: '/design', entrypoint: new URL('./design.astro', import.meta.url) }); },
-    'astro:config:done'({ config }) { ({ site, base } = config); },
-    'astro:build:done'({ dir }) { if (site) fs.appendFileSync(new URL('robots.txt', dir), `Sitemap: ${new URL(base + 'sitemap.xml', site).href}
-`); },
+    'astro:config:setup'({ command, injectRoute }) {
+      if (command === 'dev')
+        injectRoute({ pattern: '/design', entrypoint: new URL('./design.astro', import.meta.url) });
+    },
+    'astro:config:done'({ config }) {
+      ({ site, base } = config);
+    },
+    'astro:build:done'({ dir }) {
+      if (site)
+        fs.appendFileSync(
+          new URL('robots.txt', dir),
+          `Sitemap: ${new URL(base + 'sitemap.xml', site).href}
+`,
+        );
+    },
   },
 });

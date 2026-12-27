@@ -2,4 +2,18 @@
 // changes gets another one, and chats that kept the old one ask again. tools/library/cards.py names them by it.
 import { createHash } from 'node:crypto';
 const LOOK = 1; // one more when the pictures are drawn in another way
-export const card = (g) => createHash('sha256').update(JSON.stringify([LOOK, g.title, g.maker ?? '', g.sum, g.screen, g.adult ? '' : g.still, ...(g.turn ? [g.turn] : [])])).digest('hex').slice(0, 16);
+export const card = (g) =>
+  createHash('sha256')
+    .update(
+      JSON.stringify([
+        LOOK,
+        g.title,
+        g.maker ?? '',
+        g.sum,
+        g.screen,
+        g.adult ? '' : g.still,
+        ...(g.turn ? [g.turn] : []),
+      ]),
+    )
+    .digest('hex')
+    .slice(0, 16);

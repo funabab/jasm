@@ -1,47 +1,42 @@
 {
- "name": "JASM",
- "short_name": "JASM",
- "description": "Plays J2ME games: pick one from the library or open your own .jar file.",
- "start_url": "play/",
- "scope": "./",
- "display": "standalone",
- "background_color": "#171717",
- "theme_color": "#171717",
- "icons": [
-  {
-   "src": "icon.svg",
-   "sizes": "any",
-   "type": "image/svg+xml"
-  },
-  {
-   "src": "icon-512.png",
-   "sizes": "512x512",
-   "type": "image/png"
-  },
-  {
-   "src": "icon-192.png",
-   "sizes": "192x192",
-   "type": "image/png"
-  },
-  {
-   "src": "icon-maskable-512.png",
-   "sizes": "512x512",
-   "type": "image/png",
-   "purpose": "maskable"
-  }
- ],
- "file_handlers": [
-  {
-   "action": "play/",
-   "accept": {
-    "application/java-archive": [
-     ".jar"
-    ]
-   }
-  }
- ],
- "categories": [
-  "games",
-  "entertainment"
- ]
+  "name": "JASM",
+  "short_name": "JASM",
+  "description": "Plays J2ME games: pick one from the library or open your own .jar file.",
+  "start_url": "play/",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#171717",
+  "theme_color": "#171717",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "file_handlers": [
+    {
+      "action": "play/",
+      "accept": {
+        "application/java-archive": [".jar"]
+      }
+    }
+  ],
+  "categories": ["games", "entertainment"]
 }

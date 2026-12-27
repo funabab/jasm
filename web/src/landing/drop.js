@@ -5,54 +5,145 @@
 import { dissolve, reduced } from '../../js/dither.js';
 
 export function start(hero, scene) {
-  const words = hero.querySelector('.words'), held = hero.querySelector('.held-words'), frame = hero.querySelector('.frame'), big = held.querySelector('.held-big'), small = held.querySelector('small');
-  const sign = hero.querySelector('.sign'), pick = hero.querySelector('#jar'), say = [...sign.querySelectorAll('span')], usual = say.map((el) => el.textContent);
+  const words = hero.querySelector('.words');
+  const held = hero.querySelector('.held-words');
+  const frame = hero.querySelector('.frame');
+  const big = held.querySelector('.held-big');
+  const small = held.querySelector('small');
+  const sign = hero.querySelector('.sign');
+  const pick = hero.querySelector('#jar');
+  const say = [...sign.querySelectorAll('span')];
+  const usual = say.map((el) => el.textContent);
   const first = [big.firstChild.textContent, big.lastElementChild.textContent, small.textContent];
-  const write = (a, b, c) => { big.firstChild.textContent = a; big.lastElementChild.textContent = b; small.textContent = c; };
-  for (const el of [frame, held]) { el.style.visibility = 'hidden'; el.classList.remove('off'); } // from here on dissolve() does it
-  let on = false, busy = false, over = 0, from = null, timer = 0, gone = 0;
+  const write = (a, b, c) => {
+    big.firstChild.textContent = a;
+    big.lastElementChild.textContent = b;
+    small.textContent = c;
+  };
+  for (const el of [frame, held]) {
+    el.style.visibility = 'hidden';
+    el.classList.remove('off');
+  } // from here on dissolve() does it
+  let on = false;
+  let busy = false;
+  let over = 0;
+  let from = null;
+  let timer = 0;
+  let gone = 0;
 
   function show(yes) {
     if (yes === on) return;
-    on = yes; hero.classList.toggle('holding', on); scene.hold(on); note();
+    on = yes;
+    hero.classList.toggle('holding', on);
+    scene.hold(on);
+    note();
     dissolve(frame, on, 280);
     const [out, come] = on ? [words, held] : [held, words];
     dissolve(out, false, 210).then(() => on === yes && dissolve(come, true, 280));
     // Held over a lower part of the page, the file brings the first screen; taken away again, the page goes back.
-    if (on) { from = scrollY; scrollTo({ top: 0, behavior: 'instant' }); } else if (from !== null) { scrollTo({ top: from, behavior: 'instant' }); from = null; }
+    if (on) {
+      from = scrollY;
+      scrollTo({ top: 0, behavior: 'instant' });
+    } else if (from !== null) {
+      scrollTo({ top: from, behavior: 'instant' });
+      from = null;
+    }
   }
   /** What went wrong, in the sign's own place; they come back by themselves. */
   function note(text) {
-    clearTimeout(timer); sign.classList.toggle('bad', !!text); say.forEach((el, i) => { el.textContent = text ?? usual[i]; });
+    clearTimeout(timer);
+    sign.classList.toggle('bad', !!text);
+    say.forEach((el, i) => {
+      el.textContent = text ?? usual[i];
+    });
     if (text) timer = setTimeout(note, 5000);
   }
   async function take(files, at) {
     if (busy) return;
     const jars = files.filter((f) => /\.jar$/i.test(f.name));
-    if (!jars.length) { from = null; show(false); note('That is not a .jar file'); return; }
-    busy = true; show(true);
+    if (!jars.length) {
+      from = null;
+      show(false);
+      note('That is not a .jar file');
+      return;
+    }
+    busy = true;
+    show(true);
     write('Opening ', jars.length === 1 ? jars[0].name : `${jars.length} games`, '');
     if (at) scene.press(at);
     try {
       const { give } = await import('../play/handover.js');
-      await Promise.all([give(files.filter((f) => /\.ja[rd]$/i.test(f.name))), new Promise((ok) => setTimeout(ok, reduced.matches ? 0 : 700))]);
+      await Promise.all([
+        give(files.filter((f) => /\.ja[rd]$/i.test(f.name))),
+        new Promise((ok) => setTimeout(ok, reduced.matches ? 0 : 700)),
+      ]);
       location.href = 'play/';
-    } catch { reset(); note('This browser has no room for it'); }
+    } catch {
+      reset();
+      note('This browser has no room for it');
+    }
   }
-  function reset() { busy = false; over = 0; from = null; show(false); write(...first); }
+  function reset() {
+    busy = false;
+    over = 0;
+    from = null;
+    show(false);
+    write(...first);
+  }
 
   const files = (e) => e.dataTransfer?.types.includes('Files');
-  const here = () => { if (!document.querySelector('.zen')) show(true); }; // not over a game that is being played
+  const here = () => {
+    if (!document.querySelector('.zen')) show(true);
+  }; // not over a game that is being played
   // `dragleave` comes for every element that is left, so the ones entered are counted. Should the
   // count go wrong, `dragover` puts it right: it comes several times a second while the file is here.
   // After a page has stood still this may run before the events that waited, so it gives them a moment.
-  const left = () => { gone = setTimeout(() => { if (!busy) { over = 0; show(false); } }, 250); };
-  addEventListener('dragenter', (e) => { if (files(e) && !busy) { over++; here(); } });
-  addEventListener('dragleave', (e) => { if (files(e) && !busy && --over <= 0) { over = 0; show(false); } });
-  addEventListener('dragover', (e) => { if (!files(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; clearTimeout(gone); gone = setTimeout(left, 1000); if (busy) return; over ||= 1; here(); if (on) scene.point({ pointerType: 'mouse', clientX: e.clientX, clientY: e.clientY }); });
-  addEventListener('drop', (e) => { if (!files(e)) return; e.preventDefault(); over = 0; clearTimeout(gone); take([...e.dataTransfer.files], e); });
+  const left = () => {
+    gone = setTimeout(() => {
+      if (!busy) {
+        over = 0;
+        show(false);
+      }
+    }, 250);
+  };
+  addEventListener('dragenter', (e) => {
+    if (files(e) && !busy) {
+      over++;
+      here();
+    }
+  });
+  addEventListener('dragleave', (e) => {
+    if (files(e) && !busy && --over <= 0) {
+      over = 0;
+      show(false);
+    }
+  });
+  addEventListener('dragover', (e) => {
+    if (!files(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    clearTimeout(gone);
+    gone = setTimeout(left, 1000);
+    if (busy) return;
+    over ||= 1;
+    here();
+    if (on) scene.point({ pointerType: 'mouse', clientX: e.clientX, clientY: e.clientY });
+  });
+  addEventListener('drop', (e) => {
+    if (!files(e)) return;
+    e.preventDefault();
+    over = 0;
+    clearTimeout(gone);
+    take([...e.dataTransfer.files], e);
+  });
   sign.addEventListener('click', () => pick.click());
-  pick.addEventListener('change', () => { const all = [...pick.files]; pick.value = ''; if (all.length) take(all); });
+  pick.addEventListener('change', () => {
+    const all = [...pick.files];
+    pick.value = '';
+    if (all.length) take(all);
+  });
   // Back from the player, the page may stand as it was left.
-  addEventListener('pageshow', (e) => { if (e.persisted) reset(); });
+  addEventListener('pageshow', (e) => {
+    if (e.persisted) reset();
+  });
 }

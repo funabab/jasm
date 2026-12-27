@@ -1,18 +1,43 @@
 ---
 // The game view (play/play.js).
 ---
+
 <section id="play" class="play" hidden aria-label="Game">
   <header class="bar">
-    <button id="leave" class="tool back" data-i="prev"><span>Games</span></button>
+    <button id="leave" class="tool back" data-i="prev">
+      <span>Games</span>
+    </button>
     <h2 id="game-title"></h2>
     <div class="tools">
       <i class="pms" data-pad="" aria-hidden="true"></i>
       <button id="pause" class="tool" data-i="pause" aria-label="Pause" title="Pause (P)"></button>
       <button id="keep" class="tool" data-i="keep" aria-label="Save this moment" title="Save this moment (B)"></button>
       <button id="loud" class="tool" data-i="loud" aria-label="Mute" title="Mute (M)"></button>
-      <button id="keyset" class="tool wide-only" data-i="keypad" aria-label="Hide the keypad" aria-pressed="true" title="Keypad (K)"></button>
-      <button id="type" class="tool" data-i="type" aria-label="Type letters" aria-pressed="false" title="Type letters (T)" hidden></button>
-      <button id="tune" class="tool" data-i="tune" aria-label="Settings" aria-expanded="false" title="Settings (Esc)"></button>
+      <button
+        id="keyset"
+        class="tool wide-only"
+        data-i="keypad"
+        aria-label="Hide the keypad"
+        aria-pressed="true"
+        title="Keypad (K)"
+      ></button>
+      <button
+        id="type"
+        class="tool"
+        data-i="type"
+        aria-label="Type letters"
+        aria-pressed="false"
+        title="Type letters (T)"
+        hidden
+      ></button>
+      <button
+        id="tune"
+        class="tool"
+        data-i="tune"
+        aria-label="Settings"
+        aria-expanded="false"
+        title="Settings (Esc)"
+      ></button>
       <button id="full" class="tool" data-i="full" aria-label="Full screen" title="Full screen (F)"></button>
     </div>
   </header>
@@ -22,21 +47,36 @@
         <div class="holder" id="holder"></div>
         <div class="wait" id="wait">
           <canvas class="poster" id="poster"></canvas>
-          <div class="line" id="line"><i></i></div>
-          <div class="wait-text"><p id="wait-say"></p><div class="wait-act"></div></div>
+          <div class="line" id="line">
+            <i></i>
+          </div>
+          <div class="wait-text">
+            <p id="wait-say"></p>
+            <div class="wait-act"></div>
+          </div>
         </div>
       </div>
       <div class="sill">
-        <button class="soft" data-key="softl" aria-label="Left soft key"><i class="pms" data-pad="" aria-hidden="true"></i><span></span></button>
+        <button class="soft" data-key="softl" aria-label="Left soft key">
+          <i class="pms" data-pad="" aria-hidden="true"></i>
+          <span></span>
+        </button>
         <span class="sill-mark" aria-hidden="true"></span>
-        <button class="soft" data-key="softr" aria-label="Right soft key"><span></span><i class="pms" data-pad="" aria-hidden="true"></i></button>
+        <button class="soft" data-key="softr" aria-label="Right soft key">
+          <span></span>
+          <i class="pms" data-pad="" aria-hidden="true"></i>
+        </button>
       </div>
     </div>
     <div class="keypad" id="keypad">
       <div class="ring" role="group" aria-label="Arrows">
-        <button data-key="up" aria-label="Up"></button><button data-key="left" aria-label="Left"></button>
-        <button data-key="fire" class="ok" aria-label="Fire">OK</button>
-        <button data-key="right" aria-label="Right"></button><button data-key="down" aria-label="Down"></button>
+        <button data-key="up" aria-label="Up"></button>
+        <button data-key="left" aria-label="Left"></button>
+        <button data-key="fire" class="ok" aria-label="Fire">
+          OK
+        </button>
+        <button data-key="right" aria-label="Right"></button>
+        <button data-key="down" aria-label="Down"></button>
       </div>
       <div class="digits" role="group" aria-label="Number keys"></div>
     </div>

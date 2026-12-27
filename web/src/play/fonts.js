@@ -1,6 +1,6 @@
 // Three pixel faces for the signs, drawn at their own size and only ever scaled by whole numbers.
 // Each glyph is a list of rows; '#' is paint. Glyphs keep their own widths, as a painter spaces them.
-const g = (s) => s.trim().split(/\s+/)
+const g = (s) => s.trim().split(/\s+/);
 
 // A heavy display face: strokes two pixels both ways, eight rows.
 const HEAVY = {
@@ -51,8 +51,8 @@ const HEAVY = {
   '(': g('..## .##. ##.. ##.. ##.. ##.. .##. ..##'),
   ')': g('##.. .##. ..## ..## ..## ..## .##. ##..'),
   '+': g('...... ..##.. ..##.. ###### ###### ..##.. ..##.. ......'),
-  ' ': g('... ... ... ... ... ... ... ...')
-}
+  ' ': g('... ... ... ... ... ... ... ...'),
+};
 
 // A condensed face with even one-pixel strokes, eleven rows.
 const TALL = {
@@ -103,8 +103,8 @@ const TALL = {
   '(': g('..# .#. .#. #.. #.. #.. #.. #.. .#. .#. ..#'),
   ')': g('#.. .#. .#. ..# ..# ..# ..# ..# .#. .#. #..'),
   '+': g('..... ..... ..... ..#.. ..#.. ##### ..#.. ..#.. ..... ..... .....'),
-  ' ': g('... ... ... ... ... ... ... ... ... ... ...')
-}
+  ' ': g('... ... ... ... ... ... ... ... ... ... ...'),
+};
 
 // A slab face with character: two-pixel stems, one-pixel bars, square serifs, nine rows.
 const SLAB = {
@@ -155,14 +155,17 @@ const SLAB = {
   '(': g('..## .##. ##.. ##.. ##.. ##.. ##.. .##. ..##'),
   ')': g('##.. .##. ..## ..## ..## ..## ..## .##. ##..'),
   '+': g('....... ....... ...##.. ...##.. ####### ...##.. ...##.. ....... .......'),
-  ' ': g('.... .... .... .... .... .... .... .... ....')
-}
+  ' ': g('.... .... .... .... .... .... .... .... ....'),
+};
 
 export const FACES = [
   { name: 'heavy', glyphs: HEAVY, h: 8, gap: 1 },
   { name: 'tall', glyphs: TALL, h: 11, gap: 1 },
-  { name: 'slab', glyphs: SLAB, h: 9, gap: 1 }
-]
-for (const f of FACES) for (const [k, rows] of Object.entries(f.glyphs)) if (rows.length !== f.h || rows.some((r) => r.length !== rows[0].length)) console.warn('glyph', f.name, k)
+  { name: 'slab', glyphs: SLAB, h: 9, gap: 1 },
+];
+for (const f of FACES)
+  for (const [k, rows] of Object.entries(f.glyphs))
+    if (rows.length !== f.h || rows.some((r) => r.length !== rows[0].length)) console.warn('glyph', f.name, k);
 /** Width of a line in pixels of the face, before scaling. */
-export const measure = (face, s) => Array.from(s).reduce((a, ch, i) => a + (face.glyphs[ch] ?? face.glyphs[' '])[0].length + (i ? face.gap : 0), 0)
+export const measure = (face, s) =>
+  Array.from(s).reduce((a, ch, i) => a + (face.glyphs[ch] ?? face.glyphs[' '])[0].length + (i ? face.gap : 0), 0);

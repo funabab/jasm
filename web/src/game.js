@@ -1,16 +1,21 @@
 // What the page of one game says of it, in its title and to search engines and chats. The page's title
 // stays the same once the game plays (play/play.js), so everybody sees the one that was found.
-import { languages } from '../js/sources/catalog.js'
+import { languages } from '../js/sources/catalog.js';
 
-const NAMES = new Intl.DisplayNames('en', { type: 'language', fallback: 'none' }), AND = new Intl.ListFormat('en', { type: 'disjunction' })
+const NAMES = new Intl.DisplayNames('en', { type: 'language', fallback: 'none' });
+const AND = new Intl.ListFormat('en', { type: 'disjunction' });
 /** `de` is German. The file of a few games speaks a language nobody could tell. */
-export const tongue = (l) => NAMES.of(l) ?? 'Another language'
+export const tongue = (l) => NAMES.of(l) ?? 'Another language';
 
 export const title = (g) => `${g.title} · Java phone game, play it in your browser`;
 /** The languages its visitor can choose from, under Settings, Game or in the game itself: up to three by name, then how many. */
 export function tongues(g) {
-  const all = [...new Set(languages(g).flatMap((o) => o.all))].filter((l) => l !== 'und')
-  return all.length < 2 ? '' : all.length > 3 ? ` in ${all.length} languages,` : ` in ${AND.format(all.map(tongue).sort())},`
+  const all = [...new Set(languages(g).flatMap((o) => o.all))].filter((l) => l !== 'und');
+  return all.length < 2
+    ? ''
+    : all.length > 3
+      ? ` in ${all.length} languages,`
+      : ` in ${AND.format(all.map(tongue).sort())},`;
 }
 export function says(g) {
   if (g.adult) return `${g.title} is a Java (J2ME) phone game for adults, 18 or older.`;
@@ -20,8 +25,17 @@ export function says(g) {
 export const listed = (g) => !g.adult && !!g.maker && !!g.still;
 /** What schema.org calls it. */
 export const facts = (g, at, address, picture) => ({
-  '@type': 'VideoGame', '@id': address + '#game', name: g.title, url: address, image: picture, description: says(g),
+  '@type': 'VideoGame',
+  '@id': address + '#game',
+  name: g.title,
+  url: address,
+  image: picture,
+  description: says(g),
   ...(g.maker && { publisher: { '@type': 'Organization', name: g.maker } }),
-  gamePlatform: 'Java ME (J2ME)', operatingSystem: 'Any', applicationCategory: 'GameApplication', browserRequirements: 'Needs JavaScript and WebAssembly',
-  isAccessibleForFree: true, isPartOf: { '@id': at('#site') },
+  gamePlatform: 'Java ME (J2ME)',
+  operatingSystem: 'Any',
+  applicationCategory: 'GameApplication',
+  browserRequirements: 'Needs JavaScript and WebAssembly',
+  isAccessibleForFree: true,
+  isPartOf: { '@id': at('#site') },
 });

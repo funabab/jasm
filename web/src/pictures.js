@@ -2,4 +2,11 @@
 // but in releases (tools/assets.mjs pictures). A site built without them shows the player's own picture instead.
 import fs from 'node:fs';
 export const FOLDER = process.cwd().replace(/\/web$/, '') + '/web/pictures/';
-export const pictures = new Set(fs.existsSync(FOLDER) ? fs.readdirSync(FOLDER).filter((f) => f.endsWith('.png')).map((f) => f.slice(0, -4)) : []);
+export const pictures = new Set(
+  fs.existsSync(FOLDER)
+    ? fs
+        .readdirSync(FOLDER)
+        .filter((f) => f.endsWith('.png'))
+        .map((f) => f.slice(0, -4))
+    : [],
+);

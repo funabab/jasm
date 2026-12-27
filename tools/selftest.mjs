@@ -9,7 +9,14 @@ const [wasm, jar, jad, jit] = process.argv.slice(2);
 const { load, Machine } = await import(path.join(import.meta.dirname, '../web/js/core.js'));
 await load(fs.readFileSync(wasm));
 Machine.jit = jit === 'all' ? jit : false;
-const epoch = 1.7e12, m = new Machine({ jar: fs.readFileSync(jar), width: 64, height: 64, now: epoch, attrs: fs.readFileSync(jad, 'utf8') });
+const epoch = 1.7e12;
+const m = new Machine({
+  jar: fs.readFileSync(jar),
+  width: 64,
+  height: 64,
+  now: epoch,
+  attrs: fs.readFileSync(jad, 'utf8'),
+});
 for (let now = 0; now < 6000 && !m.ended && !m.fault; now += 5) {
   if (now === 1500) m.aside = true;
   if (now === 2500) m.aside = false;
@@ -17,4 +24,9 @@ for (let now = 0; now < 6000 && !m.ended && !m.fault; now += 5) {
 }
 console.log(m.log);
 if (m.fault) console.log('fault: ' + m.fault);
-if (jit) console.log(m.jit.count > 100 && !m.jit.failed ? 'ok jit.used' : `FAIL jit.used ${m.jit.count} translated, ${m.jit.failed} refused`);
+if (jit)
+  console.log(
+    m.jit.count > 100 && !m.jit.failed
+      ? 'ok jit.used'
+      : `FAIL jit.used ${m.jit.count} translated, ${m.jit.failed} refused`,
+  );

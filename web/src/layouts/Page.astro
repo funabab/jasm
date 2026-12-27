@@ -6,9 +6,15 @@
 import bricolage from '../fonts/bricolagegrotesque.woff2?url';
 const { title, description, hidden, quiet, picture = 'og.png', pictureSays, facts } = Astro.props;
 // Paths begin at the site's own top, which may be a folder of its address.
-const top = import.meta.env.BASE_URL, at = (path) => new URL(top + path, Astro.site).href, here = !hidden && Astro.site && new URL(Astro.url.pathname, Astro.site).href;
-const graph = here && facts && JSON.stringify({ '@context': 'https://schema.org', '@graph': facts(at, here) }).replaceAll('<', '\\u003c');
+const top = import.meta.env.BASE_URL;
+const at = (path) => new URL(top + path, Astro.site).href;
+const here = !hidden && Astro.site && new URL(Astro.url.pathname, Astro.site).href;
+const graph =
+  here &&
+  facts &&
+  JSON.stringify({ '@context': 'https://schema.org', '@graph': facts(at, here) }).replaceAll('<', '\\u003c');
 ---
+
 <!doctype html>
 <html lang="en">
   <head>
@@ -26,14 +32,16 @@ const graph = here && facts && JSON.stringify({ '@context': 'https://schema.org'
     <meta property="og:description" content={description} />
     {here && <link rel="canonical" href={here} />}
     {here && <meta property="og:url" content={here} />}
-    {here && <Fragment>
-      <meta property="og:image" content={at(picture)} />
-      <meta property="og:image:type" content="image/png" />
-      <meta property="og:image:width" content="1200" />
-      <meta property="og:image:height" content="630" />
-      <meta property="og:image:alt" content={pictureSays} />
-      <meta name="twitter:card" content="summary_large_image" />
-    </Fragment>}
+    {here && (
+      <Fragment>
+        <meta property="og:image" content={at(picture)} />
+        <meta property="og:image:type" content="image/png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content={pictureSays} />
+        <meta name="twitter:card" content="summary_large_image" />
+      </Fragment>
+    )}
     {graph && <script is:inline type="application/ld+json" set:html={graph} />}
     <link rel="icon" href={`${top}favicon.ico`} sizes="32x32" />
     <link rel="icon" href={`${top}icon.svg`} type="image/svg+xml" />
@@ -42,5 +50,7 @@ const graph = here && facts && JSON.stringify({ '@context': 'https://schema.org'
     <link rel="preload" as="font" type="font/woff2" href={bricolage} crossorigin />
     <slot name="head" />
   </head>
-  <body><slot /></body>
+  <body>
+    <slot />
+  </body>
 </html>

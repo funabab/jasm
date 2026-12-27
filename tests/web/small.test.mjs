@@ -13,30 +13,97 @@ import { fromFile, genuine, sumOf } from '../../web/js/sources/index.js';
 
 test('games are asked for in the Internet Archive and nowhere else', () => {
   assert.ok(allowed('https://archive.org/download/x/y.zip/a.jar'));
-  for (const u of ['http://archive.org/a.jar', 'https://archive.org.evil.test/a.jar', 'https://evil.test/archive.org', 'https://archive.org:8443/a', 'https://me@archive.org/a', 'https://ia800100.us.archive.org/a', '//archive.org/a', 'a.jar', '']) assert.ok(!allowed(u), u);
-  assert.ok(answers('https://ia800100.us.archive.org/a')); assert.ok(!answers('https://notarchive.org/a')); assert.ok(!answers('http://ia800100.us.archive.org/a'));
+  for (const u of [
+    'http://archive.org/a.jar',
+    'https://archive.org.evil.test/a.jar',
+    'https://evil.test/archive.org',
+    'https://archive.org:8443/a',
+    'https://me@archive.org/a',
+    'https://ia800100.us.archive.org/a',
+    '//archive.org/a',
+    'a.jar',
+    '',
+  ])
+    assert.ok(!allowed(u), u);
+  assert.ok(answers('https://ia800100.us.archive.org/a'));
+  assert.ok(!answers('https://notarchive.org/a'));
+  assert.ok(!answers('http://ia800100.us.archive.org/a'));
 });
 test('a file is what the list means only if it is that very file', async () => {
-  const jar = Uint8Array.from(Buffer.from('jar')).buffer, site = { source: { kind: 'catalog' } }, sum = await sumOf(jar);
-  assert.equal(sum.length, 22); assert.ok(await genuine({ ...site, sum }, jar)); assert.ok(!await genuine({ ...site, sum: 'x' }, jar)); assert.ok(!await genuine(site, jar)); assert.ok(await genuine({ source: { kind: 'mine' } }, jar));
-  for (const what of [undefined, null, {}, 'jar', new Uint8Array(jar)]) assert.ok(!await genuine({ ...site, sum }, what), 'something else was kept in its place');
+  const jar = Uint8Array.from(Buffer.from('jar')).buffer;
+  const site = { source: { kind: 'catalog' } };
+  const sum = await sumOf(jar);
+  assert.equal(sum.length, 22);
+  assert.ok(await genuine({ ...site, sum }, jar));
+  assert.ok(!(await genuine({ ...site, sum: 'x' }, jar)));
+  assert.ok(!(await genuine(site, jar)));
+  assert.ok(await genuine({ source: { kind: 'mine' } }, jar));
+  for (const what of [undefined, null, {}, 'jar', new Uint8Array(jar)])
+    assert.ok(!(await genuine({ ...site, sum }, what)), 'something else was kept in its place');
 });
 test('a key goes up when the last finger lets go', () => {
-  const said = [], p = new Presser((n, d) => said.push(n + (d ? '+' : '-')));
-  p.set('up', 'a', true); p.set('up', 'b', true); p.set('up', 'a', false); assert.deepEqual(said, ['up+']); p.set('up', 'b', false); p.set('5', 'a', true); p.clear(); p.clear(); assert.deepEqual(said, ['up+', 'up-', '5+', '5-']);
+  const said = [];
+  const p = new Presser((n, d) => said.push(n + (d ? '+' : '-')));
+  p.set('up', 'a', true);
+  p.set('up', 'b', true);
+  p.set('up', 'a', false);
+  assert.deepEqual(said, ['up+']);
+  p.set('up', 'b', false);
+  p.set('5', 'a', true);
+  p.clear();
+  p.clear();
+  assert.deepEqual(said, ['up+', 'up-', '5+', '5-']);
 });
-test('keyboard and controller press only keys there are', () => { const all = new Set([...KEYS.map(([n]) => n), 'pause', 'keep']); for (const v of [...Object.values(KEYBOARD), ...Object.values(PAD)]) assert.ok(all.has(v), v); assert.equal(CODE.softl, -6); });
-test('an opening is written as presses', () => assert.deepEqual(presses('200:d-4 100:-5 900:u-4 150:53'), [[100, -5, true], [150, 53, true], [100 + TAP, -5, false], [200, -4, true], [150 + TAP, 53, false], [900, -4, false]]));
-test('a look from another version is the first one', () => { assert.equal(known('gone'), FIRST); assert.equal(known('lcd'), 'lcd'); assert.equal(new Set(LOOKS.map((l) => l.id)).size, LOOKS.length); });
-test('a title is read from a file name', () => assert.deepEqual(['Bounce_Tales_(240x320).jar', 'a/b/SnakeXenzia.JAR', '(240x320).jar'].map((f) => fromFile(f).title), ['Bounce Tales', 'Snake Xenzia', '(240x320)']));
+test('keyboard and controller press only keys there are', () => {
+  const all = new Set([...KEYS.map(([n]) => n), 'pause', 'keep']);
+  for (const v of [...Object.values(KEYBOARD), ...Object.values(PAD)]) assert.ok(all.has(v), v);
+  assert.equal(CODE.softl, -6);
+});
+test('an opening is written as presses', () =>
+  assert.deepEqual(presses('200:d-4 100:-5 900:u-4 150:53'), [
+    [100, -5, true],
+    [150, 53, true],
+    [100 + TAP, -5, false],
+    [200, -4, true],
+    [150 + TAP, 53, false],
+    [900, -4, false],
+  ]));
+test('a look from another version is the first one', () => {
+  assert.equal(known('gone'), FIRST);
+  assert.equal(known('lcd'), 'lcd');
+  assert.equal(new Set(LOOKS.map((l) => l.id)).size, LOOKS.length);
+});
+test('a title is read from a file name', () =>
+  assert.deepEqual(
+    ['Bounce_Tales_(240x320).jar', 'a/b/SnakeXenzia.JAR', '(240x320).jar'].map((f) => fromFile(f).title),
+    ['Bounce Tales', 'Snake Xenzia', '(240x320)'],
+  ));
 
 /** A ZIP with nothing but its directory: that is all localeOf looks at. */
 function zip(...names) {
-  const parts = names.map((n) => { const t = Buffer.from(n), h = Buffer.alloc(46); h.writeUInt32LE(0x02014b50); h.writeUInt16LE(t.length, 28); return Buffer.concat([h, t]); }), dir = Buffer.concat(parts), e = Buffer.alloc(22);
-  e.writeUInt32LE(0x06054b50); e.writeUInt16LE(names.length, 10); const all = Buffer.concat([dir, e]); return all.buffer.slice(all.byteOffset, all.byteOffset + all.length);
+  const parts = names.map((n) => {
+    const t = Buffer.from(n);
+    const h = Buffer.alloc(46);
+    h.writeUInt32LE(0x02014b50);
+    h.writeUInt16LE(t.length, 28);
+    return Buffer.concat([h, t]);
+  });
+  const dir = Buffer.concat(parts);
+  const e = Buffer.alloc(22);
+  e.writeUInt32LE(0x06054b50);
+  e.writeUInt16LE(names.length, 10);
+  const all = Buffer.concat([dir, e]);
+  return all.buffer.slice(all.byteOffset, all.byteOffset + all.length);
 }
 test('a game is told the language it knows', () => {
-  assert.equal(localeOf(zip('a.class'), 'de'), 'de-DE'); assert.equal(localeOf(zip('lang.de', 'lang.es-ES'), 'de'), 'de'); assert.equal(localeOf(zip('lang.de', 'lang.es-ES'), 'es-MX'), 'es-ES');
-  assert.equal(localeOf(zip('lang.de'), 'fr'), 'fr-FR'); assert.equal(localeOf(new ArrayBuffer(3), 'pt-BR'), 'pt-BR'); assert.equal(localeOf(zip(), '!!'), 'en-US');
+  assert.equal(localeOf(zip('a.class'), 'de'), 'de-DE');
+  assert.equal(localeOf(zip('lang.de', 'lang.es-ES'), 'de'), 'de');
+  assert.equal(localeOf(zip('lang.de', 'lang.es-ES'), 'es-MX'), 'es-ES');
+  assert.equal(localeOf(zip('lang.de'), 'fr'), 'fr-FR');
+  assert.equal(localeOf(new ArrayBuffer(3), 'pt-BR'), 'pt-BR');
+  assert.equal(localeOf(zip(), '!!'), 'en-US');
 });
-test('Red Route is a JAR that can be read', () => { const b = fs.readFileSync(path.join(import.meta.dirname, '../../web/demo/red-route.jar')); assert.equal(localeOf(b.buffer.slice(b.byteOffset, b.byteOffset + b.length), 'it'), 'it-IT'); });
+test('Red Route is a JAR that can be read', () => {
+  const b = fs.readFileSync(path.join(import.meta.dirname, '../../web/demo/red-route.jar'));
+  assert.equal(localeOf(b.buffer.slice(b.byteOffset, b.byteOffset + b.length), 'it'), 'it-IT');
+});

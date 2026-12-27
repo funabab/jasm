@@ -3,10 +3,20 @@
 // content security policy (astro.config.mjs), so that the browser refuses the rest by itself.
 export const HOSTS = ['archive.org'];
 
-const of = (url) => { try { const u = new URL(url); return u.protocol === 'https:' && !u.port && !u.username ? u.hostname : ''; } catch { return ''; } };
+const of = (url) => {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' && !u.port && !u.username ? u.hostname : '';
+  } catch {
+    return '';
+  }
+};
 /** Whether a game may be asked for at this address. */
 export const allowed = (url) => HOSTS.includes(of(url));
 /** Whether an answer from there may be used: the Archive passes requests on to its own machines, `ia800100.us.archive.org`. */
-export const answers = (url) => { const h = of(url); return HOSTS.some((x) => h === x || h.endsWith('.' + x)); };
+export const answers = (url) => {
+  const h = of(url);
+  return HOSTS.some((x) => h === x || h.endsWith('.' + x));
+};
 /** The same for a content security policy. */
 export const CONNECT = HOSTS.flatMap((h) => [`https://${h}`, `https://*.${h}`]);

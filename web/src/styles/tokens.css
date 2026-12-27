@@ -1,8 +1,22 @@
 /* The design's values, for every page. docs/design.md says how to use them; nothing else defines a
    colour, a typeface or a corner that two places share. */
-@font-face { font-family: "Bricolage Grotesque"; src: url(../fonts/bricolagegrotesque.woff2) format("woff2"); font-weight: 200 800; font-display: swap; }
-@font-face { font-family: "DM Sans"; src: url(../fonts/dmsans.woff2) format("woff2"); font-weight: 100 1000; font-display: swap; }
-@font-face { font-family: "IBM Plex Mono"; src: url(../fonts/ibmplexmono.woff2) format("woff2"); font-display: swap; }
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  src: url(../fonts/bricolagegrotesque.woff2) format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'DM Sans';
+  src: url(../fonts/dmsans.woff2) format('woff2');
+  font-weight: 100 1000;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url(../fonts/ibmplexmono.woff2) format('woff2');
+  font-display: swap;
+}
 :root {
   color-scheme: dark;
   /* What things stand on, from the deepest up. A section may set its own --ground between #121212 and #262626. */
@@ -27,9 +41,9 @@
   --red: #be5c56;
   --red-text: #d9827b;
   --red-key: #b8544e;
-  --display: "Bricolage Grotesque", "DM Sans", sans-serif;
-  --sans: "DM Sans", system-ui, sans-serif;
-  --mono: "IBM Plex Mono", monospace;
+  --display: 'Bricolage Grotesque', 'DM Sans', sans-serif;
+  --sans: 'DM Sans', system-ui, sans-serif;
+  --mono: 'IBM Plex Mono', monospace;
   --text-xs: 0.8125rem;
   --text-sm: 0.9375rem;
   --text-md: 1.0625rem;
@@ -39,17 +53,281 @@
   --step: steps(3, jump-none);
   --fast: 120ms;
   --normal: 220ms;
-  --ease-out: cubic-bezier(.2, .75, .28, 1);
+  --ease-out: cubic-bezier(0.2, 0.75, 0.28, 1);
   /* No round corners: large pieces are square, small ones lose their corners in steps of 3 px, and a disc has a rim of squares. */
-  --cut: polygon(0 6px, 3px 6px, 3px 3px, 6px 3px, 6px 0, calc(100% - 6px) 0, calc(100% - 6px) 3px, calc(100% - 3px) 3px, calc(100% - 3px) 6px, 100% 6px, 100% calc(100% - 6px), calc(100% - 3px) calc(100% - 6px), calc(100% - 3px) calc(100% - 3px), calc(100% - 6px) calc(100% - 3px), calc(100% - 6px) 100%, 6px 100%, 6px calc(100% - 3px), 3px calc(100% - 3px), 3px calc(100% - 6px), 0 calc(100% - 6px));
+  --cut: polygon(
+    0 6px,
+    3px 6px,
+    3px 3px,
+    6px 3px,
+    6px 0,
+    calc(100% - 6px) 0,
+    calc(100% - 6px) 3px,
+    calc(100% - 3px) 3px,
+    calc(100% - 3px) 6px,
+    100% 6px,
+    100% calc(100% - 6px),
+    calc(100% - 3px) calc(100% - 6px),
+    calc(100% - 3px) calc(100% - 3px),
+    calc(100% - 6px) calc(100% - 3px),
+    calc(100% - 6px) 100%,
+    6px 100%,
+    6px calc(100% - 3px),
+    3px calc(100% - 3px),
+    3px calc(100% - 6px),
+    0 calc(100% - 6px)
+  );
   /* The same corners with a ring 3 px off them. What is cut to this and has `outline: 5px solid` at an offset of 1px (at 0 it would show between two pixels) is a key with a ring of its own shape: how the focus is shown. */
-  --ringed: polygon(evenodd, 0 6px, 3px 6px, 3px 3px, 6px 3px, 6px 0, calc(100% - 6px) 0, calc(100% - 6px) 3px, calc(100% - 3px) 3px, calc(100% - 3px) 6px, 100% 6px, 100% calc(100% - 6px), calc(100% - 3px) calc(100% - 6px), calc(100% - 3px) calc(100% - 3px), calc(100% - 6px) calc(100% - 3px), calc(100% - 6px) 100%, 6px 100%, 6px calc(100% - 3px), 3px calc(100% - 3px), 3px calc(100% - 6px), 0 calc(100% - 6px), 0 6px, -3px 3px, 0 3px, 0 0, 3px 0, 3px -3px, calc(100% - 3px) -3px, calc(100% - 3px) 0, 100% 0, 100% 3px, calc(100% + 3px) 3px, calc(100% + 3px) calc(100% - 3px), 100% calc(100% - 3px), 100% 100%, calc(100% - 3px) 100%, calc(100% - 3px) calc(100% + 3px), 3px calc(100% + 3px), 3px 100%, 0 100%, 0 calc(100% - 3px), -3px calc(100% - 3px), -3px 3px, 0 6px, -6px 3px, -3px 3px, -3px 0, 0 0, 0 -3px, 3px -3px, 3px -6px, calc(100% - 3px) -6px, calc(100% - 3px) -3px, 100% -3px, 100% 0, calc(100% + 3px) 0, calc(100% + 3px) 3px, calc(100% + 6px) 3px, calc(100% + 6px) calc(100% - 3px), calc(100% + 3px) calc(100% - 3px), calc(100% + 3px) 100%, 100% 100%, 100% calc(100% + 3px), calc(100% - 3px) calc(100% + 3px), calc(100% - 3px) calc(100% + 6px), 3px calc(100% + 6px), 3px calc(100% + 3px), 0 calc(100% + 3px), 0 100%, -3px 100%, -3px calc(100% - 3px), -6px calc(100% - 3px), -6px 3px, 0 6px);
-  --disc: polygon(60.417% 0%, 60.417% 2.083%, 66.667% 2.083%, 66.667% 4.167%, 72.917% 4.167%, 72.917% 6.25%, 75% 6.25%, 75% 8.333%, 79.167% 8.333%, 79.167% 10.417%, 81.25% 10.417%, 81.25% 12.5%, 83.333% 12.5%, 83.333% 14.583%, 85.417% 14.583%, 85.417% 16.667%, 87.5% 16.667%, 87.5% 18.75%, 89.583% 18.75%, 89.583% 20.833%, 91.667% 20.833%, 91.667% 25%, 93.75% 25%, 93.75% 27.083%, 95.833% 27.083%, 95.833% 33.333%, 97.917% 33.333%, 97.917% 39.583%, 100% 39.583%, 100% 60.417%, 97.917% 60.417%, 97.917% 66.667%, 95.833% 66.667%, 95.833% 72.917%, 93.75% 72.917%, 93.75% 75%, 91.667% 75%, 91.667% 79.167%, 89.583% 79.167%, 89.583% 81.25%, 87.5% 81.25%, 87.5% 83.333%, 85.417% 83.333%, 85.417% 85.417%, 83.333% 85.417%, 83.333% 87.5%, 81.25% 87.5%, 81.25% 89.583%, 79.167% 89.583%, 79.167% 91.667%, 75% 91.667%, 75% 93.75%, 72.917% 93.75%, 72.917% 95.833%, 66.667% 95.833%, 66.667% 97.917%, 60.417% 97.917%, 60.417% 100%, 39.583% 100%, 39.583% 97.917%, 33.333% 97.917%, 33.333% 95.833%, 27.083% 95.833%, 27.083% 93.75%, 25% 93.75%, 25% 91.667%, 20.833% 91.667%, 20.833% 89.583%, 18.75% 89.583%, 18.75% 87.5%, 16.667% 87.5%, 16.667% 85.417%, 14.583% 85.417%, 14.583% 83.333%, 12.5% 83.333%, 12.5% 81.25%, 10.417% 81.25%, 10.417% 79.167%, 8.333% 79.167%, 8.333% 75%, 6.25% 75%, 6.25% 72.917%, 4.167% 72.917%, 4.167% 66.667%, 2.083% 66.667%, 2.083% 60.417%, 0% 60.417%, 0% 39.583%, 2.083% 39.583%, 2.083% 33.333%, 4.167% 33.333%, 4.167% 27.083%, 6.25% 27.083%, 6.25% 25%, 8.333% 25%, 8.333% 20.833%, 10.417% 20.833%, 10.417% 18.75%, 12.5% 18.75%, 12.5% 16.667%, 14.583% 16.667%, 14.583% 14.583%, 16.667% 14.583%, 16.667% 12.5%, 18.75% 12.5%, 18.75% 10.417%, 20.833% 10.417%, 20.833% 8.333%, 25% 8.333%, 25% 6.25%, 27.083% 6.25%, 27.083% 4.167%, 33.333% 4.167%, 33.333% 2.083%, 39.583% 2.083%, 39.583% 0%);
-  --disc-small: polygon(68.75% 0%, 68.75% 6.25%, 81.25% 6.25%, 81.25% 12.5%, 87.5% 12.5%, 87.5% 18.75%, 93.75% 18.75%, 93.75% 31.25%, 100% 31.25%, 100% 68.75%, 93.75% 68.75%, 93.75% 81.25%, 87.5% 81.25%, 87.5% 87.5%, 81.25% 87.5%, 81.25% 93.75%, 68.75% 93.75%, 68.75% 100%, 31.25% 100%, 31.25% 93.75%, 18.75% 93.75%, 18.75% 87.5%, 12.5% 87.5%, 12.5% 81.25%, 6.25% 81.25%, 6.25% 68.75%, 0% 68.75%, 0% 31.25%, 6.25% 31.25%, 6.25% 18.75%, 12.5% 18.75%, 12.5% 12.5%, 18.75% 12.5%, 18.75% 6.25%, 31.25% 6.25%, 31.25% 0%);
+  --ringed: polygon(
+    evenodd,
+    0 6px,
+    3px 6px,
+    3px 3px,
+    6px 3px,
+    6px 0,
+    calc(100% - 6px) 0,
+    calc(100% - 6px) 3px,
+    calc(100% - 3px) 3px,
+    calc(100% - 3px) 6px,
+    100% 6px,
+    100% calc(100% - 6px),
+    calc(100% - 3px) calc(100% - 6px),
+    calc(100% - 3px) calc(100% - 3px),
+    calc(100% - 6px) calc(100% - 3px),
+    calc(100% - 6px) 100%,
+    6px 100%,
+    6px calc(100% - 3px),
+    3px calc(100% - 3px),
+    3px calc(100% - 6px),
+    0 calc(100% - 6px),
+    0 6px,
+    -3px 3px,
+    0 3px,
+    0 0,
+    3px 0,
+    3px -3px,
+    calc(100% - 3px) -3px,
+    calc(100% - 3px) 0,
+    100% 0,
+    100% 3px,
+    calc(100% + 3px) 3px,
+    calc(100% + 3px) calc(100% - 3px),
+    100% calc(100% - 3px),
+    100% 100%,
+    calc(100% - 3px) 100%,
+    calc(100% - 3px) calc(100% + 3px),
+    3px calc(100% + 3px),
+    3px 100%,
+    0 100%,
+    0 calc(100% - 3px),
+    -3px calc(100% - 3px),
+    -3px 3px,
+    0 6px,
+    -6px 3px,
+    -3px 3px,
+    -3px 0,
+    0 0,
+    0 -3px,
+    3px -3px,
+    3px -6px,
+    calc(100% - 3px) -6px,
+    calc(100% - 3px) -3px,
+    100% -3px,
+    100% 0,
+    calc(100% + 3px) 0,
+    calc(100% + 3px) 3px,
+    calc(100% + 6px) 3px,
+    calc(100% + 6px) calc(100% - 3px),
+    calc(100% + 3px) calc(100% - 3px),
+    calc(100% + 3px) 100%,
+    100% 100%,
+    100% calc(100% + 3px),
+    calc(100% - 3px) calc(100% + 3px),
+    calc(100% - 3px) calc(100% + 6px),
+    3px calc(100% + 6px),
+    3px calc(100% + 3px),
+    0 calc(100% + 3px),
+    0 100%,
+    -3px 100%,
+    -3px calc(100% - 3px),
+    -6px calc(100% - 3px),
+    -6px 3px,
+    0 6px
+  );
+  --disc: polygon(
+    60.417% 0%,
+    60.417% 2.083%,
+    66.667% 2.083%,
+    66.667% 4.167%,
+    72.917% 4.167%,
+    72.917% 6.25%,
+    75% 6.25%,
+    75% 8.333%,
+    79.167% 8.333%,
+    79.167% 10.417%,
+    81.25% 10.417%,
+    81.25% 12.5%,
+    83.333% 12.5%,
+    83.333% 14.583%,
+    85.417% 14.583%,
+    85.417% 16.667%,
+    87.5% 16.667%,
+    87.5% 18.75%,
+    89.583% 18.75%,
+    89.583% 20.833%,
+    91.667% 20.833%,
+    91.667% 25%,
+    93.75% 25%,
+    93.75% 27.083%,
+    95.833% 27.083%,
+    95.833% 33.333%,
+    97.917% 33.333%,
+    97.917% 39.583%,
+    100% 39.583%,
+    100% 60.417%,
+    97.917% 60.417%,
+    97.917% 66.667%,
+    95.833% 66.667%,
+    95.833% 72.917%,
+    93.75% 72.917%,
+    93.75% 75%,
+    91.667% 75%,
+    91.667% 79.167%,
+    89.583% 79.167%,
+    89.583% 81.25%,
+    87.5% 81.25%,
+    87.5% 83.333%,
+    85.417% 83.333%,
+    85.417% 85.417%,
+    83.333% 85.417%,
+    83.333% 87.5%,
+    81.25% 87.5%,
+    81.25% 89.583%,
+    79.167% 89.583%,
+    79.167% 91.667%,
+    75% 91.667%,
+    75% 93.75%,
+    72.917% 93.75%,
+    72.917% 95.833%,
+    66.667% 95.833%,
+    66.667% 97.917%,
+    60.417% 97.917%,
+    60.417% 100%,
+    39.583% 100%,
+    39.583% 97.917%,
+    33.333% 97.917%,
+    33.333% 95.833%,
+    27.083% 95.833%,
+    27.083% 93.75%,
+    25% 93.75%,
+    25% 91.667%,
+    20.833% 91.667%,
+    20.833% 89.583%,
+    18.75% 89.583%,
+    18.75% 87.5%,
+    16.667% 87.5%,
+    16.667% 85.417%,
+    14.583% 85.417%,
+    14.583% 83.333%,
+    12.5% 83.333%,
+    12.5% 81.25%,
+    10.417% 81.25%,
+    10.417% 79.167%,
+    8.333% 79.167%,
+    8.333% 75%,
+    6.25% 75%,
+    6.25% 72.917%,
+    4.167% 72.917%,
+    4.167% 66.667%,
+    2.083% 66.667%,
+    2.083% 60.417%,
+    0% 60.417%,
+    0% 39.583%,
+    2.083% 39.583%,
+    2.083% 33.333%,
+    4.167% 33.333%,
+    4.167% 27.083%,
+    6.25% 27.083%,
+    6.25% 25%,
+    8.333% 25%,
+    8.333% 20.833%,
+    10.417% 20.833%,
+    10.417% 18.75%,
+    12.5% 18.75%,
+    12.5% 16.667%,
+    14.583% 16.667%,
+    14.583% 14.583%,
+    16.667% 14.583%,
+    16.667% 12.5%,
+    18.75% 12.5%,
+    18.75% 10.417%,
+    20.833% 10.417%,
+    20.833% 8.333%,
+    25% 8.333%,
+    25% 6.25%,
+    27.083% 6.25%,
+    27.083% 4.167%,
+    33.333% 4.167%,
+    33.333% 2.083%,
+    39.583% 2.083%,
+    39.583% 0%
+  );
+  --disc-small: polygon(
+    68.75% 0%,
+    68.75% 6.25%,
+    81.25% 6.25%,
+    81.25% 12.5%,
+    87.5% 12.5%,
+    87.5% 18.75%,
+    93.75% 18.75%,
+    93.75% 31.25%,
+    100% 31.25%,
+    100% 68.75%,
+    93.75% 68.75%,
+    93.75% 81.25%,
+    87.5% 81.25%,
+    87.5% 87.5%,
+    81.25% 87.5%,
+    81.25% 93.75%,
+    68.75% 93.75%,
+    68.75% 100%,
+    31.25% 100%,
+    31.25% 93.75%,
+    18.75% 93.75%,
+    18.75% 87.5%,
+    12.5% 87.5%,
+    12.5% 81.25%,
+    6.25% 81.25%,
+    6.25% 68.75%,
+    0% 68.75%,
+    0% 31.25%,
+    6.25% 31.25%,
+    6.25% 18.75%,
+    12.5% 18.75%,
+    12.5% 12.5%,
+    18.75% 12.5%,
+    18.75% 6.25%,
+    31.25% 6.25%,
+    31.25% 0%
+  );
 }
-@media (prefers-reduced-motion: reduce) { :root { --fast: 0ms; --normal: 0ms; } }
-::selection { background: var(--ink); color: var(--ground); }
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --fast: 0ms;
+    --normal: 0ms;
+  }
+}
+::selection {
+  background: var(--ink);
+  color: var(--ground);
+}
 
 /* The mark: a runner and the two shades it leaves behind, stepping down to the left like the hook of a J. 9 x 6
    squares of --dot, a whole number of pixels. runner.js moves it. */
-.mark { display: inline-block; flex: none; width: calc(9 * var(--dot, 4px)); height: calc(6 * var(--dot, 4px)); background: url(../assets/logo.svg) 0 0 / 100% 100%; }
+.mark {
+  display: inline-block;
+  flex: none;
+  width: calc(9 * var(--dot, 4px));
+  height: calc(6 * var(--dot, 4px));
+  background: url(../assets/logo.svg) 0 0 / 100% 100%;
+}

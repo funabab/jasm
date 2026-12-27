@@ -8,10 +8,21 @@ export const isTexts = (v) => Array.isArray(v) && v.every((x) => typeof x === 's
 
 /** `where` is a function, since a browser that keeps nothing refuses the very name. */
 export function read(where, key, is) {
-  try { const v = JSON.parse(where().getItem(key)); return is(v) ? v : undefined; } catch { return undefined; }
+  try {
+    const v = JSON.parse(where().getItem(key));
+    return is(v) ? v : undefined;
+  } catch {
+    return undefined;
+  }
 }
 /** Whether it could be kept. */
 export function write(where, key, v) {
-  try { where().setItem(key, JSON.stringify(v)); return true; } catch { return false; }
+  try {
+    where().setItem(key, JSON.stringify(v));
+    return true;
+  } catch {
+    return false;
+  }
 }
-export const lasting = () => localStorage, passing = () => sessionStorage; // for good, and for this tab
+export const lasting = () => localStorage;
+export const passing = () => sessionStorage; // for good, and for this tab

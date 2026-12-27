@@ -6,9 +6,23 @@ import { sizeOf, shots } from './size.js';
 let game;
 onmessage = async ({ data: q }) => {
   try {
-    if (q.core) { await load(q.core); game = { jar: q.jar, attrs: q.attrs }; postMessage({ id: q.id, ok: q.had ?? sizeOf(game) }); return; }
+    if (q.core) {
+      await load(q.core);
+      game = { jar: q.jar, attrs: q.attrs };
+      postMessage({ id: q.id, ok: q.had ?? sizeOf(game) });
+      return;
+    }
     const all = shots(game, q.sizes, { at: q.at });
-    for (const { px } of all) if (px) for (let i = 0; i < px.length; i += 4) { const b = px[i]; px[i] = px[i + 2]; px[i + 2] = b; px[i + 3] = 255; }
+    for (const { px } of all)
+      if (px)
+        for (let i = 0; i < px.length; i += 4) {
+          const b = px[i];
+          px[i] = px[i + 2];
+          px[i + 2] = b;
+          px[i + 3] = 255;
+        }
     postMessage({ id: q.id, ok: all });
-  } catch (e) { postMessage({ id: q.id, error: String(e?.message ?? e) }); }
+  } catch (e) {
+    postMessage({ id: q.id, error: String(e?.message ?? e) });
+  }
 };
