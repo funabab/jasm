@@ -359,7 +359,7 @@ function state(L, s, part = 0, why) {
   L.load.style.setProperty('--part', s === 'fetching' ? part * .8 : .8 + part * .2)
   L.el.classList.toggle('cut', s === 'failed')
   if (s === was) return
-  if (s === 'playing') { light_(); said(`${L.g.title} is playing, without sound. Press Play to take over.`) }
+  if (s === 'playing') { light_(); said(`${L.g.title} is shown playing, without sound. Press Play to start it from the beginning.`) }
   if (s === 'failed') { shine(false); trouble(why === 'offline' || !navigator.onLine ? 'No connection.' : 'This game would not start.'); said($('#sub').textContent) }
 }
 
@@ -384,18 +384,15 @@ async function enter(again) {
   if (cam !== target) { clearTimeout(timer); timer = 0; cam = target; place() }
   const L = boards.get(target), g = L?.g; if (!g) return
   enter.busy = true
-  // What it shows now goes along: the moving game, its picture or its cover.
+  // What it shows now goes along as a picture until the game has started: the preview, its picture or its cover.
   let poster; const p = running?.player
   if (p && L.state === 'playing') { const s = await Promise.race([p.ask('shot'), sleep(300)]); if (s) { poster = E.frame(s); poster.className = 'shot'; L.el.append(poster) } }
   poster ??= L.pic ?? cover(g)
-  // The game running here is the one that opens, where it is, unless the visitor has saves or a
-  // place left off in it: those come first.
-  const handed = p && !forced && (L.state === 'playing' || L.state === 'starting') && await play.fresh(g) ? running.take() : null
   running?.close(); running = null; clearTimeout(resting); clearTimeout(slow); L.el.classList.remove('slow')
   shine(false)
-  const to = play.prepare(g, poster, handed)
+  const to = play.prepare(g, poster)
   inside = true; L.el.classList.add('chosen'); rest(false, L)
-  play.start(g, forced, handed)
+  play.start(g, forced)
   await fly(L, over(L, to))
   main.classList.add('inside'); main.inert = true
   if (!again) history.pushState({ play: g.id }, '', E.link(g))
@@ -529,7 +526,7 @@ await gather(false)
 ;[popular, recents] = await Promise.all([E.showcase(), params.has('fresh') ? [] : E.recent()])
 if (!navigator.onLine) here = E.sort([...await E.downloaded(), ...own])
 measure()
-await play.setup({ lively, rumble: (ms) => pads.rumble(ms), leave: () => leave(), said, moved: () => reframe(), pads: () => { pads.dead = E.conf.cfg.dead; const { cfg } = E.conf, eight = (s) => cfg.diagonals !== 'off' || /^\d$/.test(cfg.pad[s + '-up']); pads.diagonals = { l: eight('l'), r: eight('r') } } })
+await play.setup({ rumble: (ms) => pads.rumble(ms), leave: () => leave(), said, moved: () => reframe(), pads: () => { pads.dead = E.conf.cfg.dead; const { cfg } = E.conf, eight = (s) => cfg.diagonals !== 'off' || /^\d$/.test(cfg.pad[s + '-up']); pads.diagonals = { l: eight('l'), r: eight('r') } } })
 // A link can name a game that is here or on the list and nothing else. One of the first version that brought its own source (`from`) opens the library.
 const address = params.get('game'), last = JSON.parse(sessionStorage.getItem('jasm.at') || 'null'); let linked, lost
 if (address && !params.has('from')) try { linked = [...popular, ...recents, ...here].find((g) => g.source.kind === 'catalog' && g.slug === address) ?? await E.named(address, own) } catch (e) { lost = e }

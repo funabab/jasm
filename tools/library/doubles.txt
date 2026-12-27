@@ -1,12 +1,10 @@
-// What a person decided about names, read by doubles.py.  A = B: one game, called B.  A # B: two games.  A > B: A is to be called B.
-Moto GP2 = Moto GPII
+// What a person decided about names, read by doubles.py.  A = B: one game, called B.  A # B: two games.  A > B: A is to be called B.  A ~ B: one game in two languages, B is the English one (~ru: A is Russian).  A @Maker > B: that maker's game A is B, where two makers gave two games one name.
 MV Cricket 0708 = Michael Vaughan International Cricket 07-08
 MV Cricket 08 = Michael Vaughan Cricket 07-08
 Jump Mania-riolatino = Jumpmania
 Jaws V Iw = Jaws
 Loshad & Poni = Horse and Pony x65
 Golf 99 2010 = Mini Golf Challenge 99 Holes
-Rainbow 6:RS = Rainbow Six Raven Shields40
 Rainbow 6 = Rainbow Six 3
 Rainbow 6 III = Rainbow Six 3
 S.R. Canada = Snow Rally Canada 3D All Screens
@@ -23,7 +21,6 @@ F4 SilverSurfer = Fantastic Four: Rise of the Silver Surfer
 FF Fugitive 2D = Fast and Furious Fugitive
 Food Fight = Tom and Jerry Food Fight
 Egypt Quest II = Egypt Quest II: Dreamzone
-Dragon Fire 2Episode 1 = Dragonfire Space Time Travel Episode 1
 Desailly Pro Soccer 7210UK = Marcel Desailly Pro Soccer
 Cross Fire = Operation Mission Cross Fire
 Colin McRae Rally 4 = Colin McRae Rally 04
@@ -35,7 +32,6 @@ Last minute Asphalt 3 Street-resying = Asphalt 3
 Archive The EggS = Eggs
 Air Traffic = Air Traffic Control
 ACO XmasGifts s = ACO Xmas Gifts
-Dragon Fury10 = ACO DragonFury
 7th Space = Seventh Space
 FR Decathlon = 5 Rings Decathlon
 20Q Gedankenleser = 20Q Mind Reader
@@ -53,7 +49,6 @@ SmoshiLand V2 = Smoshi Land
 Rajd Polski 2005 = 4x4 Extreme Rally
 Miami Vice The Movie = Miami Vice
 Midtown Madness 3 = Midtown Madness 3D
-Pervobjitnjiy Park x65 = Permival Park
 Mephisto = Mephisto Chess M.E
 RBS Six Nations Rugby 2009 = RBS 6 Nations Rugby 2009
 Pharaohs Treasure = Pharaoh Treasure
@@ -102,11 +97,8 @@ BrothersInArms AoW = Brothers in Arms Art of War
 DevilHunter AS60 = Devil Hunter
 Superoo Street Fight Se60 = Superoo Street Fight
 Attack Chopper AdVer = Attack Chopper
-M-Type 1.0.0 = M-Type
-Ex Bubble15 = Ex Bubble
 Pyamid Raider = Pyramid Raider
 MrSuDoku NokiaS40v2c ML = MrSuDoku NokiaS60v2 ML
-Supper Shot = Super Shot
 Fruit Machine II Chad = Fruit Machine 2
 MrSuDoku NokiaS60v2 ML > Mr. SuDoku
 Fast&Furious > The Fast and the Furious
@@ -134,10 +126,9 @@ Block Breaker Deluxe 2 = Block Breaker 2 Deluxe
 Splinter Cell PT = Tom Clancy's Splinter Cell Pandora Tomorrow
 SplinterCell CT 2D = Splinter Cell-Chaos Theory
 Prince of Persia HA = Prince of Persia Harem Adventures
-Asphalt Urban GT = Asphalt
+Asphalt = Asphalt Urban GT
 Tom Clanys Splinter Cell = Splinter Cell
 FIFA World Cup Germany 2006 = 2006 FIFA World Cup
-Asphalt > Asphalt Urban GT
 Nfs/Spyder > NFS Spyder
 EA The Sims 2 Castaway > The Sims 2 Castaway
 SIMS 2 Mobile > The Sims 2
@@ -161,26 +152,19 @@ Millionaire 2nd = Millionaire 2
 World Series of Poker HL = World Series of Poker
 Erotic Machine Strips = Erotic Machine Strip
 Cafe Domino = Cafe Dominos
-Santa Rush Hour = Santas Rush Hour
 Excre Ma N = ExcreMan
-MTXUnleashed = MX Unleashed
 Moto GP3 = MotoGP 3D
 Highway Road Racers = Highway Road Racer
 Garfields Date Disaster = Garfield Date Disaster
 Moorhen Playsuit = Moorhuhn Playsuit
 Tone of Love = Tones of Love
-Friday 13th RU = Friday 13th
 Paperboyn = Paperboy
 I am Arch Devil = I'm Arch Devil
 Ants Adventures = Ant Adventures
 Gansta Dog = Gangsta Dog
-Qarks = Quarks
-Devetg = Devet
 Bobby Carrot 5 Level Up V3 = Bobby Carrot 5 Level Up 3
-Bouble Trouble = Bubble Trouble
 Sexy Angels Slide Shows = Sexy Angels Slide Show
 Full Frontal Chritsmas Edition = Full Frontal: Christmas Edition
-Spruce Chess S = Spruce Chess
 Feather-snake > Feather Snake
 Snakes n Ladders: The Quiz > Snakes n Ladders: The Quiz
 Tomb Raider 2 = Tomb Raider Quest for Cinnabar
@@ -194,5 +178,244 @@ Xmas Gifts 3D2007 > Xmas Gifts 3D 2007
 Etty Sexy pool > Sexy Pool
 Prince of Persia HA > Prince of Persia Harem Adventures
 Antics = Antics
-Win Games 3 in 1 = Win Games 3 in 1
 Cc N73 > CC
+// The same game in another language.
+1Contro 100 ~ 1 VS 100
+1 vs 100 N95 ~ 1 VS 100
+Una de Zombis ~ Zombie Riots
+Das Geheimnis German ~ The Dark Dimension - The Secret
+Pang Emocion ~ Pang
+Boink 2 ~ Boink Reloaded
+Biglie Matte ~ Bounce Out
+Nepobedimyj ~ The Invincible
+San Miguelada2008 ~ Bull Run Fever 2008
+Pamplona ~ Bull Run Fever 2008
+Sanfermines 2006 ~ Bull Run Fever 2008
+Sanfermines 2007 ~ Bull Run Fever 2008
+Bomberman 2008 ~ Bomberman Reloaded
+Roslinki Vs Duchy ~ Plants Vs Ghosts 2
+Piracka Szulerka ~ Pirates Den
+Indovina Chi ~ Guess Who
+Bil Bakalim Kim ~ Guess Who
+Chcete Byt Milionarem 3D ~ Millionaire 3rd Edition
+Cifras Y Letras ~ Des Chiffres et Des Lettres
+Mortadelo y Filemon ~ Morth And Phil
+Einstein entrena tu mente ~ Einsteins Brain Game
+Ber Nebo Neber ~ Deal Or No Deal
+24H Chrono Unite Speciale ~ 24 Special Ops
+Reaxion - Kojak Detective Puzzles = Kojak Detective Puzzles
+Bowlen M Bohlen German = Bowlen m. Bohlen
+Devil hunter X drAdeLante = Devil Hunter X
+Kill Decan = Kill the Dekan
+Millionaire 2nd = Millionaire 2nd Edition
+Milionarem 2 ~ Millionaire 2nd Edition
+Milionario 2 ~ Millionaire 2nd Edition
+Milionarem ~ Who Wants To Be A Millionaire
+Millionaer ~ Who Wants To Be A Millionaire
+Milliomos Hiressegek ~ Who Wants To Be A Millionaire
+
+# Looked at on 26 December 2026 with compare.py
+FireEmblem-7370.6270 = Fire Emblem
+Goldminer Demo = Goldminer
+NRK srv = NRK
+Zhan Guo CHI = Zhan Guo
+Roboros2 N-GageSVK = Roboros 2
+Roboros 2: Dedo = Roboros 2
+Cartoon Network Cricket = Cartoon Network Toon Cricket
+Piranha MobileVice.pl = Piranha
+Carlos Sainz = Carlos Sainz Rally
+AGE18-Ero XOX5 = Ero XOX5
+Private Silvia Saint = Silvia Saint
+Night at the Museum 2 = Night at the Museum: Battle of the Smithsonian
+DChoc Cafe Hangman = Cafe Hangman
+Splinter Cell 2 = Splinter Cell Pandora Tomorrow
+OC Um estranho no paraiso ~ The OC
+BOXEO EN 3D ~ 3D Boxing
+Winter soblazn ~ Winter Temptation
+Dragon Fire 2 = Dragonfire Space Time Travel Episode 1
+Dice Age S55 = Dice Age
+kx3dchess = Karpov X3D Chess
+Moorhen Kart Racer = Moorhuhn Kart Racer
+Prince of Persia = Prince of Persia Harem Adventures
+Rainbow 6:RS = Rainbow Six Raven Shield
+Die Ruckkehr des Konigs ~ Return Of The King
+Governator = Top Guy
+Mario = Super Mario 2
+Dragon = COM2US Dragon
+LLFS > Larry: Love for Sail
+Tomb Raider- Underworld > Tomb Raider Underworld
+V Rally-UK > V-Rally
+Moorhuhn X = Moorhen X
+Football2002_Sl45 > Football 2002
+Bubble Bash -leo5354 = Bubble Bash
+Gangstar -leo5354 = Gangstar: Crime City
+BBMidlet_A008 - Mastiwap.Com > Basketball Demo
+bbmidlet1 > BBMidlet
+XiMPDA- Moorhen > Moorhen Classic
+Tropical Madness -leo5354 = Tropical Madness
+Exbubble 60S80K = Ex Bubble
+Exbubble 40S = Ex Bubble
+WinGames 3 in 1 1100 > Win Games 3 in 1
+ArenaShootOut > Arena Shoot Out
+BeachBall > Beach Ball
+BounceBall > Bounce Ball
+BubbleJump > Bubble Jump
+CasinoWar > Casino War
+CounterTerrorist > Counter Terrorist
+FrogGame > Frog Game
+LinkIt > Link It
+MadFighters > Mad Fighters
+MotoCity > Moto City
+MyPacman > My Pacman
+PenguinWars > Penguin Wars
+RedBlue > Red & Blue
+SpruceCheckers > Spruce Checkers
+SpruceGo > Spruce Go
+SuperMario4454 > Super Mario 4454
+WildWheels > Wild Wheels
+WinSlots > Win Slots
+XtremeBlocks > Xtreme Blocks
+AlienScum > Alien Scum
+AntBully > The Ant Bully
+AquaLifeX > Aqua Life X
+AstroPlaner > Astro Planer
+BattleOfThePlanets > Battle of the Planets
+BehindTheLines > Behind the Lines
+BrightRoadCN > Bright Road
+BurningSpear > Burning Spear
+CricketCast > Cricket Cast
+DrBok > Dr Bok
+GirlMahjongCN > Girl Mahjong
+HoleIn1Golf > Hole in 1 Golf
+JetLi > Jet Li
+MiniTruco > Mini Truco
+Q-SpaceInvaders > Q-Space Invaders
+RedBaron3D > Red Baron 3D
+SantaClause3-TheEscapeClause > Santa Clause 3: The Escape Clause
+SeibuKaihatsuRaidenII > Raiden II
+SimplePong > Simple Pong
+SnakeBeta > Snake Beta
+SokoMin > Soko Min
+SolarTarget > Solar Target
+TileDrop > Tile Drop
+TomcatDogfight > Tomcat Dogfight
+TrailsofTerror > Trails of Terror
+XepGach > Xep Gach
+A.O.M.D for ipmart > A.O.M.D
+ACO MonsterLand h > ACO Monster Land
+Airwar3D > Air War 3D
+Arkad > Arkanoid Revenge of DOTH
+DS AllLights > DS All Lights
+Elevator action > Elevator Action
+Fly IceRace > Fly Ice Race
+funtetris > Fun Tetris
+GemJam Fever > Gem Jam Fever
+Hugo in the snow > Hugo in the Snow
+IRobot > I, Robot
+Jack and the ... carpet > Jack and the Carpet
+Jumping Ballons Demo > Jumping Balloons Demo
+Live Free or die Hard > Live Free or Die Hard
+Mensch mach > Mensch Mach Keinen Arger
+msf > MIDP Street Fighter
+Need for Speed the Run Wap > Need for Speed The Run Wap
+powerpuff girls > The Powerpuff Girls
+rtlracersl45 > RTL Racer
+StackAttack2 Pro > Stack Attack 2 Pro
+
+// Found by comparing the languages and the pictures of all that share half or more, 27 Dec 2026
+Driver @Sorrent > Driv3r
+Driver = Driver LA Undercover
+Tiger Woods 07 = Tiger Woods PGA TOUR 07
+TT Dash Lite = TT Dash
+Nightmare bC = The Nightmare Before Christmas
+RAW = Raw Special Unit
+Euro Man X = EuroMan Xmas
+Lovetris ~ Romance Tris
+Xtreme Bike = Offroad MX
+Worlds Head = Worlds Snow Fight Head
+icccricket 2011 = ICC Cricket World Cup 2011
+Desperado ~ Desperado - Duel Of Vengeance
+Live Free or Die Hard = Die Hard 4
+GTA4 = American Gangster
+Hitman Episode 2 LA = Hitman Blood Money
+Shrek 2 Adventure = Shrek 2
+RAD HAT = RED HEAT
+RED HEAT > Red Hat
+Petanque = Bocce World Tour
+X Mahjong X-Mas = X-Mahjong
+Sexy Babes Sliding porno ~ Sexy Babes
+Sexy Babes Sliding porno > Sexy Babes Aquapark
+Paris Dakar ~ African Raid
+M Dessaily Football = Marcel Desailly Pro Soccer
+Marcel Desailly = Marcel Desailly Pro Soccer
+WPT7Card Stud = World Poker Tour 7 Card Stud
+Schnuffel = Snuggle
+Extreme Forest Shooting ~ Big Range Hunting
+Assault Wing = Siberian Strike
+OS Titans ~ Lucha Libre Desafio Total
+Kapsle = Soccer Caps
+WFH = World Fighting Heroes II
+BIA AoW = Brothers in Arms Art of War
+XiMPDA- David Ginola Football = Eurosport Soccer
+Anime Hulk = Incredible Hulk
+Miss Qnights III = Miss Q Nights
+Prostokvashino ~ru Fantastic village -Retailed
+Fantastic village -Retailed > Fantastic Village
+Looney Tunes = LooneyTunes Monster Match
+LooneyTunes Monster Match > Looney Tunes Monster Match
+Sexy Vegas: Soft Pixel = Sexy Vegas
+Sexy Vegas Cartoon Ed SE = Sexy Vegas
+Pervobjitnjiy Park x65 ~ Prehistoric Fun Park
+Permival Park ~ Prehistoric Fun Park
+Solar = Eclipse Of The Sun
+Warcraft - Faction Of Disaster ~ Warcraft 3
+Horse Racing EN = Mobile Jockey
+Demon Vision ~ Monkey King - Long Lasting Love
+Monkey King 2 = Monkey King - Long Lasting Love
+SC-PT = Tom Clancys Splinter Cell Pandora Tomorrow
+Splinter Cell 3 = Tom Clancys Splinter Cell Pandora Tomorrow
+Splinter Cell Pandora Tomorrow = Tom Clancys Splinter Cell Pandora Tomorrow
+Tom Clancys Splinter Cell Pandora Tomorrow > Splinter Cell: Pandora Tomorrow
+Schnelles Glueck = Spin And Win
+Do AX = Dead Or Alive Xtreme Beach Volleyball
+FrankySinghInAgra RoS = Franky Singh In Agra
+THE INFILTRATOR = Covert Ops
+Miami Nights = Miami Nights - Singls In City
+Miami Nights - Singls In City > Miami Nights - Singles in the City
+Prince of Persia 3 Portugal ~ Prince Of Persia 3
+Prince of Persia 4 = Prince Of Persia 3
+Prince Of Persia 3 > Prince of Persia - The Two Thrones
+The Lengend of Zelda = Fantasy Warrior
+LFP FUTBOL ~ Spanish Football League 2009
+Weapon Arena Race = Guns Wheels And Madheads 3D
+Weapon Arena Race 2 = Guns Wheels And Madheads 2
+TDE - Swamp of Doom ~ The Dark Eye 3 - Swamp Of Doom
+TDE - Secret of the Cyclopes ~ The Dark Eye 2 - Secret Of The Cyclopes
+YETISPORTSP2 = YETISPORTS Part 2
+Tokyo Chaos = Rush Hour Tokyo
+Edfe of Fire - Clean Up > Edge of Fire - Clean Up
+GunsnGlory = Guns And Glory
+WPT HES = WPT Hold'Em Showdown
+Age Of Empires = Age of Empires II: Deluxe
+mini Coco = Mini Coco - Classic Arcade Pacman
+Skejtboard ot Vans Skate and Slam = Vans Skate And Slam
+Extreme Air Snowboard 3D = Extreme Air Snowboarding 3D
+XiMPDA- Cycling = Euro Sports Cycling
+XiMPDA- EuroInGames2k4 = Euro In Games 2k4
+robinhooddotc = Robin Hood Defender Of The Crown
+DOTC = Robin Hood Defender Of The Crown
+HTBG = Hard To Be A God
+Revenge of the Sith = Star Wars Episode III - Revenge Of The Sith
+// Bundles, and games that only share an engine
+1st Operation - Condition Zero # Rome - Throne Of Destiny
+1stOperation CZ # Rome - Throne Of Destiny
+1st Operation - Condition Zero # Guns Wheels Madheads 3D
+1stOperation CZ # Guns Wheels Madheads 3D
+Rome - Throne Of Destiny # Guns Wheels Madheads 3D
+Adrenaline Bonus Selection # Ape Escape M
+Adrenaline Bonus Selection # Pure
+Real Arcade Classics Bundle # Pileup
+CR7 Puzzle # CR7 Quiz
+Miami Nights 2 The City Is Yours = Miami Nights 2
+Extreme Air Snowboarding # Extreme Air Snowboard 3D
+Extreme Air Snowboarding # Extreme Air Snowboarding 3D

@@ -33,7 +33,7 @@ export function panels({ said, jump, enter, leave, playing, rest }) {
       const typing = this.el.classList.contains('typing')
       if (typing && dir) {
         if (!typer.pad(input, dir) && dir === 'down' && this.found.length) { this.el.classList.remove('typing'); this.hits.focus({ preventScroll: true }); this.mark(0) }
-      } else if (dir === 'up' && !this.at) { this.hits.parentElement.scrollTop = 0; this.keys() } else if (dir === 'up' || dir === 'down') this.mark(this.at + (dir === 'up' ? -1 : 1))
+      } else if (dir === 'up' && !this.at) { this.el.scrollTop = 0; this.keys() } else if (dir === 'up' || dir === 'down') this.mark(this.at + (dir === 'up' ? -1 : 1))
       if (dir) return
       if (typing || input === 'b2' || input === 'b3') { if (typer.pad(input, null, again) && !typing) this.keys() }
       else if (!again && input === 'b0') this.choose(this.at)
@@ -53,20 +53,22 @@ export function panels({ said, jump, enter, leave, playing, rest }) {
       const { makers: by, games, near } = got
       this.found = [...by, ...games]; this.at = 0
       this.say(near ? `No game is called “${typed}”. ${games.length ? 'These names are close to it.' : 'Try a part of the name, or its maker.'}` : '')
-      this.hits.replaceChildren(...this.found.map((f, k) => h('li', { id: 'hit' + k, role: 'option', 'aria-selected': String(k === 0), onclick: () => this.choose(k), onpointermove: () => { if (this.at !== k) this.mark(k, true) } },
+      this.hits.replaceChildren(...this.found.map((f, k) => h('li', { id: 'hit' + k, role: 'option', 'aria-selected': String(k === 0), onclick: () => this.choose(k), onpointermove: (e) => { if (this.moved(e) && this.at !== k) this.mark(k, true) } },
         f.maker && f.n ? [h('b', null, f.maker), h('small', null, count(f.n))] : [h('span.thumb', { dataset: { k } }), h('span.what', null, h('b', null, f.title), h('small', null, makerOf(f), f.adult && h('span.adult', null, '18+')))])))
       this.hits.classList.toggle('makers', !typed)
       this.hits.setAttribute('aria-label', !typed ? 'Makers' : near ? 'Close names' : `${this.found.length} found`)
       this.q.setAttribute('aria-activedescendant', this.found.length ? 'hit0' : '')
-      this.hits.parentElement.scrollTop = 0
+      this.el.scrollTop = 0
       for (const el of $$('.thumb', this.hits)) seer.observe(el)
     },
+    /** Whether the pointer itself moved. A browser also tells of one that rests while the list goes by under it. */
+    moved({ screenX, screenY }) { const at = `${screenX} ${screenY}`, was = this.point; this.point = at; return !!was && was !== at },
     say(t) { $('#none').hidden = !t; $('#none').textContent = t },
     mark(k, still) {
       $('#hit' + this.at)?.setAttribute('aria-selected', 'false')
       this.at = Math.max(0, Math.min(this.found.length - 1, k))
       const el = $('#hit' + this.at); el?.setAttribute('aria-selected', 'true')
-      if (!still) el?.scrollIntoView({ block: 'nearest' })
+      if (still) { /* it is under the pointer */ } else { if (!this.at) this.el.scrollTop = 0; el?.scrollIntoView({ block: 'nearest' }) }
       this.q.setAttribute('aria-activedescendant', el?.id ?? '')
     },
     choose(k) {

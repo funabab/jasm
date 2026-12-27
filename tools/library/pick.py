@@ -1,6 +1,8 @@
 """For every game the JARs worth trying, best first, taken out of the zips.  pick.py WORK"""
-import base64,sys,os,re,io,json,zipfile,hashlib,multiprocessing as mp
-GR,Z,JD,OUT=(sys.argv[1]+x for x in('/groups.json','/zips','/jars','/picks.json'));os.makedirs(JD,exist_ok=True)
+import base64,sys,os,re,io,json,zipfile,multiprocessing as mp
+sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
+import packs
+GR,JD,OUT=(sys.argv[1]+x for x in('/groups.json','/jars','/picks.json'));os.makedirs(JD,exist_ok=True)
 TOOL=re.compile(r'e-?books?\b|\breader|calculat|calend[ae]r|\bicq\b|messenger|browser|currency|dictionar|translat|converter|organi[sz]er|notepad|\bclock\b|alarm|stopwatch|\bgps\b|\be?-?mail|torch|flash ?light|remote control|time ?table|horoscop|bio ?r[iy]th?m|\bdemo app|\bsample\b|hello ?world|gameapi|periodic|metro map|exchange|budget|tip calc|\bbible\b|\bkoran\b|quran|cook ?book|recipe|wallpaper|screen ?saver|phone ?book|file ?(manager|explorer)|\bsms\b|midlet ?pascal|\btest(er)?\b|\bfax\b|\bems\b|\bmsn\b|\bzips?\b|area codes|\bquotes\b|websters|internet time|web ?viewer|moreco|^hello$|uidemo|remind|micro ?calc|benchmark|getprop|opera mini|facebook|twitter|whats ?app|youtube|google|\brss\b|\bradio\b|mp3|\bplayer\b(?! ?\d)|dial(er|ling)|\bspy ?call|call (record|block)|tuner|metronome|lyrics|phrase ?book|travel guide|wikipedia|encyclop|\bcamera\b|photo (edit|view)|barcode|qr code|weather|compass|unit conv|loan|\bbmi\b|pregnan|fertil|kamasutra guide|keyboard for|antivirus|jimm\b|ebuddy|nimbuzz|\bfm\b|ringtone|theme|magnifier|password|bluetooth (chat|file)|\bchat\b|telnet|\bssh\b|\bvnc\b',re.I)
 GAME=re.compile(r'compass$(?<!qibla-compass)(?<!magic compass)(?<!^compass)|brain ?test|memory test|test (cricket|track|driving|series)|cricket|crash test|call of duty|cobra 11|radio (active|hitz)|balloon|zip (trix|zap)|love test|iq test|parking test|reflex|number test|mind (test|reader)|bible game|player.s lounge|camera cafe|waky|bomb sweeper|ghost camera|dimsum|naughty|kissing|palm reader|light player|broken heart',re.I)
 WRAP=re.compile(r'nescube|\bvnes|\bnintendo\b|\bnes\b(?! ?t)|\bme ?boy|\bgame ?boy\b|\bvsun\b|\bsega emul|emulator',re.I)
@@ -45,20 +47,14 @@ def score(j):
     if re.search(r'ita\b|spa\b|ger\b|fre\b|portug|_(it|es|de|fr|pt|ru|pl)\b',names,re.I):s-=.8
     i={x[0] for x in j['at']};s+=1.2 if i&{'loose','1000_J2ME_Games_Pack'} else 0;s+=1 if 'mobiles24j2me' in i else 0
     return s+min(j['size'],700000)/2e6
-# Files of the present list and of the landing page: they were looked at, so they always take part.
+# Files of the first list and of the landing page: they were looked at, so they always take part.
 C=os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../web/catalog/');hexed=lambda gs:{base64.urlsafe_b64decode(g['sum']+'==').hex() for g in gs}
-SHOW=hexed(json.load(open(C+'showcase.json')));WAS=hexed(json.load(open(C+'archive.json'))['games'])|SHOW
-H={};KNOWN=dict(json.loads(l) for l in open(JD+'/../lang.jsonl')) if os.path.exists(JD+'/../lang.jsonl') else {}
+SHOW=hexed(json.load(open(C+'showcase.json')));WAS=hexed(json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'looked.json')))['games'])|SHOW
+KNOWN=dict(json.loads(l) for l in open(JD+'/../lang.jsonl')) if os.path.exists(JD+'/../lang.jsonl') else {}
 def take(j):
-    p=f"{JD}/{j['sha']}.jar"
-    if os.path.exists(p):d=open(p,'rb').read()
-    else:
-        item,z,n=next(((a,b,c) for a,b,c in j['at'] if c.isascii()),j['at'][0]);k=f'{Z}/{item}/{z}'
-        if k not in H:H[k]=zipfile.ZipFile(k)
-        d=H[k].read(n);open(p+'.part','wb').write(d);os.replace(p+'.part',p)
     k=j['sha']
     if k not in KNOWN:
-        KNOWN[k]=lang(d)
+        KNOWN[k]=lang(packs.jar(sys.argv[1],k,next((a for a in j['at'] if a[2].isascii()),j['at'][0])))
         with open(JD+'/../lang.jsonl','a') as f:f.write(json.dumps([k,KNOWN[k]])+'\n')
     return KNOWN[k]
 def game(g):

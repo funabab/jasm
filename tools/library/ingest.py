@@ -1,4 +1,4 @@
-"""Reads every JAR in the zips once and writes what tells games apart to jars.db.  ingest.py WORK  (zips already read are skipped)"""
+"""Reads every JAR in the zips once and writes what tells games apart to jars.db.  ingest.py WORK  (zips already read are skipped, and read again when the Archive has others)"""
 import sys,os,re,io,json,zipfile,hashlib,sqlite3,struct,multiprocessing as mp,time
 Z,DB=(sys.argv[1]+x for x in('/zips','/jars.db'))
 MEDIA=re.compile(r'\.(png|gif|jpe?g|mid|midi|mmf|wav|amr|mp3|m3g|mbac|mtra|bmp|spf|bin|dat|pak|txt|lng|lang)$',re.I)
@@ -39,19 +39,23 @@ def one(a):
 H=(None,None)
 if __name__=='__main__':
     os.nice(10);db=sqlite3.connect(DB)
-    db.executescript('''create table if not exists place(id integer primary key,item,zip,name,size int,sha blob);create table if not exists jar(sha blob primary key,md5,size int,m,classes int,cls,big);create table if not exists res(sha blob,h,size int);create table if not exists zips(item,zip,jars int,bad int);create index if not exists p1 on place(sha);''')
-    done=set(db.execute('select item,zip from zips'))
-    for item in sorted(os.listdir(Z)):
-        for f in sorted(os.listdir(Z+'/'+item)):
-            if not f.endswith('.zip') or (item,f) in done:continue
-            t=time.time();p=f'{Z}/{item}/{f}'
-            with zipfile.ZipFile(p) as z:J=[(p,item,f,i.filename,i.file_size) for i in z.infolist() if i.filename.lower().endswith('.jar') and i.file_size<40e6]
-            bad=0;have={r[0] for r in db.execute('select sha from jar')}
-            with mp.Pool(4) as pool:
-                for r in pool.imap_unordered(one,J,chunksize=16):
-                    if 'sha' not in r or 'bad' in r:bad+=1;continue
-                    db.execute('insert into place(item,zip,name,size,sha) values(?,?,?,?,?)',(item,f,r['name'],r['size'],r['sha']))
-                    if r['sha'] in have:continue
-                    have.add(r['sha']);db.execute('insert into jar values(?,?,?,?,?,?,?)',(r['sha'],r['md5'],r['size'],json.dumps(r['m'],ensure_ascii=False),len(r['cls']),','.join(sorted(r['cls'])),'%dx%d'%tuple(r['big'])))
-                    db.executemany('insert into res values(?,?,?)',[(r['sha'],h,s) for h,s in r['res']])
-            db.execute('insert into zips values(?,?,?,?)',(item,f,len(J),bad));db.commit();print(f'{item}/{f}: {len(J)} jars, {bad} unreadable, {time.time()-t:.0f}s, {len(have)} different so far',flush=True)
+    db.executescript('''create table if not exists place(id integer primary key,item,zip,name,size int,sha blob);create table if not exists jar(sha blob primary key,md5,size int,m,classes int,cls,big);create table if not exists res(sha blob,h,size int);create table if not exists zips(item,zip,jars int,bad int,sum);create index if not exists p1 on place(sha);''')
+    done=set(db.execute('select item,zip,sum from zips'));want={tuple(k.split('/',1)):s for k,s in json.load(open(sys.argv[1]+'/packs.json')).items()}
+    for item,f in {x[:2] for x in done}-set(want):print(item,f,'is gone from the Archive');db.execute('delete from place where item=? and zip=?',(item,f));db.execute('delete from zips where item=? and zip=?',(item,f))
+    for (item,f),s in sorted(want.items()):
+        if (item,f,s) in done:continue
+        db.execute('delete from place where item=? and zip=?',(item,f));db.execute('delete from zips where item=? and zip=?',(item,f))
+        t=time.time();p=f'{Z}/{item}/{f}'
+        with zipfile.ZipFile(p) as z:J=[(p,item,f,i.filename,i.file_size) for i in z.infolist() if i.filename.lower().endswith('.jar') and i.file_size<40e6]
+        bad=0;have={r[0] for r in db.execute('select sha from jar')}
+        with mp.Pool(4) as pool:
+            for r in pool.imap_unordered(one,J,chunksize=16):
+                if 'sha' not in r or 'bad' in r:bad+=1;continue
+                db.execute('insert into place(item,zip,name,size,sha) values(?,?,?,?,?)',(item,f,r['name'],r['size'],r['sha']))
+                if r['sha'] in have:continue
+                have.add(r['sha']);db.execute('insert into jar values(?,?,?,?,?,?,?)',(r['sha'],r['md5'],r['size'],json.dumps(r['m'],ensure_ascii=False),len(r['cls']),','.join(sorted(r['cls'])),'%dx%d'%tuple(r['big'])))
+                db.executemany('insert into res values(?,?,?)',[(r['sha'],h,s) for h,s in r['res']])
+        db.execute('insert into zips values(?,?,?,?,?)',(item,f,len(J),bad,s));db.commit();print(f'{item}/{f}: {len(J)} jars, {bad} unreadable, {time.time()-t:.0f}s, {len(have)} different so far',flush=True)
+    # Files that are in no pack any more.
+    for t in('res','jar'):db.execute(f'delete from {t} where sha not in(select sha from place)')
+    db.commit()

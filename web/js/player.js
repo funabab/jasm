@@ -10,7 +10,10 @@ const players = new Set(); // every game on the page, to tell them when the spea
 // Safari takes each piece of sound from the game's worker to the speaker by way of the page. While the
 // page is busy none arrives, and opening the settings alone keeps it busy for 70 ms, so the speaker
 // holds 120 ms there. Other browsers hand it over directly. Only WebKit knows a GestureEvent.
-const LEAST = typeof GestureEvent === 'undefined' ? 2600 : 5300;
+const SAFARI = typeof GestureEvent !== 'undefined', LEAST = SAFARI ? 5300 : 2600;
+// It also loses what a worker drew on a canvas of the page as soon as something beside it changes:
+// Pause left the screen black, and so did a key now and then, until the game drew again (17.5). So
+// there the worker draws on a canvas of its own and hands each finished picture to the page.
 let audio; // one context for the page: browsers cap them, and it must start from a key or click
 
 export function sound() {
@@ -77,8 +80,9 @@ export class Player extends EventTarget {
     this.worker.onerror = (e) => this.emit('state', { fault: `The emulator stopped: ${e.message}` });
     // Drawing happens in the worker. Browsers without that (before Safari 16.4) cannot run the emulator either.
     if (!canvas.transferControlToOffscreen) { setTimeout(() => this.emit('state', { fault: 'This browser is too old to run the emulator (it needs Safari 16.4, Chrome 91 or Firefox 105).' })); return; }
-    const off = canvas.transferControlToOffscreen();
-    this.worker.postMessage({ t: 'init', canvas: off, core: loaded() ?? CORE, look: game.look }, [off]);
+    if (SAFARI) this.glass = canvas.getContext('bitmaprenderer');
+    const off = this.glass ? null : canvas.transferControlToOffscreen();
+    this.worker.postMessage({ t: 'init', canvas: off, core: loaded() ?? CORE, look: game.look }, off ? [off] : []);
     if (!game.silent) this.listen();
     // System properties the game may ask for. Its language is the browser's unless told otherwise,
     // as J2ME-Loader gives it the phone's.
@@ -119,13 +123,21 @@ export class Player extends EventTarget {
   hear(m) {
     if (m.t === 'answer') { this.asks.get(m.id)?.(m.value); this.asks.delete(m.id); return; }
     if (m.t === 'decode') { this.decode(m); return; }
+    if (m.t === 'put') { this.put(m.picture); return; }
     if (m.t === 'loud') { audio?.loud(); return; }
     // The game asks for the camera, which only the page has.
     if (m.t === 'ask') { (this.camera ??= new Camera()).serve(m.q).then(([status, data]) => { if (m.q.id) this.post('told', { id: m.q.id, of: m.of, status, data }, data ? [data.buffer] : []); }); return; }
-    if (m.t === 'state' || m.t === 'stats' || m.t === 'drawn') Object.assign(this.info, m);
+    if (m.t === 'state' || m.t === 'letters' || m.t === 'stats' || m.t === 'drawn') Object.assign(this.info, m);
     if (m.t === 'opened') { this.width = m.width; this.height = m.height; this.up = true; }
     if (m.t === 'begun' || m.t === 'screen') this.begun = true; // there is something of the game to be seen
     this.emit(m.t, m);
+  }
+  /** Shows a picture the worker finished, where it cannot do so itself. */
+  put(picture) {
+    const c = this.canvas;
+    if (c.width !== picture.width || c.height !== picture.height) { c.width = picture.width; c.height = picture.height; }
+    this.glass.transferFromImageBitmap(picture);
+    this.worker.postMessage({ t: 'got' });
   }
   /** MP3, AAC and the like: the browser has decoders for them. */
   async decode({ track, data }) {
@@ -142,6 +154,8 @@ export class Player extends EventTarget {
   press(name, by, down) { if (!this.paused || !down) this.presser.set(name, by, down); }
   /** Typed characters, for text fields. */
   type(ch) { if (ch !== '\b') { this.post('key', { code: ch.codePointAt(0), down: 2 }); return; } this.post('key', { code: -8, down: true }); this.post('key', { code: -8, down: false }); }
+  /** A character, or '\b', for a game that has letters on its number keys: a `letters` event says whether it has, `able`, and takes them now, `on`. */
+  letter(ch) { this.post('letter', { ch }); }
   /** What the player did on one of the phone's own screens, from Screens. */
   act(o) { if (!this.paused) this.post('act', o); }
   touch() {
@@ -158,8 +172,6 @@ export class Player extends EventTarget {
    *  or `cannot`. */
   look(o) { this.post('look', { look: o }); }
   tune(o) { this.post('tune', o); }
-  /** What the game may ask for from now on, as `can` and `screens` of the constructor: a preview that somebody goes on to play gets the rest here. */
-  async allow(o) { const can = await this.able(o); this.post('host', { can, files: this.game.files }); }
   async able({ can = 31, screens }) { return can & (can & 8 && await hasCamera() ? 12 : 4) | (screens ? 32 : 0); }
   pause(on) {
     if (this.paused === on) return;

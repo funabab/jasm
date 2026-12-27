@@ -157,6 +157,18 @@ export class Machine {
     if (packed) unpack(s.memory, all, had); else all.set(s.memory);
     return Object.assign(it, { m, x: m.x, width: s.width, height: s.height, h: s.h, px: s.px, sound: s.sound, size: s.width * s.height * 4, soundRoom: 44100, stale: true });
   }
+  /** Makes this machine what `s` says, in the memory it has; null when that is too small. For one that is thrown away again and again (letters.js). */
+  refill(s) {
+    const pages = new Uint32Array(s.memory.buffer, s.memory.byteOffset, 2)[1], all = new Uint8Array(this.x.memory.buffer);
+    if (!isPacked(s.memory) || pages * PAGE > all.length) return null;
+    // Only pages that hold something are cleared: writing to one makes the browser count it.
+    const words = new Uint32Array(all.buffer), per = PAGE / 4;
+    for (let p = all.length / PAGE - 1; p >= 0; p--) { let i = p * per; const end = i + per; while (i < end && words[i] === 0) i++; if (i < end) words.fill(0, i, end); }
+    unpack(s.memory, all, 0);
+    return Object.assign(this, { width: s.width, height: s.height, h: s.h, px: s.px, sound: s.sound, size: s.width * s.height * 4, stale: true });
+  }
+  /** Has the interpreter do everything, for a machine that runs only for a moment. */
+  still() { this.jit = null; this.x.jm_set(this.h, 4, 0); }
   /** Lets go of the instance; the browser frees its memory. */
   close() { this.m = this.x = this.jit = null; }
   /** Runs up to `now`; answers how many milliseconds the game can wait. */

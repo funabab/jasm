@@ -3,6 +3,7 @@ import { load, Machine } from './core.js';
 import { openScreen } from './screen.js';
 import { Files, hasFiles } from './files.js';
 import { play, Round, DAWN } from './opening.js';
+import { Letters, has } from './letters.js';
 
 // How much work a millisecond on the phone allows, in calls and loops, handed out in portions.
 // WORK is several times what a fast phone managed: a game has it as long as this device keeps
@@ -30,6 +31,13 @@ function anew() { machine.close(); machine = Machine.restore(dawn.was); clock = 
 // The phone's own screen when the page shows it (screens.js): what it was told last, the images it
 // has, and how many texts of the player's have gone into the game.
 let faced = 0, face = '', pictures = new Map(), written = 0, echoed = 0;
+// Typing into a game's own name entry, see letters.js. `letters` is there once the game's files are known
+// to have a table for it. Whether it takes letters is asked when no key was pressed for a while: soon
+// after a key, then less and less often. What is typed while that is being found out waits in `typed`.
+let jar = null, letters = null, takes = false, asking = null, typed = [], pressed = 0, asked = 0, tries = 0;
+const keysDown = new Set();
+// Where the page shows the pictures (player.js): how many are on their way, and whether a later one waits.
+let sent = 0, owed = false;
 const say = (t, o = {}, move = []) => postMessage({ t, ...o }, move);
 
 const handlers = {
@@ -37,7 +45,12 @@ const handlers = {
     // The module uses fixed-width SIMD, which every browser has had since Safari 16.4 (2023).
     if (!WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]))) throw new Error('this browser is too old for it (it needs Safari 16.4, Chrome 91 or Firefox 89)');
     await load(typeof core === 'string' ? fetch(core) : core);
-    screen = openScreen(canvas, look, (using, why) => say('drawn', { using, why }));
+    const own = canvas ?? new OffscreenCanvas(1, 1);
+    screen = openScreen(own, look, (using, why) => say('drawn', { using, why }));
+    if (!canvas) screen.done = () => {
+      if (sent > 1) { owed = true; return; }
+      sent++; const picture = own.transferToImageBitmap(); say('put', { picture }, [picture]);
+    };
     say('ready');
   },
   async open(o) {
@@ -58,6 +71,7 @@ const handlers = {
       show(o.opening);
     }
     machine.frameMs = o.frameMs ?? 0;
+    letters?.close(); letters = asking = null; takes = false; typed = []; jar = o.jar; pressed = performance.now(); tries = 0; keysDown.clear();
     era++; this.host(o);
     tell = o.aside !== false;
     swift = !!o.swift; background = !!o.background; hidden = away && !background;
@@ -72,15 +86,26 @@ const handlers = {
     files = can & 4 ? new Files(o.files ?? 'shared') : null;
     if (!machine) return;
     machine.can = can;
+    // Somebody plays, so it is time to see whether there is something to type into.
+    if (can & 32 && jar) { const of = era; has(jar).then((yes) => { if (yes && of === era && machine) { letters = new Letters(); say('letters', { able: true, on: false }); } }, () => {}); jar = null; }
     if (!paused && !hidden) next(-1);
   },
   look(o) { screen?.set(o.look); },
+  /** The page has shown a picture. While two are on their way there, the next one waits, and only the latest does. */
+  got() { sent--; if (owed) { owed = false; screen.draw(); } },
   size({ w, h }) { screen?.resize(w, h); },
   /** `port` leads to the speaker; `on` tells whether anything is listening at its other end,
    *  `idle` that it was switched off for want of sound. */
   sound(o) { if (o.port) port = o.port; if ('on' in o) heard = o.on; if ('idle' in o) idle = o.idle; },
   // A game asleep until its next frame still answers a key at once.
-  key({ code, down }) { if (!paused) { taken(); machine?.key(code, down); next(-1); } },
+  key({ code, down }) {
+    if (paused) return;
+    if (down) keysDown.add(code); else keysDown.delete(code);
+    pressed = performance.now(); tries = 0; if (asking && !asking.learns()) asking = null;
+    taken(); machine?.key(code, down); next(-1);
+  },
+  /** A character for a game with letters on its keys. */
+  letter({ ch }) { if (!paused && machine && letters) { typed.push(ch); spell(); } },
   pointer({ x, y, what }) { if (!paused) { if (what === 0) taken(); machine?.pointer(x, y, what); next(-1); } },
   /** What the player did on the phone's own screen. */
   act(o) { if (paused || !machine) return; taken(); machine.act(o); if (o.text !== undefined) written = o.n; next(-1); },
@@ -94,7 +119,7 @@ const handlers = {
   snapshot({ id }) { if (!machine) { say('answer', { id }); return; } const s = { ...machine.snapshot(), clock }; say('answer', { id, value: s }, [s.memory.buffer]); },
   shot({ id }) { if (!machine) { say('answer', { id }); return; } const px = machine.pixels(); say('answer', { id, value: { px, w: machine.width, h: machine.height } }, [px.buffer]); },
   log({ id }) { say('answer', { id, value: machine?.log ?? '' }); },
-  close({ id }) { keep(); machine?.close(); machine = null; say('answer', { id, value: true }); },
+  close({ id }) { keep(); machine?.close(); machine = null; letters?.close(); letters = asking = null; say('answer', { id, value: true }); },
 };
 // Messages are done one at a time, in the order they came, each when the one before is finished:
 // `init` has to fetch the emulator first, and `open` takes a moment to bring a game up.
@@ -213,6 +238,31 @@ function slice() {
   next(ahead < 0 ? -1 : Math.min(ahead / speed, sounding ? BEAT : NAP, Math.max(4, press / speed)));
 }
 
+/** Has the game take what was typed. Its time runs ahead for that, its sound of that time is not heard. */
+function spell() {
+  if (asking?.learns()) return;
+  for (let ch; (ch = typed.shift());) clock = letters.type(machine, clock, ch);
+  machine.audio(); machine.vibrate; last = performance.now(); pressed = last; tries = 0;
+  next(-1);
+}
+/** Finds out whether the game takes letters now, a few milliseconds at a time between its own work. */
+function wonder(now) {
+  if (!letters || asking || paused || hidden || round || keysDown.size || machine.typing || machine.faced) return;
+  if (now - pressed < 450 || now - asked < (takes ? 1500 : Math.min(400 * 2 ** tries, 12000))) return;
+  tries++;
+  const it = asking = letters.look(machine, clock), of = era;
+  it.learns = () => letters.learning;
+  const step = () => {
+    if (asking !== it || of !== era || !machine) return;
+    let r; try { r = it.next(); } catch { asking = null; letters = null; say('letters', { able: false, on: false }); return; }
+    if (!r.done) { setTimeout(step); return; }
+    asking = null; asked = performance.now();
+    if (r.value !== takes) { takes = r.value; say('letters', { able: true, on: takes }); }
+    if (typed.length) spell();
+  };
+  step();
+}
+
 /** Tells the page what is on the phone's own screen, with the images it has not seen. */
 function tellFace() {
   faced = machine.faced;
@@ -247,5 +297,6 @@ function poll(now) {
   say('stats', { fps: shown * 1000 / span, load: busy / span, wakes: wakes * 1000 / span, worst, work: done / span / WORK, clock, using: screen.using, cost: screen.cost });
   shown = 0; busy = 0; done = 0; wakes = 0; worst = 0;
   if (now - saved > 1500) { saved = now; keep(); }
+  wonder(now);
   if (fault || ended) { paused = true; keep(); }
 }

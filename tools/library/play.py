@@ -3,8 +3,8 @@ Asks each for its screen, plays it by scripted keys at that size (tools/survey.p
 import base64,sys,os,json,subprocess,threading,select,time,hashlib,tempfile,types,concurrent.futures as cf
 WORK=os.path.abspath(sys.argv[1]);P,JD,OUT=(WORK+x for x in('/picks.json','/jars','/plays.jsonl'));JOBS=int(sys.argv[2]);END=time.time()+float(sys.argv[3]) if len(sys.argv)>3 else 9e18
 SAID=json.load(open(WORK+'/attrs.json')) if os.path.exists(WORK+'/attrs.json') else {} # by jads.py
-H=os.path.dirname(os.path.abspath(__file__));sys.path.insert(0,H+'/..')
-import survey,resource,signal
+H=os.path.dirname(os.path.abspath(__file__));sys.path[:0]=[H+'/..',H]
+import survey,packs,resource,signal
 # A limit of processor time in place of the clock's.
 real=subprocess.run
 def limited(cmd,**k):
@@ -45,7 +45,7 @@ def ask(q,limit=400):
     mine.p.kill();mine.p.wait();mine.p=None;return dict(bad='no answer')
 def jar(sha):
     if sha in known and (sha not in SAID or known[sha].get('said')) and (known[sha]['verdict']!='timeout' or known[sha].get('slow')):return known[sha]
-    p=f'{JD}/{sha}.jar';d=open(p,'rb').read();md5=hashlib.md5(d).hexdigest();k=survey.KNOWN.get(md5,{});k=dict(k,attrs={**SAID.get(sha,{}),**k.get('attrs',{})});at=''.join(f'{a}: {b}\n' for a,b in k.get('attrs',{}).items());t=time.time()
+    p=f'{JD}/{sha}.jar';d=packs.jar(WORK,sha,AT[sha]);md5=hashlib.md5(d).hexdigest();k=survey.KNOWN.get(md5,{});k=dict(k,attrs={**SAID.get(sha,{}),**k.get('attrs',{})});at=''.join(f'{a}: {b}\n' for a,b in k.get('attrs',{}).items());t=time.time()
     s=dict(sizes=[list(map(int,k['screen'].split('x')))],how='known') if 'screen' in k else ask(dict(size=p,attrs=at));w,h=(s.get('sizes') or [[240,320]])[0]
     survey_known=dict(k,screen=f'{w}x{h}')
     with lock:survey.KNOWN[md5]=survey_known
@@ -57,23 +57,48 @@ def jar(sha):
     with lock:out.write(json.dumps(q)+'\n');out.flush();known[sha]=q
     return q
 # What the present list has was tried before.
-LIST={base64.urlsafe_b64decode(g['sum']+'==').hex():g['screen'] for g in json.load(open(H+'/../../web/catalog/archive.json'))['games']}
+SHOW={base64.urlsafe_b64decode(g['sum']+'==').hex() for g in json.load(open(H+'/../../web/catalog/showcase.json'))}
+LIST={base64.urlsafe_b64decode(g['sum']+'==').hex():g['screen'] for g in json.load(open(H+'/looked.json'))['games']}
+def plays(j):return j['sha'] in LIST or jar(j['sha'])['verdict']=='plays'
 def game(g):
     if time.time()>END:return
+    try:sizes(g);tongue(g);others(g)
+    except Exception as e:print('not tried:',g['title'],repr(e)[:160],flush=True)
+def sizes(g):
+    for j in g['jars']: # the landing page's own file is the one to be listed
+        if j['sha'] in SHOW and j['sha'] not in LIST:jar(j['sha'])
     # A small edition is not the last word when another may be larger.
     got=max((int(LIST[j['sha']].split('x')[0]) for j in g['jars'] if j['sha'] in LIST),default=None)
     if got==240:return
-    for j in [j for j in g['jars'] if j['sha'] not in LIST][:3]:
+    for j in [j for j in g['jars'] if j['sha'] not in LIST and not j.get('more')][:3]:
         w=int(j['said'].split('x')[0])
         if got and (got>=200 or 95<=w<230 or j.get('less',0)>1):continue
         r=jar(j['sha'])
         if r['verdict']=='plays':got=max(got or 0,int(r['screen'].split('x')[0]))
-import re
-G=json.load(open(P));t=time.time()
+def tongue(g):
+    # One that plays in English, and one in each language that it does not have.
+    if any('langs' not in j for j in g['jars']):return
+    has=set()
+    for l,js in tongues.wanted(g['jars'],lambda j:j['score']+(1.5 if j['sha'] in LIST else 0)):
+        if l in has:continue
+        for j in js[:4]:
+            if plays(j):has|=set(j['langs']);break
+def others(g):
+    """When none of its files plays: up to four more that go by its name, which then belong to the ones that were picked."""
+    if any('last' in j or plays(j) for j in g['jars']):return
+    have={j['sha'] for j in g['jars']};more={j['sha']:j for s in have for j in GROUP.get(s,()) if j['sha'] not in have and j['classes'] and any(a[2].isascii() for a in j['at'])}
+    for j in sorted(more.values(),key=lambda j:(-pick.score(j),j['sha']))[:4]:
+        L=tongues.tongues(j,SAY,g['title'],[a[2] for a in j['at']]);x=dict(sha=j['sha'],size=j['size'],at=next(a for a in j['at'] if a[2].isascii()),lang=L[0],langs=L,score=round(pick.score(j),2),less=0,vendor=j['vendor'],inside=j['inside'],said='%dx%d'%pick.dims(j)[:2],more=1,last=1)
+        AT[j['sha']]=x['at'];g['jars'].append(x)
+        if plays(x):break
+import re,tongues,pick
+GROUP={j['sha']:g['jars'] for g in json.load(open(WORK+'/groups.json')) for j in g['jars']};SAY=dict(json.loads(l) for l in open(WORK+'/tongues.jsonl')) if os.path.exists(WORK+'/tongues.jsonl') else {}
+G=json.load(open(P));ALL=G[:];t=time.time();AT={j['sha']:j['at'] for g in G for j in g['jars']}
 WISH=re.compile(r"assass?ins?.?s? creed|brothers in arms|\bcops?\b|police|gangsta|^24\b|mission.?imp|die hard|samurai jack|need for speed",re.I)
 LETTERS=os.environ.get('LETTERS','');loft=lambda g:any('gameloft' in (j['vendor'] or '').lower() for j in g['jars'])
 G.sort(key=lambda g:0 if WISH.search(g['title']) else 1 if loft(g) else 2 if g['title'][:1].upper() in LETTERS or not LETTERS else 3)
 if LETTERS:G=[g for g in G if WISH.search(g['title']) or loft(g) or g['title'][:1].upper() in LETTERS]
 print(len(G),'games to try',flush=True)
 with cf.ThreadPoolExecutor(JOBS) as x:list(x.map(game,G))
+json.dump(ALL,open(P+'.new','w'),ensure_ascii=False);os.replace(P+'.new',P)
 import collections;print(len(known),'JARs known',collections.Counter(r['verdict'] for r in known.values()),round(time.time()-t),'s')

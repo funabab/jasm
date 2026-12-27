@@ -12,10 +12,12 @@ import { drawing } from './drawing.js'
 import { sizeList, shown } from './sizes.js'
 import { chooser, divider } from '../compare.js'
 import { Typer } from './typer.js'
+import { Typing } from './typing.js'
 
 const { conf, store } = E, { KEYS, LABEL, codeName } = E.keys, cfg = conf.cfg
 const TITLE = document.title, root = $('#play'), holder = $('#holder'), panelEl = $('#panel')
 let hooks, player = null, faces = null, typer = null, game = null, jar = null, attrs = '', size = [240, 320], fitted = '240x320', started = 0, played = 0
+let typing // letters for a game's own name entry
 let isOpen = false, tab = 'Game', padded = false, buzzing = 0, noteTimer, fitNote = '', suite = []
 const more = new Set() // the groups whose rarer settings are open
 const offline = import.meta.env.DEV && new URLSearchParams(location.search).has('offline')
@@ -109,12 +111,13 @@ export async function setup(given) {
   const bar = $('.bar', root)
   bar.addEventListener('focusin', () => showBar())
   // A tool clicked with the mouse gives the keys back to the game, so the bar may go again.
-  bar.addEventListener('click', (e) => { if (e.detail) setTimeout(() => { if (bar.contains(document.activeElement)) $('.glass', root).focus({ preventScroll: true, focusVisible: false }) }) })
+  bar.addEventListener('click', (e) => { if (e.detail) setTimeout(() => { if (bar.contains(document.activeElement) && document.activeElement !== typing.field) $('.glass', root).focus({ preventScroll: true, focusVisible: false }) }) })
+  typing = new Typing(root, { player: () => player, changed: () => { showBar(); layout(); say(typing.on ? 'Keys are letters now' : 'Keys are game keys again') } })
   loud(); keypad(); buttons()
 }
 // ---------------------------------------------------------------- the bar, and the keypad's light
 let barTimer
-/** Shows the bar; on wide screens it goes again after 2 s unless something keeps it. */
+/** Shows the bar; on wide screens it goes again after 2 s unless something keeps it. While keys are letters it stays, since its button says so. */
 function showBar() {
   const bar = $('.bar', root)
   if (bar.classList.contains('away')) { bar.classList.remove('away'); dissolve(bar, true, 300) }
@@ -122,7 +125,7 @@ function showBar() {
 }
 function hideBar() {
   if (!isOpen || root.classList.contains('phone')) return
-  const bar = $('.bar', root), held = !panelEl.hidden || player?.paused || !$('#wait').classList.contains('gone') || bar.contains(document.activeElement)
+  const bar = $('.bar', root), held = !panelEl.hidden || typing.on || player?.paused || !$('#wait').classList.contains('gone') || bar.contains(document.activeElement)
   if (held) { barTimer = setTimeout(hideBar, 2000); return }
   bar.classList.add('away'); dissolve(bar, false, 420)
 }
@@ -141,7 +144,7 @@ function keypad() { const on = cfg.keypad !== 'none'; $('#keyset').setAttribute(
 
 // ---------------------------------------------------------------- in and out
 /** Lays the game screen out out of sight, with the sign's picture in the glass, and says where the glass is. */
-export function prepare(g, poster, handed) {
+export function prepare(g, poster) {
   game = g; isOpen = true; padded = false; since = performance.now()
   arrived = new Promise((ok) => { land = ok })
   root.hidden = false; root.classList.remove('shown')
@@ -150,19 +153,12 @@ export function prepare(g, poster, handed) {
   const c = $('#poster'), pw = poster.naturalWidth || poster.width, ph = poster.naturalHeight || poster.height
   c.width = pw; c.height = ph
   try { c.getContext('2d').drawImage(poster, 0, 0) } catch { /* a picture still loading */ }
-  holder.replaceChildren(...(handed ? [handed.player.canvas] : []))
+  holder.replaceChildren()
   softs()
-  if (handed?.player.lively) wait(null, 0, '', true); else wait(handed ? 'starting' : 'fetching', 0)
+  wait('fetching', 0)
   root.classList.remove('held')
   layout()
   return glassRect()
-}
-/** Whether the game has nothing of the visitor's yet: no saves of its own and no place left off. */
-export async function fresh(g) {
-  await E.claim(g).catch(() => {})
-  if (await store.get('saves', g.id).catch(() => null)) return false
-  const b = await E.buildId()
-  return !(await store.under('states', g.id + '/').catch(() => [])).some(([, s]) => s.auto && s.build === b)
 }
 let arrived, land = () => {}
 /** The sign has grown to the size of the glass: the game screen comes, and the game with it if it is up already. */
@@ -175,12 +171,10 @@ export function reveal() {
   showBar(); land()
 }
 /** Fetches and starts the game. This begins while the sign still grows, and waits for `reveal` with what is to be seen. */
-export async function start(g, forced, handed) {
+export async function start(g, forced) {
   await E.claim(g).catch(() => {})
   await conf.choose(g.id); loud(); keypad(); apply('pad')
   if (forced && forced !== 'playing') { wait(forced, .55, offline ? 'offline' : 'stopped'); return }
-  // The game from the sign goes on where it was.
-  if (handed) { jar = handed.data; attrs = handed.attrs; fitted = await E.size(g, jar, attrs); if (game !== g) return; await run(undefined, handed.player); return }
   try {
     jar = await E.jar(g, (p) => { if (game === g) wait('fetching', p) })
     if (game !== g) return
@@ -194,11 +188,9 @@ export async function start(g, forced, handed) {
     // Left off on a screen of another size than the game has now: it begins anew, and the place stays among its moments.
     const other = auto && auto.size && auto.size !== screen().join('x')
     if (other) { await stay(); auto = undefined }
-    // A first visit goes on from the moment the sign shows; later the visitor's own place comes first.
-    // Without previews a game starts at its beginning.
-    const way = auto || !hooks.lively() || await store.get('saves', g.id).catch(() => null) ? undefined : await E.way(g)
-    if (game !== g) return
-    await run(auto ? { ...auto, memory: await unzip(auto.data) } : undefined, undefined, way)
+    // Unless the visitor left it somewhere, a game begins at its beginning, with its own questions
+    // and menus. Only the landing page leads past those, and what the sign shows is a preview.
+    await run(auto ? { ...auto, memory: await unzip(auto.data) } : undefined)
     if (auto) note('Back where you left off.', 'Start over', restart)
     if (other) note('The screen has its right size now. Where you left off is kept.', 'See it', () => { tab = 'Saves'; panel(true) })
   } catch (e) {
@@ -211,25 +203,19 @@ function programs() {
   for (const [, n, what] of `${attrs}\n${E.probe(jar).manifest}`.matchAll(/^MIDlet-(\d+):[ \t]*(.+?)\s*$/gm)) { const cls = what.split(',').pop().trim(); if (!all.has(cls)) all.set(cls, [+n, what]) }
   return [...all.values()].sort((a, b) => a[0] - b[0])
 }
-async function run(state, given, opening) {
-  if (player !== given) await player?.close()
+async function run(state) {
+  await player?.close()
   suite = programs()
   const one = suite.find(([n]) => n === cfg.midlet)
-  if (given && holder.firstChild !== given.canvas) holder.replaceChildren(given.canvas)
-  const p = player = given ?? new E.Player(holder, {
+  const p = player = new E.Player(holder, {
     jar, attrs: one ? `${attrs}\nMIDlet-1: ${one[1]}\n` : attrs, width: screen()[0], height: screen()[1], state, save: await store.get('saves', game.id).catch(() => null),
-    opening, screens: true, background: cfg.background, swift: cfg.swift, maker: +cfg.maker, frameMs: cfg.frameMs, look: cfg.look,
+    screens: true, background: cfg.background, swift: cfg.swift, maker: +cfg.maker, frameMs: cfg.frameMs, look: cfg.look,
   })
+  typing.clear()
+  p.addEventListener('letters', (e) => { if (p === player) typing.heard(e.detail) })
   // The phone's own screens (forms, lists, menus) are part of the page.
   const its = faces = new E.Screens(holder, p)
   p.addEventListener('screen', () => { if (its === faces) capital() })
-  if (given) {
-    p.drawn = !!p.lively
-    p.allow({ screens: true })
-    // From the sign: it ran without sound, and in the sign's look.
-    p.listen(); p.look({ look: cfg.look }); p.tune({ background: cfg.background, swift: cfg.swift })
-    if (p.begun) seen(p); else if (p.up) setTimeout(() => seen(p), 400)
-  }
   E.volume(cfg.volume); loud(); awake(true)
   p.tune({ speed: cfg.speed })
   started = performance.now(); played = 0
@@ -264,7 +250,6 @@ async function run(state, given, opening) {
     note(`The game wanted to open ${u.hostname}.`); say(`The game wanted to open ${u.hostname}`)
   })
   p.addEventListener('state', (e) => { const s = e.detail; softs(s.left, s.right); if (s.fault || s.ended) over(s) })
-  if (given) softs(p.info.left, p.info.right)
   layout()
 }
 /** The display stays on while a game plays. The browser takes this back whenever the page is hidden. */
@@ -297,7 +282,7 @@ async function over(s) {
   p.over = true
   await remember()
   if (p !== player) return
-  awake(false)
+  awake(false); typing.clear()
   await p.close(); player = null
   wait('failed', 0, s.fault ? s.fault : 'ended')
 }
@@ -306,7 +291,7 @@ async function restart() { note(''); await clearAuto(); wait('starting'); await 
 export async function close() {
   if (!isOpen) return null
   isOpen = false
-  panel(false)
+  panel(false); typing.clear()
   let thumb = null
   if (player && !player.over) { thumb = await remember(); await autosave() }
   if (document.fullscreenElement) await document.exitFullscreen().catch(() => {})
@@ -381,7 +366,10 @@ function softs(l, r) {
 // ---------------------------------------------------------------- the size of the picture
 export function layout() {
   if (root.hidden) return
-  const W = innerWidth, H = innerHeight, phone = coarse.matches || W < 700 || H < 480, tall = H >= W
+  // The phone's keyboard leaves the page less height, and may push it up.
+  const eye = typing?.on && typing.touch ? visualViewport : null
+  root.style.height = eye ? eye.height + 'px' : ''; root.style.top = eye ? eye.offsetTop + 'px' : ''
+  const W = innerWidth, H = eye?.height ?? innerHeight, phone = coarse.matches || W < 700 || H < 480, tall = innerHeight >= W
   const cl = root.classList
   cl.toggle('phone', phone); cl.toggle('tall', phone && tall); cl.toggle('flat', phone && !tall)
   cl.toggle('bare', cfg.keypad === 'none' || padded); cl.toggle('few', cfg.keypad === 'few'); cl.toggle('tuning', !panelEl.hidden)
@@ -406,7 +394,8 @@ export function layout() {
   const r = devicePixelRatio, fill = Math.max(.25, Math.min(rw / gw, rh / gh)), whole = Math.max(1, Math.floor(fill * r)) / r
   const k = cfg.fit === 'whole' ? whole : cfg.fit === 'half' ? fill * .6 : fill, w = Math.round(gw * k * r) / r, hh = Math.round(gh * k * r) / r
   root.style.setProperty('--gw', w + 'px'); root.style.setProperty('--gh', hh + 'px')
-  if (!phone) {
+  if (phone) root.style.setProperty('--side', (W - w) / 2 - rim + 'px')
+  else {
     // The room beside the game, the same on both sides; the keypad scales to it.
     const side = (W - w - 2 * rim) / 2, ks = Math.min(1.25, (side - 56) / 212, (H - 140) / 446)
     root.style.setProperty('--side', side + 'px'); root.style.setProperty('--ks', Math.max(.5, ks).toFixed(3))
@@ -742,8 +731,10 @@ export function key(e) {
   if (e.code === 'Tab') return true
   const p = player
   if (p?.info.typing && (e.key.length === 1 || e.key === 'Backspace')) { e.preventDefault(); p.type(e.key === 'Backspace' ? '\b' : e.key); return true }
+  if (typing.key(e)) return true
   const k = cfg.keyboard[e.code]
   if (k) { e.preventDefault(); if (!e.repeat) { light(k, true); p?.press(k, e.code, true) } return true }
+  if (e.code === 'KeyT' && !typing.button.hidden && !e.repeat) typing.set(true, true)
   if (e.code === 'KeyF') full()
   if (e.code === 'KeyP') $('#pause').click()
   if (e.code === 'KeyM') $('#loud').click()
@@ -828,6 +819,7 @@ export function pad(input, on, padObj, held, repeated) {
     if (tab === 'Controls' && !moves && !panelEl.hidden) { if (!$(`[data-f="pad${input}"]`, panelEl) && axes.has(input) && board === 'pad') fill(); focus($(`[data-f="pad${/^r-/.test(input) ? 'r' : input}"]`, panelEl)) }
     return
   }
+  if (typing.pad(input, on, repeated)) { since = performance.now(); letGo(); return }
   if (letters(input, on, repeated)) return
   if (repeated) return
   if (on && !padded && coarse.matches) { padded = true; layout() }

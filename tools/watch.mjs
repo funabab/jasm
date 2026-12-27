@@ -57,9 +57,9 @@ if (save) {
     for (let x; (x = left.pop());) { const [pack, { size }] = x, all = await names(pack, size); fs.writeFileSync(kept(pack), zlib.gzipSync([...all].map((y) => y.join('\t')).join('\n'), { level: 9 })); console.log(`${pack}: ${all.size} names`); }
   }));
 }
-const place = (g) => decodeURIComponent(/^https:/.test(g.file) ? g.file : list.base + g.file), out = [];
+const place = (g) => decodeURIComponent(/^https:/.test(g.file) ? g.file : list.base + g.file), out = [], files = list.games.flatMap((g) => [g, ...Object.values(g.in ?? {})]);
 for (const { pack, now } of changed) {
-  const games = list.games.filter((g) => place(g).replace(/^https:\/\/archive\.org\/(download|cors)\//, '').startsWith(pack));
+  const games = files.filter((g) => place(g).replace(/^https:\/\/archive\.org\/(download|cors)\//, '').startsWith(pack));
   out.push(`## ${pack}\n`, now ? `Uploaded again on ${new Date(now.mtime * 1000).toISOString().slice(0, 10)}: ${packs.find(([p]) => p === pack)[1].size} bytes before, ${now.size} now.` : 'It is no longer there.', `${games.length} games of the list are in it and are hidden until somebody has looked.\n`);
   if (!now || !pack.endsWith('.zip')) continue;
   try {

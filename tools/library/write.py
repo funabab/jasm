@@ -1,10 +1,11 @@
 """The list for the site from what was found out.  write.py WORK [OUT.json]
-A game is on it when one of its JARs plays; the first that does is the one. One entry for a game."""
-import multiprocessing as mp,sys,os,re,json,base64,collections,hashlib,urllib.parse,zipfile,io
-P,PL,JD,ZJ=(sys.argv[1]+x for x in('/picks.json','/plays.jsonl','/jars','/zips.json'));H=os.path.dirname(os.path.abspath(__file__));OLD=H+'/../../web/catalog/archive.json';OUT=sys.argv[2] if len(sys.argv)>2 else OLD;sys.path.insert(0,H+'/..')
+A game is on it when one of its JARs plays. One entry for a game: by an English file when one plays, and `in` has
+the best file of every language that one does not speak, {"it": {"title", "file", ...}}."""
+import math,multiprocessing as mp,sys,os,re,json,base64,collections,hashlib,urllib.parse,zipfile,io
+P,PL,JD,ZJ=(sys.argv[1]+x for x in('/picks.json','/plays.jsonl','/jars','/zips.json'));H=os.path.dirname(os.path.abspath(__file__));OUT=sys.argv[2] if len(sys.argv)>2 else H+'/../../web/catalog/archive.json';sys.path.insert(0,H+'/..')
 SAID=json.load(open(sys.argv[1]+'/attrs.json'));SHOW={base64.urlsafe_b64decode(g['sum']+'==').hex():g for g in json.load(open(H+'/../../web/catalog/showcase.json'))}
-import survey,doubles
-plays={};old=json.load(open(OLD));was={base64.urlsafe_b64decode(g['sum']+'==').hex():g for g in old['games']}
+import survey,doubles,packs
+plays={};old=json.load(open(H+'/looked.json'));was={base64.urlsafe_b64decode(g['sum']+'==').hex():g for g in old['games']}
 for l in open(PL):r=json.loads(l);plays[r['sha']]=r
 MAKERS=[('Gameloft',r'game ?loft'),('EA Mobile',r'\bea\b|electronic arts|jamdat|ea mobile|eamobile'),('Glu',r'\bglu\b|sorrent|i-?fone|macrospace'),('Digital Chocolate',r'digital choc|sumea'),('THQ',r'\bthq'),('Disney',r'disney|living mobile'),('Mr.Goodliving',r'goodliving'),('Fishlabs',r'fishlabs'),('HandyGames',r'handy-?games'),('In-Fusio',r'in-?fusio'),('Namco',r'namco'),('Sega',r'\bsega'),('Konami',r'konami'),('Capcom',r'capcom'),('Inlogic',r'inlogic'),('Hands-On Mobile',r'hands-?on|mforma'),('Elite',r'elite'),('Player X',r'player ?x'),('Vivendi',r'vivendi|sierra'),('Mobile Scope',r'mobile ?scope'),('Siemens',r'siemens'),('Nokia',r'nokia'),('Kiloo',r'kiloo'),('Digital Red',r'digital ?red'),('RealArcade',r'realarcade|real ?networks|real arcade'),('Com2uS',r'come?2us|com 2 us'),('Gamevil',r'gamevil'),('Square Enix',r'square ?enix|eidos'),('Ubisoft',r'ubi ?soft'),('AMA',r'^ama\b|anymobile'),('Twistbox',r'twistbox|waat|charismathics'),('I-play',r'i-?play'),('Superscape',r'superscape'),('Jamba',r'jamba|jamster'),('Artificial Life',r'artificial life'),('Herocraft',r'hero ?craft'),('Qplaze',r'q ?plaze'),('Micazook',r'micazook'),('Infospace',r'info ?space'),('Mobile2win',r'mobile2win'),('Indiagames',r'india ?games'),('Rovio',r'rovio'),('PopCap',r'pop ?cap'),('Taito',r'taito'),('Atari',r'atari'),('Activision',r'activision'),('Sony Pictures',r'sony pictures|sony online'),('Vodafone',r'vodafone'),('Lemonquest',r'lemon ?quest'),('Gamelion',r'gamelion|blstream'),('Bluesky',r'blue ?sky'),('Net Lizard',r'net ?lizard|netliz'),('Oxygen',r'oxygen')]
 JUNK=re.compile(r'^(unknown|vendor|midlet.*|sun.*|noname|none|na|n/a|default|company|your .*|my .*|test.*|java.*|j2me.*|user|admin|author|home|private|.{0,2}|.*(www|http|\.(com|net|ru|cn|org|in|ua|mobi)|crack|hack|\bby\b|retail|team|\d{5}|wap|warez|konno|masyaka|serviak|users|seus|freud|pascha|unknown|[_*@]).*)$',re.I)
@@ -32,7 +33,7 @@ NOT=re.compile(r'air ?strip|strip ?(mall|mine|cartoon)|comic strip|babes? in toy
 STRONG=re.compile(rb'(?<![a-z])(striptease|undress|topless|erotic|boobs|nipple|porn|horny|orgasm|penis|vagina|panties|hentai|blowjob|tits|masturbat|naked|nude|stripper)(?:s|es|ed|ing|ion)?(?![a-z])')
 def words(sha):
     said=set()
-    with zipfile.ZipFile(f'{JD}/{sha}.jar') as z:
+    with zipfile.ZipFile(io.BytesIO(packs.jar(sys.argv[1],sha,FROM[sha]))) as z:
         for i in z.infolist():
             if i.file_size>400000 or re.search(r'\.(png|gif|jpe?g|midi?|mmf|wav|amr)$',i.filename,re.I):continue
             try:b=z.read(i).lower()
@@ -55,13 +56,15 @@ def address(at):
     return 'https://archive.org/download/'+urllib.parse.quote(item)+'/'+urllib.parse.quote(z)+'/'+'/'.join(urllib.parse.quote(x) for x in n.split('/'))
 def summ(h):return base64.urlsafe_b64encode(bytes.fromhex(h)).decode().rstrip('=')
 for s,g in was.items():plays.setdefault(s,dict(sha=s,md5='',screen=g['screen'],still=g.get('still',''),verdict='plays')) # tried before
-def fit(screen,j):
+area=lambda s:math.prod(map(int,s.split('x')))
+def fit(screen,j,L=None):
     # The screen it really has, then the language, then the order it was picked in.
     w,h=map(int,screen.split('x'));s=4 if (w,h)==(240,320) else 3.6 if w==240 and 260<=h<=330 else 3 if w==240 else 2.6 if 200<=w<240 else 2.4 if w in(320,352) else 2.2 if w>=170 else 1.4 if w>=128 else 1
-    return s-j.get('less',0)+(1.5 if j['sha'] in was else 0)+(99 if j['sha'] in SHOW else 0)-g['jars'].index(j)*.05
+    L=L or j.get('langs') or [j['lang']]
+    return s-(0 if 'en' in L else .6 if '?' in L else 9)+.2*(len(L)>1)-.5*(len(L)==2 and L[1]=='en')+(1.5 if j['sha'] in was else 0)+(99 if j['sha'] in SHOW else 0)-g['jars'].index(j)*.05
 rows=[];why=collections.Counter();notes=[];untried=0;ask=[];rank={}
 GAMES,LEFT=doubles.join(json.load(open(P)),json.load(open(sys.argv[1]+'/groups.json.links')),maker)
-CALLED=collections.defaultdict(collections.Counter);AT={j['sha']:i for i,g in enumerate(GAMES) for j in g['jars']}
+CALLED=collections.defaultdict(collections.Counter);FROM={j['sha']:j['at'] for g in GAMES for j in g['jars']};AT={j['sha']:i for i,g in enumerate(GAMES) for j in g['jars']}
 for x in json.load(open(sys.argv[1]+'/groups.json')):
     i=next((AT[j['sha']] for j in x['jars'] if j['sha'] in AT),None)
     if i is not None:CALLED[i].update(j['name'] for j in x['jars'])
@@ -75,8 +78,16 @@ for i,g in enumerate(GAMES):
     r=plays[j['sha']];o=was.get(j['sha']);t=SHOW[j['sha']]['title'] if j['sha'] in SHOW else title(g['title']);k=survey.KNOWN.get(r['md5'],{})
     if len(t)<2 or re.fullmatch(r'(?=.*\d)(?=.*[a-z][A-Z])(?=.*[A-Z]{3})\w{8,}|\d+_\w+|(?=(?:.*\d){5})[A-Fa-f\d]{10,}|Bluetooth_\w+',t) or re.fullmatch(r'[\d\W]+',t) and len(t)>5:why['no name']+=1;continue
     v=next((m for m in [maker(j['vendor'])]+[maker(x['vendor']) for x in g['jars']]+[o and o.get('maker')] if m),None)
-    e=dict(title=t,maker=v,file=address(j['at']),size=j['size'],sum=summ(j['sha']),screen=o['screen'] if o else r['screen'],still=o['still'] if o else r.get('still',''),attrs={**SAID.get(j['sha'],{}),**(o or {}).get('attrs',{}),**k.get('attrs',{})} or None)
-    rows.append({k:x for k,x in e.items() if x or k=='still'});rank[id(rows[-1])]=fit(r['screen'],j);ask.append(([t,j['inside'],urllib.parse.unquote(e['file']).split('/')[-1]],j['sha']))
+    e=dict(title=t,maker=v,file=SHOW[j['sha']]['file'] if j['sha'] in SHOW else address(j['at']),size=j['size'],sum=summ(j['sha']),screen=o['screen'] if o else r['screen'],still=o['still'] if o else r.get('still',''),attrs={**SAID.get(j['sha'],{}),**(o or {}).get('attrs',{}),**k.get('attrs',{})} or None)
+    e={k:x for k,x in e.items() if x or k=='still'};speaks=set(j.get('langs') or [j['lang']]);other={}
+    for l in sorted({l for x in ok for l in x.get('langs') or ()}-speaks-{'en','?'}):
+        x=max((x for x in ok if l in x.get('langs',())),key=lambda x:fit(plays[x['sha']]['screen'],x,['en'])+(x['langs'][0]==l));p=plays[x['sha']];kx=survey.KNOWN.get(p['md5'],{})
+        if x['langs'][0]!=l and len(x['langs'])<2:continue
+        if math.sqrt(area(p['screen'])/area(r['screen']))<.6:why['edition for a much smaller screen']+=1;continue
+        q=dict(title=x.get('called') and title(x['called']),file=address(x['at']),size=x['size'],sum=summ(x['sha']),screen=p['screen'],still=p.get('still',''),attrs={**SAID.get(x['sha'],{}),**(was.get(x['sha']) or {}).get('attrs',{}),**kx.get('attrs',{})} or None)
+        other[l]={k:v for k,v in q.items() if v or k=='still'}
+    if other:e['in']=other
+    rows.append(e);rank[id(rows[-1])]=fit(r['screen'],j);ask.append(([t,j['inside'],urllib.parse.unquote(e['file']).split('/')[-1]],j['sha']))
 # Reading the JARs takes minutes, so what they say is kept, by the words looked for.
 WD=sys.argv[1]+'/words.json';W=json.load(open(WD)) if os.path.exists(WD) else {}
 if W.get('for')!=STRONG.pattern.decode():W={'for':STRONG.pattern.decode()}
@@ -95,10 +106,10 @@ for r in rows:
     if r.get('maker'):r['maker']=max(spelt[same_maker(r['maker'])].items(),key=lambda x:(x[1],' ' in x[0],x[0]))[0]
 # Two by one name and one maker are one game after all; by two makers they are two.
 twins=collections.defaultdict(list)
-RULES=doubles.rules();ONE={a:RULES['>'].get(b,b) for a,b in RULES['=']};flat=lambda t:re.sub(r'\W|\b(the|and|n)\b','',re.sub(r'(?<=[a-z])(?=n )',' ',t.lower().replace("'",'')))
+RULES=doubles.rules();ONE={doubles.plain(a):RULES['>'].get(doubles.plain(b),b) for a,b,_ in RULES['='] if doubles.plain(a)!=doubles.plain(b)};flat=lambda t:re.sub(r'\W|\bthe\b','',re.sub(r'\band\b|&','n',t.lower().replace("'",'')))
 for r in rows:
-    r['title']=RULES['>'].get(r['title'],r['title'])
-    if r['title'] in ONE:r['title']=ONE[r['title']];r['told']=1
+    k=doubles.plain(r['title']);r['title']=RULES['>'].get(k,r['title'])
+    if k in ONE:r['title']=ONE[k];r['told']=1
     twins[flat(r['title'])].append(r)
 for v in twins.values():
     v.sort(key=lambda r:-rank[id(r)]);seen=[]
@@ -109,15 +120,16 @@ for r in rows:r.pop('told',0)
 rows=[r for r in rows if 'drop' not in r]
 rows.sort(key=lambda g:g['title'].lower())
 Z=json.load(open(ZJ));used=collections.Counter();packs={}
-for g in rows:
+for g in [x for r in rows for x in (r,*r.get('in',{}).values())]:
     u=urllib.parse.unquote(g['file'] if g['file'].startswith('https:') else old['base']+g['file']);u=re.sub(r'^https://archive\.org/(download|cors)/','',u);m=re.match(r'(.+?\.zip)/',u);used[m[1] if m else u]+=1
 for p in used:
     z=next((z for z in Z if z['item']+'/'+z['name']==p),None);packs[p]=dict(size=z['size'],sha1=z['sha1']) if z else None
 with open(OUT,'w') as f:
     f.write('{\n "name": %s,\n "base": %s,\n "packs": {\n  %s\n },\n "games": [\n  '%(json.dumps(old['name']),json.dumps(old['base']),',\n  '.join(json.dumps(k)+': '+json.dumps(v) for k,v in sorted(packs.items())))+',\n  '.join(json.dumps(r,ensure_ascii=False) for r in rows)+'\n ]\n}\n')
 print(len(rows),'games,',untried,'not tried yet, left out:',dict(why),'| adult',sum('adult' in r for r in rows),'of them by their text',len(notes),notes[:40]);print(used.most_common(50));print('packs without a checksum',[p for p,v in packs.items() if not v])
+tongues=collections.Counter(l for r in rows for l in r.get('in',{}));print('games with another edition for a language',sum('in' in r for r in rows),tongues.most_common())
 print('without a maker',sum('maker' not in r for r in rows),'without a still',sum(not r['still'] for r in rows))
-gone=[g['title'] for s,g in was.items() if summ(s) not in {r['sum'] for r in rows}];print('of the old list now by another file or gone:',len(gone))
+gone=[g['title'] for s,g in was.items() if summ(s) not in {r['sum'] for r in rows}];print('of the first list now by another file or gone:',len(gone))
 # Pairs that share half of their pictures or more and are two games by their names: for a person to look at, see doubles.txt.
 seen=set();pairs=[]
 for s,a,b,i,j in LEFT:

@@ -4,6 +4,7 @@
 // not (`metalslug`, `spider man`) and words out of order.
 import MiniSearch from 'minisearch'
 import * as E from './engine.js'
+import { tongue } from '../../js/sources/catalog.js'
 
 const norm = (s) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[’']/g, '')
 const words = (s) => norm(s).match(/\p{L}+|\p{N}+/gu) ?? []
@@ -14,15 +15,16 @@ const SHORT = { gta: 'grand theft auto', nfs: 'need for speed', pes: 'pro evolut
 
 let ready = null, made = null
 const SMALL = new Set(['the', 'of', 'and', 'for', 'a', 'in', 'to', 'de', 'la'])
-const known = { fields: ['title', 'maker'], tokenize: terms, processTerm: (t) => t, searchOptions: { tokenize: words, prefix: true, fuzzy: (t) => (t.length > 3 && !/\d/.test(t) ? .25 : false), boost: { title: 3 }, weights: { fuzzy: .4, prefix: .7 } } }
+const known = { fields: ['title', 'maker', 'also'], tokenize: terms, processTerm: (t) => t, searchOptions: { tokenize: words, prefix: true, fuzzy: (t) => (t.length > 3 && !/\d/.test(t) ? .25 : false), boost: { title: 3 }, weights: { fuzzy: .4, prefix: .7 } } }
 /** What there is to search in: every game as `{ title, maker }` with `nth` for the list's and all it has for the visitor's `own`. */
 async function open(own) {
   const w = await (ready ??= E.list.names().catch((e) => { ready = null; throw e }))
   if (made?.own === own) return made
-  const all = [...own, ...w.titles.map((title, nth) => ({ nth, title, maker: w.makers[w.by[nth]] || undefined, adult: w.grown.has(nth) }))]
-  const docs = all.map((g, id) => ({ id, title: g.title, maker: g.maker ?? '' })), index = new MiniSearch(known); index.addAll(docs)
+  // A game is found by its name in every language, and shown by the visitor's.
+  const here = tongue(), all = [...own, ...w.titles.map((en, nth) => ({ nth, title: w.also?.[nth]?.[here] ?? en, ...(w.also?.[nth] && { also: [en, ...Object.values(w.also[nth])].join(' ') }), maker: w.makers[w.by[nth]] || undefined, adult: w.grown.has(nth) }))]
+  const docs = all.map((g, id) => ({ id, title: g.title, maker: g.maker ?? '', also: g.also ?? '' })), index = new MiniSearch(known); index.addAll(docs)
   const by = new Map(); for (const g of all) if (g.maker) by.set(g.maker, (by.get(g.maker) ?? 0) + 1)
-  return made = { own, all, index, plain: all.map((g) => [norm(g.title), norm(g.maker ?? '')]), makers: [...by].map(([maker, n]) => ({ maker, n })).sort((a, b) => b.n - a.n || a.maker.localeCompare(b.maker)) }
+  return made = { own, all, index, plain: all.map((g) => [norm(g.title), norm(g.maker ?? ''), norm(g.also ?? '')]), makers: [...by].map(([maker, n]) => ({ maker, n })).sort((a, b) => b.n - a.n || a.maker.localeCompare(b.maker)) }
 }
 /** `{ makers, games, near }` for what was typed; `near` when no name has it as it is. */
 export async function search(typed, own) {
@@ -31,8 +33,8 @@ export async function search(typed, own) {
   // The name itself first, then names that have the words whole, then the rest; shorter names
   // before longer ones, so that Snake II comes before Snake 2005.
   const exact = (w, q) => all.map((g, id) => {
-    const [t, m] = plain[id]
-    if (!w.every((x) => t.includes(x) || m.includes(x))) return null
+    const [t, m, o] = plain[id]
+    if (!w.every((x) => t.includes(x) || m.includes(x) || o.includes(x))) return null
     const tw = t.split(/[^\p{L}\p{N}]+/u), whole = w.every((x) => tw.includes(x))
     return [id, t === q ? 0 : whole && t.startsWith(q) ? 1 : whole ? 2 : t.startsWith(q) ? 3 : tw.some((p) => p.startsWith(w[0])) ? 4 : w.every((x) => t.includes(x)) ? 5 : 6, t.length]
   }).filter(Boolean).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(([id]) => id)

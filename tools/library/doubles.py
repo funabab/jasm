@@ -1,5 +1,8 @@
 """The second look at names: which entries of picks.json are one game after all, and which of its names a game goes by.
-doubles.txt has what a person decided: `A = B` are one game, `A # B` are two, `A > B` names A B."""
+doubles.txt has what a person decided: `A = B` are one game, `A # B` are two, `A > B` names A B,
+`A ~ B` are one in two languages: B is its English name, and who gets A's files sees A.
+`A ~ru B` says the language too, where no script can tell.
+`A @Maker > B` calls that maker's game B: two makers gave two games one name."""
 import re,os,json,collections
 STOP={'the','a','an','of','and','n','in','to','for','mobile','from','by','with','de','la','el','le','col','color','colour','eng','en','free','full'} # said on one file and not on the other
 ROMAN={'ii':'2','iii':'3','iv':'4','vi':'6','vii':'7','viii':'8','ix':'9','xi':'11','xii':'12','xiii':'13','xmas':'christmas','x-mas':'christmas'}
@@ -8,7 +11,7 @@ def bare(t):
     """The name without the phone or the screen it was cut for."""
     u=re.sub(r"[\s_-]*(?:\bN|(?<=[a-z])N)?\s?(?:\b|(?<=[a-zN]))(?:240|176|128|132|208|320|360|352)[xX _](?:320|220|208|204|128|160|176|240|400|640|416)\b.*$",'',t)
     u=re.sub(rf"(?:[\s_-]+|(?<=[a-z\d]))(?:ENG[ -]?)?{MODEL}\s*$",'',u);u=re.sub(r'\s+\d{8}$|\s+(?:ENG|EN|Portugal)$|-ENG\b.*$','',u)
-    u=re.sub(r'(?i)-(?:ENG|GER|CZE|MULTI|RUS|ITA|SPA|FRE)(?:-[SWK]\d+.*)?$|-?j2me(-\w+)?$|\s?-(?:kryak|Artemoff)$|\s(?:sek700.*|serviak|kamarad|HTC P\d{4}|SEC|dali360|EN GEN.*|Nokia\w+ (?=EN).*|\d{3,4}x\d{3}\S*)$|: Mastiwap\.Com$|[-\s](?:Etty|N\d0 SMPDA|N\d{2}(?: EN(?: \d)?)?|N6\d{3}|NOK N\d\d en|SEclub Team|All Screens)$|(?<=\w)-(?:taka|riolatino)$','',u).strip(' -_:')
+    u=re.sub(r'(?i)-(?:ENG|GER|CZE|MULTI|RUS|ITA|SPA|FRE)(?:-[SWK]\d+.*)?$|-?j2me(-\w+)?$|\s?-(?:kryak|Artemoff)$|\s(?:sek700.*|serviak|kamarad|HTC P\d{4}|SEC|dali360|EN GEN.*|Nokia\w+ (?=EN).*|\d{3,4}x\d{3}\S*)$|: Mastiwap\.Com$|[-\s](?:Etty|N\d0 SMPDA|N\d{2}(?: EN(?: \d)?)?|N6\d{3}|NOK N\d\d en|SEclub Team|All Screens)$|(?<=\w)-(?:taka|riolatino)$|: riolatino$|[\s-]+(?:leo5354|stuart2773)$','',u).strip(' -_:')
     return t if len(re.sub(r'\W','',u))<3 else u if u==t else bare(u)
 def words(t):
     t=bare(t);t=re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=[A-Za-z]{2})(?=\d)",' ',t.replace("'n'",' n ').replace("'",'').replace('’','').replace('&',' and '))
@@ -18,24 +21,28 @@ def key(t):
 def loose(t):
     w=[x for x in re.sub(r'\b[23]\s?d\b','',' '.join(words(t))).split() if x not in STOP and x!='1' and not re.fullmatch(r'(19|20)\d\d',x)];return ''.join(sorted(w))
 def years(t):return {x for x in words(t) if re.fullmatch(r'(19|20)\d\d',x)}
+def plain(t):
+    """A name as doubles.txt is compared with it: which file of a game is read first may change its capitals and signs."""
+    return re.sub(r'[\W_]+',' ',t.casefold()).strip() or t
 def rules():
-    p=os.path.join(os.path.dirname(os.path.abspath(__file__)),'doubles.txt');R={'=':[],'#':set(),'>':{}}
+    p=os.path.join(os.path.dirname(os.path.abspath(__file__)),'doubles.txt');R={'=':[],'~':[],'#':set(),'>':{},'@':[]}
     for l in open(p) if os.path.exists(p) else ():
-        m=re.match(r'(.+?) ([=#>]) (.+?)\s*$',l)
+        m=re.match(r'(.+?) ([=~#>])([a-z]{2})? (.+?)\s*$',l)
         if not m or l.startswith('//'):continue
-        if m[2]=='=':R['='].append((m[1],m[3]))
-        elif m[2]=='#':R['#'].add(frozenset((m[1],m[3])))
-        else:R['>'][m[1]]=m[3]
+        if m[2]=='>' and (w:=re.match(r'(.+) @(.+)',m[1])):R['@'].append((plain(w[1]),w[2].lower(),m[4]))
+        elif m[2] in '=~':R[m[2]].append((m[1],m[4],m[3]))
+        elif m[2]=='#':R['#'].add(frozenset((plain(m[1]),plain(m[4]))))
+        else:R['>'][plain(m[1])]=m[4]
     return R
 def join(P,links,maker):
     """Entries that are one game become one. What was left apart although it shares half or more is told, most alike first."""
-    R=rules();n=len(P);par=list(range(n));at=collections.defaultdict(set)
+    R=rules();n=len(P);par=list(range(n));at=collections.defaultdict(set);near=collections.defaultdict(set)
     def find(i):
         while par[i]!=i:par[i]=par[par[i]];i=par[i]
         return i
     for i,g in enumerate(P):
-        for t in [g['title'],*g['also']]:at[t].add(i)
-    who=[{m for j in g['jars'] if (m:=maker(j['vendor']))} for g in P];apart=lambda i,j:frozenset((P[i]['title'],P[j]['title'])) in R['#']
+        for t in [g['title'],*g['also']]:at[t].add(i);near[plain(t)].add(i)
+    who=[{m for j in g['jars'] if (m:=maker(j['vendor']))} for g in P];apart=lambda i,j:frozenset((plain(P[i]['title']),plain(P[j]['title']))) in R['#']
     share={}
     for s,l,y,a,b in links:
         for i in at[a]:
@@ -52,15 +59,24 @@ def join(P,links,maker):
         a,b=P[i]['title'],P[j]['title']
         if not apart(i,j) and s>=.6 and loose(a) and loose(a)==loose(b) and (years(a)==years(b) or s>=.85 and not(years(a) and years(b))):par[find(j)]=find(i)
     called=collections.defaultdict(set)
-    for i,g in enumerate(P):called[g['title']].add(i)
-    for a,b in R['=']:
-        v=[*(called.get(a) or at.get(a,())),*(called.get(b) or at.get(b,()))]
+    for i,g in enumerate(P):called[g['title']].add(i);called[plain(g['title'])].add(i)
+    # As it is written, then but for capitals and signs; a name an entry goes by, then one that a file of it says.
+    meant=lambda t:called.get(t) or called.get(plain(t)) or at.get(t) or near.get(plain(t)) or ()
+    lost=[f'{a} {o} {b}' for o in '=~' for a,b,_ in R[o] if not meant(a) or not meant(b)]
+    if lost:print(len(lost),'decisions of doubles.txt about a name that no file has:',lost)
+    for a,_,l in R['~']:
+        for i in meant(a):
+            for j in P[i]['jars']:
+                j['called']=R['>'].get(plain(a),a)
+                if l:j['lang']=l;j['langs']=[l]
+    for a,b,_ in R['=']+R['~']:
+        v=[*meant(a),*meant(b)]
         for i in v:par[find(i)]=find(v[0])
     C=collections.defaultdict(list)
     for i in range(n):C[find(i)].append(i)
-    out=[];first={b for _,b in R['=']} # of two that are one, the second name stays
+    out=[];first={plain(b) for _,b,_ in R['=']+R['~']} # of two that are one, the second name stays
     for v in C.values():
-        v.sort(key=lambda i:(P[i]['title'] not in first,len(words(P[i]['title'])),-len(P[i]['jars'])));g=P[v[0]]
+        v.sort(key=lambda i:(plain(P[i]['title']) not in first,len(words(P[i]['title'])),-len(P[i]['jars'])));g=P[v[0]]
         if len(v)>1:g=dict(title=g['title'],also=sorted({t for i in v for t in [P[i]['title'],*P[i]['also']]}-{g['title']}),jars=sorted((j for i in v for j in P[i]['jars']),key=lambda j:-j.get('score',0)))
         out.append(g)
     left=sorted(((s,P[i]['title'],P[j]['title'],i,j) for (i,j),s in share.items() if s>=.5 and find(i)!=find(j) and not apart(i,j)),reverse=True)
@@ -77,7 +93,7 @@ def covers(short,long):
 def name(g,votes):
     """The best of its names; `votes` counts how often its files say each."""
     R=rules();t=g['title']
-    if t in R['>']:return R['>'][t]
+    if plain(t) in R['>']:return R['>'][plain(t)]
     have=[t]+[x for x,_ in votes.most_common() if x!=t]+[x for x in g['also'] if x not in votes]
     # One word that others write as several, then a lost "and", then what is cut written in full, then without the phone's or the publisher's name.
     k=key(t);n=votes[t];apart=lambda x:' ' in x and all(len(w)>2 or w in STOP for w in words(x)) and not x.islower()
@@ -87,4 +103,4 @@ def name(g,votes):
     for x in have:
         if covers(t,x) and len(x)<60:t=bare(x);break
     u=COMMON.sub('',t);t=u if len(u)>5 else t
-    t=re.sub(r'^[^\w(\'"¿¡]+(?=\w)','',re.sub(r'(?<=[A-Za-z]{2})(?=(?:19|20)\d\d\b(?!$)|(?:19|20)[01]\d$)',' ',bare(t)));return R['>'].get(t,t)
+    t=re.sub(r'^[^\w(\'"¿¡]+(?=\w)','',re.sub(r'(?<=[A-Za-z]{2})(?=(?:19|20)\d\d\b(?!$)|(?:19|20)[01]\d$)',' ',bare(t)));return R['>'].get(plain(t),t)

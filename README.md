@@ -59,8 +59,9 @@ Browsers need WebAssembly SIMD and OffscreenCanvas: Safari 16.4, Chrome 91, Fire
 | Same pictures and sound from two builds | `python3 tools/same.py OLD NEW GAME.jar...`, and `node tools/same.mjs OLD.wasm NEW.wasm GAME.jar...` for the browser build. `node tools/same.mjs X.wasm:plain X.wasm GAME.jar...` compares interpreted with translated play |
 | How many games of a folder play | `python3 tools/survey.py .blood/jasm DIR OUT.json --work 20000`, then `--report` |
 | Speed, start, load and compatibility against other emulators, in Chrome on this machine or on an Android phone | [tools/rivals](tools/rivals), as [docs/benchmarks.md](docs/benchmarks.md) says |
+| Typing into a game's own name entry: found, found only there, and every letter as typed | `python3 tools/selftest.py --letters .blood/letters.jar`, then `node tools/letters.mjs .blood/letters.jar` |
 | The keys that lead a game into play, and the moment worth a picture | `node tools/opening.mjs GAME.jar OUT.png --keys "3000:-5 ..."` lays its pictures out; `tools/library/ask.mjs` finds the moments |
-| The built site: landing page, library, game view, links, files of one's own, everything by controller alone, play without a connection, and that games come from nowhere but the list | `npm --prefix web run build`, then `node tools/app.mjs [--shots DIR] [--only NAME]` with `node tools/serve.mjs 8123` running and `.blood/screens.jar` made as above |
+| The built site: landing page, library, game view, links, files of one's own, everything by controller alone, play without a connection, and that games come from nowhere but the list | `npm --prefix web run build`, then `node tools/app.mjs [--shots DIR] [--only NAME]` with `node tools/serve.mjs 8123` running and `.blood/screens.jar` and `.blood/letters.jar` made as above |
 | The upscalers: each against its author's own code, their speed, and what the player does on a device too slow for them | `node tools/upscalers.mjs [PICTURE.png...]` |
 | What games use that the class library lacks | `python3 tools/refs.py DIR...` |
 | Speed of the browser build | `node tools/bench.mjs web/bin/jasm.wasm 20000 "$(cat tools/keys.txt)" GAME.jar...`, and `node tools/phone.mjs GAME.jar...` for Chrome with its CPU throttled as a rough stand-in for a phone |
@@ -83,7 +84,7 @@ The core does none of these itself. It asks the program around it, which answers
 
 The site holds no games. There are three places a game can come from:
 
-- **The list that comes with the site**, `web/catalog/archive.json`: 13,850 games in the Internet Archive.
+- **The list that comes with the site**, `web/catalog/archive.json`: 13,749 games in the Internet Archive.
 - **Files the visitor adds** from their own disk, in the library or by dropping them on the landing page. They stay in that browser, and what is in them is the visitor's own business.
 - **A folder on the visitor's disk**, read in place where the browser can do that.
 
@@ -104,11 +105,17 @@ An entry of the list:
 
 `file` is relative to the list's `base` or an address of its own, `attrs` is what the game's `.jad` file said that it needs. In a folder, the `.jad` beside a JAR is found by its name. To allow another server, add it to `hosts.js`. Addresses of the first version (`play/#/play/bounce-tales`) still work.
 
-`sh tools/library/build.sh WORK` makes the list. It downloads the collections and puts the files of one game together: files with the same name are the same game, and so are files with other names that share most of their pictures and sounds, unless a number or a season tells them apart. `doubles.py` looks a second time, for names that differ only by a phone or a publisher, and `doubles.txt` has what a person decided. Then it plays the best files of each game by a script, at the screen the game itself asks for (`web/js/size.js`), and keeps one that reached moving pictures. `tools/known.json` has what no script can tell, such as the one screen size a game runs on, or a size that was put right by looking. A game with `"adult": true` stays in the list; the library shows its cover and asks for the visitor's age before it starts.
+`"in"` has the same game's files in other languages, `{ "it": { "title": "1Contro 100", "file": …, "size": …, "sum": …, "screen": …, "still": … } }`. The list has one entry for a game, in English where there is an English file. A visitor whose browser is in another language gets the edition of that language if there is one, with its title; the address stays the same, and the search finds both titles.
+
+`sh tools/library/build.sh WORK` does the whole of it, from the Archive to the checked site, and says at its top what each step is for. `-f STEP` and `-u STEP` do a part of it. It downloads the collections and puts the files of one game together: files with the same name are the same game, and so are files with other names that share most of their pictures and sounds, unless a number or a season tells them apart. `doubles.py` looks a second time, for names that differ only by a phone or a publisher. `tongues.py` reads what language each file is in. Then the best files of each game are played by a script, at the screen the game itself asks for (`web/js/size.js`), and one that reached moving pictures is kept, with one for each other language. At the end `check.mjs` looks for doubles and missing data, compares a sample with the files in the Archive, and says which games are new and which are gone; then the site is built and used in Chrome.
+
+Run in the same folder again, it only does what is new: a pack that changed is fetched and read again, and games it has not met are played. What a person decided is in files the steps read, not in the steps. `tools/library/looked.json` has the names and screens of the first 1,357 games, `tools/library/doubles.txt` says which names are one game (`compare.py` helps to find out), and `tools/known.json` has what no script can tell, such as the one screen size a game runs on. No step reads the list it makes, so the same packs give the same list.
+
+A game with `"adult": true` stays in the list; the library shows its cover and asks for the visitor's age before it starts.
 
 The page does not load the list whole. `web/src/list.js` cuts it into pages of 100 games when the site is built, and the library fetches those that scroll into view. The names are one more file, fetched when the visitor first searches: `web/src/play/search.js` looks for the words as typed and then, with MiniSearch, for near misses.
 
-`packs` in the list has the size and SHA-1 of every file of the Archive that games come from. `node tools/watch.mjs` compares them with the Archive's own notes, and the workflow does so every day: when a pack was uploaded again, its games leave the site and an issue says what was added and what is gone. They come back when somebody has looked and built the list anew.
+`packs` in the list has the size and SHA-1 of every file of the Archive that games come from. `node tools/watch.mjs` compares them with the Archive's own notes, and the workflow does so every day: when a pack was uploaded again, its games leave the site and an issue says what was added and what is gone. They come back when somebody has run `build.sh` again and committed the list.
 
 No pictures of the games are kept here either. `web/js/finder.js` takes them in the visitor's browser: it runs the game unseen, as fast as the device can, up to the moment `still` in the list names (`a12500` is 12.5 seconds in, by the keys called `a` in `web/js/opening.js`), and keeps the picture in IndexedDB. The clock and the portions of work are the same everywhere, so the picture is too. `tools/library/ask.mjs` found the moments; where it says `""` the game shows nothing worth a picture.
 

@@ -11,7 +11,8 @@ const LIGHTER = { artcnn: 'scalefx', superxbr: 'xbr', scalefx: 'xbr', xbr: 'cris
 const ROOM = 0.9, MOST = 30, REST = 60000;
 
 /** Picks a drawing method for the canvas, and answers a GlScreen or a PlainScreen. `tell` hears which
- *  look is on the canvas, and why if it is not the one asked for: `slow` or `cannot`. */
+ *  look is on the canvas, and why if it is not the one asked for: `slow` or `cannot`. Its `done`, if
+ *  set, is called when a picture is finished. */
 export function openScreen(canvas, look, tell) {
   look = known(look);
   // Of two graphics cards the frugal one is enough for all but the network.
@@ -168,6 +169,7 @@ class GlScreen {
       else this.soon();
     }
     if (fresh) this.time();
+    this.done?.();
   }
   pass({ code, in: from, to, at, half, buffer }) {
     const { gl } = this, { program, at: u } = this.programs.get(code);
@@ -249,5 +251,6 @@ class PlainScreen {
     }
     this.g.imageSmoothingEnabled = soft;
     this.g.drawImage(from, 0, 0, W, H);
+    this.done?.();
   }
 }

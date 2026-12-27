@@ -12,6 +12,9 @@
 .tools { display: flex; align-items: center; gap: 2px; margin-left: auto; }
 .tool { min-width: 44px; height: 44px; color: var(--ink-2); }
 .tool[aria-expanded=true], #keyset[aria-pressed=true] { color: var(--accent); }
+#type:is([aria-pressed=true], .asks) { color: var(--red-text); background: var(--raised); }
+/* Out of sight, but where the phone's keyboard may scroll to; 16 px, or Safari would enlarge the page. */
+.type-field { position: absolute; top: 0; right: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; font-size: 16px; pointer-events: none; }
 .back { padding: 0 12px 0 6px; gap: 6px; color: var(--ink-2); }
 /* Away, it has gone dot by dot (play.js); it keeps its place. */
 .play:not(.phone) .bar.away { visibility: hidden; pointer-events: none; }
@@ -22,7 +25,8 @@
 .stage { position: absolute; inset: 0; display: grid; place-items: center; }
 .device { grid-area: 1 / 1; display: flex; flex-direction: column; width: var(--gw); background: var(--well); box-shadow: 0 0 0 var(--rim) var(--well); }
 .glass { position: relative; width: var(--gw); height: var(--gh); background: #000; outline: 0; }
-.glass:focus-visible { box-shadow: 0 0 0 3px var(--focus); }
+/* A game opened by its address has the focus at once, which says nothing where nobody uses a keyboard. */
+@media not (pointer: coarse) { .glass:focus-visible { box-shadow: 0 0 0 3px var(--focus); } }
 /* The original against the upscaled picture, while the settings hold the game. */
 .halves { position: absolute; inset: 0; cursor: ew-resize; touch-action: none; } .halves[hidden] { display: none; }
 .holder { --w: var(--gw); --h: var(--gh); }
@@ -100,6 +104,18 @@
 .play:not(.phone) .keypad { position: absolute; z-index: 2; left: 0; top: 0; bottom: 0; width: var(--side); justify-content: center; opacity: .45; transition: opacity 300ms var(--ease-out); }
 .play:not(.phone) .keypad.near, .play:not(.phone) .keypad.used { opacity: 1; }
 .play.cramped:not(.phone) .keypad { visibility: hidden; }
+
+/* Letters for a controller stand where the keypad is. */
+.typer.spell { gap: 3px; margin: 0; } html:not(.by-pad) .typer.spell { display: none; }
+.typer.spell button { min-height: 40px; font-size: 15px; gap: 5px; } .typer.spell .wide { grid-column: span 10; }
+.typer.spell [data-k=z] { grid-column: 1; } .typer.spell [data-k="\8"] { grid-area: 4 / 8 / auto / span 3; }
+.play:not(.phone) .typer.spell { position: absolute; z-index: 3; left: 14px; top: 50%; translate: 0 -50%; width: max(260px, calc(var(--side) - 28px)); }
+.by-pad .play.spelling:not(.phone) .keypad { visibility: hidden; }
+.by-pad .play.tall .typer.spell { width: 100%; padding: 8px 6px; } .by-pad .play.tall.spelling .keypad { display: none; }
+.play.flat .typer.spell { position: absolute; z-index: 3; left: 12px; top: 44px; bottom: 6px; align-content: center; width: calc(var(--side) - 24px); } .play.flat .typer.spell button { min-height: 38px; padding: 0; }
+.by-pad .play.flat.spelling .ring { visibility: hidden; }
+/* The phone's keyboard takes the keypad's room. */
+html:not(.by-pad) .play.tall.spelling .keypad { display: none; }
 
 /* Settings: in the room right of the game; where there is too little, over the page's edge. The
    game behind keeps its light. */

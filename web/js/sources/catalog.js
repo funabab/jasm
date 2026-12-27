@@ -7,12 +7,22 @@
 // `file` is relative to `base` or an address. `sum` is the fingerprint of the JAR (`sumOf` in
 // index.js): what comes back is played only if it is that very file. Without `size` and `sum`, or
 // from a server that is not in js/hosts.js, a game is refused. `attrs` is what its .jad file said,
-// `adult` marks a game the visitor is warned about first.
+// `adult` marks a game the visitor is warned about first. `in` has the files of the same game in other
+// languages, { "it": { "title", "file", "size", "sum", … } }: who has the browser in one of them gets that.
 //
 // The site is built with that list cut into pages (src/list.js), and only those the visitor comes
 // near are fetched. `List` stands for the whole: it has a length and an `at(k)` like an array.
 import { allowed, answers } from '../hosts.js';
 import { key } from './names.js';
+
+/** The language the browser is in, `it`. */
+export const tongue = () => navigator.language?.split('-')[0].toLowerCase() ?? 'en';
+/** The game as a visitor with this language gets it. Its address stays that of the English one. */
+export function edition({ in: all, ...g }, language = tongue()) {
+  if (!all?.[language]) return g;
+  const { attrs, still, ...rest } = g; // these belong to the file
+  return { ...rest, ...all[language] };
+}
 
 export class List {
   /** `index` is what src/list.js wrote into the page; `folder` is where the pages are. */
@@ -30,13 +40,13 @@ export class List {
   /** The game that stands at `k`. Until its page is here, one that is `pending`, with a title if the names are known. */
   at(k) {
     const had = this.pages.get(Math.floor(k / this.per))?.[k % this.per], w = this.words;
-    return had ?? { nth: k, pending: true, ...(w && { title: w.titles[k], maker: w.makers[w.by[k]] || undefined, adult: w.grown.has(k) }) };
+    return had ?? { nth: k, pending: true, ...(w && { title: w.also?.[k]?.[tongue()] ?? w.titles[k], maker: w.makers[w.by[k]] || undefined, adult: w.grown.has(k) }) };
   }
   /** Fetches the page `k` stands on. */
   load(k) {
     const p = Math.floor(k / this.per);
     if (!this.coming.has(p)) this.coming.set(p, this.#get(p).then((all) => {
-      this.pages.set(p, all.map((g, i) => { const nth = p * this.per + i, id = `${this.source.id}/${g.file}`; this.ids.set(id, nth); return { ...g, id, nth, source: this.source }; }));
+      this.pages.set(p, all.map((x, i) => { const g = edition(x), nth = p * this.per + i, id = `${this.source.id}/${g.file}`; this.ids.set(id, nth); return { ...g, id, nth, source: this.source }; }));
     }).catch((e) => { this.coming.delete(p); throw e; }));
     return this.coming.get(p);
   }
@@ -50,7 +60,7 @@ export class List {
     await this.load(p * this.per);
     return this.pages.get(p).find((g) => g.slug === slug);
   }
-  /** The names of all games: { titles, makers, by, adult }. `by` has the number of each game's maker; the maker '' is not known. */
+  /** The names of all games: { titles, makers, by, adult, also }. `by` has the number of each game's maker; the maker '' is not known. `also` has the names in other languages, { 17: { it: '…' } }. */
   names() { return this.asked ??= this.#get('names').then((w) => (this.words = { ...w, grown: new Set(w.adult) })).catch((e) => { this.asked = null; throw e; }); }
   /** The games of one maker, in the same order. */
   async of(maker) {

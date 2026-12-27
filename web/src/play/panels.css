@@ -9,7 +9,9 @@ dialog { color: var(--ink); padding: 0; border: 0; }
 .shut { padding: 0 16px 4px; font-size: 15px; flex: none; }
 
 .find .sheet-in { padding-top: 0; }
-.find header { position: sticky; top: 0; z-index: 2; background: var(--ground); padding: clamp(14px, 7vh, 72px) 0 14px; }
+/* The field stays at the top, and what the keys lead to must come out below it, not behind it. */
+.find { --head: clamp(14px, 7vh, 72px); scroll-padding: calc(var(--head) + 60px + 14px + 10px) 0 24px; }
+.find header { position: sticky; top: 0; z-index: 2; background: var(--ground); margin: 0 -14px; padding: var(--head) 14px 14px; }
 #q { flex: 1; min-width: 0; height: 60px; padding: 0; border: 0; outline: 0; background: none; color: var(--ink); caret-color: var(--red); font: 800 40px/1.2 var(--display); letter-spacing: -.035em; }
 #q::placeholder { color: #6e6e6e; opacity: 1; }
 #q::-webkit-search-cancel-button { display: none; }

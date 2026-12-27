@@ -12,7 +12,8 @@ const PER = 100;
 // Packs whose file in the Internet Archive is not the one that was checked (tools/watch.mjs). Their games wait until somebody has looked.
 const [hidden = []] = Object.values(import.meta.glob('../catalog/hidden.json', { eager: true, import: 'default' }));
 const place = (g) => decodeURIComponent(/^https:/.test(g.file) ? g.file : all.base + g.file).replace(/^https:\/\/archive\.org\/(download|cors)\//, '');
-const games = address(all.games.filter((g) => !hidden.some((p) => place(g).startsWith(p))))
+const there = (g) => !hidden.some((p) => place(g).startsWith(p));
+const games = address(all.games.filter(there).map((g) => (g.in ? { ...g, in: Object.fromEntries(Object.entries(g.in).filter(([, e]) => there(e))) } : g)))
   .map((g) => [key(g.slug), g]).sort(([a], [b]) => (a < b ? -1 : 1)).map(([, g]) => g);
 
 export const total = games.length;
@@ -22,8 +23,9 @@ for (let i = 0; i < total; i += PER) pages.push(games.slice(i, i + PER));
 const letters = []; games.forEach((g, i) => { const l = letter(g.slug); if (letters.at(-1)?.[0] !== l) letters.push([l, i]); });
 
 /** `first` has the address of the first game of each page; `popular` where the well-known games stand, in their order, or -1. */
-export const index = { version, total, per: PER, base: all.base, letters, first: pages.map((p) => p[0].slug), popular: showcase.map((s) => { const i = games.findIndex((g) => g.file === s.file); return [i, games[i]?.slug]; }) };
+export const index = { version, total, per: PER, base: all.base, letters, first: pages.map((p) => p[0].slug), popular: showcase.map((s) => { const i = games.findIndex((g) => g.sum === s.sum); return [i, games[i]?.slug, games[i]?.in]; }) };
 export const files = {
-  names: { titles: games.map((g) => g.title), makers, by: games.map((g) => makers.indexOf(g.maker ?? '')), adult: games.flatMap((g, i) => (g.adult ? [i] : [])) },
+  names: { titles: games.map((g) => g.title), makers, by: games.map((g) => makers.indexOf(g.maker ?? '')), adult: games.flatMap((g, i) => (g.adult ? [i] : [])),
+    also: Object.fromEntries(games.flatMap((g, i) => { const t = Object.entries(g.in ?? {}).filter(([, e]) => e.title && e.title !== g.title).map(([l, e]) => [l, e.title]); return t.length ? [[i, Object.fromEntries(t)]] : []; })) },
   ...Object.fromEntries(pages.map((p, i) => [i, p])),
 };

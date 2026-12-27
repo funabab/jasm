@@ -1,8 +1,8 @@
 """Puts every JAR of jars.db with the others of the same game, and names the game.  group.py WORK
 Same name -> same game. Another name -> same game when they share most of their pictures and sounds and no number tells them apart."""
 import sys,re,json,sqlite3,collections,base64,unicodedata
-import os
-WORK=sys.argv[1];OUT=WORK+'/groups.json';db=sqlite3.connect(WORK+'/jars.db');have=json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../web/catalog/archive.json')))['games'];listed={base64.urlsafe_b64decode(g['sum']+'=='):g for g in have}
+import os;sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)));import doubles
+WORK=sys.argv[1];OUT=WORK+'/groups.json';db=sqlite3.connect(WORK+'/jars.db');have=json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'looked.json')))['games'];listed={base64.urlsafe_b64decode(g['sum']+'=='):g for g in have}
 PHONE=r'nokia|motorola|moto|siemens|sony ?ericsson|samsung|se [a-z]\d+|lg|zte|sharp|sagem|alcatel|panasonic|blackberry|htc|s\d0(v\d)?|series ?\d0|multiscreen|touch ?screen|multitouch|s40v\d|s60v\d'
 def sizes(t):return re.sub(r'(?:\b|_|(?<=\D))\(?\d{2,3}\s?[xX*]\s?\d{2,3}(?:[xX*]?\d{2,3})*.*$','',t)
 # Who passed it on, and which phone it was cut for, are no part of a name.
@@ -45,10 +45,11 @@ def key(t):
     t=re.sub(r'\s*[-:]\s*the (official )?(mobile )?game$','',t,flags=re.I);return ''.join(w for w in words(t) if w not in('the','mobile','and','n')) or ''.join(words(t))
 def nums(t):
     w=words(t);return frozenset(str(int(x)) for i,x in enumerate(w) if x.isdigit() and x!='1' and not(x=='3' and w[i+1:i+2]==['d']))
-def good(t):return len(t)>1 and re.fullmatch(r"[\x20-\x7eÀ-ž’–]+",t) and not re.search(r'midlet|www|http|\.(com|ru|net|org)\b|^\d{4,}$|^(game|main|app|test|unknown|start|untitled)$',t,re.I)
+def good(t):return len(t)>1 and re.fullmatch(r"[\x20-\x7eÀ-ž’–]+",t) and not re.search(r'midlet|midp-ota|www|http|\.(com|ru|net|org)\b|^\d{4,}$|^(game|main|app|test|unknown|start|untitled)$',t,re.I)
 J={}
 for sha,md5,size,m,classes,cls,big in db.execute('select * from jar'):J[sha]=dict(sha=sha,md5=md5,size=size,m=json.loads(m),classes=classes,cls=cls,big=big,at=[])
 for item,z,name,size,sha in db.execute('select item,zip,name,size,sha from place'):J[sha]['at'].append((item,z,name))
+RULES=doubles.rules()
 for j in J.values():
     n=[]
     for item,z,name in j['at']:
@@ -60,7 +61,12 @@ for j in J.values():
         if item not in('mobiles24j2me','loose','1000_J2ME_Games_Pack'):
             t=tidy(camel(sizes(re.sub(r'(\.\d)?\.jar$','',name.split('/')[-1],flags=re.I))))
             if good(t):n.append((t,1))
+    if not n: # nothing that says what it is, midp-ota.jar say: then the folder it is in may
+        p=j['at'][0][2].split('/');n=[(camel(tidy(p[-2])) if len(p)>1 and 'midp-ota' in p[-1] else p[-1][:-4],0)]
     j['names']=[x for x in n if x[0]] or [(j['at'][0][2].split('/')[-1][:-4],0)]
+    # Two makers may have given two games one name; doubles.txt says what the one of them is called here.
+    for a,who,b in RULES['@']:
+        if doubles.plain(j['names'][0][0])==a and who in (j['m'].get('midlet-vendor') or '').lower():j['names']=[(b,3)]
     j['key']=key(j['names'][0][0]) or j['names'][0][0]
 G=collections.defaultdict(list)
 for j in J.values():G[j['key']].append(j)
@@ -106,9 +112,11 @@ def joins(s,l,a,b):
     if not sea:return False
     if na==nb:return s>=.35 and l>=.6 or s>=.88 or s>=.6 and l>=.3
     return s>=.95 and l>=.6 and (not na or not nb)
+# What a person said are two games (doubles.txt) stays two, whatever they share: a bundle has the pictures of all in it.
+TWO=RULES['#'];apart=lambda a,b:frozenset((doubles.plain(T[a]),doubles.plain(T[b]))) in TWO
 links=[]
 for (a,b),s in best.items():
-    l=like(T[a],T[b]);y=joins(s,l,a,b);links.append((round(s,3),round(l,2),y,T[a],T[b]))
+    l=like(T[a],T[b]);y=joins(s,l,a,b) and not apart(a,b);links.append((round(s,3),round(l,2),y,T[a],T[b]))
     if y:parent[root(a)]=root(b)
 C=collections.defaultdict(list)
 for k in G:C[root(k)].append(k)

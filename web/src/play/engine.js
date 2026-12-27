@@ -3,7 +3,7 @@
 import * as sources from '../../js/sources/index.js'
 import * as folder from '../../js/sources/folder.js'
 import * as mine from '../../js/sources/mine.js'
-import { List } from '../../js/sources/catalog.js'
+import { List, edition } from '../../js/sources/catalog.js'
 import { letter, plain } from '../../js/sources/names.js'
 import * as finder from '../../js/finder.js'
 import * as keep from '../../js/keep.js'
@@ -46,7 +46,7 @@ export async function gamesOf(place) {
   try { return { games: await sources.list(place) } } catch (e) { return { games: [], error: e.message, ask: e.ask } }
 }
 /** The ten well-known games that are known to reach real play. They are in the list too, under the same `id`; one that is not on it now is left out. */
-export const showcase = () => Showcase.list().then((all) => all.map((g, i) => ({ ...g, nth: index.popular[i][0], slug: index.popular[i][1] })).filter((g) => g.slug), () => [])
+export const showcase = () => Showcase.list().then((all) => all.map((g, i) => { const [nth, slug, other] = index.popular[i], e = edition({ ...g, in: other }); return { ...e, id: e.file === g.file ? g.id : `${FIXED.id}/${e.file}`, nth, slug } }).filter((g) => g.slug), () => [])
 export async function addFolder(place) {
   place.id = 's' + Date.now().toString(36)
   await store.put('kv', 'sources', [...await added(), place])
@@ -148,8 +148,6 @@ export const known = (g) => finder.kept(bare(g)).then((n) => (n === undefined ? 
 export const jar = (g, on) => keep.fetched(g, { played: true, on })
 /** The screen a game was made for, as `240x320`: from the list, from when it was added, or asked of the game now. */
 export const size = sizeFor
-/** The presses that lead to the play a game's sign shows, if the finder has them already. */
-export const way = (g) => finder.kept(bare(g)).then((n) => (n?.kind === 'play' ? { keys: n.keys, until: n.until } : undefined), () => undefined)
 
 /** How much of a picture changed between two frames, from 0 to 1. */
 function change(a, b) {
@@ -185,7 +183,7 @@ export async function shown(p, limit = 3000) {
  */
 export function live(g, holder, tell) {
   const turn = new AbortController(), { signal } = turn
-  let player = null, given = null
+  let player = null
   ;(async () => {
     try {
       if (navigator.connection?.saveData) { tell('still'); return }
@@ -200,7 +198,6 @@ export function live(g, holder, tell) {
       const note = await finder.find(bare(g), { signal, jar: data })
       signal.throwIfAborted()
       if (note.kind !== 'play' && note.kind !== 'moving') { tell('still'); return }
-      given = { data, attrs: a }
       player = new Player(holder, { jar: data, attrs: a, width, height, silent: true, can: 0, look: 'crisp', opening: { keys: note.keys, until: note.until } })
       const p = player
       p.addEventListener('lively', () => { p.lively = true }, { once: true })
@@ -224,7 +221,5 @@ export function live(g, holder, tell) {
   return {
     close() { turn.abort(); player?.close(); player = null },
     get player() { return player },
-    /** Hands the running game over, to be played: the sign lets go of it without stopping it. */
-    take() { if (!player || !given) return null; turn.abort(); const p = player; player = null; return { player: p, ...given } },
   }
 }

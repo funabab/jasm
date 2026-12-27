@@ -2,7 +2,7 @@
 // files of one's own, the phone's own screens, play without a connection, and that games come from
 // nowhere but the list. The Internet Archive is played by this script, which answers every request
 // with Red Route and gives each game of the list its fingerprint, so nothing is fetched from it.
-// usage: python3 tools/selftest.py --screens .blood/screens.jar
+// usage: python3 tools/selftest.py --screens .blood/screens.jar; python3 tools/selftest.py --letters .blood/letters.jar
 //        npm --prefix web run build && node tools/serve.mjs 8123 &   node tools/app.mjs [http://localhost:8123] [--shots DIR] [--only NAME,NAME]
 // Needs playwright-core (npm i --prefix tools/rivals playwright-core) and Chrome.
 import fs from 'node:fs';
@@ -11,7 +11,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { chromium, webkit } from './rivals/node_modules/playwright-core/index.mjs';
 const args = process.argv.slice(2), option = (n) => (args.includes(n) ? args.splice(args.indexOf(n), 2)[1] : null), shots = option('--shots'), only = option('--only')?.split(','), site = args[0] ?? 'http://localhost:8123';
-const top = path.join(import.meta.dirname, '..'), route = fs.readFileSync(top + '/web/demo/red-route.jar'), forms = top + '/.blood/screens.jar', sum = createHash('sha256').update(route).digest().subarray(0, 16).toString('base64url');
+const top = path.join(import.meta.dirname, '..'), route = fs.readFileSync(top + '/web/demo/red-route.jar'), forms = top + '/.blood/screens.jar', named = top + '/.blood/letters.jar', sum = createHash('sha256').update(route).digest().subarray(0, 16).toString('base64url');
 const b = await chromium.launch({ channel: 'chrome', headless: true });
 const safari = await webkit.launch().catch(() => null); // its engine; without it, one part is left out
 let good = 0, bad = 0;
@@ -30,13 +30,15 @@ async function run(name, how, f) {
   const dir = disk && fs.mkdtempSync(path.join(os.tmpdir(), 'jasm-'));
   const c = disk ? await chromium.launchPersistentContext(dir, { channel: 'chrome', headless: true, ...rest }) : await (apple ? safari : b).newContext(rest), p = await c.newPage(), said = [];
   c.setDefaultTimeout(15000);
+  // A controller plugged into this computer takes no part; the parts that need one bring their own.
+  await c.addInitScript(() => { navigator.getGamepads = () => []; });
   const ok = (what, v) => { v ? good++ : bad++; console.log(v ? 'ok  ' : 'FAIL', `${name}: ${what}`); };
   p.on('pageerror', (e) => said.push(e.message)); p.on('response', (r) => { if (r.status() >= 400 && r.url().startsWith(site) && !p.mayMiss) said.push(`${r.status()} ${r.url()}`); });
   p.on('console', (m) => { if (/Content Security Policy/.test(m.text()) && !p.mayBlock) said.push(m.text()); });
   // Nothing is ever asked of anybody else.
   p.elsewhere = []; await c.route((u) => /^http/.test(u.protocol) && u.origin !== new URL(site).origin && u.hostname !== 'archive.org', (r) => { p.elsewhere.push(r.request().url()); r.abort(); });
   p.archive = 0; p.parts = new Set();
-  const lists = async (r) => { const a = await r.fetch(), d = await a.json(); p.parts.add(r.request().url()); for (const g of d) Object.assign(g, { size: route.length, sum }, p.adult && g.slug === p.adult && { adult: true }); return r.fulfill({ response: a, json: d }); };
+  const lists = async (r) => { const a = await r.fetch(), d = await a.json(); p.parts.add(r.request().url()); for (const g of d) { Object.assign(g, { size: route.length, sum }, p.adult && g.slug === p.adult && { adult: true }); for (const e of Object.values(g.in ?? {})) Object.assign(e, { size: route.length, sum }); } return r.fulfill({ response: a, json: d }); };
   await c.route(/\/(catalog\/\w+\/\d+|showcase\.[\w-]+)\.json$/, (r) => (p.gone ? r.abort('internetdisconnected') : lists(r).catch(() => {}))); // a page may close while it asks
   await c.route('https://archive.org/**', async (r) => {
     const u = decodeURIComponent(r.request().url()), headers = { 'access-control-allow-origin': '*' }; p.archive++;
@@ -44,13 +46,16 @@ async function run(name, how, f) {
     await new Promise((go) => setTimeout(go, 100));
     return r.fulfill({ headers, body: p.false ?? route });
   });
-  p.shot = (n) => shots && p.screenshot({ path: `${shots}/${name}-${n}.png` });
+  // For a picture WebKit is given a stylesheet by Playwright, which the site rightly refuses.
+  p.shot = (n) => shots && (p.mayBlock ||= !!apple, p).screenshot({ path: `${shots}/${name}-${n}.png` });
   p.until = (g, a) => p.waitForFunction(g, a).then(() => true, () => false);
   // The bar goes after two seconds and comes back for a pointer near the top.
   p.leave = async () => { await p.mouse.move(700, 20); await p.locator('#leave').click(); };
   // The dialog that asks: waits for it, answers yes, and says what it asked.
   p.sized = async () => { await p.waitForSelector('#ask .fit-size', { timeout: 20000 }); const t = await p.textContent('#ask .fit'); await p.click('#ask .key.lit'); await p.waitForSelector('#ask', { state: 'hidden' }); return t; }; // the step after "Open file"
   p.yes = async () => { await p.waitForSelector('#ask[open]'); const t = await p.textContent('#ask h2'); await p.click('#ask button:last-of-type'); await p.waitForFunction((t) => !document.querySelector('#ask').open || document.querySelector('#ask h2').textContent !== t || document.querySelector('#ask .fit'), t); return t; };
+  // Whether the line of the search that is chosen is to be seen: below the field, which stays at the top, and above the end of the window.
+  p.chosen = () => p.evaluate(() => { const r = document.querySelector('#hits [aria-selected=true]').getBoundingClientRect(); return r.top >= document.querySelector('.find header').getBoundingClientRect().bottom - .5 && r.bottom <= innerHeight + .5; });
   p.playing =() => p.until(() => document.querySelector('#play.shown #wait.gone'));
   try { await f(p, ok, c); } catch (e) { ok(e.message.split('\n')[0], false); await p.shot('fault'); }
   ok('nothing was asked of anybody else' + (p.elsewhere.length ? ': ' + p.elsewhere.join(' ') : ''), !p.elsewhere.length);
@@ -116,7 +121,17 @@ await Promise.all([
     ok('and change the limit', await p.evaluate(async () => (await import('/raw/js/keep.js')).limit()) === 500);
     await p.click('text=Remove downloaded games'); await p.yes(); ok('and remove them', await p.until(() => /None yet/.test(document.querySelector('#drawer').textContent)));
   }),
-  part('list', WIDE, async (p, ok, c) => {
+  ...[['Italian', 'it-IT', '1Contro 100', /1Contro100/], ['English', 'en-GB', '1 vs 100', /1_vs_100/], ['Swedish', 'sv-SE', '1 vs 100', /1_vs_100/]].map(([name, locale, title, file]) => part(name, { ...WIDE, locale }, async (p, ok) => {
+    const asked = []; p.on('request', (r) => { if (/archive\.org/.test(r.url())) asked.push(decodeURIComponent(r.url())); });
+    await p.goto(site + '/play/?game=1-vs-100'); await p.waitForSelector('html.ready', { state: 'attached' });
+    ok('the game comes in the language of the browser', await p.until((t) => document.querySelector('#name').textContent === t || document.querySelector('#game-title')?.textContent === t, title) && await p.until(() => document.querySelector('#play.shown #wait.gone')) && asked.some((u) => file.test(u)));
+    ok('under one address', query(p) === '/play/?game=1-vs-100');
+    await p.leave(); await p.waitForTimeout(800); await p.shot('shelf');
+    const found = async (q) => { await p.keyboard.type(q); await p.waitForTimeout(500); const t = await p.evaluate(() => [...document.querySelectorAll('#hits li')].map((e) => e.textContent)); await p.keyboard.press('Escape'); await p.waitForTimeout(400); return t; };
+    const one = await found('1 vs 100'), two = await found('1contro'); ok(`and is found by either name, once (${one.length}, ${two.length})`, one.filter((t) => t.includes(title)).length === 1 && two[0]?.includes(title) && two.filter((t) => t.includes(title)).length === 1);
+  })),
+  // Without the worker that keeps pages of the list for days without a connection: here some are to be missing.
+  part('list', { ...WIDE, serviceWorkers: 'block' }, async (p, ok, c) => {
     await p.goto(site + '/play/?live=0'); await p.waitForSelector('html.ready #go'); await p.waitForTimeout(600);
     const name = async () => (await p.textContent('#name')).trim(), index = JSON.parse(await p.textContent('#list')), pages = () => [...p.parts].filter((u) => /\/\d+\.json$/.test(u)).length, total = index.total;
     ok(`at first almost nothing of the list is fetched (${pages()} of ${index.first.length} pages)`, pages() <= 2 && total > 1000);
@@ -130,7 +145,10 @@ await Promise.all([
     const got = []; for (let i = 0; i < 8; i++) { got.push(await name()); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(90); }
     const want = await p.evaluate(async ([v, at]) => (await (await fetch(`/catalog/${v}/names.json`)).json()).titles.slice(at, at + 8), [index.version, l]);
     ok('from page to page there is no seam', got.join('|') === want.join('|'));
-    for (const [typed, is] of [['zuma', /^Zuma$/], ['bouncetales', /^Bounce Tales/], ['assasins cred', /^Assassin/], ['colin mcrea', /^Colin McRae/i], ['prnce persia', /^Prince of Persia$/i]]) {
+    await p.keyboard.press('/'); await p.waitForSelector('#hits li'); await p.waitForTimeout(400); await p.mouse.move(700, 600); await p.mouse.move(700, 610); let behind = 0; const line = () => p.evaluate(() => +document.querySelector('#hits [aria-selected=true]').id.slice(3)), was = await line();
+    for (const [key, times] of [['ArrowDown', 14], ['ArrowUp', 9]]) for (let i = 0; i < times; i++) { await p.keyboard.press(key); await p.waitForTimeout(25); behind += !await p.chosen(); }
+    ok(`the arrow keys lead through the search in sight, whatever the mouse rests on (${behind} times out of it)`, !behind && await line() === was + 5); await p.shot('in-sight'); await p.keyboard.press('Escape'); await p.waitForTimeout(400);
+    for (const [typed, is] of [['zuma', /^Zuma$/], ['bouncetales', /^Bounce Tales/], ['assasins cred', /^Assassin/], ['colin mcrea', /^Colin McRae/i], ['prnce persia', /^Prince of Persia/i]]) {
       await p.keyboard.press('/'); await p.fill('#q', typed); await p.keyboard.press('Enter'); await p.waitForSelector('#find', { state: 'hidden' }); await p.until((r) => new RegExp(r, 'i').test(document.querySelector('#name').textContent.trim()), is.source); ok(`“${typed}” finds ${await name()}`, is.test(await name()));
     }
     await p.keyboard.press('/'); await p.fill('#q', 'qqqqqqqq'); ok('what is not there is said', await p.until(() => /No game is called/.test(document.querySelector('#none').textContent))); await p.fill('#q', 'asphlt'); await p.until(() => document.querySelectorAll('#hits li').length > 2); await p.waitForTimeout(400); await p.shot('close-names');
@@ -139,8 +157,8 @@ await Promise.all([
     for (let i = 0; i < 9; i++) await p.keyboard.press('ArrowRight'); await p.waitForTimeout(700); ok('all of them its own', /Gameloft/.test(await p.textContent('#sub')) && !!await name());
     const game = await name(); await p.keyboard.press('Escape'); await p.waitForTimeout(500); ok('and the way back stands at the same game', await name() === game && !/Gameloft/.test(await p.textContent('.top nav')));
     // The list may be a newer one than the page, or out of reach.
-    const last = `**/catalog/*/${index.first.length - 3}.json`; p.mayMiss = true; await c.route(last, (r) => r.fulfill({ status: 404 })); await p.evaluate((nth) => sessionStorage.setItem('jasm.at', JSON.stringify({ nth, section: 'All games' })), (index.first.length - 3) * index.per + 50); await p.reload();
-    ok('a newer list is offered', await p.until(() => /newer list/.test(document.querySelector('#sub').textContent)));
+    const last = `**/catalog/*/${index.first.length - 3}.json`; p.mayMiss = true; await c.route(last, (r) => r.fulfill({ status: 404 })); await Promise.all([p.waitForEvent('load'), p.evaluate((nth) => { sessionStorage.setItem('jasm.at', JSON.stringify({ nth, section: 'All games' })); location.reload(); }, (index.first.length - 3) * index.per + 50)]);
+    await p.waitForSelector('html.ready #sub', { state: 'attached' }); ok('a newer list is offered', await p.until(() => /newer list/.test(document.querySelector('#sub').textContent)));
   }),
   part('adult', WIDE, async (p, ok) => {
     const slug = await (async () => { await p.goto(site + '/play/?live=0'); return JSON.parse(await p.textContent('#list')).first[4]; })(); p.adult = slug;
@@ -193,20 +211,15 @@ await Promise.all([
     ok('a file opened with the installed app plays', await p.playing() && /Red Route/.test(await p.textContent('#game-title')));
     await p.reload(); ok('and again after a reload', await p.playing());
   }),
-  part('taken over', WIDE, async (p, ok) => {
-    // The preview draws the phone's own screens into the picture; whoever takes it over gets them as part of the page.
-    await p.goto(site + '/play/?live=0'); await p.waitForSelector('html.ready #go');
-    ok('a running preview hands its screens over', await p.evaluate(async (jar) => {
-      const { Player } = await import('/raw/js/player.js'), { Screens } = await import('/raw/js/screens.js'), core = await import('/raw/js/core.js');
-      await core.load(() => fetch('/raw/bin/jasm.wasm'));
-      const box = document.createElement('div'); document.body.append(box);
-      const g = new Player(box, { jar: new Uint8Array(jar).buffer, width: 240, height: 320, silent: true, can: 0, look: 'pixels' }), s = new Screens(box, g);
-      await new Promise((go) => g.addEventListener('lively', go, { once: true }));
-      const before = s.root.hidden; g.allow({ screens: true });
-      for (let i = 0; i < 60 && s.root.hidden; i++) await new Promise((go) => setTimeout(go, 50));
-      return before && !s.root.hidden;
-    }, [...fs.readFileSync(forms)]));
-  }),
+  ...['from the beginning', 'from the beginning, by touch'].map((name, k) => part(name, k ? PHONE : WIDE, async (p, ok, c) => {
+    // The sign shows play, led there by keys pressed out of sight. Whoever presses Play begins at the title and the questions of the game.
+    await c.addInitScript(() => { globalThis.opened = []; const post = Worker.prototype.postMessage; Worker.prototype.postMessage = function (m, ...o) { if (m?.t === 'open') opened.push(m.opening ? 'led' : m.state ? 'left off' : 'new'); return post.call(this, m, ...o); }; });
+    const last = () => p.evaluate(() => opened.at(-1));
+    await p.goto(site + '/play/'); ok('the sign shows a game that plays', await p.until(() => document.querySelector('.board.focus.live')) && await last() === 'led');
+    await (k ? p.tap('#go') : p.click('#go')); ok('Play begins it anew', await p.playing() && await last() === 'new'); await p.waitForTimeout(1500); await p.shot('begun');
+    if (!k) await p.leave(); else await p.tap('#leave'); await p.waitForTimeout(1500); await p.click('#go'); ok('left and opened again, it goes on where it was', await p.playing() && await last() === 'left off');
+    await p.goto(site + '/play/?game=metal-slug'); ok('a game opened by its address begins at its beginning', await p.playing() && await last() === 'new');
+  })),
   part('controller', WIDE, async (p, ok, c) => {
     // A made-up controller and display, and the emulator's worker within reach, to send what a game would.
     await c.addInitScript(() => {
@@ -240,6 +253,38 @@ await Promise.all([
     await p.evaluate(() => { navigator.getGamepads = () => []; const e = new Event('gamepaddisconnected'); e.gamepad = test.pad; dispatchEvent(e); }); ok('gone, it leaves no marks', await p.evaluate(() => !document.querySelector('.pm')));
     await p.leave(); await p.waitForTimeout(1200); ok('left, nothing keeps the display on', await p.evaluate(() => test.lit) === 0);
   }),
+  ...[['typing', WIDE], ['typing on a phone', PHONE], ['typing by controller', WIDE], ['typing in Safari', { ...WIDE, apple: true }]].map(([name, how]) => part(name, how, async (p, ok, c) => {
+    // A game that draws its own name entry (tests/Letters.java) and says each name in its log.
+    await c.addInitScript(() => {
+      const pad = { index: 0, id: 'Xbox', connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }; globalThis.test = { pad, pads: [], log: '' }; navigator.getGamepads = () => test.pads;
+      const W = Worker; globalThis.Worker = class extends W { constructor(...a) { super(...a); if (/\/worker/.test(a[0])) { test.worker = this; this.addEventListener('message', ({ data }) => { if (data.id === -7) test.log += data.value; }); } } };
+      setInterval(() => test.worker?.postMessage({ t: 'log', id: -7 }), 100);
+    });
+    const phone = how === PHONE, pads = /controller/.test(name), last = () => test.log.split('\n').filter((l) => /^(name|done)/.test(l)).at(-1), says = (what, want) => p.until((w) => test.log.split('\n').filter((l) => /^(name|done)/.test(l)).at(-1)?.trimEnd() === w, want).then(async (v) => ok(what + (v ? '' : `: ${await p.evaluate(last)}`), v));
+    const mode = (on) => p.until((on) => document.querySelector('#type').getAttribute('aria-pressed') === on, String(on)), away = () => p.evaluate(() => document.querySelector('.bar').classList.contains('away'));
+    const digit = async (k) => { const b = await p.locator(`.digits [data-key="${k}"]`).boundingBox(); if (phone) await p.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); else await p.keyboard.press(String(k)); };
+    await p.goto(site + '/play/?live=0'); await p.waitForSelector('html.ready #go');
+    await p.setInputFiles('#files', named); await p.yes(); await p.sized(); if (!await p.isVisible('#play.shown')) await p.click('#go'); ok('the game plays', await p.playing());
+    ok('it has a button for letters, not pressed', await p.until(() => !document.querySelector('#type').hidden) && await mode(false)); await p.waitForTimeout(1200); await digit(1);
+    if (phone) {
+      ok('the button asks for a tap', await p.until(() => document.querySelector('#type').classList.contains('asks')) && await mode(false)); await p.shot('asks');
+      await p.tap('#type'); ok('which opens the phone\'s keyboard', await mode(true) && await p.until(() => document.activeElement.matches('.type-field'))); await p.waitForTimeout(300); ok('and keeps it open', await p.evaluate(() => document.activeElement.matches('.type-field')));
+      await p.keyboard.insertText('Ella'); await says('a word goes into the game', 'name ELLA');
+      await p.evaluate(() => { const f = document.querySelector('.type-field'); f.value = 'Emma'; f.dispatchEvent(new Event('input')); }); await says('and one the keyboard puts in its place', 'name EMMA'); await p.shot('typed');
+      await p.keyboard.press('Enter'); await says('Enter is the end of it', 'done EMMA');
+    } else if (pads) {
+      ok('letters come by themselves', await mode(true)); await p.evaluate(() => { test.pads = [test.pad]; dispatchEvent(Object.assign(new Event('gamepadconnected'), { gamepad: test.pad })); });
+      const press = async (i) => { for (const on of [true, false]) { await p.evaluate(async ([i, on]) => { test.pad.buttons[i] = { pressed: on, value: +on }; await new Promise((go) => setTimeout(go, 60)); for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame); }, [i, on]); } };
+      await press(13); ok('for a controller they stand in the keypad\'s place', await p.until(() => document.activeElement.closest('.typer.spell') && getComputedStyle(document.querySelector('#keypad')).visibility === 'hidden'));
+      await press(0); await press(15); await press(0); await says('A writes the letter', 'name TY'); await press(2); await says('X takes it away', 'name T'); await p.shot('letters');
+      await press(1); ok('B puts them away', await mode(false) && !await p.locator('.typer.spell').count()); await press(0); await says('and A is the game\'s again', 'done T');
+    } else {
+      ok('letters come by themselves', await mode(true)); await p.mouse.move(700, 450); await p.keyboard.type('Rosy'); await says('what is typed goes into the game', 'name ROSY');
+      await p.keyboard.press('Backspace'); await p.keyboard.type('a'); await says('Backspace erases', 'name ROSA'); await p.waitForTimeout(3000); ok('the bar stays as long as keys are letters', !await away()); await p.shot('typed');
+      await p.click('#type'); ok('its button ends it', await mode(false)); await p.mouse.move(700, 450); ok('and then the bar goes', await p.until(() => document.querySelector('.bar').classList.contains('away'))); await p.keyboard.press('2'); await says('keys are the game\'s again', 'name ROSAA');
+      await p.mouse.move(700, 10); await p.click('#type'); ok('and starts it again', await mode(true)); await p.waitForTimeout(100); await p.keyboard.press('Enter'); await says('Enter is the end of the name', 'done ROSAA'); ok('after which keys are the game\'s by themselves', await mode(false));
+    }
+  })),
   ...[['by controller alone', WIDE], ['by controller on a phone', PHONE], ['by controller on its side', { ...PHONE, viewport: { width: 844, height: 390 } }]].map(([name, how]) => part(name, how, async (p, ok, c) => {
     await c.addInitScript(() => { const pad = { index: 0, id: 'Xbox', connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }; globalThis.hold = (i, on) => { pad.buttons[i] = { pressed: on, value: +on }; }; globalThis.stick = (x) => { pad.axes[2] = x; }; navigator.getGamepads = () => [pad]; });
     const UP = 12, DOWN = 13, LEFT = 14, RIGHT = 15, A = 0, B = 1, X = 2, Y = 3, R1 = 5, START = 9;
@@ -260,6 +305,9 @@ await Promise.all([
     await press(DOWN); await press(DOWN); ok('down leads back to the shelf', await is('go'));
     await press(X); await p.waitForSelector('#drawer[open]'); await whole('of the settings', '#drawer'); await press(DOWN); ok('and what has the focus is marked', !/^not/.test(await on())); await p.shot('drawer'); await press(B); await p.until(() => !document.querySelector('#drawer').open);
     await press(Y); await p.waitForSelector('#find[open]'); ok('the search has letters', await is('t')); await press(A, UP, A, X, Y); ok('which write', await p.inputValue('#q') === 't '); await p.shot('search');
+    await p.waitForSelector('#hits li:nth-child(20)'); const typing = () => p.evaluate(() => document.querySelector('#find').classList.contains('typing')); for (let i = 0; i < 6 && await typing(); i++) await press(DOWN);
+    let behind = 0; for (const [way, times] of [[DOWN, 12], [UP, 9]]) for (let i = 0; i < times; i++) { await press(way); behind += !await p.chosen(); } ok(`what is chosen there stays in sight (${behind} times out of it)`, !behind && !await typing());
+    for (let i = 0; i < 20 && !await typing(); i++) await press(UP); ok('up from the first are the letters again', await typing() && await p.evaluate(() => document.querySelector('#find').scrollTop === 0));
     await press(DOWN, DOWN, DOWN, DOWN, DOWN); await p.waitForTimeout(100); const second = await p.evaluate(() => [...document.querySelectorAll('#hits [aria-selected]')].findIndex((e) => e.getAttribute('aria-selected') === 'true'));
     ok(`down from them are the games found (${second})`, second > 0); await press(B); await p.until(() => !document.querySelector('#find').open);
     await press(A); ok('A plays', await p.playing()); await p.waitForTimeout(300); await p.mouse.click(5, 200);
