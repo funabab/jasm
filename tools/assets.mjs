@@ -117,14 +117,21 @@ async function release(group) {
 
 // The pictures of the games (tools/library/cards.py) come in packs, each a release: a later one only has what is new.
 const SHOWN = at('web/pictures');
+/** GNU tar warns of each attribute macOS puts into a tar, thousands of lines for a pack; only what went wrong is worth saying. */
+function untar(args) {
+  const { status, stdout, stderr, error } = spawnSync('tar', args, { encoding: 'utf8', maxBuffer: 1 << 28 });
+  if (status) stop(`tar ${args[0]}: ${error?.message ?? stderr.split('\n').filter((l) => l && !/unknown extended header/.test(l)).slice(0, 10).join('\n')}`);
+  if (error) stop(`tar ${args[0]}: ${error.message}`);
+  return stdout;
+}
 async function pictures() {
   fs.mkdirSync(SHOWN, { recursive: true });
   const had = new Set(notes('pictures').packs);
   for (const p of list.pictures?.packs ?? []) {
     if (had.has(p.release)) continue;
     const file = path.join(SHOWN, 'pictures.tar'); await fetchTo(file, p.release, 'pictures.tar', p);
-    run('tar', ['-xf', file, '-C', SHOWN]);
-    jot('pictures', 'names', [...new Set([...(notes('pictures').names ?? []), ...run('tar', ['-tf', file], { maxBuffer: 1 << 26 }).split('\n').map((n) => n.replace(/\.png$/, ''))])]); fs.rmSync(file);
+    untar(['-xf', file, '-C', SHOWN]);
+    jot('pictures', 'names', [...new Set([...(notes('pictures').names ?? []), ...untar(['-tf', file]).split('\n').map((n) => n.replace(/\.png$/, ''))])]); fs.rmSync(file);
     had.add(p.release); jot('pictures', 'packs', [...had]); console.log(`pictures: ${size(p.size)} from ${p.release}`);
   }
 }
@@ -137,7 +144,7 @@ async function releasePictures() {
   if (!fresh.length) { console.log('no new pictures'); return; }
   const head = run('git', ['rev-parse', 'HEAD']); if (!run('git', ['branch', '-r', '--contains', head])) stop('push this commit first');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pictures-')), tar = path.join(dir, 'pictures.tar'), names = path.join(dir, 'names');
-  fs.writeFileSync(names, fresh.map((c) => `${c}.png\n`).join('')); run('tar', ['-cf', tar, '-C', SHOWN, '-T', names], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
+  fs.writeFileSync(names, fresh.map((c) => `${c}.png\n`).join('')); run('tar', ['--no-xattrs', '--no-mac-metadata', '-cf', tar, '-C', SHOWN, '-T', names], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
   // The number says when the newest of them was drawn, which the day of the release need not be: year, month, day, hour and minute, in UTC.
   const drawn = new Date(Math.max(...fresh.map((c) => fs.statSync(path.join(SHOWN, `${c}.png`)).mtimeMs))).toISOString().replace(/\D/g, '').slice(2, 12), tag = `share-pictures-${drawn}`;
   const p = { release: tag, size: fs.statSync(tar).size, sum: await sum(tar) };
