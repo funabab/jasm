@@ -1,0 +1,13 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ESNext", "DOM", "DOM.Iterable", "DOM.AsyncIterable"],
+    "types": ["node"],
+    "typeRoots": ["../node_modules/@types"],
+    "jsx": "preserve",
+    "resolveJsonModule": true,
+    "allowJs": true
+  },
+  "include": ["js/**/*.ts", "src/**/*.ts", "src/play/first.js", "astro.config.mjs"],
+  "exclude": ["dist", "js/worker.ts", "js/finder-worker.ts", "js/size-worker.ts", "js/opener.ts", "js/files.ts"]
+}

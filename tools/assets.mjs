@@ -232,7 +232,7 @@ async function pictures() {
   }
 }
 async function releasePictures() {
-  const { card } = await import('../web/src/card.js');
+  const { card } = await import('../web/src/card.ts');
   const games = JSON.parse(fs.readFileSync(at('web/catalog/archive.json'), 'utf8')).games;
   const want = [...new Set(games.map(card))];
   const none = want.filter((c) => !fs.existsSync(path.join(SHOWN, `${c}.png`)));

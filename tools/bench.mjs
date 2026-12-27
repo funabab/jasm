@@ -7,7 +7,7 @@
 // `first` the time from opening until the game has drawn its first picture with something on it.
 // With --runs N each game is played N times and the fastest run is kept.
 import fs from 'node:fs';
-import { load, Machine } from '../web/js/core.js';
+import { load, Machine } from '../web/js/core.ts';
 const args = process.argv.slice(2);
 const flag = (name, d) => {
   const i = args.indexOf(name);

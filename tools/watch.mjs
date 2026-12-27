@@ -6,7 +6,7 @@
 //   node tools/watch.mjs [--report FILE.md] [--names FOLDER]     what changed; writes web/catalog/hidden.json
 //   node tools/watch.mjs --names FOLDER --save                   keeps the names in each pack, to compare with later
 //
-// The site is built without the games of the packs in hidden.json (web/src/list.js) until somebody
+// The site is built without the games of the packs in hidden.json (web/src/list.ts) until somebody
 // has looked and written the new checksums into the list. Nothing is hidden because the Archive
 // cannot be reached: the player opens no file but the very one that was checked anyway.
 import fs from 'node:fs';

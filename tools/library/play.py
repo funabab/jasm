@@ -56,7 +56,7 @@ def run(a, path):
         if survey.verdict(best) in ("plays", "crash") or late > 1:
             break
     if survey.verdict(best) == "timeout":
-        # Games that never pause ask for all the phone has: once more on a slower one, as js/worker.js does.
+        # Games that never pause ask for all the phone has: once more on a slower one, as js/worker.ts does.
         a.work = 4000
         for turn in survey.TURNS[:3]:
             r = survey.once(a, path, turn, False)

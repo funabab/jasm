@@ -6,6 +6,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { plain } from './plain.mjs';
 const web = path.resolve(import.meta.dirname, '../web');
 const dist = web + '/dist';
 const port = +process.argv[2] || 8080;
@@ -13,6 +14,7 @@ const base = (process.argv[3] ?? '').replace(/^\/*(?=.)/, '/').replace(/\/+$/, '
 const types = {
   html: 'text/html; charset=utf-8',
   js: 'text/javascript',
+  ts: 'text/javascript',
   css: 'text/css',
   json: 'application/json',
   wasm: 'application/wasm',
@@ -84,7 +86,7 @@ http
     const s = fs.statSync(f);
     const etag = `"${s.size.toString(36)}-${Math.round(s.mtimeMs).toString(36)}"`;
     const zip =
-      /\.(html|js|css|json|wasm|svg|bin|txt|webmanifest)$/.test(f) && /gzip/.test(q.headers['accept-encoding']);
+      /\.(html|js|ts|css|json|wasm|svg|bin|txt|webmanifest)$/.test(f) && /gzip/.test(q.headers['accept-encoding']);
     const head = {
       'content-type': types[f.split('.').pop()] ?? 'application/octet-stream',
       'cache-control': 'no-cache',
@@ -98,7 +100,7 @@ http
     }
     let d = zip && packed.get(f + etag);
     if (!d) {
-      d = fs.readFileSync(f);
+      d = plain(f);
       if (zip) packed.set(f + etag, (d = zlib.gzipSync(d, { level: 9 })));
     }
     r.writeHead(200, { ...head, 'content-length': d.length }).end(d);

@@ -17,7 +17,7 @@
 #   pick      the files of each game worth trying, best first, and the language they are in
 #   tongues   what they are written in; more files where English or another language is missing
 #   jads      what the descriptors beside them say that a game needs
-#   play      asks each for its screen (web/js/size.js), plays it by a script, finds the moment for its picture
+#   play      asks each for its screen (web/js/size.ts), plays it by a script, finds the moment for its picture
 #   speak     which of its languages a file can be had in: by the phone's, by asking, or not at all
 #   turn      which are drawn sideways, for a phone held so: finds those to look at (macOS)
 #   write     joins the last doubles (doubles.py), then one entry for a game, by the best file that

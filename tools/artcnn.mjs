@@ -1,4 +1,4 @@
-// Turns the author's GLSL of ArtCNN C4F16 into web/js/artcnn-weights.js: its numbers as 16-bit
+// Turns the author's GLSL of ArtCNN C4F16 into web/js/artcnn-weights.ts: its numbers as 16-bit
 // floats, which is what the shader itself asks a graphics card to keep them in.
 //   node tools/artcnn.mjs ArtCNN_C4F16.glsl      (github.com/Artoriuz/ArtCNN, GLSL/)
 // Per layer, for each group of four outputs: the weights by input group, row and column, one
@@ -33,7 +33,7 @@ const half = (v) => {
 };
 const bytes = Buffer.from(Uint16Array.from(out, half).buffer);
 writeFileSync(
-  new URL('../web/js/artcnn-weights.js', import.meta.url),
+  new URL('../web/js/artcnn-weights.ts', import.meta.url),
   `// Made by tools/artcnn.mjs from ArtCNN_C4F16.glsl. ArtCNN is (c) 2024 Joao Chrisostomo, MIT: see public/licenses.txt.\nexport default '${bytes.toString('base64')}';\n`,
 );
 console.log(out.length, 'numbers,', bytes.length, 'bytes');

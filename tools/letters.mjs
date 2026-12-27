@@ -1,11 +1,11 @@
-// Typing into a game's own name entry (web/js/letters.js): that it is found, that it is found only
+// Typing into a game's own name entry (web/js/letters.ts): that it is found, that it is found only
 // there, and that what is typed is what the game gets, for a game that starts with the letter and
 // one that starts with the digit.
 // usage: python3 tools/selftest.py --letters .blood/letters.jar && node tools/letters.mjs .blood/letters.jar
 import fs from 'node:fs';
 import path from 'node:path';
-import { load, Machine } from '../web/js/core.js';
-import { Letters, has, through } from '../web/js/letters.js';
+import { load, Machine } from '../web/js/core.ts';
+import { Letters, has, through } from '../web/js/letters.ts';
 const here = import.meta.dirname;
 const bytes = fs.readFileSync(process.argv[2]);
 const other = fs.readFileSync(path.join(here, '../web/demo/red-route.jar'));

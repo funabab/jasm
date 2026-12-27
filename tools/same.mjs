@@ -2,7 +2,7 @@
 // usage: node tools/same.mjs A.wasm B.wasm GAME.jar... [--ms 20000]
 // Each game is played by both on a virtual clock with the keys in tools/keys.txt; the picture is
 // hashed every 250 ms, the sound all the way through. Exit status 1 when something differs.
-// A module followed by `:plain` is played without the translator of web/js/jit.js, one followed
+// A module followed by `:plain` is played without the translator of web/js/jit.ts, one followed
 // by `:all` with everything going through it, so that
 // `web/bin/jasm.wasm:plain web/bin/jasm.wasm` checks that translated code does what it should.
 // A may also be a directory: B's results are then compared with the ones kept there, or kept there
@@ -31,7 +31,7 @@ const keys = fs
 
 async function play(wasm, jar) {
   // A fresh copy of the wrapper for each build: it compiles one module and keeps it.
-  const { load, Machine } = await import(`../web/js/core.js?${encodeURIComponent(wasm)}`);
+  const { load, Machine } = await import(`../web/js/core.ts?${encodeURIComponent(wasm)}`);
   Machine.jit = wasm.endsWith(':all') ? 'all' : !wasm.endsWith(':plain');
   await load(fs.readFileSync(wasm.replace(/:(plain|all)$/, '')));
   const epoch = 1.7e12;

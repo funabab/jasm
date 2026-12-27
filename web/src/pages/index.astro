@@ -14,7 +14,7 @@ import '../landing/landing.css';
 const title = 'JASM · A bloody fast J2ME emulator for your browser';
 const description =
   'Play Java (J2ME) phone games in your browser with an emulator under 1 MB. Free, with no account and nothing to install. Your own .jar files work too.';
-const facts = (at) => [
+const facts = (at: (path: string) => string) => [
   {
     '@type': 'WebSite',
     '@id': at('#site'),
@@ -63,6 +63,6 @@ const facts = (at) => [
   </main>
   <Foot />
   <script>
-    import '../landing/page.js';
+    import '../landing/page.ts';
   </script>
 </Page>

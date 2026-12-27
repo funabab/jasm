@@ -9,9 +9,11 @@ import './styles/compare.css';
 import Key from './components/Key.astro';
 import Icon from './components/Icon.astro';
 import Bars from './components/Bars.astro';
-import ICONS from './icons.js';
+import ICONS from './icons.ts';
+import type { Pictogram } from './icons.ts';
+const icons = Object.keys(ICONS).filter((n): n is Pictogram => n in ICONS);
 const css = fs.readFileSync('src/styles/tokens.css', 'utf8');
-const all = [...css.matchAll(/^\s+--([\w-]+): ([^;]+);/gm)].map(([, name, value]) => ({ name, value }));
+const all = [...css.matchAll(/^\s+--([\w-]+): ([^;]+);/gm)].map(([, name = '', value = '']) => ({ name, value }));
 const colours = all.filter((t) => /^#/.test(t.value));
 const texts = all.filter((t) => /^text-/.test(t.name));
 const faces = [
@@ -67,7 +69,7 @@ const faces = [
     </p>
     <h2>Icons</h2>
     <p class="row icons">
-      {Object.keys(ICONS).map((n) => (
+      {icons.map((n) => (
         <span>
           <Icon name={n} />
           {n}
@@ -87,7 +89,7 @@ const faces = [
       rows={[
         { name: 'JASM', value: 100, text: '100' },
         { name: 'Another', value: 56, text: '56' },
-        { name: 'None', value: null, text: 'Not on Mac' },
+        { name: 'None', value: 'Not on Mac', text: 'Not on Mac' },
       ]}
     />
   </main>
@@ -222,15 +224,15 @@ const faces = [
   }
 </style>
 <script>
-  import { wipe } from '../js/dither.js';
-  document.querySelectorAll('[data-c]').forEach((i) => {
+  import { wipe } from '../js/dither.ts';
+  document.querySelectorAll<HTMLElement>('[data-c]').forEach((i) => {
     i.style.background = `var(--${i.dataset.c})`;
   });
-  document.querySelectorAll('[data-t]').forEach((p) => {
+  document.querySelectorAll<HTMLElement>('[data-t]').forEach((p) => {
     p.style.fontSize = `var(--${p.dataset.t})`;
   });
-  document.querySelectorAll('[data-part]').forEach((i) => {
+  document.querySelectorAll<HTMLElement>('[data-part]').forEach((i) => {
     i.style.width = i.dataset.part + '%';
   });
-  document.querySelectorAll('[data-wipe]').forEach(wipe);
+  document.querySelectorAll<HTMLElement>('[data-wipe]').forEach(wipe);
 </script>

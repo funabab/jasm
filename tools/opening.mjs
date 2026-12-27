@@ -3,8 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { load, Machine, probe } from '../web/js/core.js';
-import { play, DAWN } from '../web/js/opening.js';
+import { load, Machine, probe } from '../web/js/core.ts';
+import { play, DAWN } from '../web/js/opening.ts';
 const args = process.argv.slice(2);
 const opt = (n, d) => {
   const i = args.indexOf('--' + n);

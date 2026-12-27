@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { plain } from './plain.mjs';
 
 const jar = process.argv[2];
 if (!jar) {
@@ -20,12 +21,12 @@ const root = path.resolve(import.meta.dirname, '../web');
 const chrome = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 const PAGE = `<!doctype html><meta charset="utf-8"><div id="h" style="width:240px;height:320px"></div><script type="module">
-const { Player } = await import('/js/player.js');
+const { Player } = await import('/js/player.ts');
 const r = window.__r = { log: '', fps: [] };
 const jar = await (await fetch('/__jar')).arrayBuffer();
 const p = window.__p = new Player(document.getElementById('h'), { jar, width: 240, height: 320, silent: true, files: 'probe', props: { 'probe.files': 'yes', 'probe.camera': 'yes' } });
-p.addEventListener('state', (e) => { if (e.detail.fault) r.fault = e.detail.fault; });
-p.addEventListener('stats', (e) => r.fps.push(e.detail.fps));
+p.on('state', (s) => { if (s.fault) r.fault = s.fault; });
+p.on('stats', (s) => r.fps.push(s.fps));
 setInterval(async () => { r.log += await p.ask('log'); }, 200);
 // Stands in for the tab going out of sight and coming back.
 window.__hide = (on) => { Object.defineProperty(document, 'hidden', { get: () => on, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); };
@@ -41,6 +42,7 @@ window.__look = async () => {
 const types = {
   html: 'text/html; charset=utf-8',
   js: 'text/javascript',
+  ts: 'text/javascript',
   css: 'text/css',
   json: 'application/json',
   wasm: 'application/wasm',
@@ -65,7 +67,7 @@ const server = http.createServer((q, r) => {
     'content-type': types[f.split('.').pop()] ?? 'application/octet-stream',
     'cache-control': 'no-store',
   });
-  fs.createReadStream(f).pipe(r);
+  r.end(plain(f));
 });
 await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
 const port = server.address().port;

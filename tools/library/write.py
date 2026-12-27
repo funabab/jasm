@@ -362,7 +362,7 @@ for i, g in enumerate(GAMES):
         attrs={**SAID.get(j["sha"], {}), **(o or {}).get("attrs", {}), **k.get("attrs", {})} or None,
     )
     if k.get("turn"):
-        e["turn"] = k["turn"]  # drawn sideways (web/js/turn.js)
+        e["turn"] = k["turn"]  # drawn sideways (web/js/turn.ts)
     e = {k: x for k, x in e.items() if x or k == "still"}
     speaks, asks = speech(j)
     other = {}

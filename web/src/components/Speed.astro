@@ -1,22 +1,32 @@
 ---
 import Bars from './Bars.astro';
 import data from '../data/benchmarks.json';
-const say = (v, t, j) =>
-  Number.isFinite(v)
+interface Test {
+  label: string;
+  title: string;
+  device: string;
+  higher?: boolean;
+  unit?: string;
+  digits?: number;
+  /** One for each emulator: a figure, why there is none, or null where it is left out. */
+  values: (number | string | null)[];
+  notes?: Record<string, string>;
+}
+const all: Test[] = data.tests;
+const say = (v: number | string, t: Test, j: number) =>
+  typeof v === 'number'
     ? v.toLocaleString('en-US', { minimumFractionDigits: t.digits ?? 0 }) + (t.unit ?? '') + (t.notes?.[j] ?? '')
     : v;
-const tests = data.tests.map((t) => {
-  const rows = t.values
-    .map((value, j) => ({ name: data.emulators[j], value, text: say(value, t, j) }))
-    .filter((r) => r.value !== null);
-  const n = Number.isFinite;
-  rows.sort((a, b) =>
-    n(a.value) && n(b.value) ? (t.higher ? b.value - a.value : a.value - b.value) : n(b.value) - n(a.value),
+const tests = all.map((t) => {
+  const rows = t.values.flatMap((value, j) =>
+    value === null ? [] : [{ name: data.emulators[j] ?? '', value, text: say(value, t, j) }],
   );
+  const worth = (v: number | string) => (typeof v === 'number' ? (t.higher ? v : -v) : -Infinity);
+  rows.sort((a, b) => (worth(a.value) === worth(b.value) ? 0 : worth(b.value) - worth(a.value)));
   return {
     ...t,
     rows,
-    max: Math.max(...t.values.filter(n)),
+    max: Math.max(...t.values.filter((v) => typeof v === 'number')),
     better: t.higher ? 'Higher is better' : 'Lower is better',
   };
 });
@@ -32,7 +42,7 @@ const { of, device, values } = data.starts;
     <div class="benchmark">
       <div class="metrics" role="group" aria-label="Benchmark metric">
         {tests.map((t, i) => (
-          <button class="key" type="button" aria-pressed={String(i === 0)}>
+          <button class="key" type="button" aria-pressed={i === 0 ? 'true' : 'false'}>
             {t.label}
           </button>
         ))}

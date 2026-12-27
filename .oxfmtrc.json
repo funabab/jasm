@@ -10,7 +10,7 @@
     "wasm/",
     "web/assets.json",
     "web/catalog/",
-    "web/js/artcnn-weights.js",
+    "web/js/artcnn-weights.ts",
     "tools/known.json",
     "tools/library/looked.json"
   ]

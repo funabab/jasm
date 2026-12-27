@@ -1,8 +1,8 @@
 ---
-// The comparison, the controller and the drawings are landing/board.js.
+// The comparison, the controller and the drawings are landing/board.ts.
 import Key from './Key.astro';
 import still from '../landing/art/still-pixels.png?url';
-import { LOOKS } from '../../js/looks.js';
+import { LOOKS } from '../../js/looks.ts';
 const MAKES = [['PlayStation'], ['Xbox'], ['Nintendo'], ['Controller', 'Generic']];
 const CELLS = [
   [
@@ -74,7 +74,7 @@ const CELLS = [
           </div>
           <div class="zooms" role="group" aria-label="Zoom">
             {[1, 2, 4].map((n) => (
-              <Key data-zoom={n} aria-pressed={String(n === 2)}>{n}×</Key>
+              <Key data-zoom={n} aria-pressed={n === 2 ? 'true' : 'false'}>{n}×</Key>
             ))}
           </div>
         </div>
@@ -88,7 +88,7 @@ const CELLS = [
           </p>
           <div class="makes" role="group" aria-label="Controller">
             {MAKES.map(([make, name = make], i) => (
-              <Key data-make={make} aria-pressed={String(i === 0)}>
+              <Key data-make={make} aria-pressed={i === 0 ? 'true' : 'false'}>
                 {name}
               </Key>
             ))}

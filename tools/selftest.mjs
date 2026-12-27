@@ -1,12 +1,12 @@
 // The self-test MIDlet in the browser build, with a host that offers nothing: what that build
 // leaves out has to fail for a game the way it fails in a build that has it and no host to help.
 // usage: node tools/selftest.mjs web/bin/jasm.wasm CHECKS.jar ATTRS.jad [all]     (tools/selftest.py runs it)
-// With `all` everything goes through the translator of web/js/jit.js.
+// With `all` everything goes through the translator of web/js/jit.ts.
 // Prints the game's `ok`, `FAIL` and `done` lines and whatever else went wrong.
 import fs from 'node:fs';
 import path from 'node:path';
 const [wasm, jar, jad, jit] = process.argv.slice(2);
-const { load, Machine } = await import(path.join(import.meta.dirname, '../web/js/core.js'));
+const { load, Machine } = await import(path.join(import.meta.dirname, '../web/js/core.ts'));
 await load(fs.readFileSync(wasm));
 Machine.jit = jit === 'all' ? jit : false;
 const epoch = 1.7e12;

@@ -7,7 +7,7 @@ a phone app) carries it out with whatever its platform has and hands back an ans
 
 This page is for someone writing or changing a host. The definitions it describes are in
 `core/port.blood`; the three hosts that exist are `cli/host.blood` (a pretend one for tests),
-`web/js/worker.js` with `files.js` and `camera.js`, and `native/ports.m`.
+`web/js/worker.ts` with `files.ts` and `camera.ts`, and `native/ports.m`.
 
 ## The four calls
 
@@ -254,7 +254,7 @@ size in its ask is at most 640 by 480.
 `node tools/webhost.mjs PROBE.jar` runs `tests/Probe.java` in headless Chrome against these two,
 with Chrome's test pattern for a camera.
 
-The phone's own screens are shown by `screens.js` and `screens.css` when `Player` is opened with
+The phone's own screens are shown by `screens.ts` and `screens.css` when `Player` is opened with
 `screens: true`; `python3 tools/selftest.py --screens OUT.jar && node tools/screens.mjs OUT.jar`
 plays every kind of them through the interface and, drawn by the core, with keys and a finger.
 

@@ -2,9 +2,9 @@
 // is never told that the game stopped when it was the Internet Archive that did not answer.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { open } from '../../web/js/sources/catalog.js';
-import { faultKind, json, Trouble } from '../../web/js/trouble.js';
-import { fault, short } from '../../web/src/play/faults.js';
+import { open } from '../../web/js/sources/catalog.ts';
+import { faultKind, json, Trouble } from '../../web/js/trouble.ts';
+import { fault, short } from '../../web/src/play/faults.ts';
 const g = { title: 'Zuma', file: 'zuma.jar', size: 10, sum: 'x' };
 const s = { base: 'https://archive.org/download/a/b.zip/' };
 /** An answer whose body comes in `parts`; one that is an error breaks the connection there. */

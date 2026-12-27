@@ -1,5 +1,5 @@
 /* The game screen: one dark ground, the game in its exact middle. Keypad, settings and the bar lie
-   over the ground beside it and never take its room. Sizes come from play.js: --gw and --gh for
+   over the ground beside it and never take its room. Sizes come from play.ts: --gw and --gh for
    the glass, --side for the room on either side, --ks for the keypad's scale. */
 .play {
   position: fixed;
@@ -86,7 +86,7 @@
   gap: 6px;
   color: var(--ink-2);
 }
-/* Away, it has gone dot by dot (play.js); it keeps its place. */
+/* Away, it has gone dot by dot (play.ts); it keeps its place. */
 .play:not(.phone) .bar.away {
   visibility: hidden;
   pointer-events: none;
@@ -805,7 +805,7 @@ html:not(.by-pad) .play.tall.spelling .keypad {
 }
 /* Phones on their side: the game over the whole height, and a column on either side with everything
    else: tools, soft keys and arrows left, tools and digits right. Everything stands in one grid, so
-   the boxes they lie in otherwise are gone. The sizes come from play.js. */
+   the boxes they lie in otherwise are gone. The sizes come from play.ts. */
 .play.flat {
   display: grid;
   grid-template: 44px minmax(40px, 1fr) auto / repeat(6, calc(var(--left) / 6)) var(--gw) repeat(

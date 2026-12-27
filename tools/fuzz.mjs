@@ -15,12 +15,14 @@ const top = path.join(import.meta.dirname, '..');
 const SLOW = 5000; // a call may take this long on a busy computer
 
 if (!isMainThread) {
-  const { load, probe, Machine } = await import('../web/js/core.js');
+  const { load, probe, Machine } = await import('../web/js/core.ts');
   await load(fs.readFileSync(workerData.wasm));
   // Where it happened: the innermost functions of the emulator, without what every panic goes through.
   const place = (e) =>
     `${e.name === 'RuntimeError' ? e.message : `${e.name} ${e.message}`} @ ${[
-      ...e.stack.matchAll(/at (?:async )?([^\s(]+) \((wasm|file)[^)]*?(?:wasm-function\[(\d+)\]|([\w.-]+\.js:\d+))/g),
+      ...e.stack.matchAll(
+        /at (?:async )?([^\s(]+) \((wasm|file)[^)]*?(?:wasm-function\[(\d+)\]|([\w.-]+\.[jt]s:\d+))/g,
+      ),
     ]
       .map(([, name, , n, js]) =>
         js

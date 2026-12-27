@@ -1,8 +1,8 @@
-// Lets the player be installed and work without a connection. offline.js fills in what to keep when
+// Lets the player be installed and work without a connection. offline.ts fills in what to keep when
 // the site is built: the player's page and all it uses, the emulator too. Files under _astro/ and
 // catalog/ carry their fingerprint in their names and never change: the copy kept here is as good as the one on the
 // server. For all others the network comes first, so a new version is never hidden behind an old
-// copy, unless it takes longer than anybody waits. Games are kept by the player itself (js/keep.js).
+// copy, unless it takes longer than anybody waits. Games are kept by the player itself (js/keep.ts).
 // All addresses are relative: the site may stand in a folder, and its origin may hold other sites.
 const MARK = 'jasm-';
 const KEPT = MARK + 'VERSION';

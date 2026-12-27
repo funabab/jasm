@@ -2,9 +2,9 @@
 
     python3 tools/art/shore.py PIECES [OUT]     PIECES/shore/{sky,hills,sea,beach,shelter,person,palm,palm-tall,grass}.png
 
-Writes OUT/day.webp, the layers' tones under each other, which web/src/landing/scene.js lights and
+Writes OUT/day.webp, the layers' tones under each other, which web/src/landing/scene.ts lights and
 turns into dots while they move, and OUT/day.png, the finished picture for browsers without WebGL.
-Prints where each layer lies (`[row in the sheet, row in the scene, height]`): the table in scene.js."""
+Prints where each layer lies (`[row in the sheet, row in the scene, height]`): the table in scene.ts."""
 
 import json
 import os

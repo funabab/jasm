@@ -1,6 +1,6 @@
 // Checks the list of games as it stands in web/catalog/archive.json, without playing anything:
 // that every entry is whole and no game is in it twice, that the landing page's games are all there
-// (their links in web/src/landing/games.js are put right where an address changed), and, with
+// (their links in web/src/landing/games.ts are put right where an address changed), and, with
 // --sample N, that N files out of all the packs come from the Internet Archive as the site fetches
 // them, with the size and the fingerprint the list has.
 //
@@ -8,8 +8,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { address } from '../../web/js/sources/names.js';
-import { allowed } from '../../web/js/hosts.js';
+import { address } from '../../web/js/sources/names.ts';
+import { allowed } from '../../web/js/hosts.ts';
 const args = process.argv.slice(2);
 const option = (n) => (args.includes(n) ? args.splice(args.indexOf(n), 2)[1] : null);
 const sample = +(option('--sample') ?? 0);
@@ -83,7 +83,7 @@ say(
 );
 
 // The landing page.
-const page = web + '/src/landing/games.js';
+const page = web + '/src/landing/games.ts';
 const was = fs.readFileSync(page, 'utf8');
 let now = was;
 const lost = [];

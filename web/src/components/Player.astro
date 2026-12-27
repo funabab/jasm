@@ -5,6 +5,10 @@ import Sheets from './Sheets.astro';
 import Game from './Game.astro';
 import first from '../play/first.js?raw';
 import { createHash } from 'node:crypto';
+import type { Entry } from '../list.ts';
+interface Props {
+  game?: Entry;
+}
 const { game } = Astro.props;
 // The one script written into a page as text: the security policy lets it run by its fingerprint.
 const early = first
@@ -19,5 +23,5 @@ Astro.csp?.insertScriptHash(`sha256-${createHash('sha256').update(early).digest(
 <Sheets />
 <Game />
 <script>
-  import '../play/library.js';
+  import '../play/library.ts';
 </script>

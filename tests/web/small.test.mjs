@@ -4,13 +4,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { allowed, answers } from '../../web/js/hosts.js';
-import { Presser, KEYS, CODE, KEYBOARD, PAD } from '../../web/js/keys.js';
-import { presses, TAP } from '../../web/js/opening.js';
-import { localeOf } from '../../web/js/locale.js';
-import { LOOKS, known, FIRST } from '../../web/js/looks.js';
-import { genuine, sumOf } from '../../web/js/sources/index.js';
-import { fromFile } from '../../web/js/sources/names.js';
+import { allowed, answers } from '../../web/js/hosts.ts';
+import { Presser, KEYS, CODE, KEYBOARD, PAD } from '../../web/js/keys.ts';
+import { presses, TAP } from '../../web/js/opening.ts';
+import { localeOf } from '../../web/js/locale.ts';
+import { LOOKS, known, FIRST } from '../../web/js/looks.ts';
+import { genuine, sumOf } from '../../web/js/sources/index.ts';
+import { fromFile } from '../../web/js/sources/names.ts';
+import { painted } from '../../web/src/play/covers.ts';
 
 test('games are asked for in the Internet Archive and nowhere else', () => {
   assert.ok(allowed('https://archive.org/download/x/y.zip/a.jar'));
@@ -41,6 +42,11 @@ test('a file is what the list means only if it is that very file', async () => {
   assert.ok(await genuine({ source: { kind: 'mine' } }, jar));
   for (const what of [undefined, null, {}, 'jar', new Uint8Array(jar)])
     assert.ok(!(await genuine({ ...site, sum }, what)), 'something else was kept in its place');
+});
+test('every game gets a cover, whatever its name', () => {
+  const canvas = { getContext: () => ({ fillRect() {} }) };
+  for (const title of ['Snake', 'Чёрный - Белый', '- : -', '::', '...', '!', '', undefined, 'A'.repeat(300)])
+    assert.match(painted({ title, maker: 'x' }, canvas, 90, 120), /^[a-z]+$/, title);
 });
 test('a key goes up when the last finger lets go', () => {
   const said = [];

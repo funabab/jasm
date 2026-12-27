@@ -23,7 +23,7 @@ export function storage(had = {}, refuses = false) {
   };
 }
 /**
- * As much of IndexedDB as web/js/store.js uses. `late(table, key)` answers how many milliseconds a
+ * As much of IndexedDB as web/js/store.ts uses. `late(table, key)` answers how many milliseconds a
  * read takes, so that a test can have two come back in the wrong order.
  */
 export function database(late = () => 0) {

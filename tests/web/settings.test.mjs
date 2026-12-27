@@ -3,18 +3,19 @@
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { database, storage } from './fake.mjs';
-import { read, write, isRecord, isTexts } from '../../web/js/stored.js';
+import { read, write } from '../../web/js/stored.ts';
+import { isRecord, isTexts } from '../../web/js/shape.ts';
 let slow = {};
 const tables = database((t, k) => slow[k] ?? 0);
-const store = await import('../../web/js/store.js');
-const conf = await import('../../web/src/play/config.js');
+const store = await import('../../web/js/store.ts');
+const conf = await import('../../web/src/play/config.ts');
 const { cfg, DEFAULTS } = conf;
 const kept = (o) => {
   const kv = tables.get('kv');
   kv.clear();
   for (const [k, v] of Object.entries(o)) kv.set(k, v);
 };
-await store.get('kv', 'x'); // opens it
+await store.raw('kv', 'x'); // opens it
 beforeEach(async () => {
   slow = {};
   kept({});
@@ -27,7 +28,7 @@ test('a change is kept, for all games or for one, by what it is about', async ()
   await conf.choose('a');
   conf.set('volume', 0.3);
   conf.set('speed', 2);
-  await store.get('kv', 'x');
+  await store.raw('kv', 'x');
   assert.deepEqual(tables.get('kv').get('settings'), { volume: 0.3 });
   assert.deepEqual(tables.get('kv').get('settings/a'), { speed: 2 });
   await conf.choose('b');

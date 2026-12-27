@@ -1,0 +1,6 @@
+{
+  // The same with the pages. Apart from it since only tsc can read them, not the linter.
+  "extends": "./tsconfig.json",
+  "contentMappers": [{ "package": "@astrojs/ts-content-mapper", "extensions": [".astro"] }],
+  "include": ["js/**/*.ts", "src/**/*.ts", "src/**/*.astro", "src/play/first.js", "astro.config.mjs"]
+}

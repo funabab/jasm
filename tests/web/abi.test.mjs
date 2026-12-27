@@ -14,8 +14,8 @@ const consts = (f) =>
       Number(v.replaceAll('_', '')),
     ]),
   );
-const jit = read('web/js/jit.js');
-const core = read('web/js/core.js');
+const jit = read('web/js/jit.ts');
+const core = read('web/js/core.ts');
 const abi = read('wasm/abi.blood');
 
 test('the opcodes of the translator are those of core/op.blood', () => {
@@ -70,7 +70,7 @@ function* calls(src) {
 test('every jm_ function is called with what it takes', () => {
   assert.ok(wanted.size >= 25, `the exports are still written the way this test reads them (${wanted.size})`);
   let n = 0;
-  for (const f of fs.readdirSync(path.join(top, 'web/js')).filter((f) => f.endsWith('.js')))
+  for (const f of fs.readdirSync(path.join(top, 'web/js')).filter((f) => f.endsWith('.ts')))
     for (const [name, args] of calls(read('web/js/' + f))) {
       n++;
       assert.ok(wanted.has(name), `${f}: ${name} is not exported`);
@@ -104,3 +104,11 @@ test(
     );
   },
 );
+test('abi.ts lists only what the emulator exports, and what each function takes', () => {
+  const ours = [...read('web/js/abi.ts').matchAll(/^ {2}(jm_\w+)\(([^)]*)\): /gm)].map(([, name, args]) => [
+    name,
+    args.split(',').filter((a) => a.trim()).length,
+  ]);
+  assert.ok(ours.length >= 25, 'it is still written the way this test reads it');
+  for (const [name, args] of ours) assert.equal(args, wanted.get(name), name);
+});

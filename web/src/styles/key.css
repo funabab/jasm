@@ -72,7 +72,7 @@
   clip-path: var(--ringed);
   z-index: 1;
 }
-/* Under the pointer the light comes in dots, from where it came in (js/dither.js wipe); the face itself stays. */
+/* Under the pointer the light comes in dots, from where it came in (js/dither.ts wipe); the face itself stays. */
 [data-wipe] {
   position: relative;
   overflow: hidden;

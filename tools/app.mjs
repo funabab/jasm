@@ -351,8 +351,8 @@ await Promise.all([
     ok(
       'its links lead to games that are there',
       await p.evaluate(async () => {
-        const { GAMES } = await import('/raw/src/landing/games.js');
-        const { address } = await import('/raw/js/sources/names.js');
+        const { GAMES } = await import('/raw/src/landing/games.ts');
+        const { address } = await import('/raw/js/sources/names.ts');
         const all = new Set(
           address((await (await fetch('/raw/catalog/archive.json')).json()).games).map((g) => g.slug),
         );
@@ -435,7 +435,7 @@ await Promise.all([
     await p.click('text=500 MB');
     await p.waitForTimeout(300);
     await p.shot('settings');
-    ok('and change the limit', (await p.evaluate(async () => (await import('/raw/js/keep.js')).limit())) === 500);
+    ok('and change the limit', (await p.evaluate(async () => (await import('/raw/js/keep.ts')).limit())) === 500);
     await p.click('text=Remove downloaded games');
     await p.yes();
     ok('and remove them', await p.until(() => /None yet/.test(document.querySelector('#drawer').textContent)));
@@ -749,7 +749,7 @@ await Promise.all([
     ok(
       'a game is told the language as its files spell it',
       (await p.evaluate(async () => {
-        const { localeOf } = await import('/raw/js/locale.js');
+        const { localeOf } = await import('/raw/js/locale.ts');
         const zip = (...names) => {
           // no more than a directory of names
           const all = names
@@ -900,6 +900,43 @@ await Promise.all([
     await p.until(() => document.querySelectorAll('#hits li').length > 2);
     await p.waitForTimeout(400);
     await p.shot('close-names');
+    // Words that every object in JavaScript has something under.
+    for (const typed of ['constructor', '__proto__']) {
+      await p.fill('#q', 'qqqqqqqq');
+      await p.until(() => /No game is called/.test(document.querySelector('#none').textContent));
+      await p.fill('#q', typed);
+      ok(
+        `“${typed}” is a word like any other`,
+        await p.until(() => {
+          const said = document.querySelector('#none').textContent;
+          return document.querySelector('#hits li') || (/No game is called/.test(said) && !/qqqq/.test(said));
+        }),
+      );
+    }
+    // One with few games has no letters along its shelf, and is drawn in another way.
+    const [few, its] = await p.evaluate(async (v) => {
+      const { makers, by } = await (await fetch(`/catalog/${v}/names.json`)).json();
+      const n = makers.map((_, i) => by.filter((x) => x === i).length);
+      const i = makers.findIndex((m, k) => n[k] > 7 && n[k] < 30 && /^[A-Z][a-z]{6,}$/.test(m));
+      return [makers[i], n[i]];
+    }, index.version);
+    await p.fill('#q', few);
+    await p.until((m) => document.querySelector('#hits li')?.textContent.startsWith(m), few);
+    await p.click('#hits li');
+    ok(
+      `a small maker shows its games: ${few}, ${its} of them`,
+      await p.until((m) => document.querySelector('.top nav').textContent.includes(m), few),
+    );
+    const theirs = new Set();
+    for (let i = 0; i < its; i++) {
+      theirs.add(await name());
+      await p.keyboard.press('ArrowRight');
+      await p.waitForTimeout(90);
+    }
+    ok(`and its shelf holds them (${theirs.size})`, theirs.size === its);
+    await p.keyboard.press('Escape');
+    await p.until((m) => !document.querySelector('.top nav').textContent.includes(m), few);
+    await p.keyboard.press('/');
     await p.fill('#q', 'gameloft');
     await p.until(() => /Gameloft/.test(document.querySelector('#hits li')?.textContent));
     await p.click('#hits li');
@@ -1008,7 +1045,7 @@ await Promise.all([
     await p.playing();
     ok('and a game opened there gets the title of its page', (await p.title()) === title);
     const got = await p.evaluate(async (base) => {
-      const all = (await import('/raw/js/sources/names.js')).address(
+      const all = (await import('/raw/js/sources/names.ts')).address(
         (await (await fetch('/raw/catalog/archive.json')).json()).games,
       );
       const some = all.filter((g, i) => i % 457 === 0 || !/^[\x20-\x7e]*$/.test(g.title)).slice(0, 60);
@@ -1191,7 +1228,7 @@ await Promise.all([
     await p.waitForTimeout(300);
     const kept = () =>
       p.evaluate(
-        async () => (await (await import('/raw/js/store.js')).keys('jars')).filter((k) => k.startsWith('mine/')).length,
+        async () => (await (await import('/raw/js/store.ts')).keys('jars')).filter((k) => k.startsWith('mine/')).length,
       );
     ok('a file is asked about, and Escape keeps it out', !(await p.isVisible('#ask')) && (await kept()) === 0);
     await p.setInputFiles('#files', forms);
@@ -1230,7 +1267,7 @@ await Promise.all([
     ok(
       'and is what the file runs at',
       (await p.evaluate(async () =>
-        (await (await import('/raw/js/store.js')).under('games', 'file/')).map(([, g]) => g.screen).join(),
+        (await (await import('/raw/js/store.ts')).under('games', 'file/', () => true)).map(([, g]) => g.screen).join(),
       )) === '176x208',
     );
     await p.evaluate(() => {
@@ -1726,7 +1763,7 @@ await Promise.all([
       // Goes from each control in all four directions, and says which ones nothing leads to.
       const lost = (scope) =>
         p.evaluate(async (scope) => {
-          const { steer, reach } = await import('/raw/src/play/steer.js');
+          const { steer, reach } = await import('/raw/src/play/steer.ts');
           const at = document.querySelector(scope);
           const was = document.activeElement;
           const all = reach(at);
@@ -2276,7 +2313,7 @@ await Promise.all([
       localStorage.setItem('jasm.languages', '[1');
       sessionStorage.setItem('jasm.grown', 'no');
       sessionStorage.setItem('jasm.at', '[[');
-      const store = await import('/raw/js/store.js');
+      const store = await import('/raw/js/store.ts');
       await store.put('kv', 'settings', {
         volume: 'loud',
         look: 'none of these',
@@ -2482,9 +2519,9 @@ await Promise.all([
     await p.leave();
     await left();
     await p.evaluate(async () => {
-      const store = await import('/raw/js/store.js');
+      const store = await import('/raw/js/store.ts');
       for (const k of await store.keys('states'))
-        await store.put('states', k, { ...(await store.get('states', k)), data: new Blob([new Uint8Array(3000)]) });
+        await store.put('states', k, { ...(await store.raw('states', k)), data: new Blob([new Uint8Array(3000)]) });
     });
     await p.goto(site + '/play/zuma/?live=0');
     ok('a damaged one is said, and the game begins anew', (await note('could not be read')) && (await p.playing()));
@@ -2543,7 +2580,7 @@ await Promise.all([
     await p.goto(site + '/raw/');
     const all = p.evaluate(
       async ({ size, sum }) => {
-        const { find } = await import('/raw/js/finder.js');
+        const { find } = await import('/raw/js/finder.ts');
         const g = {
           id: 'site/a.jar',
           source: { kind: 'catalog', id: 'site', base: 'https://archive.org/download/x/' },
@@ -2583,7 +2620,7 @@ await Promise.all([
       'a file that is not the one on the list is not opened',
       await p.until(() => /not the right file/.test(document.querySelector('#wait-say').textContent)),
     );
-    ok('nor kept', await p.evaluate(async () => !(await (await import('/raw/js/store.js')).keys('jars')).length));
+    ok('nor kept', await p.evaluate(async () => !(await (await import('/raw/js/store.ts')).keys('jars')).length));
     p.false = Buffer.concat([route, route]);
     await p.goto('about:blank');
     await p.goto(site + '/play/zuma/?live=0');
@@ -2595,8 +2632,8 @@ await Promise.all([
     ok(
       'no address but the Archive’s is asked',
       await p.evaluate(async () => {
-        const c = await import('/raw/js/sources/catalog.js');
-        const { answers } = await import('/raw/js/hosts.js');
+        const c = await import('/raw/js/sources/catalog.ts');
+        const { answers } = await import('/raw/js/hosts.ts');
         const sum = 'x';
         const size = 9;
         const no = (file, base = 'https://archive.org/download/x/') =>
@@ -2623,7 +2660,7 @@ await Promise.all([
     );
     // A place that somebody added while that was possible is not asked any more.
     await p.evaluate(async () => {
-      const store = await import('/raw/js/store.js');
+      const store = await import('/raw/js/store.ts');
       await store.put('kv', 'sources', [
         { id: 'bad', kind: 'github', name: 'bad', repo: 'x/y' },
         { id: 'worse', kind: 'catalog', name: 'worse', url: 'https://example.com/list.json' },
@@ -2858,7 +2895,7 @@ await Promise.all([
       );
       // A setting kept from when the site had a network of its own.
       await p.evaluate(async () => {
-        const store = await import('/raw/js/store.js');
+        const store = await import('/raw/js/store.ts');
         await store.put('kv', 'settings', { look: 'detail', strength: 0.5, tier: 'high' });
       });
       await p.goto(site + '/play/zuma/?live=0');
@@ -2936,7 +2973,7 @@ await Promise.all([
     ok(
       'large values are read back, all of them',
       await p.evaluate(async () => {
-        const s = await import('/raw/js/store.js');
+        const s = await import('/raw/js/store.ts');
         const of = (n) => {
           const a = new Uint8Array(n);
           for (let i = 0; i < n; i += 65536) crypto.getRandomValues(a.subarray(i, i + 65536));
@@ -2945,12 +2982,11 @@ await Promise.all([
         const sizes = [1e3, 7e4, 3e5, 1e6, 5e6];
         await Promise.all(sizes.map((n) => s.put('states', 'big/' + n, of(n))));
         const all = Promise.all([
-          ...sizes.map((n) => s.get('states', 'big/' + n).then((v) => v.byteLength === n)),
-          s.under('states', 'big/').then((v) => v.length === sizes.length),
-          s.all('states').then((v) => v.length === sizes.length),
+          ...sizes.map((n) => s.raw('states', 'big/' + n).then((v) => v.byteLength === n)),
+          s.under('states', 'big/', () => true).then((v) => v.length === sizes.length),
           s
             .change('states', 'big/1000000', () => 1)
-            .then(() => s.get('states', 'big/1000000'))
+            .then(() => s.raw('states', 'big/1000000'))
             .then((v) => v === 1),
         ]);
         return Promise.race([all.then((v) => v.every(Boolean)), new Promise((no) => setTimeout(no, 5000, false))]);
@@ -2967,7 +3003,7 @@ await Promise.all([
       await p.until(() => document.querySelector('#play').dataset.state === 'playing'),
     );
     await p.evaluate(async () => {
-      const s = await import('/raw/js/store.js');
+      const s = await import('/raw/js/store.ts');
       await s.put('kv', 'dropped', [{ name: 'large.jar', bytes: new Uint8Array(5e6).buffer }]);
       sessionStorage.setItem('jasm.dropped', '1');
     });
@@ -3018,7 +3054,7 @@ await Promise.all([
       'a write that fails says so',
       /Error|refused/.test(
         await p.evaluate(async () => {
-          const s = await import('/raw/js/store.js');
+          const s = await import('/raw/js/store.ts');
           const was = IDBObjectStore.prototype.put;
           IDBObjectStore.prototype.put = function (v, k) {
             return was.call(this, new Blob(['x']), k);
@@ -3045,15 +3081,15 @@ await Promise.all([
     await p.left();
     await p.waitForTimeout(900);
     await p.evaluate(async () => {
-      const s = await import('/raw/js/store.js');
-      const [[k, g]] = await s.under('games', 'seen/');
+      const s = await import('/raw/js/store.ts');
+      const [[k, g]] = await s.under('games', 'seen/', () => true);
       const old = 'archive/Old/Gone.jar';
-      const all = await s.under('states', g.id + '/');
+      const all = await s.under('states', g.id + '/', () => true);
       for (const [n, v] of all) {
         await s.put('states', old + n.slice(g.id.length), v);
         await s.del('states', n);
       }
-      await s.put('jars', old, await s.get('jars', g.id));
+      await s.put('jars', old, await s.raw('jars', g.id));
       await s.put('saves', old, new Uint8Array([1, 2, 3]));
       await s.put('games', 'seen/' + old, { ...g, id: old, title: 'Gone', file: 'Old/Gone.jar', last: Date.now() });
       await s.put('games', 'seen/archive/Old/Lost.jar', {
@@ -3081,8 +3117,8 @@ await Promise.all([
     await p.goto(site + '/play/zuma/?live=0');
     ok('the entry that is the same file plays without another download', (await p.playing()) && p.archive === asked);
     const kept = await p.evaluate(async () => {
-      const s = await import('/raw/js/store.js');
-      const seen = await s.under('games', 'seen/');
+      const s = await import('/raw/js/store.ts');
+      const seen = await s.under('games', 'seen/', () => true);
       const now = seen.find(([, g]) => g.title !== 'Lost')[1];
       return {
         n: seen.length,
@@ -3093,9 +3129,9 @@ await Promise.all([
             ),
           )
         ).flat(),
-        save: (await s.get('saves', now.id))?.length,
-        moments: (await s.under('states', now.id + '/')).length,
-        jar: !!(await s.get('jars', now.id)),
+        save: (await s.raw('saves', now.id))?.length,
+        moments: (await s.under('states', now.id + '/', () => true)).length,
+        jar: !!(await s.raw('jars', now.id)),
         sum: now.sum,
       };
     });
@@ -3113,8 +3149,8 @@ await Promise.all([
     await p.left();
     await p.waitForTimeout(1200);
     const size = await p.evaluate(async () => {
-      const s = await import('/raw/js/store.js');
-      const all = (await s.under('states', '')).filter(([, x]) => x.auto);
+      const s = await import('/raw/js/store.ts');
+      const all = (await s.under('states', '', () => true)).filter(([, x]) => x.auto);
       for (const [k, x] of all) await s.put('states', k, { ...x, size: '100x100' });
       return all.length;
     });
@@ -3129,7 +3165,7 @@ await Promise.all([
       'but kept',
       (await p.evaluate(
         async () =>
-          (await (await import('/raw/js/store.js')).under('states', '')).filter(
+          (await (await import('/raw/js/store.ts')).under('states', '', () => true)).filter(
             ([, x]) => !x.auto && x.size === '100x100',
           ).length,
       )) === 1,

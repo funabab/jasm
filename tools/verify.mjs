@@ -79,7 +79,9 @@ async function syntax() {
     ...like(/\.py$/),
   ]);
   await each(like(/\.sh$|^tools\/hooks\//), (f) => run('sh', ['-n', f]));
-  await each(like(/\.json$/), async (f) => {
+  // The settings of TypeScript have remarks in them, and it reads them itself (`types`).
+  const plain = like(/\.json$/).filter((f) => !/tsconfig[\w.]*\.json$/.test(f));
+  await each(plain, async (f) => {
     // A name that is there twice loses what stands at the first one, without a word (tools/known.json did).
     const text = read(f);
     JSON.parse(text);
@@ -94,12 +96,26 @@ async function syntax() {
 }
 /** The programs that `npm install` brought into this folder. */
 const tool = (name, ...a) => {
-  const f = at('node_modules', name, 'bin', name);
+  const f = at('node_modules', name, 'bin', name === 'typescript' ? 'tsc' : name);
   if (!fs.existsSync(f)) throw new Error(`${name} is missing: run npm install in the folder of the repository`);
   return node(f, ...a);
 };
 const format = () => tool('oxfmt', '--check');
 const lint = () => tool('oxlint', '--format', 'unix');
+/** The parts that run somewhere else each, see tsconfig.base.json. */
+const PARTS = ['web/tsconfig.astro.json', 'web/js'];
+async function types() {
+  wrong(
+    like(/\.(m?ts|m?js|astro)$/).filter(
+      (f) => /@ts-(nocheck|ignore|expect-error)/.test(read(f)) && f !== 'tools/verify.mjs',
+    ),
+    'the types are not checked there: mend them instead',
+  );
+  const said = await Promise.allSettled(
+    PARTS.map((p) => tool('typescript', '-p', p, '--runExternalCode', '--pretty', 'false')),
+  );
+  wrong([...new Set(said.flatMap((r) => (r.reason ? r.reason.message.split('\n') : [])))], 'the types do not fit');
+}
 function repository() {
   wrong(
     like(/\.(jar|jad|class|rom)$/i).filter((f) => f !== 'web/demo/red-route.jar'),
@@ -133,7 +149,7 @@ async function budgets() {
   const sw = fs.readFileSync(dist('sw.js'), 'utf8');
   const list = JSON.parse(/\[("[^\]]*")\]/.exec(sw)?.[0] ?? 'null');
   if (!list || /VERSION|\/\* FILES/.test(sw))
-    throw new Error('sw.js was not filled in: web/src/offline.js did not find its marks in web/src/sw.js');
+    throw new Error('sw.js was not filled in: web/src/offline.ts did not find its marks in web/src/sw.js');
   const kept = list.map((f) => (/\/$|^$/.test(f) ? f + 'index.html' : f));
   wrong(
     kept.filter((f) => !fs.existsSync(dist(f))),
@@ -244,6 +260,7 @@ async function browser(...which) {
 const CHECKS = [
   ['syntax', 'quick', syntax, 'mend the file it names'],
   ['format', 'quick', format, 'npm run format'],
+  ['types', 'quick', types, 'npx tsc -p web --runExternalCode; an `any` or a cast is no way out (AGENTS.md)'],
   ['lint', 'quick', lint, 'mend the cause; what a rule is for stands in .oxlintrc.jsonc'],
   [
     'python',

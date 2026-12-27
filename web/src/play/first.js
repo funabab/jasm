@@ -1,7 +1,7 @@
-// Runs in the page itself, before the first picture. It puts the name where measure() of library.js
+// Runs in the page itself, before the first picture. It puts the name where measure() of library.ts
 // will, so that it does not move when the scripts come, and marks a visitor who will begin elsewhere
 // than with the first popular game: one who was here before, who comes by a link to a game or without a connection, or who brings a file.
-// It also stays to say so when the library does not come, or takes long: library.js itself cannot.
+// It also stays to say so when the library does not come, or takes long: library.ts itself cannot.
 {
   const root = document.documentElement;
   const main = document.getElementById('library');

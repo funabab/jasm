@@ -27,7 +27,7 @@ parts, used, need = {"": out}, {}, ""
 # Instance field offsets by class, so that handlers can name fields: `get:x`, `set:x,y`.
 layout, consts = {}, []
 
-# What web/js/jit.js does itself instead of calling the handler; the numbers are its cases.
+# What web/js/jit.ts does itself instead of calling the handler; the numbers are its cases.
 SHORT = {
     "str_length": 1,
     "str_char_at": 2,

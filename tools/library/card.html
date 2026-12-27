@@ -5,8 +5,8 @@
 </style>
 <canvas width="1200" height="630"></canvas>
 <script type="module">
-  import { painted, signSize, BAYER } from '/src/play/covers.js';
-  import { squares } from '/src/runner.js';
+  import { painted, signSize, BAYER } from '/src/play/covers.ts';
+  import { squares } from '/src/runner.ts';
   const c = document.querySelector('canvas'),
     k = c.getContext('2d', { willReadFrequently: true });
   const DISPLAY = '"Bricolage Grotesque"',
@@ -67,7 +67,7 @@
       sw = W / s,
       sh = 630 / s;
     k.drawImage(from, (w - sw) / 2, (h - sh) / 2, sw, sh, x0, 0, W, 630);
-    // The light, in dots, as on the shelf (play/glow.js).
+    // The light, in dots, as on the shelf (play/glow.ts).
     const P = Math.round(W * 0.2),
       px = k.getImageData(x0, 0, P, 630).data;
     for (let r = 0; r < 63; r++) {

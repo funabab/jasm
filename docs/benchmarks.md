@@ -6,7 +6,7 @@ Measured on 24 December 2026 on the same two machines. On 25 December Jasm was m
 
 | Emulator | What it is | Version |
 | --- | --- | --- |
-| Jasm | This one. An interpreter and class library in Blood, compiled to WebAssembly; `web/js/jit.js` translates hot code to more WebAssembly | this commit |
+| Jasm | This one. An interpreter and class library in Blood, compiled to WebAssembly; `web/js/jit.ts` translates hot code to more WebAssembly | this commit |
 | [J2ME-Loader](https://github.com/nikita36078/J2ME-Loader) | The Android app this is a port of. Converts a game's classes to Android's own format, which Android compiles to machine code | 1.9.1-play, the newest on Google Play |
 | [j2me-web](https://github.com/MyHoldFast/j2me-web) | Mozilla's pluotsorbet, a Java virtual machine in JavaScript with its own compiler, kept up to date | commit `159aa59`, served locally |
 | [freej2me-web](https://github.com/zb3/freej2me-web) | FreeJ2ME, a desktop emulator in Java, run by CheerpJ | the page at zb3.me, 14 December 2026 |

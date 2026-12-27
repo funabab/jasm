@@ -1,5 +1,9 @@
 ---
-import ICONS from '../icons.js';
+import ICONS from '../icons.ts';
+import type { Pictogram } from '../icons.ts';
+interface Props {
+  name: Pictogram;
+}
 const [w, h, d] = ICONS[Astro.props.name];
 ---
 

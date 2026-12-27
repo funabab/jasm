@@ -1,11 +1,16 @@
 ---
-// The shelf (play/library.js). A first visit begins with the first of the popular games; its name is in
+// The shelf (play/library.ts). A first visit begins with the first of the popular games; its name is in
 // the page already, so that it is there before the scripts are. The page of one game (`game`) has that one's.
 import Key from './Key.astro';
 import Icon from './Icon.astro';
 import popular from '../../catalog/showcase.json';
+import type { Entry } from '../list.ts';
+interface Props {
+  game?: Entry;
+}
 const { game } = Astro.props;
 const first = game ?? popular[0];
+if (!first) throw new Error('catalog/showcase.json is empty');
 ---
 
 <main id="library">

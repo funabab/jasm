@@ -4,10 +4,19 @@
 // `facts` are things of schema.org, given as a function of the address, and of this page's. `hidden` is a page nobody should
 // link to, `quiet` one search engines are not asked to list. The styles belong to the page itself, which imports tokens.css.
 import bricolage from '../fonts/bricolagegrotesque.woff2?url';
+interface Props {
+  title: string;
+  description: string;
+  hidden?: boolean;
+  quiet?: boolean;
+  picture?: string;
+  pictureSays?: string;
+  facts?: false | ((at: (path: string) => string, here: string) => object[]);
+}
 const { title, description, hidden, quiet, picture = 'og.png', pictureSays, facts } = Astro.props;
 // Paths begin at the site's own top, which may be a folder of its address.
 const top = import.meta.env.BASE_URL;
-const at = (path) => new URL(top + path, Astro.site).href;
+const at = (path: string) => new URL(top + path, Astro.site).href;
 const here = !hidden && Astro.site && new URL(Astro.url.pathname, Astro.site).href;
 const graph =
   here &&

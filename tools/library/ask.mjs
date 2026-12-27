@@ -7,10 +7,10 @@ performance.now = () => {
 import readline from 'node:readline';
 import zlib from 'node:zlib';
 const R = new URL('../../web/', import.meta.url).pathname;
-const { load, Machine } = await import(R + 'js/core.js');
-const { sizeOf } = await import(R + 'js/size.js');
-const { play, rate, way, WAYS, WORTH, DAWN } = await import(R + 'js/opening.js');
-const { localeOf } = await import(R + 'js/locale.js');
+const { load, Machine } = await import(R + 'js/core.ts');
+const { sizeOf } = await import(R + 'js/size.ts');
+const { play, rate, way, WAYS, WORTH, DAWN } = await import(R + 'js/opening.ts');
+const { localeOf } = await import(R + 'js/locale.ts');
 const { createHash } = await import('node:crypto');
 await load(fs.readFileSync(R + 'bin/jasm.wasm'));
 const LOCALE = '@microedition.locale: en-US\n';

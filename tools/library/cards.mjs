@@ -5,7 +5,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
-import { card } from '../../web/src/card.js';
+import { plain } from '../plain.mjs';
+import { card } from '../../web/src/card.ts';
 const web = path.join(import.meta.dirname, '../../web');
 const [, , what, out] = process.argv;
 const read = (f) => JSON.parse(fs.readFileSync(`${web}/catalog/${f}.json`, 'utf8'));
@@ -34,6 +35,7 @@ if (what === 'list') {
   const { chromium } = await import('playwright-core');
   const types = {
     '.js': 'text/javascript',
+    '.ts': 'text/javascript',
     '.css': 'text/css',
     '.html': 'text/html',
     '.png': 'image/png',
@@ -51,7 +53,7 @@ if (what === 'list') {
         const at = new URL(r.request().url()).pathname;
         const f = at === '/' ? import.meta.dirname + '/card.html' : at.startsWith('/art') ? art : web + at;
         try {
-          r.fulfill({ body: fs.readFileSync(f), contentType: types[path.extname(f)] ?? 'text/plain' });
+          r.fulfill({ body: plain(f), contentType: types[path.extname(f)] ?? 'text/plain' });
         } catch {
           r.fulfill({ status: 404, body: '' });
         }

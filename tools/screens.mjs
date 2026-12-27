@@ -3,7 +3,7 @@
 // usage: python3 tools/selftest.py --screens .blood/screens.jar && node tools/screens.mjs .blood/screens.jar [OUT.png]
 import fs from 'node:fs';
 import path from 'node:path';
-import { load, Machine } from '../web/js/core.js';
+import { load, Machine } from '../web/js/core.ts';
 const [jar, out] = process.argv.slice(2);
 const here = import.meta.dirname;
 const bytes = fs.readFileSync(jar);

@@ -1,4 +1,4 @@
-/* Choosing by eye (compare.js): one of a list of any length, and the line between two versions of a picture. */
+/* Choosing by eye (compare.ts): one of a list of any length, and the line between two versions of a picture. */
 .chooser {
   position: relative;
   display: flex;

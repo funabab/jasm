@@ -38,7 +38,7 @@ export const emulators = {
       if (o.swift || o.look) {
         await p.evaluate(
           async (o) => {
-            const store = await import('/raw/js/store.js');
+            const store = await import('/raw/js/store.ts');
             await store.put('kv', 'settings', {
               ...(await store.get('kv', 'settings')),
               ...(o.swift && { swift: true }),

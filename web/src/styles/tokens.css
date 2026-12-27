@@ -49,7 +49,7 @@
   --text-md: 1.0625rem;
   --text-lg: 1.25rem;
   --text-xl: 1.5rem;
-  /* Colours change in three steps, through the greys between; what is made of dots moves every 45 to 83 ms (js/dither.js). */
+  /* Colours change in three steps, through the greys between; what is made of dots moves every 45 to 83 ms (js/dither.ts). */
   --step: steps(3, jump-none);
   --fast: 120ms;
   --normal: 220ms;
@@ -323,7 +323,7 @@
 }
 
 /* The mark: a runner and the two shades it leaves behind, stepping down to the left like the hook of a J. 9 x 6
-   squares of --dot, a whole number of pixels. runner.js moves it. */
+   squares of --dot, a whole number of pixels. runner.ts moves it. */
 .mark {
   display: inline-block;
   flex: none;

@@ -1,10 +1,10 @@
 """The bus ride above the landing page's last lines, from its drawn pieces (pieces.md).
 
     python3 tools/art/ride.py PIECES [OUT]      PIECES/ride/{wall,rider,billboard,lamp,town}.png, PIECES/shore/{palm-tall,palm,grass}.png,
-                                                PIECES/games/0.png ... : one frame of each game of web/src/landing/games.js
+                                                PIECES/games/0.png ... : one frame of each game of web/src/landing/games.ts
 
 Writes OUT/ride.webp, every piece under the other, OUT/boards.webp, the games' pictures at the size
-of a billboard, and OUT/ride.js, where each piece lies."""
+of a billboard, and OUT/ride.ts, where each piece lies."""
 
 import json
 import os
@@ -88,4 +88,6 @@ T = {
     "wall": [-104, 0],
     "rider": [-70, 52],
 }
-open(OUT + "/ride.js", "w").write("// Written by tools/art/ride.py.\nexport const TABLE = " + json.dumps(T) + ";\n")
+open(OUT + "/ride.ts", "w").write(
+    "// Written by tools/art/ride.py.\nexport const TABLE = " + json.dumps(T) + " as const;\n"
+)

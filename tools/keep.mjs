@@ -1,4 +1,4 @@
-// Checks web/js/keep.js in Chrome: that no game is downloaded twice, that the limit holds, and what
+// Checks web/js/keep.ts in Chrome: that no game is downloaded twice, that the limit holds, and what
 // goes first. The Internet Archive is played by this script, so nothing is fetched from it.
 // usage: node tools/serve.mjs 8123 &   node tools/keep.mjs [http://localhost:8123]
 // Needs playwright-core (npm install in the folder of the repository) and Chrome.
@@ -31,20 +31,20 @@ const names = () => {
   return a;
 };
 await run(async (s) => {
-  window.keep = await import(s + '/raw/js/keep.js');
-  window.store = await import(s + '/raw/js/store.js');
+  window.keep = await import(s + '/raw/js/keep.ts');
+  window.store = await import(s + '/raw/js/store.ts');
   const source = { id: 'ia', kind: 'catalog', base: 'https://archive.org/download/x/', name: 'x' };
-  const { sumOf } = await import(s + '/raw/js/sources/index.js');
+  const { sumOf } = await import(s + '/raw/js/sources/index.ts');
   const sums = {};
   for (const k of [1, 10, 100, 20480]) sums[k] = await sumOf(new Uint8Array(k * 1024).fill(7).buffer);
   window.game = (file) => {
     const k = +/(\d+)k/.exec(file)?.[1] || 1;
     return { id: 'ia/' + file, file, title: file, source, size: k * 1024, sum: sums[k] };
   };
-  window.has = async (file) => (await store.get('jars', 'ia/' + file)) !== undefined;
+  window.has = async (file) => (await store.raw('jars', 'ia/' + file)) !== undefined;
   window.age = async (file, days) => {
     const k = 'jar/ia/' + file;
-    await store.put('games', k, { ...(await store.get('games', k)), used: Date.now() - days * 864e5 });
+    await store.put('games', k, { ...(await store.raw('games', k)), used: Date.now() - days * 864e5 });
   };
 }, site);
 
@@ -96,12 +96,12 @@ await run(async () => {
 await run(() => keep.fetched(game('new-20480k.jar')));
 await p.waitForTimeout(2600);
 ok('past the limit the one unused the longest goes', !(await run(() => has('old-20480k.jar'))));
-ok('its save stays', await run(async () => (await store.get('saves', 'ia/old-20480k.jar'))?.length === 9));
+ok('its save stays', await run(async () => (await store.raw('saves', 'ia/old-20480k.jar'))?.length === 9));
 ok('one played nine days ago outlasts one looked at two days ago', await run(() => has('played-20480k.jar')));
 ok('the new one is there', await run(() => has('new-20480k.jar')));
 ok(
   'files the visitor added are left alone',
-  await run(async () => (await store.get('jars', 'mine/own.jar'))?.byteLength === 60 << 20),
+  await run(async () => (await store.raw('jars', 'mine/own.jar'))?.byteLength === 60 << 20),
 );
 ok(
   'the count leaves them out',

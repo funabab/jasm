@@ -1,4 +1,4 @@
-// The upscalers (web/js/upscalers.js, web/js/artcnn.js) in Chrome, on this machine's graphics card:
+// The upscalers (web/js/upscalers.ts, web/js/artcnn.ts) in Chrome, on this machine's graphics card:
 //   - ScaleFX, xBR, Super-xBR and OmniScale against their authors' own shaders, which are fetched
 //     into .blood/upscalers and turned from Vulkan GLSL to WebGL 2 by rule: pixel by pixel, at
 //     whole and odd scales. What little is left is sums that end in a tie, rounded differently;
@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
+import { plain } from './plain.mjs';
 
 const top = path.join(import.meta.dirname, '..');
 const KEPT = path.join(top, '.blood/upscalers');
@@ -45,7 +46,7 @@ const pictures = process.argv.slice(2).length
   ? process.argv.slice(2)
   : [path.join(top, 'web/src/landing/art/still-pixels.png')];
 
-const type = { '.js': 'text/javascript', '.png': 'image/png', '.html': 'text/html' };
+const type = { '.ts': 'text/javascript', '.js': 'text/javascript', '.png': 'image/png', '.html': 'text/html' };
 const server = http
   .createServer((q, r) => {
     const n = q.url.match(/^\/picture\/(\d+)$/);
@@ -61,7 +62,7 @@ const server = http
       return;
     }
     r.writeHead(200, { 'content-type': type[n ? '.png' : path.extname(file)] ?? 'text/plain' });
-    fs.createReadStream(file).pipe(r);
+    r.end(plain(file));
   })
   .listen(0);
 const mac = process.platform === 'darwin' ? ['--use-angle=metal'] : [];
@@ -78,7 +79,7 @@ await page.goto(`http://localhost:${server.address().port}/`);
 
 /* Everything in here runs in the page. */
 await page.evaluate(async (texts) => {
-  const { openScreen } = await import('/screen.js');
+  const { openScreen } = await import('/screen.ts');
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const load = async (n) => {
     const b = await createImageBitmap(await (await fetch(`/picture/${n}`)).blob(), { colorSpaceConversion: 'none' });

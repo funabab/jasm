@@ -1,6 +1,11 @@
 ---
 // One table of figures with a bar for each: `rows` are { name, value, text }, best first; a value
-// that is not a number has no bar. landing/bench.js gives the bars their length, since the page's policy allows no style in the markup.
+// that is not a number has no bar. landing/bench.ts gives the bars their length, since the page's policy allows no style in the markup.
+interface Props {
+  label: string;
+  rows: { name: string; value: string | number; text: string | number }[];
+  max: number;
+}
 const { label, rows, max } = Astro.props;
 ---
 
@@ -9,7 +14,7 @@ const { label, rows, max } = Astro.props;
     {rows.map(({ name, value, text }) => (
       <tr class:list={{ jasm: name === 'JASM' }}>
         <th scope="row">{name}</th>
-        {Number.isFinite(value) ? (
+        {typeof value === 'number' ? (
           <>
             <td aria-hidden="true">
               <span class="track">

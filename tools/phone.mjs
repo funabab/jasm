@@ -4,7 +4,7 @@
 // Throttling only approximates a phone: it stretches time on a desktop core, and says nothing
 // about a phone's memory, graphics chip or heat. Chrome slows only a page's own thread, not its
 // workers, so here the worker's code runs on the page thread (same code, same messages). Each game
-// runs in a fresh page through web/js/player.js. Reported per game and rate:
+// runs in a fresh page through web/js/player.ts. Reported per game and rate:
 //   start    milliseconds from making the player to the first picture with something on it
 //   busy     share of one core the worker spent in its slices
 //   wakes    how often a second the worker woke up, and how many of those found nothing to do
@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { plain } from './plain.mjs';
 
 const args = process.argv.slice(2);
 const opt = { web: path.resolve(import.meta.dirname, '../web'), rates: '1,4,6', secs: '20' };
@@ -38,20 +39,20 @@ const there = new MessageChannel(), back = new MessageChannel();
 self.postMessage = (m, t) => back.port2.postMessage(m, Array.isArray(t) ? t : []);
 const Real = window.Worker;
 window.Worker = class {
-  constructor(url, o) { if (!String(url).endsWith('/worker.js')) return new Real(url, o); // the helper that opens a game stays a real worker
+  constructor(url, o) { if (!String(url).endsWith('/worker.ts')) return new Real(url, o); // the helper that opens a game stays a real worker
     this.ready = import(url); back.port1.onmessage = (e) => this.onmessage?.(e); there.port1.onmessage = (e) => window.onmessage?.(e); }
   postMessage(m, t) { this.ready.then(() => there.port2.postMessage(m, t ?? [])); }
   terminate() {}
 };
-const { Player } = await import('/js/player.js');
+const { Player } = await import('/js/player.ts');
 const q = new URLSearchParams(location.search), r = window.__r = { stats: [], began: performance.now() };
 const jar = await (await fetch('/__jar/' + q.get('jar'))).arrayBuffer();
 r.began = performance.now();
 const p = window.__p = new Player(document.getElementById('h'), { jar, width: 240, height: 320, silent: q.get('silent') === '1' });
-p.addEventListener('opened', () => { r.opened = performance.now() - r.began; });
-p.addEventListener('lively', () => { r.lively = performance.now() - r.began; });
-p.addEventListener('stats', (e) => r.stats.push({ fps: e.detail.fps, load: e.detail.load, clock: e.detail.clock, at: performance.now() }));
-p.addEventListener('state', (e) => { if (e.detail.fault) r.fault = e.detail.fault; });
+p.on('opened', () => { r.opened = performance.now() - r.began; });
+p.on('lively', () => { r.lively = performance.now() - r.began; });
+p.on('stats', ({ fps, load, clock }) => r.stats.push({ fps, load, clock, at: performance.now() }));
+p.on('state', (s) => { if (s.fault) r.fault = s.fault; });
 // The keys a player would try to get past the menus: fire, then the left soft key, in turn.
 let n = 0;
 setInterval(() => { const k = ['fire', 'softl', '5', 'down'][n++ % 4]; p.press(k, 'bench', true); setTimeout(() => p.press(k, 'bench', false), 120); }, 1500);
@@ -71,6 +72,7 @@ const PROBE = `(() => {
 const types = {
   html: 'text/html; charset=utf-8',
   js: 'text/javascript',
+  ts: 'text/javascript',
   css: 'text/css',
   json: 'application/json',
   wasm: 'application/wasm',
@@ -95,7 +97,7 @@ const server = http.createServer((q, r) => {
     'content-type': types[f.split('.').pop()] ?? 'application/octet-stream',
     'cache-control': 'no-store',
   });
-  fs.createReadStream(f).pipe(r);
+  r.end(plain(f));
 });
 await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
 const port = server.address().port;

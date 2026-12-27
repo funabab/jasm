@@ -1,4 +1,4 @@
-/* The phone's own screens over the game's picture (js/screens.js). Sizes follow the picture, not
+/* The phone's own screens over the game's picture (js/screens.ts). Sizes follow the picture, not
    the window: text is as large as the phone's was, but never too small to read or press. */
 .ps {
   --ps-paper: #0c0c0c;

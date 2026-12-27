@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shape, spin, spot, keyed } from '../../web/js/turn.js';
+import { shape, spin, spot, keyed } from '../../web/js/turn.ts';
 const dots = (...n) => new Uint8Array(new Uint32Array(n).buffer);
 const back = (b) => [...new Uint32Array(b.buffer)];
 

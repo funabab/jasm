@@ -326,7 +326,7 @@ html:not(.by-pad) .ps .typer {
 .keys dd {
   color: var(--ink-2);
 }
-/* The dialog: a question, a warning, or "press a key" (ask.js). It stands over a sheet and over a game. */
+/* The dialog: a question, a warning, or "press a key" (ask.ts). It stands over a sheet and over a game. */
 .ask {
   margin: auto;
   width: min(460px, 100vw - 32px);
@@ -401,7 +401,7 @@ html:not(.by-pad) .ps .typer {
     font-size: 30px;
   }
 }
-/* A list to choose from, on a key, with an arrow of square dots; and the size of a screen (sizes.js). */
+/* A list to choose from, on a key, with an arrow of square dots; and the size of a screen (sizes.ts). */
 .choose {
   display: block;
   --low: 6px;
@@ -482,7 +482,7 @@ html:not(.by-pad) .ps .typer {
   margin-top: 8px;
   padding: 0 16px 4px;
 }
-/* The step that adds a file: the game at its size, or at each that could be right (fitting.js). */
+/* The step that adds a file: the game at its size, or at each that could be right (fitting.ts). */
 .fit {
   display: grid;
   gap: 16px;

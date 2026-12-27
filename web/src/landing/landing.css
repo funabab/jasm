@@ -152,7 +152,7 @@ h3 {
   background: var(--ground);
   color: var(--ink);
 }
-/* One shade goes over into the next in dots (dither.js edge). */
+/* One shade goes over into the next in dots (dither.ts edge). */
 .js main > section:not(.hero)::before {
   content: '';
   position: absolute;
@@ -175,7 +175,7 @@ h3 {
   --lit: #c4c4c4;
 }
 
-/* ------------------------------------------------------------------ the bar at the top (nav.js)
+/* ------------------------------------------------------------------ the bar at the top (nav.ts)
    No box: it has the shade of the section under it, and what scrolls beneath goes in dots. */
 .bar {
   --under: var(--ground);
@@ -226,7 +226,7 @@ h3 {
 .brand b {
   font-weight: inherit;
 }
-/* The runner has left its place (nav.js draws it there and everywhere): what stays is its hollow. */
+/* The runner has left its place (nav.ts draws it there and everywhere): what stays is its hollow. */
 .brand .mark {
   --dot: 3px;
 }
@@ -253,7 +253,7 @@ h3 {
   font-size: 15px;
   line-height: 1.5;
 }
-/* The runner has leapt into it (nav.js). */
+/* The runner has leapt into it (nav.ts). */
 .key.bar-open.hit {
   translate: 0 3px;
 }
@@ -333,7 +333,7 @@ h3 {
   background: linear-gradient(#b0b0b0 0 0) 0 calc(100% - 8px) / 100% 2px no-repeat;
 }
 
-/* The main button lights up under the pointer: large dots, by way of the greys between (dither.js wipe). */
+/* The main button lights up under the pointer: large dots, by way of the greys between (dither.ts wipe). */
 
 /* ------------------------------------------------------------------ hero and end */
 .hero,
@@ -621,7 +621,7 @@ h3 {
   fill: currentcolor;
 }
 
-/* Take it (hand.js): the Play key over the game and the hand that taps it. */
+/* Take it (hand.ts): the Play key over the game and the hand that taps it. */
 .over {
   position: absolute;
   inset: 0;
@@ -1146,7 +1146,7 @@ tr:nth-child(6) {
   text-decoration: underline;
   text-underline-offset: 4px;
 }
-/* The snake (snake.js): it eats the name, dot by dot. */
+/* The snake (snake.ts): it eats the name, dot by dot. */
 .snake-line {
   display: flex;
   justify-content: space-between;
@@ -1342,7 +1342,7 @@ tr:nth-child(6) {
   }
 }
 
-/* ------------------------------------------------------------------ the focus (play.js enter, leave)
+/* ------------------------------------------------------------------ the focus (play.ts enter, leave)
    Who plays has the game for themselves: it fills the window, the page around it is dark and still. */
 .still {
   overflow: hidden;
@@ -1655,7 +1655,7 @@ tr:nth-child(6) {
   min-height: 50px;
   padding-inline: 24px;
 }
-/* A small tag over the headline that leans into the wind (speed.js). */
+/* A small tag over the headline that leans into the wind (speed.ts). */
 .hero h1 .fast {
   width: max-content;
   margin-bottom: 18px;

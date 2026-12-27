@@ -1,7 +1,7 @@
 // The phone's own screens as the page shows them, without a page: what the emulator is told.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Screens } from '../../web/js/screens.js';
+import { Screens } from '../../web/js/screens.ts';
 
 /** The part that hears from the emulator; what it draws is left out. */
 function screens() {

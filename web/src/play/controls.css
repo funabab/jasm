@@ -142,7 +142,7 @@
   background: #b4b4b4;
 }
 
-/* What is printed on a controller's buttons (marks.js), on the keys and words they work. Only while one is there. */
+/* What is printed on a controller's buttons (marks.ts), on the keys and words they work. Only while one is there. */
 .pms {
   display: none;
   flex: none;

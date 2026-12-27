@@ -1,5 +1,5 @@
 /* The library: a plain dark room, one game in the middle of it, its name and three keys below.
-   Sizes and places of the games come from library.js. */
+   Sizes and places of the games come from library.ts. */
 * {
   box-sizing: border-box;
 }
@@ -128,7 +128,7 @@ main {
   user-select: none;
   -webkit-user-select: none;
 }
-/* It ends where the neighbours begin (its reach is the gap, library.js), and lies under the game it comes from. */
+/* It ends where the neighbours begin (its reach is the gap, library.ts), and lies under the game it comes from. */
 .glow {
   position: absolute;
   z-index: 10;

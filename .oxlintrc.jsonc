@@ -4,7 +4,7 @@
   "categories": { "correctness": "error" },
   "options": { "reportUnusedDisableDirectives": "error" },
   "env": { "browser": true, "worker": true, "node": true, "es2024": true },
-  "ignorePatterns": ["web/js/artcnn-weights.js", "web/catalog/", "web/dist/", "core/", "wasm/"],
+  "ignorePatterns": ["web/js/artcnn-weights.ts", "web/catalog/", "web/dist/", "core/", "wasm/"],
   "rules": {
     "eslint/one-var": ["error", "never"],
     "eslint/prefer-const": ["error", { "destructuring": "all" }],
@@ -48,19 +48,19 @@
           "error",
           {
             "name": "localStorage",
-            "message": "Read and write it with web/js/stored.js, which checks what comes back.",
+            "message": "Read and write it with web/js/stored.ts, which checks what comes back.",
           },
           {
             "name": "sessionStorage",
-            "message": "Read and write it with web/js/stored.js, which checks what comes back.",
+            "message": "Read and write it with web/js/stored.ts, which checks what comes back.",
           },
-          { "name": "indexedDB", "message": "web/js/store.js does it." },
+          { "name": "indexedDB", "message": "web/js/store.ts does it." },
         ],
       },
     },
     {
       // The two that are meant to, and the one that runs before any module does.
-      "files": ["web/js/stored.js", "web/js/store.js", "web/src/play/first.js"],
+      "files": ["web/js/stored.ts", "web/js/store.ts", "web/src/play/first.js"],
       "rules": { "eslint/no-restricted-globals": "off" },
     },
     { "files": ["**/*.astro"], "globals": { "Astro": "readonly" } },
@@ -71,7 +71,7 @@
     { "files": ["web/src/sw.js"], "env": { "serviceworker": true } },
     {
       // Every opcode and register has its name here, used or not: tests/web/abi.test.mjs compares them with the core's.
-      "files": ["web/js/jit.js"],
+      "files": ["web/js/jit.ts"],
       "rules": { "eslint/no-unused-vars": ["error", { "varsIgnorePattern": "^[A-Z][A-Z0-9]+$" }] },
     },
     {

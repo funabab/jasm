@@ -14,12 +14,12 @@ It also contains:
 - Glyphs from Roboto, Copyright Google, SIL Open Font License 1.1 (core/gen_font.blood).
 - Bricolage Grotesque, DM Sans and IBM Plex Mono, Copyright their authors, SIL Open Font License
   1.1 (web/src/fonts, each with its licence beside it).
-- Upscalers, written again or converted for WebGL 2 (web/js/upscalers.js, web/js/artcnn.js,
-  web/js/artcnn-weights.js), all under the MIT licence, whose text is in web/public/licenses.txt:
+- Upscalers, written again or converted for WebGL 2 (web/js/upscalers.ts, web/js/artcnn.ts,
+  web/js/artcnn-weights.ts), all under the MIT licence, whose text is in web/public/licenses.txt:
   ScaleFX, Copyright 2016 Sp00kyFox; xBR, Copyright 2011-2022 Hyllian; Super-xBR, Copyright 2015
   Hyllian; OmniScale from SameBoy, Copyright 2015-2026 Lior Halphon; ArtCNN, Copyright 2024
   Joao Chrisostomo, Kacper Michajlow.
 - MiniSearch, Copyright 2022 Luca Ongaro, MIT licence, which finds names in the library
-  (an npm package; web/src/play/search.js).
+  (an npm package; web/src/play/search.ts).
 
 No games are included except Red Route, the demo in web/demo, whose source is in demo/.
