@@ -8,7 +8,8 @@
 
 /** The date on the phone when an opening starts. A game takes its random numbers from it. */
 export const DAWN = 1.7e12;
-const WORK = 100000, TURNS = 12, STEP = 5, TAP = 90;
+/** How work is handed out while nobody watches. finder-worker.js plays by the same, or its keys would come at another moment. */
+export const WORK = 100000, TURNS = 12, STEP = 5, TAP = 90;
 
 export function presses(keys) {
   return (keys ?? '').split(' ').filter(Boolean).flatMap((w) => {

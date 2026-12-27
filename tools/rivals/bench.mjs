@@ -2,7 +2,7 @@
 // a fresh Chrome. usage: node tools/rivals/bench.mjs BENCH.jar OUT.json [--only a,b] [--secs 240]
 //
 // Build the JAR with `python3 tools/selftest.py --bench BENCH.jar`. Needs playwright-core
-// (npm i --prefix tools/rivals playwright-core), Chrome, `node tools/serve.mjs 8123` and, for
+// (npm install in the folder of the repository), Chrome, `node tools/serve.mjs 8123` and, for
 // j2me-web, its own server. The machine has to be idle.
 import fs from 'node:fs';
 import path from 'node:path';

@@ -1,12 +1,22 @@
 // Everything the app remembers, in IndexedDB: game files, saves, save states, sources, settings.
 const NAME = 'bloody-jasm', TABLES = ['jars', 'saves', 'states', 'games', 'kv'];
+// A browser may refuse to open it, and now and then one never answers. Then everything here fails, soon,
+// and whoever asked goes on without; a page that waited would stay empty. If it opens after all, it is used from then on.
+const LATE = 5000, SLOW = 15000;
 let opened;
 function db() {
   return opened ??= new Promise((ok, no) => {
+    const late = setTimeout(() => no(new Error('The browser does not open its storage.')), LATE);
     const r = indexedDB.open(NAME, 1);
     r.onupgradeneeded = () => { for (const t of TABLES) r.result.createObjectStore(t); };
-    r.onsuccess = () => ok(r.result);
-    r.onerror = () => no(r.error);
+    r.onsuccess = () => {
+      const d = r.result, again = () => { opened = null; };
+      clearTimeout(late);
+      // The visitor cleared what the site keeps, or the disk went away: the next to ask opens it anew.
+      d.onclose = again; d.onversionchange = () => { d.close(); again(); };
+      opened = Promise.resolve(d); ok(d);
+    };
+    r.onerror = () => { clearTimeout(late); opened = null; no(r.error); };
   });
 }
 // A page that is left may be kept as it stands, for the way back. A transaction it has open stays open
@@ -23,10 +33,11 @@ async function run(table, mode, f, early) {
     const tx = d.transaction(table, mode), answer = f(tx.objectStore(table)), left = back;
     let wrong = null;
     open.add(tx);
+    const late = mode === 'readonly' && setTimeout(() => { wrong = new Error('The browser does not read its storage.'); try { tx.abort(); } catch { /* it has just ended */ } }, SLOW);
     // Committed early, a transaction completes in Safari even if what it was to write was refused.
     if (early) answer.onerror = () => { wrong = answer.error; };
-    tx.oncomplete = () => { open.delete(tx); if (wrong) no(wrong); else ok(answer.result); };
-    tx.onabort = () => { open.delete(tx); if (back !== left) back.then(() => run(table, mode, f, early)).then(ok, no); else no(wrong ?? tx.error); };
+    tx.oncomplete = () => { clearTimeout(late); open.delete(tx); if (wrong) no(wrong); else ok(answer.result); };
+    tx.onabort = () => { clearTimeout(late); open.delete(tx); if (back !== left) back.then(() => run(table, mode, f, early)).then(ok, no); else no(wrong ?? tx.error); };
     if (early) tx.commit?.();
   });
 }

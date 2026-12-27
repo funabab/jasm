@@ -57,9 +57,13 @@ jobs:
         with:
           name: hidden
           path: web/catalog/hidden.json
+  # The daily run changes nothing but the list, by what the Archive says, so only pushes are checked.
+  check:
+    if: github.event_name != 'schedule'
+    uses: ./.github/workflows/check.yml
   build:
-    needs: watch
-    if: needs.watch.outputs.build == 'true'
+    needs: [watch, check]
+    if: ${{ !cancelled() && needs.watch.result == 'success' && needs.watch.outputs.build == 'true' && (needs.check.result == 'success' || needs.check.result == 'skipped' && github.event_name == 'schedule') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -91,7 +95,7 @@ jobs:
           path: web/dist
   publish:
     needs: build
-    if: vars.PUBLISH == 'yes'
+    if: ${{ !cancelled() && needs.build.result == 'success' && vars.PUBLISH == 'yes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

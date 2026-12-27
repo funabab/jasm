@@ -1,8 +1,8 @@
 // Checks web/js/keep.js in Chrome: that no game is downloaded twice, that the limit holds, and what
 // goes first. The Internet Archive is played by this script, so nothing is fetched from it.
 // usage: node tools/serve.mjs 8123 &   node tools/keep.mjs [http://localhost:8123]
-// Needs playwright-core (npm i --prefix tools/rivals playwright-core) and Chrome.
-import { chromium } from './rivals/node_modules/playwright-core/index.mjs';
+// Needs playwright-core (npm install in the folder of the repository) and Chrome.
+import { chromium } from 'playwright-core';
 const site = process.argv[2] ?? 'http://localhost:8123';
 const b = await chromium.launch({ channel: 'chrome', headless: true }), c = await b.newContext(), p = await c.newPage();
 let asked = [], bad = 0, good = 0;

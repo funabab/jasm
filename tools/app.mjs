@@ -3,14 +3,14 @@
 // nowhere but the list. The Internet Archive is played by this script, which answers every request
 // with Red Route and gives each game of the list its fingerprint, so nothing is fetched from it.
 // usage: python3 tools/selftest.py --screens .blood/screens.jar; python3 tools/selftest.py --letters .blood/letters.jar
-//        npm --prefix web run build && node tools/serve.mjs 8123 &   node tools/app.mjs [http://localhost:8123] [--shots DIR] [--only NAME,NAME]
-// Needs playwright-core (npm i --prefix tools/rivals playwright-core) and Chrome.
+//        npm --prefix web run build && node tools/serve.mjs 8123 &   node tools/app.mjs [http://localhost:8123] [--shots DIR] [--only NAME,NAME] [--not NAME,NAME]
+// Needs playwright-core (npm install in the folder of the repository) and Chrome.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { chromium, webkit } from './rivals/node_modules/playwright-core/index.mjs';
-const args = process.argv.slice(2), option = (n) => (args.includes(n) ? args.splice(args.indexOf(n), 2)[1] : null), shots = option('--shots'), only = option('--only')?.split(','), site = args[0] ?? 'http://localhost:8123';
+import { chromium, webkit } from 'playwright-core';
+const args = process.argv.slice(2), option = (n) => (args.includes(n) ? args.splice(args.indexOf(n), 2)[1] : null), shots = option('--shots'), only = option('--only')?.split(','), not = option('--not')?.split(','), site = args[0] ?? 'http://localhost:8123';
 const top = path.join(import.meta.dirname, '..'), route = fs.readFileSync(top + '/web/demo/red-route.jar'), forms = top + '/.blood/screens.jar', named = top + '/.blood/letters.jar', sum = createHash('sha256').update(route).digest().subarray(0, 16).toString('base64url');
 // Another file for the copies in other languages: the same game with a byte of comment at the end of its ZIP.
 const copy = Buffer.concat([route, Buffer.from('.')]); copy.writeUInt16LE(1, route.length - 2); const copySum = createHash('sha256').update(copy).digest().subarray(0, 16).toString('base64url'), copies = new Set();
@@ -19,10 +19,10 @@ const safari = await webkit.launch().catch(() => null); // its engine; without i
 let good = 0, bad = 0;
 const WIDE = { viewport: { width: 1440, height: 900 } }, PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
 
-/** One part of the check, in a browser of its own; six run side by side. With more, games and timers fall behind and checks fail for that alone. */
-let free = 6; const line = [];
+/** One part of the check, in a browser of its own; six run side by side, four when the computer is busy with something else. With more, games and timers fall behind and checks fail for that alone. */
+let free = os.loadavg()[0] > os.cpus().length ? 4 : 6; const line = [];
 async function part(name, how, f) {
-  if (only && !only.includes(name)) return;
+  if (only && !only.includes(name) || not?.includes(name)) return;
   if (free) free--; else await new Promise((go) => line.push(go));
   try { await run(name, how, f); } finally { if (line.length) line.shift()(); else free++; }
 }
@@ -35,31 +35,34 @@ async function run(name, how, f) {
   // A controller plugged into this computer takes no part; the parts that need one bring their own.
   await c.addInitScript(() => { navigator.getGamepads = () => []; });
   const ok = (what, v) => { v ? good++ : bad++; console.log(v ? 'ok  ' : 'FAIL', `${name}: ${what}`); };
-  p.on('pageerror', (e) => said.push(e.message)); p.on('response', (r) => { if (r.status() >= 400 && r.url().startsWith(site) && !p.mayMiss) said.push(`${r.status()} ${r.url()}`); });
+  p.on('pageerror', (e) => p.mayFail || said.push(e.message)); p.on('response', (r) => { if (r.status() >= 400 && r.url().startsWith(site) && !p.mayMiss) said.push(`${r.status()} ${r.url()}`); });
   p.on('console', (m) => { if (/Content Security Policy/.test(m.text()) && !p.mayBlock) said.push(m.text()); });
   // Nothing is ever asked of anybody else.
   p.elsewhere = []; await c.route((u) => /^http/.test(u.protocol) && u.origin !== new URL(site).origin && u.hostname !== 'archive.org', (r) => { p.elsewhere.push(r.request().url()); r.abort(); });
   p.archive = 0; p.parts = new Set();
-  const lists = async (r) => { const a = await r.fetch(), d = await a.json(); p.parts.add(r.request().url()); for (const g of d) { Object.assign(g, { size: route.length, sum }, p.adult && g.slug === p.adult && { adult: true }); for (const e of Object.values(g.in ?? {})) { Object.assign(e, { size: copy.length, sum: copySum }); copies.add(e.file); } } return r.fulfill({ response: a, json: d }); };
+  const lists = async (r) => { const a = await r.fetch(), d = await a.json(); p.parts.add(r.request().url()); for (const g of d) { Object.assign(g, { size: route.length, sum }, p.adult && g.slug === p.adult && { adult: true }); if (p.other && g.slug === p.other) { Object.assign(g, { size: copy.length, sum: copySum }); copies.add(g.file); } for (const e of Object.values(g.in ?? {})) { Object.assign(e, { size: copy.length, sum: copySum }); copies.add(e.file); } } return r.fulfill({ response: a, json: d }); };
   await c.route(/\/(catalog\/\w+\/\d+|showcase\.[\w-]+)\.json$/, (r) => (p.gone ? r.abort('internetdisconnected') : lists(r).catch(() => {}))); // a page may close while it asks
   await c.route('https://archive.org/**', async (r) => {
     const u = decodeURIComponent(r.request().url()), headers = { 'access-control-allow-origin': '*' }; p.archive++;
     if (p.gone) return r.abort('internetdisconnected');
-    await new Promise((go) => setTimeout(go, 100));
+    await new Promise((go) => setTimeout(go, 100)); await p.held;
+    if (p.sick) return r.fulfill({ headers, contentType: 'text/html', ...p.sick });
     return r.fulfill({ headers, body: p.false ?? (copies.has(r.request().url()) ? copy : route) });
   });
   // For a picture WebKit is given a stylesheet by Playwright, which the site rightly refuses.
   p.shot = (n) => shots && (p.mayBlock ||= !!apple, p).screenshot({ path: `${shots}/${name}-${n}.png` });
   p.until = (g, a) => p.waitForFunction(g, a).then(() => true, () => false);
   // The bar goes after two seconds and comes back for a pointer near the top.
-  p.leave = async () => { await p.mouse.move(700, 20); await p.locator('#leave').click(); };
+  // One click may take longer than that on a busy computer; while something in it has the focus, the bar stays.
+  p.bar = async (what) => { for (let i = 0; i < 20; i++) { await p.mouse.move(700, 20 + i % 2); if (await p.evaluate((q) => { const e = document.querySelector(q); e.focus({ focusVisible: false }); return document.activeElement === e; }, what)) break; } await p.click(what); };
+  p.leave = () => p.bar('#leave');
   // The dialog that asks: waits for it, answers yes, and says what it asked.
   p.sized = async () => { await p.waitForSelector('#ask .fit-size', { timeout: 20000 }); const t = await p.textContent('#ask .fit'); await p.click('#ask .key.lit'); await p.waitForSelector('#ask', { state: 'hidden' }); return t; }; // the step after "Open file"
   p.yes = async () => { await p.waitForSelector('#ask[open]'); const t = await p.textContent('#ask h2'); await p.click('#ask button:last-of-type'); await p.waitForFunction((t) => !document.querySelector('#ask').open || document.querySelector('#ask h2').textContent !== t || document.querySelector('#ask .fit'), t); return t; };
   // Whether the line of the search that is chosen is to be seen: below the field, which stays at the top, and above the end of the window.
   p.chosen = () => p.evaluate(() => { const r = document.querySelector('#hits [aria-selected=true]').getBoundingClientRect(); return r.top >= document.querySelector('.find header').getBoundingClientRect().bottom - .5 && r.bottom <= innerHeight + .5; });
   p.playing =() => p.until(() => document.querySelector('#play.shown #wait.gone'));
-  try { await f(p, ok, c); } catch (e) { ok(e.message.split('\n')[0], false); await p.shot('fault'); }
+  try { await f(p, ok, c); } catch (e) { ok([e.message.split('\n')[0], /waiting for .*/.exec(e.message)?.[0], /app\.mjs:\d+/.exec(e.stack.split('\n').filter((l) => !/at (p|c)\./.test(l)).join('\n'))?.[0], /<[^>]*> (from .*)?intercepts pointer events/.exec(e.message)?.[0]].filter(Boolean).join(', '), false); await p.shot('fault'); }
   ok('nothing was asked of anybody else' + (p.elsewhere.length ? ': ' + p.elsewhere.join(' ') : ''), !p.elsewhere.length);
   ok('no errors on the page' + (said.length ? ': ' + [...new Set(said)].join('; ').slice(0, 300) : ''), !said.length);
   await c.close(); if (dir) fs.rmSync(dir, { recursive: true, force: true });
@@ -171,7 +174,7 @@ await Promise.all([
   part('language', { ...WIDE, locale: 'en-GB' }, async (p, ok) => {
     const asked = [], row = '#panel select[data-f=tongue]', is = () => p.evaluate((q) => { const s = document.querySelector(q); return s && s.options[s.selectedIndex].text; }, row), title = (t) => p.until((t) => document.querySelector('#game-title').textContent === t, t);
     p.on('request', (r) => { if (/archive\.org/.test(r.url())) asked.push(decodeURIComponent(r.url())); });
-    const tune = async () => { await p.mouse.move(700, 20); await p.click('#tune'); await p.waitForTimeout(300); }, turn = async (l, yes = true) => { await p.selectOption(row, l); await p.click('[data-f=speak]'); await p.waitForSelector('#ask[open]'); const t = await p.textContent('#ask'); await p.click(yes ? '#ask .key.lit' : '#ask .key:not(.lit)'); return t; };
+    const tune = async () => { await p.bar('#tune'); await p.waitForTimeout(300); }, turn = async (l, yes = true) => { await p.selectOption(row, l); await p.click('[data-f=speak]'); await p.waitForSelector('#ask[open]'); const t = await p.textContent('#ask'); await p.click(yes ? '#ask .key.lit' : '#ask .key:not(.lit)'); return t; };
     await p.goto(site + '/play/driver-vegas/'); await p.playing(); await tune(); await p.waitForTimeout(400);
     ok('a game in one language offers none', !await p.$(row));
     await p.goto(site + '/play/1-vs-100/'); await p.playing(); await tune(); await p.waitForSelector(row);
@@ -246,7 +249,7 @@ await Promise.all([
   // Each game's own page: what it says to those who do not run its script, and that it is the player all the same.
   part('pages', WIDE, async (p, ok) => {
     await p.goto(site + '/play/zuma/'); const title = await p.title(); ok('a game’s page plays the game at once', await p.playing() && /^Zuma · /.test(title) && await p.title() === title);
-    await p.leave(); await p.waitForTimeout(900); const library = await p.title(); ok('the library has its own title again', query(p) === '/play/' && /Play J2ME games/.test(library));
+    await p.leave(); ok('the library has its own title again', await p.until(() => /Play J2ME games/.test(document.title)) && query(p) === '/play/'); const library = await p.title();
     await p.click('#go'); await p.playing(); ok('and a game opened there gets the title of its page', await p.title() === title);
     const got = await p.evaluate(async (base) => {
       const all = (await import('/raw/js/sources/names.js')).address((await (await fetch('/raw/catalog/archive.json')).json()).games), some = all.filter((g, i) => i % 457 === 0 || !/^[\x20-\x7e]*$/.test(g.title)).slice(0, 60), adult = all.filter((g) => g.adult).slice(0, 5), wrong = [];
@@ -298,6 +301,7 @@ await Promise.all([
     await p.goto(site + '/play/'); await p.waitForSelector('#go');
     await p.setInputFiles('#files', { name: 'Notes.txt', mimeType: 'text/plain', buffer: Buffer.from('no') }); ok('what is no .jar is refused', /Only \.jar/.test(await p.yes()));
     await p.setInputFiles('#files', { name: 'Fake.jar', mimeType: 'application/java-archive', buffer: Buffer.from('no') }); ok('so is what only has the name of one', /can’t be opened/.test(await p.yes()));
+    await p.setInputFiles('#files', { name: 'Hollow.jar', mimeType: 'application/java-archive', buffer: Buffer.concat([Buffer.from('PK\x03\x04', 'latin1'), Buffer.alloc(3000, 9)]) }); await p.yes(); ok('and one with no game in it', /can’t be opened/.test(await p.yes()));
     await p.setInputFiles('#files', forms); await p.waitForSelector('#ask[open]'); await p.waitForTimeout(300); await p.shot('warning');
     await p.keyboard.press('Escape'); await p.waitForTimeout(300); const kept = () => p.evaluate(async () => (await (await import('/raw/js/store.js')).keys('jars')).filter((k) => k.startsWith('mine/')).length);
     ok('a file is asked about, and Escape keeps it out', !await p.isVisible('#ask') && await kept() === 0);
@@ -397,7 +401,7 @@ await Promise.all([
       ok('letters come by themselves', await mode(true)); await p.mouse.move(700, 450); await p.keyboard.type('Rosy'); await says('what is typed goes into the game', 'name ROSY');
       await p.keyboard.press('Backspace'); await p.keyboard.type('a'); await says('Backspace erases', 'name ROSA'); await p.waitForTimeout(3000); ok('the bar stays as long as keys are letters', !await away()); await p.shot('typed');
       await p.click('#type'); ok('its button ends it', await mode(false)); await p.mouse.move(700, 450); ok('and then the bar goes', await p.until(() => document.querySelector('.bar').classList.contains('away'))); await p.keyboard.press('2'); await says('keys are the game\'s again', 'name ROSAA');
-      await p.mouse.move(700, 10); await p.click('#type'); ok('and starts it again', await mode(true)); await p.waitForTimeout(100); await p.keyboard.press('Enter'); await says('Enter is the end of the name', 'done ROSAA'); ok('after which keys are the game\'s by themselves', await mode(false));
+      await p.bar('#type'); ok('and starts it again', await mode(true)); await p.waitForTimeout(100); await p.keyboard.press('Enter'); await says('Enter is the end of the name', 'done ROSAA'); ok('after which keys are the game\'s by themselves', await mode(false));
     }
   })),
   ...[['by controller alone', WIDE], ['by controller on a phone', PHONE], ['by controller on its side', { ...PHONE, viewport: { width: 844, height: 390 } }]].map(([name, how]) => part(name, how, async (p, ok, c) => {
@@ -413,7 +417,7 @@ await Promise.all([
     }, scope), whole = async (where, scope) => { const no = await lost(scope); ok(`every control ${where} can be reached` + (no.length ? ': not ' + no.join(', ') : ''), !no.length); };
     await p.goto(site + '/play/?live=0'); await p.waitForSelector('html.ready #go'); await p.waitForTimeout(400);
     // After a press of the mouse a browser marks no focus that comes by other means.
-    await p.mouse.click(5, how.viewport.height - 5); await press(UP); ok('up from the shelf is the maker', /maker/.test(await on()));
+    await p.mouse.click(5, how.viewport.height - 5); await press(UP); await p.until(() => /maker/.test(document.activeElement.id + document.activeElement.className)); const first = await on(); ok(`up from the shelf is the maker (${first})`, /maker/.test(first));
     await press(UP); const nav = await on(); ok(`then the bar at the top (${nav})`, !/^not shown|maker|go/.test(nav)); await p.shot('bar');
     if (await p.isVisible('.top .add')) { for (let i = 0; i < 9 && !/add/.test(await on()); i++) await press(RIGHT); ok('and along it', /add/.test(await on())); await press(A); }
     else { await press(X); await p.waitForSelector('#drawer[open]'); for (let i = 0; i < 20 && !/Add games/.test(await p.evaluate(() => document.activeElement.textContent)); i++) await press(DOWN); await press(A); } ok('Add games opens', await p.until(() => document.querySelector('#drawer').open)); await whole('in it', '#drawer'); await press(B); await p.until(() => !document.querySelector('#drawer').open);
@@ -430,7 +434,8 @@ await Promise.all([
     ok('Picture stands between Controls and Sound', await p.evaluate(() => [...document.querySelectorAll('#panel [role=tab]')].map((e) => e.textContent).join()) === 'Game,Saves,Controls,Picture,Sound');
     for (const t of ['Game', 'Saves', 'Controls', 'Picture', 'Sound']) { ok(`${t} has the focus`, await is('tab' + t)); await whole('of ' + t, '#panel'); if (t === 'Picture') { const at = () => p.getAttribute('#play .divider', 'aria-valuenow'), was = +await at(); await p.evaluate(() => stick(-1)); await p.waitForTimeout(700); await p.evaluate(() => stick(0)); ok(`the right stick moves the line (${was} to ${await at()})`, +await at() < was); } await p.shot(t); if (t !== 'Sound') await press(R1); }
     await press(UP); ok('up from the tabs is the bar of the game', await p.evaluate(() => !!document.activeElement.closest('.bar'))); await press(DOWN); ok('and down leads back', await is('tabSound'));
-    await press(R1); await is('tabGame'); for (let i = 0; i < 30 && await on() !== 'leave'; i++) await press(i % 9 === 8 ? RIGHT : DOWN); ok('Leave game is there', await on() === 'leave'); await p.shot('leave');
+    await press(R1); await is('tabGame'); for (let i = 0; i < 30 && await on() !== 'over'; i++) await press(DOWN); await press(RIGHT); // beside Start over
+    ok('Leave game is there', await on() === 'leave'); await p.shot('leave');
     await press(A); ok('and leads to the library', await p.until(() => !document.querySelector('#play.shown') && document.querySelector('#go').checkVisibility())); await p.waitForTimeout(700);
     // A game that asks for a name.
     await p.setInputFiles('#files', forms); await p.waitForSelector('#ask[open]'); await press(RIGHT, A); await p.waitForSelector('#ask .fit-size', { timeout: 20000 }); await whole('of the question for the size', '#ask'); await press(RIGHT, A); await p.waitForSelector('#ask', { state: 'hidden' }); await p.until(() => /^mine/.test(JSON.parse(sessionStorage['jasm.at'] ?? '{}').id));
@@ -452,7 +457,7 @@ await Promise.all([
     ok('to say what to do', await told()); await p.shot('held');
     await drag('dragCancel', jar); ok('taken away, all is as before', await p.until(() => !document.querySelector('.hero').classList.contains('holding'))); await p.waitForTimeout(700); ok('with its words', await p.isVisible('#title') && !await p.isVisible('.held-big'));
     await p.evaluate(() => scrollTo({ top: 1800, behavior: 'instant' }));
-    await drag('dragEnter', jar); await hold(300); const y = await p.evaluate(() => scrollY); ok(`from further down the first screen comes (${y})`, await held() && y === 0);
+    await drag('dragEnter', jar); let y; for (let i = 0; i < 10 && y !== 0; i++) { await hold(300); y = await p.evaluate(() => scrollY); } ok(`from further down the first screen comes (${y})`, await held() && y === 0);
     await drag('dragCancel', jar); ok('and goes', await p.until(() => scrollY === 1800));
     await p.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
     await drag('dragEnter', txt); await drag('dragOver', txt); await drag('drop', txt); await p.waitForTimeout(700);
@@ -504,13 +509,115 @@ await Promise.all([
     await p.click('#panel >> text=Game'); ok('Automatic names its size', /Automatic, \d+ × \d+/.test(await p.textContent('#panel [data-f=screen] option')));
     await p.selectOption('#panel [data-f=screen]', '176x182'); ok('a size waits for its button', await p.isVisible('[data-f=resize]') && !await p.isVisible('#ask')); await p.locator('.sized', { hasText: 'Screen size' }).scrollIntoViewIfNeeded(); await p.shot('screen'); await p.click('[data-f=resize]'); await p.yes(); ok('and is kept', await p.until(() => document.querySelector('#panel [data-f=screen]')?.value === '176x182'));
   }),
+  // What happens when somebody does not wait: a game is left, or another opened, while it is still on its way.
+  part('in a hurry', WIDE, async (p, ok, c) => {
+    // Every player there is, with the file it was given, until its worker is ended.
+    await c.addInitScript(() => {
+      globalThis.players = []; const W = Worker;
+      globalThis.Worker = class extends W {
+        constructor(...a) { super(...a); if (/\/worker/.test(a[0])) { this.is = {}; players.push(this.is); } }
+        postMessage(m, ...a) { if (this.is && m?.t === 'open') this.is.jar = m.jar.byteLength; return super.postMessage(m, ...a); }
+        terminate() { if (this.is) this.is.gone = true; super.terminate(); }
+      };
+    });
+    const hold = () => { let go; p.held = new Promise((ok) => { go = ok; }); return () => { p.held = null; go(); }; }, alive = () => p.evaluate(() => players.filter((x) => !x.gone && x.jar).length);
+    const out = () => p.until(() => document.querySelector('#play').hidden), find = async (name) => { await p.keyboard.type(name); await p.waitForTimeout(300); await p.keyboard.press('Enter'); await p.waitForTimeout(600); };
+    // The file comes at the very moment the game is left, which takes the screen half a second.
+    p.other = 'bounce-tales'; // this one has another file than the rest
+    let go = hold(); await p.goto(site + '/play/zuma/?live=0'); await p.waitForSelector('#play.shown'); await p.waitForTimeout(700);
+    await p.leave(); go(); await out(); await p.waitForTimeout(1500);
+    ok(`a game that is left before it starts does not start any more (${await alive()} running)`, await alive() === 0);
+    // One is left on its way, another is played, and the first one's file comes in the end.
+    await find('bounce tales'); go = hold(); await p.click('#go'); await p.waitForSelector('#play.shown'); await p.waitForTimeout(300); await p.leave(); await out(); await p.waitForTimeout(600);
+    p.held = null; await find('zuma'); await p.click('#go'); ok('another game plays meanwhile', await p.playing());
+    go(); await p.waitForTimeout(1500);
+    await p.keyboard.press('Escape'); await p.click('#panel >> text=Game'); await p.click('[data-f=over]'); await p.yes(); await p.waitForTimeout(1500);
+    ok('starting over runs its own file, not the one that came late', await p.evaluate(() => players.filter((x) => !x.gone && x.jar).map((x) => x.jar).join()) === String(route.length));
+    // Twice in a row: the first start gives way.
+    await p.evaluate(() => { const b = [...document.querySelectorAll('#panel [data-f^=maker]')]; b[1]?.click(); b[2]?.click(); b[0]?.click(); }); await p.waitForTimeout(2500);
+    ok(`settings changed quickly leave one game running (${await alive()})`, await alive() === 1);
+  }),
+  // What this browser kept may be damaged, or from a version that never was: the player still opens, with what it can use.
+  part('damaged', WIDE, async (p, ok) => {
+    await p.goto(site + '/play/?live=0'); await p.waitForSelector('#go');
+    await p.evaluate(async () => {
+      localStorage.setItem('jasm.prefs', '{'); localStorage.setItem('jasm.languages', '[1'); sessionStorage.setItem('jasm.grown', 'no'); sessionStorage.setItem('jasm.at', '[[');
+      const store = await import('/raw/js/store.js'); await store.put('kv', 'settings', { volume: 'loud', look: 'none of these', dead: null, keyboard: 7, pad: 'x', speed: -4, keypad: 'digits' }); await store.put('kv', 'sources', 'none'); await store.put('kv', 'keep', 'much');
+    });
+    await p.reload(); ok('the library opens', await p.until(() => document.querySelector('html.ready') && document.querySelector('#name').textContent));
+    await p.click('#go'); ok('and a game plays', await p.playing());
+    for (const [k, v] of [['jasm.grown', '{"a":1}'], ['jasm.at', '{"id":4,"section":[],"nth":"x"}'], ['jasm.at', '7']]) await p.evaluate(([k, v]) => sessionStorage.setItem(k, v), [k, v]);
+    await p.evaluate(() => localStorage.setItem('jasm.prefs', '"text"')); await p.goto(site + '/play/?live=0'); ok('also when it is whole, but something else', await p.until(() => document.querySelector('html.ready') && document.querySelector('#name').textContent));
+  }),
+  // What the visitor reads when the Archive is down or sends something else: what happened, and never that the game stopped. The way out stays open.
+  part('archive down', { ...WIDE, serviceWorkers: 'block' }, async (p, ok) => {
+    const page = '<!doctype html><title>Internet Archive</title><h1>Temporarily offline</h1>', says = (re) => p.waitForFunction((re) => document.querySelector('#wait').dataset.state === 'failed' && new RegExp(re).test(document.querySelector('#wait').innerText), re).then(() => true, () => false);
+    for (const [what, sick, re] of [
+      ['it answers 503', { status: 503, body: page }, 'Archive is not available'], ['too many ask it', { status: 429, body: '' }, 'Archive is not available'], ['it sends a page in place of the game', { status: 200, body: page }, 'Archive is not available'], ['it sends nothing', { status: 200, body: '' }, 'Archive is not available'],
+      ['it has the file no more', { status: 404, body: page }, 'does not give out the file of Zuma'], ['it sends another file', { status: 200, body: copy }, 'not the right file'], ['it sends half of it', { status: 200, body: route.subarray(0, 30000) }, 'not the right file'],
+    ]) { p.sick = sick; await p.goto(site + '/play/zuma/?live=0'); ok(`${what}: that is what is said`, await says(re) && !/stopped|undefined/.test(await p.innerText('#wait'))); }
+    p.sick = null; await p.click('.wait-act button'); ok('Try again fetches it once it is back', await p.playing());
+    p.gone = false; p.held = new Promise(() => {}); await p.goto(site + '/play/bounce-tales/?live=0'); await p.waitForSelector('#play.shown'); await p.waitForTimeout(600); await p.leave();
+    ok('a game that never comes can be left', await p.until(() => document.querySelector('#play').hidden));
+    await p.goto(site); await p.locator('#play').scrollIntoViewIfNeeded(); ok('the landing page shows a game that is here when the Archive is silent', await p.waitForFunction(() => document.querySelector('#play').dataset.state === 'playing' && /Red Route|Zuma/.test(document.querySelector('#play').innerText), null, { timeout: 25000 }).then(() => true, () => false));
+  }),
+  // A part of the site itself does not come, or a network that wants a sign-in answers with its own page.
+  part('site down', { ...WIDE, serviceWorkers: 'block' }, async (p, ok, c) => {
+    p.mayMiss = p.mayFail = true; const page = (r) => r.fulfill({ contentType: 'text/html', body: '<h1>Sign in to this network</h1>' }), gone = (r) => r.abort('connectionfailed'), index = /catalog\/\w+\/index\.json$/, wasm = /jasm\.[\w-]+\.wasm$/, names = /catalog\/\w+\/names\.json$/;
+    for (const [what, how] of [['does not come', gone], ['is another page', page], ['has another shape', (r) => r.fulfill({ json: { first: 1 } })]]) { await c.route(index, how); await p.goto(site + '/play/zuma/?live=0'); ok(`the list ${what}: the library says so`, await p.until(() => /did not load/.test(document.querySelector('#sub').textContent))); await c.unroute(index); }
+    await p.click('#sub button'); ok('and loads again', await p.playing());
+    await c.route(names, page); await p.goto(site + '/play/?live=0'); await p.waitForSelector('html.ready', { state: 'attached' }); await p.keyboard.type('zuma'); ok('the search says it when the names do not come', await p.until(() => /could not be loaded/.test(document.querySelector('#none')?.innerText))); await c.unroute(names);
+    await c.route(wasm, gone); await p.goto(site + '/play/zuma/?live=0'); ok('without the emulator that is what is said', await p.until(() => /emulator did not load/.test(document.querySelector('#wait').innerText))); await c.unroute(wasm);
+    await p.click('.wait-act button'); ok('and loading again plays the game', await p.playing());
+  }),
+  // The browser keeps nothing, or has no room left: games play, and the visitor is told once.
+  part('keeps nothing', { ...WIDE, serviceWorkers: 'block' }, async (p, ok, c) => {
+    p.mayFail = true; const note = (re) => p.waitForFunction((re) => new RegExp(re).test(document.querySelector('.sill-mark').textContent) && !/undefined/.test(document.querySelector('.sill-mark').textContent), re).then(() => true, () => false), left = () => p.until(() => document.querySelector('#play').hidden);
+    await p.addInitScript(() => {
+      const how = new URLSearchParams(location.search).get('how');
+      if (how === 'shut') for (const k of ['localStorage', 'sessionStorage', 'indexedDB']) Object.defineProperty(globalThis, k, { get() { throw new DOMException('Access is denied for this document.', 'SecurityError'); } });
+      if (how === 'full') IDBObjectStore.prototype.put = () => { throw new DOMException('Quota exceeded', 'QuotaExceededError'); };
+      if (how === 'never') IDBFactory.prototype.open = () => ({});
+      if (how === 'mute') globalThis.AudioContext = class { constructor() { throw new DOMException('no more of them', 'NotSupportedError'); } };
+    });
+    for (const [how, what, re] of [['shut', 'storage is refused', 'no access to its storage'], ['never', 'its database never opens', 'no access to its storage'], ['full', 'the disk is full', 'no room left'], ['mute', 'there is no sound to be had', '']]) {
+      await p.goto(`${site}/play/zuma/?live=0&how=${how}`); ok(`${what}: the game plays`, await p.playing()); if (re) ok('and it is said', await note(re)); await p.leave(); ok('it can be left', await left());
+    }
+    // A place left off that cannot be read is no reason not to play. One that can be read has to be taken up.
+    await p.goto(site + '/play/zuma/?live=0'); await p.playing(); await p.waitForTimeout(1200); await p.leave(); await left(); await p.goto(site + '/play/zuma/?live=0'); ok('a whole moment is gone on with', await note('Back where you left off'));
+    await p.leave(); await left(); await p.evaluate(async () => { const store = await import('/raw/js/store.js'); for (const k of await store.keys('states')) await store.put('states', k, { ...await store.get('states', k), data: new Blob([new Uint8Array(3000)]) }); });
+    await p.goto(site + '/play/zuma/?live=0'); ok('a damaged one is said, and the game begins anew', await note('could not be read') && await p.playing());
+  }),
+  // The emulator fails or never comes back, as damaged files make it do. The worker is told to do so here, whatever the emulator can stand by then.
+  part('stuck', { ...WIDE, serviceWorkers: 'block' }, async (p, ok, c) => {
+    p.mayFail = true;
+    await c.route(/\/worker-[\w-]+\.js$/, async (r) => { const a = await r.fetch(); await r.fulfill({ response: a, body: await a.text() + `\n{ const now = performance.now.bind(performance); let fail; performance.now = () => { if (fail === 53) throw new WebAssembly.RuntimeError('unreachable'); if (fail === 55) for (;;); return now(); }; addEventListener('message', ({ data }) => { if (data.t === 'key' && data.down) fail = data.code; }); }` }); });
+    const says = (re) => p.waitForFunction((re) => document.querySelector('#wait').dataset.state === 'failed' && new RegExp(re).test(document.querySelector('#wait').innerText), re, { timeout: 25000 }).then(() => true, () => false), out = () => p.until(() => document.querySelector('#play').hidden);
+    await p.goto(site + '/play/zuma/?live=0'); await p.playing(); await p.keyboard.press('5'); ok('when the emulator fails it is said', await says('emulator failed'));
+    await p.click('.wait-act button'); ok('and the game can be started again', await p.playing());
+    await p.keyboard.press('7'); await p.waitForTimeout(3500); const t = Date.now(); await p.leave(); await out(); ok(`a game that hangs can be left (${Date.now() - t} ms)`, Date.now() - t < 5000);
+    await p.click('#go'); await p.playing(); await p.keyboard.press('7'); ok('and left alone, it is said that it stopped answering', await says('stopped answering'));
+    await p.click('.wait-act button >> nth=1'); ok('which can be left too', await out());
+  }),
+  // A cover that is no longer wanted and the preview of the same game share one download.
+  part('shared', WIDE, async (p, ok) => {
+    let go; p.held = new Promise((yes) => { go = yes; }); await p.goto(site + '/raw/');
+    const all = p.evaluate(async ({ size, sum }) => {
+      const { find } = await import('/raw/js/finder.js'), g = { id: 'site/a.jar', source: { kind: 'catalog', id: 'site', base: 'https://archive.org/download/x/' }, file: 'https://archive.org/download/x/a.jar', title: 'A', size, sum, screen: '240x320' };
+      const cover = new AbortController(), a = find(g, { signal: cover.signal }), b = find(g, { signal: new AbortController().signal }), end = (x) => x.then((n) => n.kind ?? 'nothing', (e) => e.name);
+      setTimeout(() => cover.abort(), 200); const ends = Promise.all([end(a), end(b)]);
+      const late = new AbortController(); late.abort(); return [...await ends, await end(find({ ...g, id: 'site/b.jar' }, { signal: late.signal }))];
+    }, { size: route.length, sum });
+    await p.waitForTimeout(600); go(); const [a, b, late] = await all;
+    ok(`whoever gives up is let go (${a})`, a === 'AbortError'); ok(`and the other still gets the picture (${b})`, b === 'play' || b === 'moving' || b === 'title'); ok('nobody looks for one that is not wanted from the start', late === 'AbortError');
+  }),
   part('only the list', WIDE, async (p, ok) => {
     p.false = Buffer.concat([route.subarray(0, -1), Buffer.from([1])]);
     await p.goto(site + '/play/zuma/?live=0');
-    ok('a file that is not the one on the list is not opened', await p.until(() => /not the file/.test(document.querySelector('#wait-say').textContent)));
+    ok('a file that is not the one on the list is not opened', await p.until(() => /not the right file/.test(document.querySelector('#wait-say').textContent)));
     ok('nor kept', await p.evaluate(async () => !(await (await import('/raw/js/store.js')).keys('jars')).length));
     p.false = Buffer.concat([route, route]); await p.goto('about:blank'); await p.goto(site + '/play/zuma/?live=0');
-    ok('nor one that is longer', await p.until(() => /not the file/.test(document.querySelector('#wait-say').textContent)));
+    ok('nor one that is longer', await p.until(() => /not the right file/.test(document.querySelector('#wait-say').textContent)));
     p.false = null;
     ok('no address but the Archive’s is asked', await p.evaluate(async () => {
       const c = await import('/raw/js/sources/catalog.js'), { answers } = await import('/raw/js/hosts.js'), sum = 'x', size = 9;

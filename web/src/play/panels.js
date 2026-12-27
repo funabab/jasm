@@ -10,6 +10,11 @@ import { ask, tell } from './ask.js'
 import { fit } from './fitting.js'
 import { focus, steer, steered, reach } from './steer.js'
 import { Typer } from './typer.js'
+import { fault } from './faults.js'
+
+const CLOSED = 'This browser gives no access to its storage.'
+/** Why nothing could be written. */
+const unkept = (e, more = '') => (e?.name === 'QuotaExceededError' ? 'This browser has no room left. Remove downloaded games in Settings, then try again.' : `${CLOSED} ${more}`.trim())
 
 const makerOf = (g) => g.maker || 'Unknown maker', count = (n) => `${n.toLocaleString('en')} ${n === 1 ? 'game' : 'games'}`
 
@@ -113,6 +118,8 @@ export function panels({ said, jump, enter, leave, playing, rest }) {
     open(dlg)
     if (steered()) focus(reach(body)[0])
   }
+  /** Waits for something to be written; says so when it is not, and answers whether it was. */
+  const kept = (done) => done.then(() => true, async (e) => { console.warn(e); await tell({ title: 'This could not be kept', text: unkept(e) }); return false })
   const toSource = (p, focus) => { dlg.close(); if (p.kind === 'catalog') L.all({ nth: 0 }); else L.shelf({ name: p.name, games: E.sort([...L.placed.find((q) => q.place.id === p.id)?.games ?? []]) }, focus) }
   function adding() {
     const out = h('p.out', { role: 'status' }), bad = (t) => { out.textContent = t; out.className = 'out bad' }
@@ -126,31 +133,31 @@ export function panels({ said, jump, enter, leave, playing, rest }) {
       h('ul.rows', null, L.placed.map(({ place, games, error, ask: closed }) => h('li', null,
         h('button.row', { type: 'button', onclick: () => toSource(place), disabled: !games.length }, h('b', null, place.name), h('small', { className: error ? 'bad' : '' }, error || (games.length ? count(games.length) : 'None yet'))),
         closed && h('button.key.small', { type: 'button', onclick: async () => { if (await E.folder.allowed(place, true)) { await L.gather(); drawer('add') } } }, h('span', null, 'Allow')),
-        !place.fixed && h('button.key.small', { type: 'button', 'aria-label': `Remove ${place.name}`, onclick: async () => { if (!await ask({ title: `Remove “${place.name}”?`, text: 'Its games leave the library. The files on your disk stay, and so do your saves.', yes: 'Remove' })) return; await E.dropFolder(place.id); await L.gather(); L.shelf(null, L.current()); drawer('add') } }, h('span', null, 'Remove'))))),
+        !place.fixed && h('button.key.small', { type: 'button', 'aria-label': `Remove ${place.name}`, onclick: async () => { if (!await ask({ title: `Remove “${place.name}”?`, text: 'Its games leave the library. The files on your disk stay, and so do your saves.', yes: 'Remove' })) return; if (!await kept(E.dropFolder(place.id))) return; await L.gather(); L.shelf(null, L.current()); drawer('add') } }, h('span', null, 'Remove'))))),
     ]
   }
   function menu() {
     const pick = (name, value, opts, set) => h('fieldset.pick', null, h('legend', null, name), h('div', { role: 'group' }, opts.map(([v, l]) => h('button.key', { type: 'button', 'aria-pressed': String(value === v), onclick: (e) => { set(v); for (const b of e.currentTarget.parentElement.children) b.setAttribute('aria-pressed', String(b === e.currentTarget)) } }, l))))
-    const kept = h('div'); keeping(kept, pick)
+    const room = h('div'); keeping(room, pick)
     return [
       innerWidth < 800 && h('button.key.small.lit', { type: 'button', onclick: () => drawer('add') }, h('span', null, 'Add games')),
       install(),
       pick('Preview the game in the middle', L.prefs.live, [[true, 'On'], [false, 'Off']], (v) => { L.prefs.live = v; L.keepPrefs() }),
       pick('Vibrate when a key is pressed', E.conf.cfg.tick, [[0, 'Off'], [12, 'Light'], [25, 'Strong']], (v) => E.conf.set('tick', v)),
-      kept,
+      room,
       matchMedia('(hover: hover)').matches && [h('h3', null, 'Keys'), h('dl.keys', null, [['← →', 'Next or previous game'], ['Page Up, Page Down', 'Next or previous letter'], ['Enter', 'Play'], ['/ or any letter', 'Search'], ['Esc', 'Back']].map(([k, v]) => [h('dt', null, k), h('dd', null, v)]))],
     ].flat().filter(Boolean)
   }
   /** How much room downloaded games may take. */
   async function keeping(box, pick) {
-    const [now, mb] = await Promise.all([E.keep.held(), E.keep.limit()])
+    let now, mb; try { [now, mb] = await Promise.all([E.keep.held(), E.keep.limit()]) } catch { box.replaceChildren(h('p.aside', null, `${CLOSED} Games are downloaded each time, and saves are not kept.`)); return }
     box.replaceChildren(
       pick('Room for downloaded games', mb, E.keep.LIMITS.map((n) => [n, `${n} MB`]), async (v) => {
-        if (now.bytes <= v * 1048576 || await ask({ title: `Keep only ${v} MB of games?`, text: 'The ones unused the longest are removed until the rest fit. You can download them again, and your saves stay.', yes: 'Remove games', grave: true })) await E.keep.setLimit(v)
+        if (now.bytes <= v * 1048576 || await ask({ title: `Keep only ${v} MB of games?`, text: 'The ones unused the longest are removed until the rest fit. You can download them again, and your saves stay.', yes: 'Remove games', grave: true })) await kept(E.keep.setLimit(v))
         keeping(box, pick)
       }),
       h('p.aside', null, now.games ? `${now.games === 1 ? 'One game takes' : `${now.games} games take`} ${kb(now.bytes)}. They open at once, even without a connection. Past the limit, the ones unused the longest go. Saves always stay.` : 'None yet. A game you open is kept here, so it is downloaded once.'),
-      ...(now.games ? [h('button.key.small', { type: 'button', onclick: async () => { if (!await ask({ title: `Remove ${now.games === 1 ? 'the downloaded game' : `all ${now.games} downloaded games`}?`, text: 'You can download them again, but not without a connection. Your saves and the files you added stay.', yes: 'Remove', grave: true })) return; await E.keep.clear(); keeping(box, pick) } }, h('span', null, 'Remove downloaded games'))] : []))
+      ...(now.games ? [h('button.key.small', { type: 'button', onclick: async () => { if (!await ask({ title: `Remove ${now.games === 1 ? 'the downloaded game' : `all ${now.games} downloaded games`}?`, text: 'You can download them again, but not without a connection. Your saves and the files you added stay.', yes: 'Remove', grave: true })) return; await kept(E.keep.clear()); keeping(box, pick) } }, h('span', null, 'Remove downloaded games'))] : []))
   }
 
   // ---------------------------------------------------------------- files, chosen or dropped anywhere
@@ -173,14 +180,25 @@ export function panels({ said, jump, enter, leave, playing, rest }) {
       yes: one && dirs.length ? 'Add folder' : one ? 'Open file' : 'Open',
     })) return null
     if (bad.length) await tell({ title: `${bad.length === 1 ? 'One file' : `${bad.length} files`} can’t be opened`, text: `${bad.map((f) => f.name).join(', ')}: not a working .jar file. The others are added.` })
-    const games = await E.read(files.filter((f) => !bad.includes(f))), sizes = await fit(games.filter((g) => fresh.includes(g.file)))
+    let games
+    try { games = await E.read(files.filter((f) => !bad.includes(f))) } catch (e) {
+      console.warn(e); const { head, text } = fault(e.kind ?? 'part', { title: jars[0]?.name ?? '' }); await tell({ title: head, text }); return null
+    }
+    // A JAR that says nothing of itself holds no game: its list of files is lost, or it never was one.
+    const none = games.filter((g) => g.empty); games = games.filter((g) => !g.empty)
+    if (none.length) { await tell({ title: none.length === 1 ? `“${none[0].file.name}” can’t be opened` : `${none.length} files can’t be opened`, text: `${none.length === 1 ? 'There is no phone game in it, or the file is damaged.' : `${none.map((g) => g.file.name).join(', ')}: there is no phone game in them, or the files are damaged.`}` }); if (!games.length && !dirs.length) return null }
+    const sizes = await fit(games.filter((g) => fresh.includes(g.file)))
     return sizes && { games, sizes }
   }
-  const addAll = async (files, dirs = []) => { const ok = await trust(files, dirs); return ok ? put(ok, dirs) : [] }
+  const addAll = async (files, dirs = []) => {
+    try { const ok = await trust(files, dirs); return ok ? await put(ok, dirs) : [] } catch (e) { // a file that was moved or deleted since it was chosen, say
+      console.warn(e); await tell({ title: 'The files could not be read', text: 'They may have been moved or deleted since. Choose them again.' }); return []
+    }
+  }
   async function put({ games, sizes }, dirs = []) {
     if (dlg.open) dlg.close()
-    for (const d of dirs) await E.addFolder({ kind: 'folder', name: d.name, handle: d })
-    const ids = games.length ? await E.addGames(games, sizes).catch(async () => { await tell({ title: 'The files could not be added', text: 'This browser may have no room left. Remove downloaded games in Settings, then try again.' }); return [] }) : []
+    for (const d of dirs) if (!await kept(E.addFolder({ kind: 'folder', name: d.name, handle: d }))) return []
+    const ids = games.length ? await E.addGames(games, sizes).catch(async (e) => { console.warn(e); await tell({ title: 'The files could not be added', text: unkept(e, 'JASM keeps a copy of each file there.') }); return [] }) : []
     await L.gather()
     if (ids.length) { toSource(L.placed.find((p) => p.place.kind === 'mine').place, { id: ids[0] }); said(`Added ${count(ids.length)}`) }
     else if (dirs.length) toSource(L.placed.findLast((p) => p.place.kind === 'folder').place)
@@ -199,7 +217,7 @@ export function panels({ said, jump, enter, leave, playing, rest }) {
   })
   /** Files opened with the installed app or brought from the landing page: one is played, more are shown. */
   async function openFiles(files) {
-    rest(true); const ok = await trust(files); rest(false)
+    rest(true); const ok = await trust(files).catch(async (e) => { console.warn(e); await tell({ title: 'The file could not be read', text: 'It may have been moved or deleted since. Choose it again.' }) }); rest(false)
     if (!ok) return
     if (playing()) await leave()
     if ((await put(ok)).length === 1) enter()

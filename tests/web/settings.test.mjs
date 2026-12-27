@@ -1,0 +1,56 @@
+// What is kept between visits: settings for all games and for one, those of older versions, and
+// values nobody can have meant.
+import test, { beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { database, storage } from './fake.mjs';
+import { read, write, isRecord, isTexts } from '../../web/js/stored.js';
+let slow = {}; const tables = database((t, k) => slow[k] ?? 0);
+const store = await import('../../web/js/store.js'), conf = await import('../../web/src/play/config.js'), { cfg, DEFAULTS } = conf;
+const kept = (o) => { const kv = tables.get('kv'); kv.clear(); for (const [k, v] of Object.entries(o)) kv.set(k, v); };
+await store.get('kv', 'x'); // opens it
+beforeEach(async () => { slow = {}; kept({}); await conf.choose(null); await conf.start(); });
+
+test('without anything kept, the defaults hold', () => assert.deepEqual({ ...cfg }, DEFAULTS));
+test('a change is kept, for all games or for one, by what it is about', async () => {
+  await conf.choose('a'); conf.set('volume', .3); conf.set('speed', 2); await store.get('kv', 'x');
+  assert.deepEqual(tables.get('kv').get('settings'), { volume: .3 }); assert.deepEqual(tables.get('kv').get('settings/a'), { speed: 2 });
+  await conf.choose('b'); assert.equal(cfg.speed, 1); assert.equal(cfg.volume, .3);
+  await conf.choose('a'); assert.equal(cfg.speed, 2);
+});
+test('a game can have a taste of its own, and lose it again', async () => {
+  await conf.choose('a'); conf.keepAlone(true); conf.set('volume', .1); conf.set('turn', 'cw'); assert.ok(conf.differs());
+  await conf.choose('b'); assert.equal(cfg.volume, DEFAULTS.volume); await conf.choose('a'); assert.equal(cfg.volume, .1);
+  conf.keepAlone(false); assert.equal(cfg.volume, DEFAULTS.volume); assert.equal(cfg.turn, 'cw', 'what describes the game stays');
+});
+test('what older versions kept is understood', async () => {
+  kept({ settings: { look: 'detail', tick: false, keypad: true } }); await conf.start();
+  assert.deepEqual([cfg.look, cfg.tick, cfg.keypad], [DEFAULTS.look, 0, 'all']);
+});
+test('every choice the settings offer is taken', async () => {
+  for (const [k, all] of Object.entries({ fit: ['fill', 'whole', 'half'], keypad: ['all', 'few', 'none'], diagonals: ['arrows', 'numbers', 'off'], turn: ['auto', 'none', 'cw', 'ccw'], maker: [0, 1, 2, 3, 4], frameMs: [0, 16, 33, 50, 66], speed: [.5, 1, 2, 4], tick: [0, 12, 25], volume: [0, 1], screen: ['auto', '96x65', '640x360'] })) for (const v of all) { conf.set(k, v); assert.equal(cfg[k], v, k); }
+});
+test('a value that makes no sense counts as none', async () => {
+  kept({ settings: { volume: 'loud', look: 'nothing', dead: null, keyboard: 7, pad: [], speed: -4, screen: 'big', bend: 'no', fit: 3, new: 1 }, 'settings/a': 'text', 'settings/b': { volume: 9, speed: NaN } });
+  await conf.start(); assert.deepEqual({ ...cfg }, DEFAULTS);
+  for (const g of ['a', 'b']) { await conf.choose(g); assert.equal(cfg.volume, DEFAULTS.volume); assert.equal(cfg.speed, 1); }
+});
+test('settings that come late do not replace those of the next game', async () => {
+  kept({ 'settings/a': { speed: 4 }, 'settings/b': { speed: 2 } }); slow = { 'settings/a': 40 };
+  const a = conf.choose('a'), b = conf.choose('b'); await Promise.all([a, b]); assert.equal(cfg.speed, 2);
+  const again = conf.choose('a'), none = conf.choose(null); await Promise.all([again, none]); assert.equal(cfg.speed, 1);
+});
+test('the same game as another file begins with its taste, not with what describes the file', async () => {
+  kept({ 'settings/a': { alone: true, volume: .2, screen: '96x65' } }); await conf.follow('a', 'b'); assert.deepEqual(tables.get('kv').get('settings/b'), { alone: true, volume: .2 });
+  kept({ 'settings/a': { alone: true, volume: .2 }, 'settings/b': { speed: 2 } }); await conf.follow('a', 'b'); assert.deepEqual(tables.get('kv').get('settings/b'), { speed: 2 });
+});
+
+test('text that was kept is read only if it is what it should be', () => {
+  const s = storage({ good: '{"a":1}', cut: '{"a":', list: '["x"]', mixed: '["x",1]', none: 'null' }), at = () => s;
+  assert.deepEqual(read(at, 'good', isRecord), { a: 1 }); for (const k of ['cut', 'list', 'none', 'missing']) assert.equal(read(at, k, isRecord), undefined, k);
+  assert.deepEqual(read(at, 'list', isTexts), ['x']); assert.equal(read(at, 'mixed', isTexts), undefined);
+  assert.ok(write(at, 'new', [1])); assert.equal(s.all.get('new'), '[1]');
+});
+test('a browser that keeps nothing is no error', () => {
+  const s = storage({}, true); assert.equal(read(() => s, 'a', isRecord), undefined); assert.equal(write(() => s, 'a', 1), false);
+  assert.equal(read(() => { throw new Error('refused'); }, 'a', isRecord), undefined);
+});

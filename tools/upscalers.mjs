@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { chromium } from './rivals/node_modules/playwright-core/index.mjs';
+import { chromium } from 'playwright-core';
 
 const top = path.join(import.meta.dirname, '..'), KEPT = path.join(top, '.blood/upscalers');
 const LIBRETRO = 'https://raw.githubusercontent.com/libretro/slang-shaders/3f4b8a3570d77de3f954effe053f62e855350885/edge-smoothing/';

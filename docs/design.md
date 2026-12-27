@@ -34,7 +34,7 @@ Black (under #121212) and white (over #e6e6e6) are kept for silhouettes and the 
 
 **Type.** Bricolage Grotesque 800 for headings, with tight letter spacing (-.035 to -.045em) and a line height near 1. DM Sans for everything else, 17 px, 16 on phones. IBM Plex Mono only for figures in the game view. Headings are one or two short lines. Font files are in `web/src/fonts/` with their licences.
 
-**Corners.** Large pieces are square. Small ones lose their corners in steps of 3 px (`clip-path: var(--cut)`). A round thing is a disc with a rim of squares (`--disc`, `--disc-small`). `border-radius`, shadows, blurs and gradients that run smoothly are not used.
+**Corners.** Large pieces are square. Small ones lose their corners in steps of 3 px (`clip-path: var(--cut)`). A round thing is a disc with a rim of squares (`--disc`, `--disc-small`). `border-radius`, shadows, blurs and gradients that run smoothly are not used; `tools/verify.mjs` refuses the first.
 
 **Room.** Content is at most 1240 px wide (`.wrap`), with `clamp(20px, 4.5vw, 64px)` at the sides. The steps in width are 1100, 800 and 600 px. A finger gets at least 44 px.
 
@@ -113,7 +113,7 @@ In scripts it is `h('button.key')`, with `.lit` and `.held`. Text on a key stays
 
 - First screen: a small slanted tag, a headline of two lines, one sentence, one key and one sign. No more than that.
 - The sign, "Drop a .jar anywhere to play it", is no key and has no box: the whole first screen takes the file, not the sign. While a file is held over the page, all of it says so: other words, a frame of dots around the screen, the greys go down, the sun rises to twice its size and light runs in to it ([drop.js](../web/src/landing/drop.js)). Then the player opens and plays the file. On a phone the sign opens the list of files.
-- The headline stays "J2ME emulator under 1 MB" as long as it is true: `jasm.wasm` is 888 KB, and a first visit with one game 0.98 MB.
+- The headline stays "J2ME emulator under 1 MB" as long as it is true: `jasm.wasm` is 890 KB, and a first visit with one game 0.98 MB.
 - The game plays by itself, silent, behind a 60 % shade with a large Play key on it. Whoever takes it gets the whole window, sound and every key; Close, Escape or the way back ends that.
 - Figures come from [benchmarks.md](benchmarks.md) and stand in [benchmarks.json](../web/src/data/benchmarks.json). Change both.
 - The billboards link to games of the list: [games.js](../web/src/landing/games.js).
@@ -130,7 +130,7 @@ In scripts it is `h('button.key')`, with `.lit` and `.held`. Text on a key stays
 
 ## The pictures
 
-The finished files are in `web/src/landing/art/`, 320 KB in all, and that is all the artwork the repository holds. The drawn pieces they are made of are large and stay out. To change or replace a scene, have the pieces drawn again:
+The finished files are in `web/src/landing/art/`, 130 KB in all, and that is all the artwork the repository holds. The drawn pieces they are made of are large and stay out. To change or replace a scene, have the pieces drawn again:
 
 1. Give the texts in [tools/art/pieces.md](../tools/art/pieces.md) to an image model, and put the results where that file says.
 2. `python3 tools/art/shore.py PIECES` makes the first screen, `python3 tools/art/ride.py PIECES` the bus. They need Pillow and NumPy. The scripts cut each piece out, bring it down to one pixel a dot, set its tones and lay the pieces under each other.

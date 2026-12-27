@@ -5,6 +5,7 @@ import { Files, hasFiles } from './files.js';
 import { play, Round, DAWN } from './opening.js';
 import { Letters, has } from './letters.js';
 import { shape, spin } from './turn.js';
+import { Trouble, faultKind, part } from './trouble.js';
 
 // How much work a millisecond on the phone allows, in calls and loops, handed out in portions.
 // WORK is several times what a fast phone managed: a game has it as long as this device keeps
@@ -47,8 +48,8 @@ const say = (t, o = {}, move = []) => postMessage({ t, ...o }, move);
 const handlers = {
   async init({ canvas, core, look }) {
     // The module uses fixed-width SIMD, which every browser has had since Safari 16.4 (2023).
-    if (!WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]))) throw new Error('this browser is too old for it (it needs Safari 16.4, Chrome 91 or Firefox 105)');
-    await load(typeof core === 'string' ? fetch(core) : core);
+    if (!WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]))) throw new Trouble('old');
+    await load(typeof core === 'string' ? part(core) : core);
     const own = canvas ?? new OffscreenCanvas(1, 1);
     screen = openScreen(own, look, (using, why) => say('drawn', { using, why }));
     if (!canvas) screen.done = () => {
@@ -124,6 +125,8 @@ const handlers = {
   /** The whole machine, for a save state. */
   snapshot({ id }) { if (!machine) { say('answer', { id }); return; } const s = { ...machine.snapshot(), clock }; say('answer', { id, value: s }, [s.memory.buffer]); },
   shot({ id }) { if (!machine) { say('answer', { id }); return; } let px = machine.pixels(); if (bent) px = spin(bent, px, machine.width, machine.height); const [w, h] = shape(bent, machine.width, machine.height); say('answer', { id, value: { px, w, h } }, [px.buffer]); },
+  /** Whether anybody is there: a game that never gives the processor back keeps this from being answered. */
+  ping({ id }) { say('answer', { id, value: true }); },
   log({ id }) { say('answer', { id, value: machine?.log ?? '' }); },
   close({ id }) { keep(); machine?.close(); machine = null; letters?.close(); letters = asking = null; say('answer', { id, value: true }); },
 };
@@ -131,11 +134,21 @@ const handlers = {
 // `init` has to fetch the emulator first, and `open` takes a moment to bring a game up.
 let turn = Promise.resolve(), dead = false;
 onmessage = ({ data }) => {
-  turn = turn.then(() => dead ? undefined : handlers[data.t]?.(data)).catch((e) => {
-    if (data.t === 'init') { dead = true; say('state', { fault: `The emulator did not load: ${e.message}` }); }
-    else setTimeout(() => { throw e; }); // as if thrown from the message itself, so the page hears of it
+  turn = turn.then(() => { if (dead) { if ('id' in data) say('answer', { id: data.id }); return; } return handlers[data.t]?.(data); }).catch((e) => {
+    if (data.t === 'init') { dead = true; console.error(e); say('state', { fault: e.message, kind: e.kind ?? 'part' }); }
+    else broke(e);
+    if ('id' in data) say('answer', { id: data.id }); // whoever waits for it hears that there is none
   });
 };
+/**
+ * The emulator failed in the middle of its work: a damaged file can do that, or a fault of its own. What
+ * is in its memory now is nobody's guess, so nothing of it is saved, and the game is over.
+ */
+function broke(e) {
+  console.error(e);
+  paused = true; plan++; machine = null; letters = asking = null;
+  say('state', { fault: String(e?.message ?? e), kind: 'crash' });
+}
 
 /**
  * Out of sight a game stands still, unless it was opened or tuned to run in the background. It is
@@ -159,7 +172,7 @@ function sight(gone, running) {
 function serve(q) {
   const m = machine, of = era;
   const done = ([status, data]) => { if (q.id && m === machine && of === era) { m.answer(q.id, status, data); if (!paused && !hidden) next(-1); } };
-  if (q.what >= 20 && q.what < 30 && files) files.serve(q).then(done);
+  if (q.what >= 20 && q.what < 30 && files) files.serve(q).then(done).catch(broke);
   else if (q.what >= 30 && q.what < 40) say('ask', { of, q: { ...q, data: null } });
   else done([-1]);
 }
@@ -182,7 +195,7 @@ const now0 = new MessageChannel();
 let go0;
 now0.port1.onmessage = () => go0?.();
 function next(ms) {
-  const id = ++plan, go = () => { if (id === plan) slice(); };
+  const id = ++plan, go = () => { if (id === plan) try { slice(); } catch (e) { broke(e); } };
   slept = Math.max(ms, 0);
   if (ms < 0) { go0 = go; now0.port2.postMessage(0); } else if (ms < 4) beat(go); else setTimeout(go, ms);
 }
@@ -298,7 +311,7 @@ function poll(now) {
   polled = now;
   const fault = machine.fault, ended = machine.ended, [left, right] = machine.softKeys, url = machine.url;
   const next = JSON.stringify([fault, ended, left, right, machine.typing]);
-  if (next !== state) { state = next; say('state', { fault, ended, left, right, typing: machine.typing }); }
+  if (next !== state) { state = next; say('state', { fault, ended, left, right, typing: machine.typing, ...(fault ? { kind: faultKind(fault) } : ended && { kind: 'ended' }) }); }
   if (url) say('url', { url });
   say('stats', { fps: shown * 1000 / span, load: busy / span, wakes: wakes * 1000 / span, worst, work: done / span / WORK, clock, using: screen.using, cost: screen.cost });
   shown = 0; busy = 0; done = 0; wakes = 0; worst = 0;

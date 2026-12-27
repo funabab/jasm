@@ -2,6 +2,7 @@
 """Runs tests/Checks.java, a MIDlet that exercises the class library, inside the emulator.
 
     selftest.py [JASM] [--keep DIR]
+    selftest.py --browser
     selftest.py --probe OUT.jar
     selftest.py --bench OUT.jar
     selftest.py --reply OUT.jar
@@ -11,6 +12,7 @@
 The test is compiled with javac against empty classes made from core/api/*.api, packed as a
 JAR and played by the command-line build (default .blood/jasm). It is never run on a JVM. Every
 check prints `ok NAME` or `FAIL NAME ...`; the script fails unless all pass and `done` is seen.
+`--browser` tries only the browser build, web/bin/jasm.wasm, which needs no Blood.
 `--probe` only builds tests/Probe.java, a MIDlet for trying a real host (tools/webhost.mjs, the
 macOS player), as a JAR and runs nothing; `--bench` does so with tests/Bench.java,
 `--reply` with tests/Reply.java, `--screens` with tests/Screens.java, which tools/screens.mjs plays,
@@ -21,10 +23,11 @@ import os, re, shutil, subprocess, sys, tempfile, zipfile
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 args = sys.argv[1:]
 keep = args[args.index('--keep') + 1] if '--keep' in args else None
+only = '--browser' in args # the command-line build is not here, or not wanted
 build = next((x for x in ('--probe', '--bench', '--reply', '--screens', '--letters') if x in args), None)
 probe = args[args.index(build) + 1] if build else None
 jasm = next((a for i, a in enumerate(args) if not a.startswith('--') and (i == 0 or args[i - 1] not in ('--keep', '--probe', '--bench', '--reply', '--screens', '--letters'))), os.path.join(root, '.blood', 'jasm'))
-home = os.environ.get('JAVA_HOME') or subprocess.run(['/usr/libexec/java_home'], capture_output=True, text=True).stdout.strip()
+home = os.environ.get('JAVA_HOME') or (os.path.exists('/usr/libexec/java_home') and subprocess.run(['/usr/libexec/java_home'], capture_output=True, text=True).stdout.strip())
 javac = os.path.join(home, 'bin', 'javac') if home else shutil.which('javac')
 if not javac or not os.path.exists(javac): sys.exit('selftest: no JDK found (set JAVA_HOME)')
 
@@ -118,7 +121,7 @@ with zipfile.ZipFile(jar, 'w', zipfile.ZIP_DEFLATED) as z:
     z.writestr('side.bin', bytes(range(16)))
 ok, bad, done = [], [], True
 # Once with a host that can do everything a game may ask of it (cli/host.blood), once with one that can do nothing.
-for host in ('31', '0'):
+for host in () if only else ('31', '0'):
     open(os.path.join(tmp, 'attrs.jad'), 'w').write(f'Checks-Extra: from the jad\n@microedition.locale: de-DE\n@checks.own: yes\n@checks.host: {"yes" if host != "0" else "no"}\n')
     raw = os.path.join(tmp, 'frames.raw')
     run = subprocess.run([jasm, jar, '--attrs', os.path.join(tmp, 'attrs.jad'), '--size', '64x64', '--ms', '6000', '--work', '20000', '--host', host, '--keys', '1500:aside 2500:back', '--every', '500', '--frames', raw], capture_output=True, text=True, timeout=120)
@@ -138,6 +141,9 @@ for host in ('31', '0'):
 # without a host have to pass just the same. Skipped when that build or Node is not there.
 module, node = os.path.join(root, 'web', 'bin', 'jasm.wasm'), shutil.which('node')
 module_wanted = os.path.exists(module) and node
+if only:
+    if not module_wanted: sys.exit('selftest: no web/bin/jasm.wasm (node tools/assets.mjs), or no Node')
+    open(os.path.join(tmp, 'attrs.jad'), 'w').write('Checks-Extra: from the jad\n@microedition.locale: de-DE\n@checks.own: yes\n@checks.host: no\n')
 for way in ([], ['all']) if module_wanted else ():
     # Once interpreted and once with everything translated to WebAssembly.
     name = 'browser build' + (', translated' if way else '')

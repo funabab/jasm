@@ -16,13 +16,15 @@
 // near are fetched. `List` stands for the whole: it has a length and an `at(k)` like an array.
 import { allowed, answers } from '../hosts.js';
 import { key, plain } from './names.js';
+import { read, write, lasting, isRecord } from '../stored.js';
+import { Trouble, json, online } from '../trouble.js';
 
 /** What the visitor chose for single games, { 'bounce': 'it' } by their addresses. */
-const CHOSEN = 'jasm.languages', kept = () => { try { return globalThis.document ? JSON.parse(localStorage.getItem(CHOSEN)) : null; } catch { return null; } };
+const CHOSEN = 'jasm.languages', kept = () => (globalThis.document ? read(lasting, CHOSEN, isRecord) : undefined);
 let chosen = kept() ?? {};
 function choose(slug, language) {
   chosen = { ...kept() ?? chosen, [slug]: language }; // another tab may have added some
-  try { localStorage.setItem(CHOSEN, JSON.stringify(chosen)); } catch { /* then it holds until the page goes */ }
+  write(lasting, CHOSEN, chosen); // where that is refused it holds until the page goes
 }
 /** The language for the game with this address: the one chosen for it, or the browser's, `it`. */
 export const tongue = (slug) => (slug && chosen[slug]) || (navigator.language?.split('-')[0].toLowerCase() ?? 'en');
@@ -46,18 +48,19 @@ export function languages({ in: other = {}, ...g }) {
   return out;
 }
 
+const isPage = (v) => Array.isArray(v) && v.every((g) => g?.title && g.file), isNames = (v) => [v?.titles, v?.makers, v?.by, v?.adult].every(Array.isArray);
+/** Whether this is what src/list.js writes for the start of the list. */
+export const isIndex = (v) => [v?.first, v?.letters, v?.popular].every(Array.isArray) && v.total > 0 && v.per > 0 && typeof v.version === 'string';
+
 export class List {
   /** `index` is what src/list.js wrote into the page; `folder` is where the pages are. */
   constructor(index, folder, source) {
     Object.assign(this, { ...index, folder, source: { ...source, base: index.base }, length: index.total, pages: new Map(), coming: new Map(), ids: new Map(), words: null, turns: 0 });
     this.keys = index.first.map(key);
   }
-  async #get(file) {
-    let r;
-    try { r = await fetch(new URL(`${this.version}/${file}.json`, this.folder)); } catch { throw Object.assign(new Error('Could not load the list of games.'), { offline: true }); }
-    // The site has a newer list, and the page is from before.
-    if (!r.ok) throw Object.assign(new Error('There is a newer list of games.'), { old: r.status === 404 });
-    return r.json();
+  async #get(file, is) {
+    try { return await json(new URL(`${this.version}/${file}.json`, this.folder), is); }
+    catch (e) { throw Object.assign(e, { old: e.status === 404 }); } // the site has a newer list, and the page is from before
   }
   /** The game that stands at `k`. Until its page is here, one that is `pending`, with a title if the names are known. */
   at(k) {
@@ -67,7 +70,7 @@ export class List {
   /** Fetches the page `k` stands on. */
   load(k) {
     const p = Math.floor(k / this.per);
-    if (!this.coming.has(p)) this.coming.set(p, this.#get(p).then((all) => {
+    if (!this.coming.has(p)) this.coming.set(p, this.#get(p, isPage).then((all) => {
       this.pages.set(p, all.map((x, i) => this.#game(x, p * this.per + i)));
     }).catch((e) => { this.coming.delete(p); throw e; }));
     return this.coming.get(p);
@@ -90,7 +93,7 @@ export class List {
     return this.pages.get(p).find((g) => g.slug === slug);
   }
   /** The names of all games: { titles, makers, by, adult, also }. `by` has the number of each game's maker; the maker '' is not known. `also` has the names in other languages, { 17: { it: '…' } }. */
-  names() { return this.asked ??= this.#get('names').then((w) => (this.words = { ...w, grown: new Set(w.adult) })).catch((e) => { this.asked = null; throw e; }); }
+  names() { return this.asked ??= this.#get('names', isNames).then((w) => (this.words = { ...w, grown: new Set(w.adult) })).catch((e) => { this.asked = null; throw e; }); }
   /** The games of one maker, in the same order. */
   async of(maker) {
     const w = await this.names(), m = w.makers.indexOf(maker), all = w.by.flatMap((b, k) => (b === m ? [k] : [])), list = this;
@@ -98,20 +101,22 @@ export class List {
   }
 }
 const LONG = 20000; // how long the server may send nothing
+/** What an answer of the Archive other than the file means: it will not have it again soon, or it is in trouble itself. */
+const refusal = (status) => new Trouble([401, 403, 404, 410, 451].includes(status) ? 'gone' : 'away', `The Internet Archive answered ${status}.`);
 /** The JAR's bytes. `on` hears how much of them has come, 0 to 1. */
 export async function open(s, g, on) {
   const url = /^https:/.test(g.file) ? g.file : s.base + g.file.split('/').map(encodeURIComponent).join('/');
-  if (!g.sum || !g.size) throw new Error('This game is no longer on the list.');
-  if (!allowed(url)) throw new Error('This game is not from a place this site trusts.');
+  if (!g.sum || !g.size) throw new Trouble('gone', 'This game is no longer on the list.');
+  if (!allowed(url)) throw new Trouble('other', 'This game is not from a place this site trusts.');
   const stop = new AbortController();
   let timer; const alive = () => { clearTimeout(timer); timer = setTimeout(() => stop.abort(), LONG); };
+  let n = 0;
   alive();
   try {
     const r = await fetch(url, { signal: stop.signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
-    if (!answers(r.url)) throw new Error('The Internet Archive sent this request somewhere else.');
-    if (!r.ok) throw new Error(`The Internet Archive answered ${r.status}.`);
+    if (!answers(r.url)) throw new Trouble('other', 'The Internet Archive sent this request somewhere else.');
+    if (!r.ok) throw refusal(r.status);
     const parts = [], from = r.body.getReader();
-    let n = 0;
     for (;;) {
       const { done, value } = await from.read();
       if (done) break;
@@ -119,9 +124,11 @@ export async function open(s, g, on) {
       if (n > g.size) { from.cancel().catch(() => {}); break; } // not the file on the list, whatever it is
       on?.(n / g.size);
     }
+    // When it is down for repairs it says so with a page, and calls that an answer.
+    if (n !== g.size && (!n || /^\s*</.test(await new Blob(parts).slice(0, 64).text()))) throw new Trouble('away', 'The Internet Archive sent a page in place of the game.');
     return await new Blob(parts).arrayBuffer();
   } catch (e) {
     if (e.name !== 'AbortError' && !(e instanceof TypeError)) throw e;
-    throw Object.assign(new Error('Could not reach the Internet Archive.'), { offline: !navigator.onLine });
+    throw new Trouble(!online() ? 'offline' : n ? 'cut' : 'away', n ? `The connection broke after ${n} of ${g.size} bytes.` : 'Could not reach the Internet Archive.', e);
   } finally { clearTimeout(timer); }
 }

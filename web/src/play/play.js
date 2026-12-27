@@ -15,6 +15,7 @@ import { sizeList, shown } from './sizes.js'
 import { chooser, divider } from '../compare.js'
 import { Typer } from './typer.js'
 import { Typing } from './typing.js'
+import { fault } from './faults.js'
 
 const { conf, store } = E, { KEYS, LABEL, codeName } = E.keys, cfg = conf.cfg
 export const TITLE = 'Play J2ME games in your browser · JASM', root = $('#play'), holder = $('#holder'), panelEl = $('#panel')
@@ -23,6 +24,8 @@ let natural = '' // how the game has to be turned to stand upright, as the list 
 let onSide = false // a phone shows a wide picture across its whole display
 let speech = [] // the languages there are of it
 let typing // letters for a game's own name entry
+// One more whenever a game is opened or left, and whenever one starts. What was begun before and still waits for something sees by it that it is no longer wanted.
+let visit = 0, starts = 0
 let isOpen = false, tab = 'Game', padded = false, buzzing = 0, noteTimer, fitNote = '', suite = []
 const more = new Set() // the groups whose rarer settings are open
 const offline = import.meta.env.DEV && new URLSearchParams(location.search).has('offline')
@@ -209,47 +212,60 @@ export function reveal() {
 }
 /** Fetches and starts the game. This begins while the sign still grows, and waits for `reveal` with what is to be seen. */
 export async function start(g, forced) {
-  await E.claim(g).catch(() => {})
-  await conf.choose(g.id); loud(); keypad(); apply('pad')
+  const mine = ++visit, here = () => mine === visit
+  jar = null; attrs = '' // Try again fetches, until there is a file of this one
+  await E.claim(g).catch(() => {}); if (!here()) return
+  await conf.choose(g.id); if (!here()) return
+  loud(); keypad(); apply('pad')
   E.speech(g).then((all) => { if (game !== g) return; speech = all.sort((a, b) => inWords(a).localeCompare(inWords(b))); if (!panelEl.hidden && tab === 'Game') fill() })
-  if (forced && forced !== 'playing') { wait(forced, .55, offline ? 'offline' : 'stopped'); return }
+  if (forced && forced !== 'playing') { wait(forced, .55, { kind: offline ? 'offline' : 'game', message: 'It stopped' }); return }
   try {
-    jar = await E.jar(g, (p) => { if (game === g) wait('fetching', p) })
-    if (game !== g) return
-    attrs = await E.attrs(g)
+    const file = await E.jar(g, (p) => { if (here()) wait('fetching', p) }), said = await E.attrs(g)
     await E.ready()
-    if (game !== g) return
+    if (!here()) return
+    jar = file; attrs = said
     wait('starting')
-    fitted = await E.size(g, jar, attrs); const known = await E.turnOf(g)
-    if (game !== g) return
-    natural = known
-    let auto = await lastMoment(true)
+    const fits = await E.size(g, file, said), known = await E.turnOf(g)
+    let auto = await lastMoment(true, g)
+    if (!here()) return
+    fitted = fits; natural = known
     // Left off on a screen of another size than the game has now: it begins anew, and the place stays among its moments.
     const other = auto && auto.size && auto.size !== screen().join('x')
-    if (other) { await stay(); auto = undefined }
+    if (other) { await stay(g); auto = undefined }
     // Unless the visitor left it somewhere, a game begins at its beginning, with its own questions
     // and menus. Only the landing page leads past those, and what the sign shows is a preview.
-    await run(auto ? { ...auto, memory: await unzip(auto.data) } : undefined)
-    if (auto) note('Back where you left off.', 'Start over', restart)
+    // A place that cannot be read any more is no reason not to play.
+    const state = auto && await opened(auto), lost = auto && !state
+    if (!await run(state, mine)) return
+    if (lost) note('Where you left off could not be read, so the game starts from its beginning.')
+    if (state) note('Back where you left off.', 'Start over', restart)
     if (other) note('The screen has its right size now. Where you left off is kept.', 'See it', () => { tab = 'Saves'; panel(true) })
   } catch (e) {
-    if (game === g) wait('failed', 0, e.offline || !navigator.onLine ? 'offline' : e.message)
+    if (here()) broken(e)
   }
 }
+let touched = false // whether a key was pressed since the game began
 /** The programs in the file: one, but for a few collections. */
 function programs() {
   const all = new Map()
   for (const [, n, what] of `${attrs}\n${E.probe(jar).manifest}`.matchAll(/^MIDlet-(\d+):[ \t]*(.+?)\s*$/gm)) { const cls = what.split(',').pop().trim(); if (!all.has(cls)) all.set(cls, [+n, what]) }
   return [...all.values()].sort((a, b) => a[0] - b[0])
 }
-async function run(state) {
+/** Starts the game that is open, from a moment if there is a `state`. Answers false if another start came after this one, or the game was left (`mine` is the visit it is for). */
+async function run(state, mine = visit) {
+  const turn = ++starts, g = game
   await player?.close()
+  // Not to know what was saved is something else than to know that nothing was: a game that begins without its save would write over it.
+  let save, safe = true
+  if (g) try { save = await store.get('saves', g.id) } catch { safe = false }
+  if (save !== undefined && !(save instanceof Uint8Array)) save = undefined
+  if (turn !== starts || mine !== visit) return false
   suite = programs()
   const one = suite.find(([n]) => n === cfg.midlet)
   const p = player = new E.Player(holder, {
-    jar, attrs: one ? `${attrs}\nMIDlet-1: ${one[1]}\n` : attrs, width: screen()[0], height: screen()[1], state, save: await store.get('saves', game.id).catch(() => null),
+    jar, attrs: one ? `${attrs}\nMIDlet-1: ${one[1]}\n` : attrs, width: screen()[0], height: screen()[1], state, save,
     screens: true, background: cfg.background, swift: cfg.swift, maker: +cfg.maker, frameMs: cfg.frameMs, look: cfg.look, turn: bent(), still: !cfg.bend,
-    language: E.told(game),
+    language: E.told(g),
   })
   typing.clear()
   p.addEventListener('letters', (e) => { if (p === player) typing.heard(e.detail) })
@@ -258,9 +274,15 @@ async function run(state) {
   p.addEventListener('screen', () => { if (its === faces) { capital(); softs() } })
   E.volume(cfg.volume); loud(); awake(true)
   p.tune({ speed: cfg.speed })
-  started = performance.now(); played = 0
+  started = performance.now(); played = 0; touched = false
   root.classList.remove('held'); icon($('#pause'), 'pause'); $('#pause').setAttribute('aria-label', 'Pause')
-  p.addEventListener('save', (e) => { store.put('saves', game.id, e.detail.data); store.settle() })
+  let told = false
+  const unkept = (text) => { if (told || p !== player) return; told = true; note(text); say(text) }
+  if (!safe) p.addEventListener('opened', () => unkept('This browser gives no access to its storage. What you do in this game is not kept.'))
+  p.addEventListener('save', (e) => {
+    if (!safe) return
+    E.keep.precious('saves', g.id, e.detail.data).then(() => store.settle(), (x) => unkept(x?.name === 'QuotaExceededError' ? 'This browser has no room left, so the game’s own save is not kept.' : 'The game’s own save could not be kept.'))
+  })
   // The cover goes with the first thing the game draws, a screen of the phone's own included. A game that
   // runs behind a picture of itself looks broken, so one that stays black is shown black.
   p.addEventListener('opened', () => { layout(); setTimeout(() => seen(p), 400) })
@@ -277,7 +299,7 @@ async function run(state) {
     showBar()
     say(on ? 'Paused' : 'Playing')
   })
-  p.addEventListener('press', ({ detail: { name, down } }) => { light(name, down); if (down && !p.paused && $('.sill-mark', root).classList.contains('on') && !noteStays) setTimeout(() => note(''), 1500) })
+  p.addEventListener('press', ({ detail: { name, down } }) => { touched = true; light(name, down); if (down && !p.paused && $('.sill-mark', root).classList.contains('on') && !noteStays) setTimeout(() => note(''), 1500) })
   p.addEventListener('buzz', (e) => {
     if (!cfg.rumble) return
     hooks.rumble(e.detail.ms)
@@ -291,6 +313,7 @@ async function run(state) {
   })
   p.addEventListener('state', (e) => { const s = e.detail; softs([s.left, s.right]); if (s.fault || s.ended) over(s) })
   layout()
+  return true
 }
 /** The display stays on while a game plays. The browser takes this back whenever the page is hidden. */
 let lock = null, lit = false
@@ -321,17 +344,22 @@ const screen = () => (cfg.screen !== 'auto' ? cfg.screen : fitted).split('x').ma
 async function over(s) {
   const p = player; if (!p || p.over) return
   p.over = true
-  await remember()
-  if (p !== player) return
+  // One that goes before it showed anything of itself was hardly left by its menu.
+  const early = performance.now() - started < 5000 && !touched
+  if (s.kind !== 'part' && s.kind !== 'old') await remember()
+  if (p !== player || !isOpen) return
   awake(false); typing.clear()
-  await p.close(); player = null
-  wait('failed', 0, s.fault ? s.fault : 'ended')
+  await p.close(); if (p !== player || !isOpen) return
+  player = null
+  wait('failed', 0, { kind: s.kind ?? (s.ended ? 'ended' : 'game'), message: s.fault, early })
 }
-async function restart() { note(''); await clearAuto(); wait('starting'); await run() }
+/** An error on the way to the game: said in the visitor's words, and as it is for whoever looks into the console. */
+function broken(e) { console.warn(e); wait('failed', 0, { kind: e?.kind, message: e?.message }) }
+async function restart() { const mine = visit; note(''); await clearAuto().catch(() => {}); if (mine !== visit) return; wait('starting'); await run(undefined, mine).catch((e) => { if (mine === visit) broken(e) }) }
 /** Called on the way out: notes where the game was left and answers a picture of it. */
 export async function close() {
   if (!isOpen) return null
-  isOpen = false
+  isOpen = false; visit++
   panel(false); typing.clear()
   let thumb = null
   if (player && !player.over) { thumb = await remember(); await autosave() }
@@ -379,9 +407,10 @@ function wait(state, part = 0, why, now) {
   if (state === 'fetching') say(`Fetching ${g.title}`)
   if (state === 'starting') say(`Starting ${g.title}`)
   if (state === 'failed') {
-    const off = why === 'offline', ended = why === 'ended'
-    text.replaceChildren(h('b', null, off ? 'No connection' : ended ? 'The game has ended' : 'Power cut'), off ? ' The game could not be fetched. Connect, then try again.' : ended ? '' : ` ${g.title} stopped${why && why !== 'stopped' ? `: ${String(why).replace(/\.$/, '')}.` : '.'}`)
-    act.append(h('button.key.lit', { type: 'button', onclick: () => { if (jar && !off) restart(); else start(g) } }, icon(h('button.inner'), 'retry').firstChild, ended ? 'Start again' : 'Try again'), h('button.key', { type: 'button', onclick: () => hooks.leave() }, 'Back to the games'))
+    const f = fault(why?.kind, { title: g.title, own: g.source.kind !== 'catalog', message: why?.message, early: why?.early }), ran = ['game', 'ended', 'crash', 'hung'].includes(why?.kind)
+    text.replaceChildren(h('b', null, f.head), f.text && ` ${f.text}`)
+    // One that ran begins anew; one that never came is asked for again, and goes on where it was left.
+    act.append(...(f.act ? [h('button.key.lit', { type: 'button', onclick: () => { if (f.act === 'reload') location.reload(); else if (jar && ran) restart(); else start(g) } }, icon(h('button.inner'), 'retry').firstChild, f.act === 'reload' ? 'Load again' : why?.kind === 'ended' ? 'Start again' : 'Try again')] : []), h('button.key', { type: 'button', onclick: () => hooks.leave() }, 'Back to the games'))
     say(text.textContent)
     act.firstChild.focus({ preventScroll: true })
   }
@@ -392,7 +421,7 @@ function note(text, action, fn, stay) {
   clearTimeout(noteTimer)
   noteStays = !!stay
   const m = $('.sill-mark', root)
-  m.replaceChildren(...(text ? [h('span', null, text), action && h('button.link', { type: 'button', onclick: () => { note(''); fn() } }, action)] : []))
+  m.replaceChildren(...(text ? [h('span', null, text), ...(action ? [h('button.link', { type: 'button', onclick: () => { note(''); fn() } }, action)] : [])] : []))
   m.classList.toggle('on', !!text)
   if (text && !stay) noteTimer = setTimeout(() => note(''), 12000)
 }
@@ -480,37 +509,51 @@ async function keep() {
   if (!panelEl.hidden && tab === 'Saves') fill()
 }
 async function moment(auto) {
-  const p = player
-  const [shot, s, b] = await Promise.all([p.ask('shot'), p.ask('snapshot'), E.buildId()])
+  const p = player, g = game // both may be others by the time it is packed
+  if (!p) throw new Error('the game is over')
+  const ms = auto ? 4000 : 10000, [shot, s, b] = await Promise.all([p.ask('shot', ms), p.ask('snapshot', ms), E.buildId()])
+  if (!shot || !s) throw new Error('the game does not answer')
   const thumb = await new Promise((ok) => E.frame(shot).toBlob(ok, 'image/webp', .85)), { memory, ...rest } = s
-  if (auto) await clearAuto()
-  await store.put('states', `${game.id}/${Date.now()}`, { when: Date.now(), thumb, build: b, auto, ...rest, size: `${p.width}x${p.height}`, data: await zip(memory) })
+  const key = `${g.id}/${Date.now()}`
+  await E.keep.precious('states', key, { when: Date.now(), thumb, build: b, auto, ...rest, size: `${p.width}x${p.height}`, data: await zip(memory) })
+  if (auto) await clearAuto(g, key) // only now, so that there always is one
   store.settle()
 }
 const autosave = () => moment(true).catch(() => {})
-async function clearAuto() { for (const [k, s] of await store.under('states', game.id + '/')) if (s.auto) await store.del('states', k) }
+async function clearAuto(g = game, but) { for (const [k, s] of await store.under('states', g.id + '/')) if (s.auto && k !== but) await store.del('states', k) }
 /** Makes the place left off a moment like any other, so that the next one does not replace it. */
-async function stay() { for (const [k, s] of await store.under('states', game.id + '/')) if (s.auto) await store.put('states', k, { ...s, auto: false }) }
-async function lastMoment(auto) {
-  const b = await E.buildId(), all = (await store.under('states', game.id + '/').catch(() => [])).filter(([, s]) => s.build === b && (!auto || s.auto))
-  return all.pop()?.[1]
+async function stay(g) { for (const [k, s] of await store.under('states', g.id + '/')) if (s.auto) await store.put('states', k, { ...s, auto: false }) }
+async function lastMoment(auto, g = game) {
+  const all = (await store.under('states', g.id + '/').catch(() => []))
+  if (!all.length) return undefined
+  const b = await E.buildId()
+  return all.filter(([, s]) => s?.build === b && (!auto || s.auto)).pop()?.[1]
+}
+/** A kept moment as the emulator takes it, or undefined when it is not whole. */
+async function opened(s) {
+  const number = (v) => typeof v === 'bigint' || Number.isFinite(v) // addresses in the emulator's memory are BigInts
+  if (![s.width, s.height, s.h, s.px, s.sound, s.clock].every(number) || !(s.data instanceof Blob)) return undefined
+  try { return { ...s, memory: await unzip(s.data) } } catch { return undefined }
 }
 async function goTo(s) {
   if (s.build !== await E.buildId()) { await tell({ title: 'This moment can’t be opened', text: 'It was saved by another version of the emulator. The game’s own saves still work.' }); return }
+  const mine = visit, state = await opened(s); if (mine !== visit) return
+  if (!state) { await tell({ title: 'This moment can’t be opened', text: 'What this browser kept of it is damaged. The game’s own saves still work.' }); return }
   panel(false); wait('starting')
-  await run({ ...s, memory: await unzip(s.data) })
-  note('Back at the saved moment.')
+  try { if (await run(state, mine)) note('Back at the saved moment.') } catch (e) { if (mine === visit) broken(e) }
 }
 /** Notes the game for the Recent street, with a picture of where it was left. */
 async function remember() {
-  if (!player || !game) return null
-  const g = game, secs = (performance.now() - started) / 1000 - played
+  const p = player, g = game // it may be over while this waits
+  if (!p || !g) return null
+  const secs = (performance.now() - started) / 1000 - played
   played += secs
   const was = await store.get('games', 'seen/' + g.id).catch(() => null)
   let thumb = was?.thumb ?? null
-  const s = await Promise.race([player.ask('shot'), new Promise((ok) => setTimeout(ok, 500))])
+  const s = await p.ask('shot', 500)
   if (s && new Set(new Uint32Array(s.px.buffer).filter((_, i) => i % 37 === 0)).size > 12) thumb = await new Promise((ok) => E.frame(s).toBlob(ok, 'image/webp', .9))
-  await store.put('games', 'seen/' + g.id, { ...E.record({ ...g, turn: bent() }), last: Date.now(), secs: (was?.secs ?? 0) + secs, thumb })
+  // Without room for it the game is not among the recent ones, and that is all.
+  await E.keep.precious('games', 'seen/' + g.id, { ...E.record({ ...g, turn: bent() }), last: Date.now(), secs: (+was?.secs || 0) + secs, thumb }).catch(() => {})
   return thumb
 }
 
@@ -549,7 +592,7 @@ function apply(k) {
   if (['speed', 'frameMs', 'background', 'swift'].includes(k)) player.tune({ [k]: cfg[k] })
   // It shows its first frame before the open settings hold it.
   if (AGAIN.includes(k)) {
-    clearAuto().then(() => { wait('starting'); return run() }).then(() => drawn(player)).then(() => { if (player && !player.over) player.pause(!panelEl.hidden) })
+    const mine = visit; clearAuto().catch(() => {}).then(() => { if (mine !== visit) return; wait('starting'); return run(undefined, mine) }).catch((e) => { if (mine === visit) broken(e) }).then(() => drawn(player)).then(() => { if (player && !player.over) player.pause(!panelEl.hidden) })
   }
 }
 const pick = (key, options, label) => h('fieldset', null, h('legend', null, label), h('div.pick', { role: 'group' }, options.map(([v, l]) => h('button.key', { type: 'button', 'aria-pressed': String(String(cfg[key]) === String(v)), 'data-f': key + v, onclick: () => change(key, typeof conf.DEFAULTS[key] === 'number' ? +v : v) }, l))))
@@ -598,16 +641,16 @@ async function speak(o, key) {
     key.disabled = true
     await E.jar(next, (part) => { key.textContent = `Fetching, ${Math.round(part * 100)}%` })
   } catch (e) {
-    if (game === g) { fill(); await tell({ title: 'The other copy did not come', text: e.offline || !navigator.onLine ? 'There is no connection. The game stays as it is.' : `${e.message} The game stays as it is.` }) }
+    if (game === g) { fill(); await tell({ title: 'The other copy did not come', text: `${fault(e.kind, { title: next.title, message: e.message }).head}. The game stays as it is.` }) }
     return
   }
   if (game !== g) return
   const into = E.speak(o)
-  if (same) await clearAuto(); else {
+  if (same) await clearAuto().catch(() => {}); else {
     if (player && !player.over) { await remember(); await autosave() }
-    await conf.follow(g.id, into.id)
+    await conf.follow(g.id, into.id).catch((e) => console.warn(e)) // its settings are the shared ones then
   }
-  const old = player; player = null; await old?.close()
+  visit++; const old = player; player = null; await old?.close()
   if (game !== g) return
   const poster = hooks.turned(g, into)
   panel(false); prepare(into, poster, true); land()
@@ -811,7 +854,7 @@ async function moments(box) {
   const all = (await store.under('states', game.id + '/').catch(() => [])).reverse()
   if (!all.length) { box.replaceChildren(h('li.none', null, 'No moments yet.')); return }
   box.replaceChildren(...all.map(([k, s]) => h('li', null,
-    h('button.moment', { type: 'button', onclick: async () => { if (s.build !== await E.buildId() || !player || player.over || await ask({ title: 'Go back to this moment?', text: 'Where you are now is lost, unless you save it first.', yes: 'Go back' })) goTo(s) } }, h('img', { src: URL.createObjectURL(s.thumb), alt: '' }), h('span', null, h('b', null, s.auto ? 'Where you left off' : 'Saved moment'), h('small', null, new Date(s.when).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })))),
+    h('button.moment', { type: 'button', onclick: async () => { if (s.build !== await E.buildId() || !player || player.over || await ask({ title: 'Go back to this moment?', text: 'Where you are now is lost, unless you save it first.', yes: 'Go back' })) goTo(s) } }, h('img', { ...(s.thumb instanceof Blob && { src: URL.createObjectURL(s.thumb) }), alt: '' }), h('span', null, h('b', null, s.auto ? 'Where you left off' : 'Saved moment'), h('small', null, new Date(s.when).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })))),
     h('button.key.small', { type: 'button', 'aria-label': 'Delete this moment', onclick: async () => { if (await ask({ title: 'Delete this moment?', text: 'It cannot be brought back. The game’s own saves stay.', yes: 'Delete', grave: true })) { await store.del('states', k); fill() } } }, 'Delete'))))
 }
 

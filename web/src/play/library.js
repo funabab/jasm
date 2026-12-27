@@ -15,13 +15,15 @@ import { keep } from './install.js'
 import { pad as answer, ask, asking } from './ask.js'
 import { use } from './marks.js'
 import { steer, steering, focus, push, way } from './steer.js'
+import { short } from './faults.js'
+import { read, write, lasting, passing, isRecord, isTexts } from '../../js/stored.js'
 
 icons($('#play'))
 for (const b of $$('[data-wipe]')) wipe(b)
 const params = new URLSearchParams(location.search), forced = import.meta.env.DEV && params.get('state') // ?state=failed, while developing: see one state without the game
 const main = $('#library'), shelfEl = $('#shelf')
-export const prefs = Object.assign({ live: true }, JSON.parse(localStorage.getItem('jasm.prefs') || '{}'))
-export const keepPrefs = () => { localStorage.setItem('jasm.prefs', JSON.stringify(prefs)); unsettle(); settle() }
+export const prefs = { live: read(lasting, 'jasm.prefs', isRecord)?.live !== false }
+export const keepPrefs = () => { write(lasting, 'jasm.prefs', prefs); unsettle(); settle() }
 const lively = () => prefs.live && params.get('live') !== '0' // ?live=0: as if previews were off
 const said = (t) => { $('#said').textContent = ''; setTimeout(() => { $('#said').textContent = t }, 30) }
 
@@ -108,7 +110,8 @@ function need() {
     // Of the whole list the next page comes well before it is reached; a maker's games stand on many pages.
     const far = s.games === E.list ? 30 : 4, want = [0, -1, 1, 2, -2, 3, -3, -far, far].map((d) => target + d)
     const all = want.map((i) => { const t = count && sectionOf(i); return t.games.load?.(mod(i) - t.from).then(() => arrive(), (e) => i === target && at(i)?.pending && missing(e)) })
-    await Promise.all(all)
+    const slow = setTimeout(() => { const g = at(target); if (g?.pending && !g.title) $('#sub').textContent = 'Loading the list of games…' }, 1500)
+    await Promise.all(all); clearTimeout(slow)
   }, 60)
 }
 function arrive() {
@@ -122,7 +125,7 @@ function arrive() {
 }
 function missing(e) {
   if (e.old) trouble('There is a newer list of games.', 'Load it', () => location.reload())
-  else trouble(e.offline || !navigator.onLine ? 'No connection.' : 'The list of games could not be loaded.', 'Try again', () => { name(); need(); settle() })
+  else trouble(e.kind === 'offline' || !navigator.onLine ? 'No connection.' : 'The list of games could not be loaded.', 'Try again', () => { name(); need(); settle() })
 }
 
 // ---------------------------------------------------------------- the view
@@ -289,7 +292,7 @@ function name() {
   $('#prev').setAttribute('aria-label', `Previous game${at(target - 1) && !$('#prev').disabled && at(target - 1).title ? ': ' + at(target - 1).title : ''}`)
   $('#next').setAttribute('aria-label', `Next game${at(target + 1) && !$('#next').disabled && at(target + 1).title ? ': ' + at(target + 1).title : ''}`)
   map.to(mod(target))
-  sessionStorage.setItem('jasm.at', JSON.stringify(current()))
+  write(passing, 'jasm.at', current())
 }
 function sub(g) {
   const maker = g.maker || 'Unknown maker'
@@ -302,7 +305,7 @@ function sub(g) {
 }
 function trouble(text, act = 'Try again', f = () => { name(); unsettle(); settle(); $('#go').focus() }) {
   $('#sub').className = 'sub bad'
-  $('#sub').replaceChildren(h('span', null, text), h('button.maker', { type: 'button', onclick: f }, act))
+  $('#sub').replaceChildren(h('span', null, text), ...(act ? [h('button.maker', { type: 'button', onclick: f }, act)] : []))
 }
 
 // ---------------------------------------------------------------- the light, the pictures and the running game
@@ -338,10 +341,10 @@ function settle() {
     if (forced && forced !== 'playing') return state(L, forced, .55, params.has('offline') ? 'offline' : 'stopped')
     // Just back from a game, it keeps the picture of where it was left.
     if (!lively() || L.g.pending || L.g.adult || L.g.id === leftAt) return
-    running = E.live(L.g, L.screen, (s, part) => {
+    running = E.live(L.g, L.screen, (s, part, why) => {
       if (boards.get(target) !== L) return
       if (s === 'playing' && running?.player) { size(L, ...running.player.shape); place() }
-      state(L, s, part, part)
+      state(L, s, part, why)
     })
   }, 380)
 }
@@ -358,7 +361,7 @@ function state(L, s, part = 0, why) {
   L.el.classList.toggle('cut', s === 'failed')
   if (s === was) return
   if (s === 'playing') { light_(); said(`${L.g.title} is shown playing, without sound. Press Play to start it from the beginning.`) }
-  if (s === 'failed') { shine(false); trouble(why === 'offline' || !navigator.onLine ? 'No connection.' : 'This game would not start.'); said($('#sub').textContent) }
+  if (s === 'failed') { shine(false); const [text, act] = short(why); if (act === 'reload') trouble(text, 'Load again', () => location.reload()); else trouble(text, act && 'Try again'); said($('#sub').textContent) }
 }
 
 // ---------------------------------------------------------------- into the game and back
@@ -373,12 +376,12 @@ function rest(come, L) {
 async function fly(L, css) { L.el.classList.add('flying'); void L.el.offsetWidth; L.el.style.transform = css; await after(L.el, reduced.matches ? 0 : 380); L.el.classList.remove('flying') }
 /** Before a game for adults. Its name is all that tells, so it is said with care. */
 const called = (g) => g.slug ?? g.id // whatever language it is in
-const warned = new Set(JSON.parse(sessionStorage.getItem('jasm.grown') || '[]'))
+const warned = new Set(read(passing, 'jasm.grown', isTexts))
 /** Asked once for each game in a tab, wherever it is opened from: the shelf, the search, its own page or a link to it. */
 async function grown(g) {
   if (warned.has(called(g))) return true
   const yes = await ask({ title: `“${g.title}” is for adults`, text: ['It may show nudity or sexual content.', 'Go on only if you are 18 or older.'], yes: 'I am 18 or older', no: 'Back' })
-  if (yes) { warned.add(called(g)); sessionStorage.setItem('jasm.grown', JSON.stringify([...warned])) }
+  if (yes) { warned.add(called(g)); write(passing, 'jasm.grown', [...warned]) }
   return yes
 }
 /** `again`: the browser's way forward leads to it, so its address is there already. */
@@ -419,11 +422,11 @@ async function leave(fromHistory) {
   if (!play.open() || leave.busy) return
   leave.busy = true
   await play.upright()
-  const g = play.game(), to = play.glassRect(), was = current(), shot = await play.close()
+  const g = play.game(), to = play.glassRect(), was = current(), shot = await play.close().catch((e) => { console.warn(e); return null }) // whatever went wrong, the way out stays open
   // A game opened by its address has no library behind it in the history: this becomes one.
   if (!fromHistory) { if (pushed) history.back(); else history.replaceState(null, '', E.PLAY) }
   pushed = false
-  recents = await E.recent(); if (recents.length) localStorage.setItem('jasm.back', '1')
+  recents = await E.recent(); if (recents.length) write(lasting, 'jasm.back', 1)
   inside = false
   shelf(filter, { ...was, id: g.id, nth: g.nth })
   clearTimeout(resting); shine(false)
@@ -538,15 +541,17 @@ addEventListener('resize', () => { if (!count) return; measure(); for (const L o
 await Promise.all([E.conf.start(), document.fonts.load('800 44px "Bricolage Grotesque"').catch(() => {})])
 const brought = await take() // from the landing page
 await gather(false)
-;[popular, recents] = await Promise.all([E.showcase(), params.has('fresh') ? [] : E.recent()])
+;[popular, recents] = await Promise.all([Promise.race([E.showcase(), sleep(6000).then(() => [])]), params.has('fresh') ? [] : E.recent()]) // the shelf does not wait long for its popular games
 if (!navigator.onLine) here = E.sort([...await E.downloaded(), ...own])
 measure()
 await play.setup({ rumble: (ms) => pads.rumble(ms), leave: () => leave(), said, turned, moved: () => reframe(), pads: () => { pads.dead = E.conf.cfg.dead; const { cfg } = E.conf, eight = (s) => cfg.diagonals !== 'off' || /^\d$/.test(cfg.pad[s + '-up']); pads.diagonals = { l: eight('l'), r: eight('r') } } })
+/** Where the shelf was left, as far as it makes sense. */
+const sound = (v) => v && { ...(typeof v.id === 'string' && { id: v.id }), ...(Number.isInteger(v.nth) && v.nth >= 0 && { nth: v.nth }), ...(typeof v.section === 'string' && { section: v.section }) }
 // A link can name a game that is here or on the list and nothing else.
-const address = E.asked(), last = JSON.parse(sessionStorage.getItem('jasm.at') || 'null'); let linked, lost
+const address = E.asked(), last = sound(read(passing, 'jasm.at', isRecord)); let linked, lost
 if (address) try { linked = [...popular, ...recents, ...here].find((g) => g.source.kind === 'catalog' && g.slug === address.slug) ?? await E.named(address, own) } catch (e) { lost = e }
 // Back in the middle of the list, its page comes first, so that nothing changes once it is seen.
-if (!linked && last?.section === 'All games' && last.nth < E.list.length) await E.list.load(last.nth).catch(() => {})
+if (!linked && last?.section === 'All games' && last.nth < E.list.length) await Promise.race([E.list.load(last.nth).catch(() => {}), sleep(6000)])
 shelf(null, linked ? { id: linked.id, nth: linked.nth } : !params.has('fresh') && last || {})
 // The warning comes over the library, before anything of the game is fetched or shown; who turns back is there.
 if (linked?.adult && !warned.has(called(linked))) { history.replaceState(null, '', E.PLAY); document.title = play.TITLE; enter() } else if (linked) {
@@ -556,7 +561,7 @@ if (linked?.adult && !warned.has(called(linked))) { history.replaceState(null, '
   history.replaceState({ play: linked.id }, '', E.link(linked))
   play.start(linked, forced); play.reveal()
 } else if (address) { history.replaceState(null, '', E.PLAY); if (lost) missing(lost) }
-document.documentElement.classList.add('ready')
+document.documentElement.classList.add('ready') // first.js waits for it
 E.ready().catch(() => {})
 if (brought.length) open(brought)
 // Sources the visitor added may take a while: the shelf stands without them, then takes them in.

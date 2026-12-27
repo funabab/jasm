@@ -1,10 +1,10 @@
 // Draws every picture of the brand into web/public: the icons for tabs and apps, and the pictures shown
 // with a shared link. All come from the runner's own squares (web/src/runner.js), so they follow it.
 // usage: node tools/brand.mjs [OUT]
-// Needs playwright-core (npm i --prefix tools/rivals playwright-core) and Chrome.
+// Needs playwright-core (npm install in the folder of the repository) and Chrome.
 import fs from 'node:fs';
 import path from 'node:path';
-import { chromium } from './rivals/node_modules/playwright-core/index.mjs';
+import { chromium } from 'playwright-core';
 import { squares, RED, PALE, NEAR, FAR } from '../web/src/runner.js';
 const top = path.join(import.meta.dirname, '..'), out = process.argv[2] ?? top + '/web/public', GROUND = '#171717';
 const rects = (list, dx = 0, dy = 0) => list.map(([x, y, w, h, c]) => `<rect x="${x + dx}" y="${y + dy}" width="${w}" height="${h}" fill="${c}"/>`).join('');

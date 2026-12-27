@@ -3,14 +3,16 @@
 import * as sources from '../../js/sources/index.js'
 import * as folder from '../../js/sources/folder.js'
 import * as mine from '../../js/sources/mine.js'
-import { List, edition, languages, tongue } from '../../js/sources/catalog.js'
+import { List, isIndex, edition, languages, tongue } from '../../js/sources/catalog.js'
 import { letter, plain } from '../../js/sources/names.js'
 import * as finder from '../../js/finder.js'
 import * as keep from '../../js/keep.js'
 import * as store from '../../js/store.js'
 import * as keys from '../../js/keys.js'
 import * as conf from './config.js'
-import { load, probe } from '../../js/core.js'
+import { probe } from '../../js/core.js'
+import { ready, buildId } from '../../js/wasm.js'
+import { json, Trouble } from '../../js/trouble.js'
 import { sizeFor } from '../../js/sizing.js'
 import { Player, picture as frame, volume, sound, hushed, heard } from '../../js/player.js'
 import { Screens } from '../../js/screens.js'
@@ -22,12 +24,7 @@ import { TOP } from './address.js'
 export { link, asked, PLAY } from './address.js'
 export { Player, Screens, Pads, frame, volume, sound, hushed, heard, store, keep, folder, keys, conf, probe }
 export const attrs = sources.attrs
-export { tongue }
-const CORE = new URL('../../bin/jasm.wasm', import.meta.url)
-export const ready = () => load(() => fetch(CORE))
-/** Which build this is: a saved moment opens only in the one it was saved by. */
-let build
-export const buildId = () => build ??= fetch(CORE).then((r) => r.arrayBuffer()).then((b) => crypto.subtle.digest('SHA-1', b)).then((d) => [...new Uint8Array(d, 0, 6)].map((x) => x.toString(16).padStart(2, '0')).join(''))
+export { tongue, ready, buildId }
 
 // ---------------------------------------------------------------- the games and where they come from
 const MINE = { kind: 'mine', id: 'mine', name: 'Added files', fixed: true }
@@ -37,10 +34,10 @@ const byName = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).c
 export const sort = (games) => games.map((g) => [order(g), g]).sort((a, b) => byName(a[0], b[0])).map(([, g]) => g)
 
 /** The list the site comes with. What it needs from the start is in the page, or in a file the page names (src/list.js). */
-const LIST = document.getElementById('list'), index = LIST.href ? await fetch(LIST.href).then((r) => r.json()) : JSON.parse(LIST.textContent), FIXED = { kind: 'catalog', id: 'archive', name: 'Internet Archive', fixed: true }
+const LIST = document.getElementById('list'), index = LIST.href ? await json(LIST.href, isIndex) : JSON.parse(LIST.textContent), FIXED = { kind: 'catalog', id: 'archive', name: 'Internet Archive', fixed: true }
 export const list = new List(index, new URL('catalog/', TOP), FIXED)
 /** Folders the visitor added. Older versions kept addresses here too; those are not read any more. */
-const added = async () => ((await store.get('kv', 'sources').catch(() => null)) ?? []).filter((p) => p.kind === 'folder')
+const added = async () => { const all = await store.get('kv', 'sources').catch(() => null); return Array.isArray(all) ? all.filter((p) => p?.kind === 'folder' && p.handle) : [] }
 /** The places games come from: the site's list, added files, and the visitor's folders. */
 export const places = async () => [FIXED, MINE, ...await added()]
 /**
@@ -94,15 +91,16 @@ export async function read(files) {
   const out = []
   for (const f of jars) {
     const jar = await f.arrayBuffer()
-    let facts = sources.fromFile(f.name)
+    let facts = sources.fromFile(f.name), empty = true
     try {
       const p = probe(jar), get = (k) => new RegExp(`^${k}:\\s*(.+)$`, 'mi').exec(p.manifest)?.[1].trim()
+      empty = !p.manifest.trim()
       const title = get('MIDlet-Name')
       facts = { title: title && !/\w\.(ru|com|net|org|ua|cn)\b/i.test(title) ? title : facts.title, maker: get('MIDlet-Vendor') }
     } catch { /* the file name will do */ }
     const jad = jads.find((j) => stem(j) === stem(f)) ?? (jars.length === 1 && jads.length === 1 ? jads[0] : null)
     if (jad) facts.attrs = await jad.text()
-    out.push({ file: f, jar, ...facts })
+    out.push({ file: f, jar, ...facts, ...(empty && !jad && { empty }) })
   }
   return out
 }
@@ -224,8 +222,8 @@ export function live(g, holder, tell) {
       const p = player
       p.addEventListener('lively', () => { p.lively = true }, { once: true })
       p.addEventListener('opening', (e) => { if (!signal.aborted) tell('starting', e.detail.part) })
-      p.addEventListener('state', ({ detail: s }) => { if ((s.fault || s.ended) && !signal.aborted) tell('failed', s.fault || 'ended') })
-      await new Promise((ok, no) => { p.addEventListener('lively', ok, { once: true }); setTimeout(() => no(new Error('slow')), 30000); signal.addEventListener('abort', () => no(signal.reason)) })
+      p.addEventListener('state', ({ detail: s }) => { if ((s.fault || s.ended) && !signal.aborted) tell('failed', 0, s.kind) }) // also once it plays
+      await new Promise((ok, no) => { p.addEventListener('lively', ok, { once: true }); setTimeout(() => no(new Error('slow')), 30000); signal.addEventListener('abort', () => no(signal.reason)); p.addEventListener('state', ({ detail: s }) => { if (s.fault || s.ended) no(new Trouble(s.kind, s.fault)) }) })
       // The picture stays until the game has drawn something brighter than its first, black frames.
       await shown(p); if (signal.aborted) return
       // A menu stands still; play moves. Look at a few frames before showing it.
@@ -238,7 +236,7 @@ export function live(g, holder, tell) {
       }
       if (moving >= 3) tell('playing', 1)
       else { tell('still'); p.close(); player = null }
-    } catch (e) { if (!signal.aborted) tell(e.message === 'slow' ? 'still' : 'failed', e.offline ? 'offline' : e.message) }
+    } catch (e) { if (!signal.aborted) player?.close(); player = null; tell(e.message === 'slow' ? 'still' : 'failed', 0, e.kind) }
   })()
   return {
     close() { turn.abort(); player?.close(); player = null },

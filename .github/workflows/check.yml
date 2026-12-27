@@ -1,0 +1,35 @@
+# Whether a change is all right: the same command as on one's own computer, `node tools/verify.mjs full`.
+# For every pull request, and before the site is built for publishing (site.yml calls it). It may only read.
+name: Check
+on:
+  pull_request:
+  # What site.yml does not look at; there it runs by itself.
+  push:
+    branches: [main]
+    paths: ['tests/**', 'tools/**', 'package.json', 'package-lock.json', '.github/workflows/check.yml']
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      ASTRO_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix web
+      - run: node tools/assets.mjs
+        env:
+          GH_TOKEN: ${{ github.token }} # only needed while the repository is private
+      # Chrome and a JDK come with the machine.
+      - run: JAVA_HOME="${JAVA_HOME:-$JAVA_HOME_17_X64}" node tools/verify.mjs full
