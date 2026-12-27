@@ -26,7 +26,7 @@ const r = window.__r = { log: '', fps: [] };
 const jar = await (await fetch('/__jar')).arrayBuffer();
 const p = window.__p = new Player(document.getElementById('h'), { jar, width: 240, height: 320, silent: true, files: 'probe', props: { 'probe.files': 'yes', 'probe.camera': 'yes' } });
 p.on('state', (s) => { if (s.fault) r.fault = s.fault; });
-p.on('stats', (s) => r.fps.push(s.fps));
+p.on('stats', (s) => { r.fps.push(s.fps); r.clock = s.clock; });
 setInterval(async () => { r.log += await p.ask('log'); }, 200);
 // Stands in for the tab going out of sight and coming back.
 window.__hide = (on) => { Object.defineProperty(document, 'hidden', { get: () => on, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); };
@@ -167,21 +167,27 @@ if (/^done$/m.test(log)) {
     const f = await read('window.__r.fps');
     return f.length ? Math.max(...f) : 0;
   };
+  // How long the game itself went on in as much time. Behind another page it draws nothing, whether it runs or not.
+  const ran = async () => {
+    const from = await read('window.__r.clock');
+    await sleep(1600);
+    return (await read('window.__r.clock')) - from;
+  };
   const seen = await shown();
   await read('window.__hide(true)');
   await sleep(500);
   const hidden = await shown();
   await read('window.__p.tune({ background: true })');
   await sleep(500);
-  const running = await shown();
+  const running = await ran();
   await read('window.__p.tune({ background: false })');
   await sleep(500);
-  const stopped = await shown();
+  const stopped = await ran();
   await read('window.__hide(false)');
   await sleep(500);
   const back = await shown();
   say('sight.hidden', seen > 1 && hidden === 0 && back > 1, JSON.stringify({ seen, hidden, back }));
-  say('sight.background', running > 1 && stopped === 0, JSON.stringify({ running, stopped }));
+  say('sight.background', running > 1000 && stopped === 0, JSON.stringify({ running, stopped }));
 }
 const fault = await read('window.__r?.fault ?? ""');
 for (const l of lines) console.log(l);
