@@ -1,7 +1,7 @@
 name: Check
 on:
   pull_request:
-    paths-ignore: ['**/*.md']
+    paths-ignore: ['*.md', 'docs/**']
   workflow_dispatch:
 concurrency:
   group: check-${{ github.ref }}
@@ -11,7 +11,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 40
     env:
       ASTRO_TELEMETRY_DISABLED: 1
     steps:
@@ -30,4 +30,4 @@ jobs:
       - run: node tools/emulator/release-files.ts
         env:
           GH_TOKEN: ${{ github.token }}
-      - run: JAVA_HOME="${JAVA_HOME:-$JAVA_HOME_17_X64}" node tools/verify.ts ci
+      - run: JAVA_HOME="${JAVA_HOME:-$JAVA_HOME_17_X64}" node tools/verify.ts full

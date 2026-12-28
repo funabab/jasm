@@ -77,8 +77,7 @@ Safari has frozen, crashed and shown an empty page where Chrome was fine; `node 
 
 - `tools/verify.ts` reads the command line. The table is in `tools/verify/checks.ts`: name, level, what to do when it fails, and which check it waits for (`after`). A check returns one line for its result or throws.
 - `after` is for the order, mostly so that heavy checks do not run beside each other. A check is left out only when `build` failed before it, or `java` right before it.
-- The job in `.github/workflows/site.yml` installs only what `web/` needs. What `tools/verify/` imports at its top must not need a package from the repository's own `node_modules`.
-- The parts for GitHub and the parts that measure time are two lists in `tools/verify/browser-checks.ts`. Those that measure time need a computer that does nothing else, run alone after all others, and once more if they fail; then the line says what failed the first time. `run.ts` stops when a list names a part that is gone.
+- The parts that measure time are a list in `tools/verify/browser-checks.ts`. They need a computer that does nothing else, run alone after all others, and once more if they fail; then the line says what failed the first time. `run.ts` stops when a list names a part that is gone.
 - The other checks read three things from the output of `tests/browser/run.ts`: the last line, the lines that begin with `left out`, and `ok ` or `FAIL` at the start of a line.
 - `checkPages` looks for scripts that import the file of a worker. Safari runs such a file a second time, and that copy has no game. Vite does this when a module that the worker loads later shares code with the worker's own file.
 

@@ -4,7 +4,6 @@ import { errorMessage } from '../../web/src/shared/errors.ts';
 import { root } from '../lib/paths.ts';
 import { lastLine, runNode } from './commands.ts';
 
-const PARTS_FOR_CI = 'pages,files,storage,moved,offline,adult,damaged,only the list,site down,app';
 const PARTS_THAT_MEASURE_TIME = 'sound,controller,dropped,typing,typing by controller,in a hurry';
 
 let server: Promise<string> | undefined;
@@ -47,7 +46,6 @@ async function playParts(option: '--only' | '--not', parts: string): Promise<str
   return lastLine(output) + (leftOut.length ? `; left out here: ${leftOut.join(', ')}` : '');
 }
 
-export const playPartsForCi = (): Promise<string> => playParts('--only', PARTS_FOR_CI);
 export const playAllParts = (): Promise<string> => playParts('--not', PARTS_THAT_MEASURE_TIME);
 
 export async function playAllPartsWithSafari(): Promise<string> {

@@ -3,15 +3,15 @@ import { LEVELS } from './verify/checks.ts';
 import { switchOnHook } from './verify/hook.ts';
 import { Runner } from './verify/runner.ts';
 
-const USAGE = `usage: node tools/verify.ts [quick|ci|full|release] [--only NAME,NAME]
+const USAGE = `usage: node tools/verify.ts [quick|full|release] [--only NAME,NAME]
        node tools/verify.ts hook
 Says whether a change is all right. Each line is a check, and one that fails says what to do about it.
   quick     seconds: before every commit, by tools/hooks/pre-commit
-  ci        about two minutes: also builds the site and sees that games play; GitHub runs it for every pull request
-  full      minutes: also how everything looks, moves and is reached, in Chrome; before pushing
+  full      minutes: also builds the site and the package and plays them in Chrome; before pushing, and on GitHub
+            for every pull request
   release   also Safari's engine and, where Blood is installed, the emulator from its source; before a release
   hook      switches on the check before every commit
-Needs npm install here and in web/, and from ci on Chrome, Python and a JDK.`;
+Needs npm install here and in web/, and for full Chrome, Python and a JDK.`;
 
 const args = new Args(USAGE);
 const only = args.value('--only')?.split(',');

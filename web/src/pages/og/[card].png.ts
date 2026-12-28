@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { games } from '../../build/catalog-files.ts';
-import { readSharePicture, sharePictures } from '../../build/share-pictures.ts';
+import { isServedByTheSite, readSharePicture } from '../../build/share-pictures.ts';
 
 interface Props {
   name: string;
@@ -9,7 +9,7 @@ interface Props {
 export const getStaticPaths = () => {
   const names = new Set(games.map((game) => game.sharePicture));
   return [...names]
-    .filter((name) => sharePictures.has(name))
+    .filter(isServedByTheSite)
     .map((name) => ({ params: { card: name }, props: { name } satisfies Props }));
 };
 

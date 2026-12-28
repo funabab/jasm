@@ -13,7 +13,7 @@ interface Props {
 
 const { title, description, hidden, noindex, picture = 'og.png', pictureAlt, structuredData } = Astro.props;
 const siteRoot = import.meta.env.BASE_URL;
-const toUrl = (path: string) => new URL(siteRoot + path, Astro.site).href;
+const toUrl = (path: string) => (URL.canParse(path) ? path : new URL(siteRoot + path, Astro.site).href);
 const pageUrl = !hidden && Astro.site && new URL(Astro.url.pathname, Astro.site).href;
 const schemaOrgGraph =
   pageUrl &&

@@ -10,7 +10,7 @@ import { failIfAny } from './commands.ts';
 const LINK = /<a\b[^>]*? href="([^"#]*)(?:#([^"]*))?"/g;
 const PARTS_OF_ALL_PAGES = [0, 0.2, 0.4, 0.6, 0.8];
 const TRUSTED_ADDRESS =
-  /^https:\/\/((\*|www|web)\.)?(archive\.org|github\.com|funabab\.github\.io|blood-lang\.org|www\.w3\.org|schema\.org)\b/;
+  /^https:\/\/((\*|www|web)\.)?(archive\.org|github\.com|jasm\.devfunsho\.me|blood-lang\.org|www\.w3\.org|schema\.org)\b/;
 const FETCHED_BY_TAG = /<(?:script|img|link|iframe|source|video|audio)\b[^>]*?(?:src|href)="(https?:[^"]+)"/g;
 const IMPORT_OF_WORKER_ITSELF = /from\s*["']\.\/(audio-worklet|[\w-]+-worker)-/;
 

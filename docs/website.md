@@ -119,9 +119,32 @@ The site is static: upload `web/dist/` to any host with HTTPS, which the File Sy
 
 Build it with its address, `SITE_URL=https://example.org npm --prefix web run build`, so that it gets canonical links, a sitemap and the picture for shared links. The address may have a folder (`https://example.org/jasm`); the build then works there and only there. To try one here, `node tools/website/serve.ts 8080 jasm` serves a site built with `SITE_URL=http://localhost:8080/jasm`.
 
-[site.yml](../.github/workflows/site.yml) does this for `https://funabab.github.io/jasm`: once the repository's variable `PUBLISH` is `yes`, a push to `main` that touches the site or the emulator builds the site and puts it on GitHub Pages.
+### On Cloudflare
 
-- To switch it on, once: make the repository public, set Settings, Pages, Source to GitHub Actions, then `gh variable set PUBLISH --body yes`.
-- GitHub Pages sends no headers of ours. The workflow deletes `_headers` before publishing, since it would be served as a file. So there nothing forbids other sites to frame the pages, and the workers have no policy of their own.
-- The job `watch` runs every day and [compares the packs](library.md#when-the-archive-changes) with the Archive. It keeps the hash of `hidden.json` in the first line of its issue (`<!-- HASH -->`), and the daily run builds the site only when that hash has changed.
-- `GH_TOKEN` in the steps with `tools/emulator/release-files.ts` is needed only while the repository is private.
+Two Workers without code of their own, only files: `jasm` for jasm.devfunsho.me ([web/wrangler.jsonc](../web/wrangler.jsonc)) and `jasm-player` for jasmplayer.devfunsho.me ([sdk/wrangler.jsonc](../sdk/wrangler.jsonc)). Cloudflare takes a push to `main` and builds both itself; requests for files are free. Each is set up once in the dashboard, under Settings, Build:
+
+| | `jasm` | `jasm-player` |
+| --- | --- | --- |
+| Build command | `node tools/website/build-for-cloudflare.ts website` | `node tools/website/build-for-cloudflare.ts player` |
+| Deploy command | `npx wrangler@4.177.0 deploy --config web/wrangler.jsonc` | `npx wrangler@4.177.0 deploy --config sdk/wrangler.jsonc` |
+| Root directory | empty | empty |
+| Build variable | `SHARE_PICTURES`, the address of the bucket, once there is one | none |
+
+- Neither has an address yet, so what is deployed cannot be reached. To publish, add `"routes": [{ "pattern": "jasm.devfunsho.me", "custom_domain": true }]` to one file and the same with `jasmplayer.devfunsho.me` to the other.
+- Turn off builds of other branches there, or each costs minutes.
+- The script stops, and the old version stays, when the emulator is not the released one, the site is larger than agreed, or a page is broken. It does not play: GitHub does that for every pull request.
+- The repository has to be public first, because the build fetches the emulator from its releases.
+- A deployment may have 20,000 files on the free plan. The site has 14,000, and 14,000 more with its share pictures. So these are in an R2 bucket with an address of its own.
+- [archive.yml](../.github/workflows/archive.yml) [compares the packs](library.md#when-the-archive-changes) with the Archive every day, once the repository's variable `PUBLISH` is `yes`. The build does the same and leaves out the games of changed packs, so the workflow only has to ask for a build. It needs the address of a deploy hook of `jasm` as the secret `CLOUDFLARE_DEPLOY_HOOK`. The hash of `hidden.json` in the first line of its issue (`<!-- HASH -->`) tells it whether anything changed since the last day.
+
+### The bucket of share pictures
+
+```sh
+node tools/emulator/release-files.ts pictures
+CLOUDFLARE_ACCOUNT_ID=... node tools/website/upload-share-pictures.ts jasm-share-pictures
+```
+
+- Only pictures that are not there yet are uploaded, a thousand in five minutes, since Cloudflare takes no more. All of them take over an hour.
+- `names.txt` in the bucket says which are there. It is written after the pictures. The build reads it, so no page names a picture that is missing.
+- A picture is never changed, only added or deleted, so browsers and Cloudflare may keep it for ever. After pictures were deleted, take their names out of `names.txt` and clear Cloudflare's cache for them.
+- Give the bucket an address under devfunsho.me. `r2.dev` is slowed down and meant for trying only.

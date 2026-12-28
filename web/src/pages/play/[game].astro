@@ -5,7 +5,7 @@ import bodyFont from '../../fonts/dmsans.woff2?url';
 import { playerCssName } from '../../build/player-styles.ts';
 import { catalogIndex, games } from '../../build/catalog-files.ts';
 import type { GameEntry } from '../../build/catalog-files.ts';
-import { sharePictures } from '../../build/share-pictures.ts';
+import { sharePictureAddress } from '../../build/share-pictures.ts';
 import { isForSearchEngines, pageDescription, pageTitle, structuredData } from '../../build/game-page.ts';
 
 interface Props {
@@ -15,7 +15,7 @@ interface Props {
 export const getStaticPaths = () => games.map((game) => ({ params: { game: game.slug }, props: { game } }));
 
 const { game } = Astro.props;
-const picture = sharePictures.has(game.sharePicture) ? `og/${game.sharePicture}.png` : 'og-play.png';
+const picture = sharePictureAddress(game.sharePicture);
 const siteRoot = import.meta.env.BASE_URL;
 ---
 

@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://funabab.github.io/jasm/"><b>Play</b></a> ·
+  <a href="https://jasm.devfunsho.me/"><b>Play</b></a> ·
   <a href="#run-it-yourself">Run it yourself</a> ·
   <a href="#contribute">Contribute</a> ·
   <a href="docs/README.md">Documentation</a>

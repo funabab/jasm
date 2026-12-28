@@ -44,12 +44,11 @@ Written for Blood 0.0.23, which does not build static libraries for Android; And
 npm install                      # once: the tools for all this, and the check before every commit
 npm run format                   # lays out TypeScript, CSS, Astro and JSON with Oxfmt, Python with Ruff
 node tools/verify.ts quick       # seconds: layout, lint, types, unit tests, the list of games, the repository
-node tools/verify.ts ci          # a minute or two: also builds the site and sees that games play
-node tools/verify.ts full        # minutes: also how everything looks, moves and is reached in Chrome
+node tools/verify.ts full        # minutes: also builds the site and the package and plays them in Chrome
 node tools/verify.ts release     # also Safari's engine, and the emulator from its source where Blood is installed
 ```
 
-The checks need `npm ci` in `web/` and `sdk/` too. From `ci` on they need Chrome, Python and a JDK; `release` also WebKit and Firefox (`npx playwright-core install webkit firefox`). `--only NAME,NAME` runs single checks. A check that fails says what to do about it. GitHub runs `ci` for every pull request ([check.yml](../.github/workflows/check.yml)); its machine brings Chrome and a JDK. It sees whether everything works, in about two minutes, since its minutes cost money; what is about looks, animation, layout or time stays in `full`. A new browser part joins `PARTS_FOR_CI` in `tools/verify/browser-checks.ts` or `package-checks.ts` only if it is short and guards something a visitor would lose.
+The checks need `npm ci` in `web/` and `sdk/` too. From `full` on they need Chrome, Python and a JDK; `release` also WebKit and Firefox (`npx playwright-core install webkit firefox`). `--only NAME,NAME` runs single checks. A check that fails says what to do about it. GitHub runs `full` for every pull request ([check.yml](../.github/workflows/check.yml)); its machine brings Chrome and a JDK. It publishes nothing: [Cloudflare builds the site](website.md#on-cloudflare).
 
 `npm install` also switches on `tools/hooks/pre-commit` and tells git to skip the commits in `.git-blame-ignore-revs`, which changed only the layout. GitHub reads that file by itself.
 
@@ -175,7 +174,7 @@ To put a change of the emulator online: commit it, push it to a branch, run `nod
 
 ## Releases of share pictures
 
-`node tools/emulator/release-files.ts release pictures` puts the pictures in `web/pictures` that are new into a release, and `node tools/emulator/release-files.ts pictures` fetches them all, as the workflow does. [library.md](library.md#pictures-for-links) says how they are drawn. The name of such a release is the time the newest was drawn, in UTC: year, month, day, hour and minute, two digits each.
+`node tools/emulator/release-files.ts release pictures` puts the pictures in `web/pictures` that are new into a release, and `node tools/emulator/release-files.ts pictures` fetches them all. After a release they also go [into the bucket](website.md#the-bucket-of-share-pictures). [library.md](library.md#pictures-for-links) says how they are drawn. The name of such a release is the time the newest was drawn, in UTC: year, month, day, hour and minute, two digits each.
 
 ## Making files that are generated
 

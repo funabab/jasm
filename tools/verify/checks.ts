@@ -2,7 +2,6 @@ import {
   checkDownloadCache,
   playAllParts,
   playAllPartsWithSafari,
-  playPartsForCi,
   playPartsThatMeasureTime,
 } from './browser-checks.ts';
 import { checkBudgets, checkPages } from './built-site-checks.ts';
@@ -17,10 +16,10 @@ import {
   checkTextEntry,
   lintEmulator,
 } from './emulator-checks.ts';
-import { buildPackage, playPackage, playPackageEverywhere, playPackageForCi } from './package-checks.ts';
+import { buildPackage, playPackage, playPackageEverywhere } from './package-checks.ts';
 import { checkDesign, checkRepository, checkSyntax, checkTypes } from './repository-checks.ts';
 
-export const LEVELS = ['quick', 'ci', 'full', 'release'] as const;
+export const LEVELS = ['quick', 'full', 'release'] as const;
 export type Level = (typeof LEVELS)[number];
 export interface Check {
   name: string;
@@ -32,14 +31,12 @@ export interface Check {
 
 const PLAYED_IN_BROWSER = {
   quick: playAllParts,
-  ci: playPartsForCi,
   full: playAllParts,
   release: playAllPartsWithSafari,
 };
 
 const PACKAGE_PLAYED = {
   quick: playPackage,
-  ci: playPackageForCi,
   full: playPackage,
   release: playPackageEverywhere,
 };
@@ -93,47 +90,47 @@ export const CHECKS: Check[] = [
   { name: 'design', level: 'quick', run: checkDesign, help: 'docs/design.md says how it is done instead' },
   {
     name: 'emulator',
-    level: 'ci',
+    level: 'full',
     run: () => runNode('tools/emulator/release-files.ts', 'check'),
     help: 'the site only builds with a released emulator: commit and push the source, then node tools/emulator/release-files.ts release core',
   },
   {
     name: 'build',
-    level: 'ci',
+    level: 'full',
     run: () => run('npm', ['run', 'build', '--prefix', 'web']),
     help: 'npm run build --prefix web',
   },
   {
     name: 'budgets',
-    level: 'ci',
+    level: 'full',
     run: checkBudgets,
     help: 'make it smaller, or agree on another limit with the owner',
     after: 'build',
   },
   {
     name: 'pages',
-    level: 'ci',
+    level: 'full',
     run: checkPages,
     help: 'see checkPages in tools/verify/built-site-checks.ts',
     after: 'build',
   },
   {
     name: 'java',
-    level: 'ci',
+    level: 'full',
     run: checkClassLibrary,
     help: 'the class library in the emulator does not do what tests/games/Checks.java expects',
     after: 'build',
   },
   {
     name: 'screens',
-    level: 'ci',
+    level: 'full',
     run: checkPhoneScreens,
     help: 'node tests/emulator/phone-screens.ts .blood/screens.jar',
     after: 'java',
   },
   {
     name: 'letters',
-    level: 'ci',
+    level: 'full',
     run: checkTextEntry,
     help: 'node tests/emulator/text-entry.ts .blood/letters.jar',
     after: 'screens',
@@ -154,7 +151,7 @@ export const CHECKS: Check[] = [
   },
   {
     name: 'browser',
-    level: 'ci',
+    level: 'full',
     run: (level) => PLAYED_IN_BROWSER[level](),
     help: 'node tests/browser/run.ts --only NAME; --help says what it needs, and --shots FOLDER shows what it saw',
     after: 'letters',
@@ -168,21 +165,21 @@ export const CHECKS: Check[] = [
   },
   {
     name: 'storage',
-    level: 'ci',
+    level: 'full',
     run: checkDownloadCache,
     help: 'node tests/browser/download-cache.ts',
     after: 'timing',
   },
   {
     name: 'package',
-    level: 'ci',
+    level: 'full',
     run: buildPackage,
     help: 'node sdk/build/build.ts; its tools come with npm ci --prefix sdk',
     after: 'storage',
   },
   {
     name: 'players',
-    level: 'ci',
+    level: 'full',
     run: (level) => PACKAGE_PLAYED[level](),
     help: 'node tests/sdk/run.ts --only NAME, after node sdk/build/build.ts; --help says more',
     after: 'package',

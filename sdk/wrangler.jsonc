@@ -1,0 +1,10 @@
+{
+  "$schema": "https://unpkg.com/wrangler@4.177.0/config-schema.json",
+  "name": "jasm-player",
+  "compatibility_date": "2026-12-28",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "dist-site",
+  },
+}

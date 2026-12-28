@@ -3,8 +3,6 @@ import { errorMessage } from '../../web/src/shared/errors.ts';
 import { inRoot } from '../lib/paths.ts';
 import { lastLine, runNode } from './commands.ts';
 
-const PARTS_FOR_CI = 'package,playing,failures,saves,embedding,iframe,command words,command';
-
 async function playParts(...options: string[]): Promise<string> {
   const output = await runNode('tests/sdk/run.ts', ...options).catch((e: unknown) => {
     const lines = errorMessage(e).split('\n');
@@ -20,7 +18,6 @@ export async function buildPackage(): Promise<string> {
   return 'sdk/dist';
 }
 
-export const playPackageForCi = (): Promise<string> => playParts('--only', PARTS_FOR_CI);
 export const playPackage = (): Promise<string> => playParts();
 
 export async function playPackageEverywhere(): Promise<string> {
