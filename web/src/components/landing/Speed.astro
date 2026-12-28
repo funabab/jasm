@@ -83,7 +83,8 @@ const { of: gamesTested, device: compatibilityDevice, values: gamesStarted } = b
         <summary>How we measured · {benchmarks.short}</summary>
         <p>
           {benchmarks.when}. Chrome 159 on an M2 MacBook and a Helio G99 Android phone. J2ME-Loader runs natively on
-          Android. Its size is the installed app. All other sizes include the first game.
+          Android. Its size is the installed app. All other sizes are what the page loads for a first game, without the
+          game’s own file.
         </p>
         <p>
           Each synthetic scene draws a 240 × 320 tile map, 40 sprites and a line of text off screen. This measures

@@ -33,6 +33,7 @@ const HIGHEST_START_TEMPERATURE = Number(process.env.COOL ?? 0);
 const CLOCK_TICKS_PER_SECOND = 100;
 const SPECIAL_KEYS: Record<string, KeyDescription> = {
   Enter: ['Enter', 'Enter', 13, '\r'],
+  Numpad5: ['5', 'Numpad5', 101, '5'],
   ShiftLeft: ['Shift', 'ShiftLeft', 16],
   ShiftRight: ['Shift', 'ShiftRight', 16],
   ArrowUp: ['ArrowUp', 'ArrowUp', 38],
@@ -326,6 +327,7 @@ export async function launchOnPhone(serial: string, runBeforePage: () => void): 
   const devTools = await connectToStartPage();
   const page = new PhoneTab(devTools);
   for (const domain of ['Page', 'Runtime', 'Network']) await devTools.send(`${domain}.enable`);
+  if (await page.evaluate(() => document.hidden)) throw new Error(`bring ${START_PAGE} to the front on the phone`);
   await page.addInitScript(runBeforePage);
   return {
     page,

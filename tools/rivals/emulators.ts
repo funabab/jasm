@@ -22,7 +22,7 @@ export interface Emulator {
 
 const OWN_SITE = process.env.JASM ?? 'http://localhost:8123';
 const OWN_PREVIEWS = process.env.LIVE ? '' : '?live=0';
-const J2ME_WEB = 'http://localhost:8131/';
+const J2ME_WEB = process.env.J2ME_WEB ?? 'http://localhost:8131/';
 const ARROWS = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' };
 const USUAL_KEYS = { ...ARROWS, fire: 'Enter', leftSoft: 'q', rightSoft: 'w', five: '5' };
 
@@ -54,7 +54,7 @@ const sendWorkerLogToConsole = () => {
         if (typeof data !== 'object' || !data || !('id' in data) || data.id !== question.id) return;
         if ('value' in data && data.value) console.log(data.value);
       });
-      setInterval(() => this.postMessage(question), 500);
+      setInterval(() => this.postMessage(question), 50);
     }
   };
 };
@@ -151,7 +151,7 @@ const freej2mePlus: Emulator = {
   savesCanvasInsteadOfPage: true,
   logWhenStarted: /Create Canvas|Loading MIDlet/,
   keys: { ...USUAL_KEYS, five: 'Numpad5' },
-  focus: (page) => must(page.mouse, 'a mouse, which a phone has not').click(260, 500),
+  focus: async (page) => page.mouse?.click(260, 500),
   async open(page, jar, { size }) {
     await page.waitForTimeout(800);
     await page.setInputFiles('#jarFileInput', jar);

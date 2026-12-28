@@ -228,6 +228,7 @@ public class Bench extends MIDlet implements Runnable {
     }
     public void run() {
         String[] said = new String[NAMES.length];
+        System.out.println("BENCH begins ".concat(Long.toString(System.currentTimeMillis())));
         for (int t = 0; t < NAMES.length; t++) {
             String s;
             allRight = true;
@@ -242,7 +243,7 @@ public class Bench extends MIDlet implements Runnable {
                 s = new StringBuffer().append(NAMES[t]).append(' ').append(a / 100).append('.').append(a / 10 % 10).append(a % 10).append(allRight ? " ok" : " WRONG").toString();
             } catch (Throwable e) { s = new StringBuffer().append(NAMES[t]).append(" 0 ").append(e.toString()).toString(); }
             said[t] = s;
-            System.out.println("BENCH ".concat(s));
+            System.out.println(new StringBuffer().append("BENCH ").append(s).append(" at ").append(System.currentTimeMillis()).toString());
             Graphics g = screen.pen();
             g.setColor(0);
             g.fillRect(0, 0, screen.getWidth(), screen.getHeight());

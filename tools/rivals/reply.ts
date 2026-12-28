@@ -15,7 +15,8 @@ Measures in each web emulator how long a key takes to change the picture, how ev
 processor time and memory while tests/games/Reply.java shows 30 pictures a second. Make the JAR with
 python3 tests/emulator/class_library.py --reply REPLY.jar.
   --look ID   the upscaler that Jasm uses`;
-const PRESSES = 30;
+const PRESSES = 90;
+const PICTURE_MS = 1000 / 30;
 const PICTURES_MS = 10_000;
 const COST_MS = 12_000;
 
@@ -131,7 +132,7 @@ async function measureKeys(page: Tab, key: string) {
       () => (window.watchedReplies?.flips[0] ?? NaN) - (window.watchedReplies?.keys[0] ?? NaN),
     );
     if (wait > 0) waits.push(wait);
-    await page.waitForTimeout(150 + ((press * 7) % 40));
+    await page.waitForTimeout(150 + Math.random() * 2 * PICTURE_MS);
   }
   return { key: quantile(waits, 0.5), key90: quantile(waits, 0.9), presses: waits.length };
 }

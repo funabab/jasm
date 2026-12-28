@@ -7,14 +7,21 @@ import { ResultFile, chooseEmulators } from './results.ts';
 
 interface Rate {
   rate: number;
+  rateByGameClock: number;
   ok: string;
-  real: number;
 }
 
+interface ClockReading {
+  gameClock: number;
+  realClock: number;
+}
+
+const RESULT = /BENCH (\w+) ([\d.]+) (\w+) at (\d+)/g;
 const USAGE = `usage: node tools/rivals/bench.ts BENCH.jar OUT.json [--only ID,ID] [--secs 240]
 Runs the benchmark tests/games/Bench.java in every web emulator, one after the other. Make the JAR with
 python3 tests/emulator/class_library.py --bench BENCH.jar. Needs node tools/website/serve.ts 8123 and
-the server of j2me-web on port 8131, and a machine that does nothing else.`;
+the server of j2me-web on port 8131, and a machine that does nothing else. Rates count real seconds: a
+player may let a game's clock run late, and the rate by that clock would come out too high.`;
 
 const args = new Args(USAGE);
 const only = args.value('--only');
@@ -23,21 +30,28 @@ const [jarFile = '', resultFile = ''] = args.expectRest(2);
 const jar = path.resolve(jarFile);
 const results = new ResultFile(resultFile);
 
+const speedOfGameClock = (from: ClockReading, to: ClockReading): number =>
+  (to.gameClock - from.gameClock) / (to.realClock - from.realClock);
+
 async function runBenchmark(id: string, emulator: Emulator): Promise<void> {
   const { page, close } = await launch();
   const tests: Record<string, Rate> = {};
   const errors: string[] = [];
   let done = false;
-  let lastResultAt = 0;
+  let last: ClockReading | null = null;
   page.on('console', (message) => {
-    for (const [, name = '', rate = '', answer = ''] of message.text().matchAll(/BENCH (\w+) ([\d.]+) (.*)/g)) {
-      const now = Date.now();
-      const secondsSinceLast = lastResultAt ? (now - lastResultAt) / 1000 : 0;
-      lastResultAt = now;
-      tests[name] = { rate: +rate, ok: answer.trim(), real: secondsSinceLast };
-      console.log(id.padEnd(9), name.padEnd(8), rate, answer, `${secondsSinceLast.toFixed(2)} s`);
+    const now = Date.now();
+    const text = message.text();
+    const begin = /BENCH begins (\d+)/.exec(text)?.[1];
+    if (begin) last = { gameClock: Number(begin), realClock: now };
+    for (const [, name = '', rate = '', answer = '', clock = ''] of text.matchAll(RESULT)) {
+      const reading = { gameClock: Number(clock), realClock: now };
+      const clockSpeed = last ? speedOfGameClock(last, reading) : 1;
+      last = reading;
+      tests[name] = { rate: Number(rate) * clockSpeed, rateByGameClock: Number(rate), ok: answer };
+      console.log(id.padEnd(9), name.padEnd(8), tests[name].rate.toFixed(2), answer, `clock ${clockSpeed.toFixed(3)}`);
     }
-    if (/BENCH done/.test(message.text())) done = true;
+    if (/BENCH done/.test(text)) done = true;
   });
   page.on('pageerror', (error) => errors.push(error.message.slice(0, 200)));
   try {
