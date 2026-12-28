@@ -132,7 +132,7 @@ Two Workers without code of their own, only files: `jasm` for jasm.devfunsho.me 
 | Path | `/` | `/` |
 | Variables | none | none |
 
-- Neither has an address yet, so what is deployed cannot be reached. To publish, add `"routes": [{ "pattern": "jasm.devfunsho.me", "custom_domain": true }]` to one file and the same with `jasmplayer.devfunsho.me` to the other.
+- The address of each is the `routes` of its file. Cloudflare makes the DNS entry and the certificate at the deploy. Without `routes` the files are deployed but nobody can reach them.
 - With preview builds on, every push to another branch would cost minutes too.
 - Give them an API token of their own, which that form can make, so that nothing done to another project's token stops these builds.
 - The script stops, and the old version stays, when the emulator is not the released one, the site is larger than agreed, or a page is broken. It does not play: GitHub does that for every pull request.
