@@ -10,12 +10,13 @@ import { inRoot } from '../lib/paths.ts';
 import { readList } from '../library/list.ts';
 
 const USAGE = `usage: node tools/website/upload-share-pictures.ts BUCKET
-Puts the share pictures of all games of the list that are not there yet into the R2 bucket, then names.txt, which
-the build reads. Sign in first with npx wrangler login; CLOUDFLARE_ACCOUNT_ID says which account.
+Puts the share pictures of all games of the list that are not there yet into share-pictures/ of the R2 bucket, then
+names.txt next to them, which the build reads. Sign in first with npx wrangler login; CLOUDFLARE_ACCOUNT_ID says which account.
 Cloudflare takes a thousand in five minutes. A run that was stopped goes on where it was.
 What Cloudflare refuses is tried five times.
 The pictures come from web/pictures: node tools/emulator/release-files.ts pictures`;
 const WRANGLER = 'wrangler@4.177.0';
+const FOLDER = 'share-pictures';
 const NAMES = 'names.txt';
 const FOR_EVER = 'public, max-age=31536000, immutable';
 const ASK_EACH_TIME = 'no-cache';
@@ -44,10 +45,10 @@ function mustWork(...words: string[]): void {
 
 function namesInBucket(): string[] {
   const file = inWork('names-before.txt');
-  const { hasWorked, said } = wrangler('object', 'get', `${bucket}/${NAMES}`, '--file', file);
+  const { hasWorked, said } = wrangler('object', 'get', `${bucket}/${FOLDER}/${NAMES}`, '--file', file);
   if (hasWorked) return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
   if (said.includes('The specified key does not exist')) return [];
-  throw new Error(`${bucket}/${NAMES} cannot be read:\n${said.slice(-2000)}`);
+  throw new Error(`${bucket}/${FOLDER}/${NAMES} cannot be read:\n${said.slice(-2000)}`);
 }
 
 const wanted = [...new Set(readList().games.map(sharePictureName))];
@@ -58,7 +59,7 @@ if (notDrawn.length) throw new Error(`${notDrawn.length} of ${wanted.length} pic
 function upload(names: readonly string[]): void {
   fs.writeFileSync(
     inWork('pairs.json'),
-    JSON.stringify(names.map((name) => ({ key: `${name}.png`, file: fileOf(name) }))),
+    JSON.stringify(names.map((name) => ({ key: `${FOLDER}/${name}.png`, file: fileOf(name) }))),
   );
   mustWork(
     'bulk',
@@ -78,7 +79,7 @@ function noteNames(names: Iterable<string>): void {
   mustWork(
     'object',
     'put',
-    `${bucket}/${NAMES}`,
+    `${bucket}/${FOLDER}/${NAMES}`,
     '--file',
     inWork(NAMES),
     '--content-type',

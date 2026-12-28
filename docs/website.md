@@ -133,17 +133,17 @@ Two Workers without code of their own, only files: `jasm` for jasm.devfunsho.me 
 - Turn off builds of other branches there, or each costs minutes.
 - The script stops, and the old version stays, when the emulator is not the released one, the site is larger than agreed, or a page is broken. It does not play: GitHub does that for every pull request.
 - The repository has to be public first, because the build fetches the emulator from its releases.
-- A deployment may have 20,000 files on the free plan. The site has 14,000, and 14,000 more with its share pictures. So these are in an R2 bucket, at jasm-assets.devfunsho.me.
+- A deployment may have 20,000 files on the free plan. The site has 14,000, and 14,000 more with its share pictures. So these are in the R2 bucket `jasm-assets`, at jasm-assets.devfunsho.me/share-pictures/.
 - [archive.yml](../.github/workflows/archive.yml) [compares the packs](library.md#when-the-archive-changes) with the Archive every day, once the repository's variable `PUBLISH` is `yes`. The build does the same and leaves out the games of changed packs, so the workflow only has to ask for a build. It needs the address of a deploy hook of `jasm` as the secret `CLOUDFLARE_DEPLOY_HOOK`. The hash of `hidden.json` in the first line of its issue (`<!-- HASH -->`) tells it whether anything changed since the last day.
 
 ### The bucket of share pictures
 
 ```sh
 node tools/emulator/release-files.ts pictures
-CLOUDFLARE_ACCOUNT_ID=... node tools/website/upload-share-pictures.ts jasm-share-pictures
+CLOUDFLARE_ACCOUNT_ID=... node tools/website/upload-share-pictures.ts jasm-assets
 ```
 
 - Only pictures that are not there yet are uploaded, a thousand in five minutes, since Cloudflare takes no more. All of them take over an hour.
-- `names.txt` in the bucket says which are there. It is written after the pictures. The build reads it, so no page names a picture that is missing.
+- `names.txt` next to them says which are there. It is written after the pictures. The build reads it, so no page names a picture that is missing.
 - A picture is never changed, only added or deleted, so browsers and Cloudflare may keep it for ever. After pictures were deleted, take their names out of `names.txt` and clear Cloudflare's cache for them.
 - The bucket is reached at jasm-assets.devfunsho.me only. `r2.dev` is slowed down and stays off.

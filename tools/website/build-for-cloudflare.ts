@@ -6,9 +6,9 @@ const USAGE = `usage: node tools/website/build-for-cloudflare.ts website|player
 The build command of the two Workers, for a fresh copy of the repository with the packages of its root installed.
   website   web/dist for jasm.devfunsho.me; links show the pictures of the bucket
   player    sdk/dist-site for jasmplayer.devfunsho.me
-SITE_URL and SHARE_PICTURES are the addresses of the website and of the bucket, if they are others.`;
+SITE_URL and SHARE_PICTURES are the addresses of the website and of the pictures, if they are others.`;
 const SITE_URL = 'https://jasm.devfunsho.me';
-const SHARE_PICTURES = 'https://jasm-assets.devfunsho.me';
+const SHARE_PICTURES = 'https://jasm-assets.devfunsho.me/share-pictures';
 const CHECKS_OF_THE_BUILD = 'emulator,budgets,pages';
 
 const environment = { SITE_URL, SHARE_PICTURES, ASTRO_TELEMETRY_DISABLED: '1', ...process.env };
