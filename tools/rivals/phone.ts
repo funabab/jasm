@@ -25,7 +25,7 @@ type Adb = (...words: string[]) => string;
 type KeyDescription = [key: string, code: string, keyCode: number, text?: string];
 
 const DEVTOOLS_PORT = 9333;
-const SERVED_PORTS = [8123, 8131];
+const SERVED_PORTS = [8123, 8131, 8132];
 const START_PAGE = 'http://localhost:8123/404#rivals';
 const KEEP_AWAKE_EVERY_MS = 15_000;
 const WAKE_UP_KEY = '224';

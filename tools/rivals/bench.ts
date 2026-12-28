@@ -19,9 +19,10 @@ interface ClockReading {
 const RESULT = /BENCH (\w+) ([\d.]+) (\w+) at (\d+)/g;
 const USAGE = `usage: node tools/rivals/bench.ts BENCH.jar OUT.json [--only ID,ID] [--secs 240]
 Runs the benchmark tests/games/Bench.java in every web emulator, one after the other. Make the JAR with
-python3 tests/emulator/class_library.py --bench BENCH.jar. Needs node tools/website/serve.ts 8123 and
-the server of j2me-web on port 8131, and a machine that does nothing else. Rates count real seconds: a
-player may let a game's clock run late, and the rate by that clock would come out too high.`;
+python3 tests/emulator/class_library.py --bench BENCH.jar. Needs node tools/website/serve.ts 8123, the
+server of j2me-web on port 8131, for the package node tools/website/serve.ts 8132 --site sdk/dist, and a
+machine that does nothing else. Rates count real seconds: a player may let a game's clock run late, and
+the rate by that clock would come out too high.`;
 
 const args = new Args(USAGE);
 const only = args.value('--only');

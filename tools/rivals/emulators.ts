@@ -22,6 +22,7 @@ export interface Emulator {
 
 const OWN_SITE = process.env.JASM ?? 'http://localhost:8123';
 const OWN_PREVIEWS = process.env.LIVE ? '' : '?live=0';
+const PACKAGE = process.env.JASM_PACKAGE ?? 'http://localhost:8132';
 const J2ME_WEB = process.env.J2ME_WEB ?? 'http://localhost:8131/';
 const ARROWS = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' };
 const USUAL_KEYS = { ...ARROWS, fire: 'Enter', leftSoft: 'q', rightSoft: 'w', five: '5' };
@@ -59,6 +60,13 @@ const sendWorkerLogToConsole = () => {
   };
 };
 
+const isShowingFile = () => {
+  const place: unknown = JSON.parse(sessionStorage.getItem('jasm.at') ?? '{}');
+  return typeof place === 'object' && place && 'id' in place && String(place.id).startsWith('mine');
+};
+
+const isAskingOrShowsGame = () => !!document.querySelector('#ask[open]') || !!sessionStorage.getItem('jasm.at');
+
 const jasm: Emulator = {
   url: `${OWN_SITE}/play/${OWN_PREVIEWS}`,
   canvas: '#holder > canvas',
@@ -67,17 +75,46 @@ const jasm: Emulator = {
   async open(page, jar, options) {
     if (options.swift || options.look) await changeOwnSettings(page, options);
     if (options.logsToConsole) await page.evaluate(sendWorkerLogToConsole);
+    await page.evaluate(() => sessionStorage.removeItem('jasm.at'));
     await page.setInputFiles('#files', jar);
-    await page.waitForSelector('#ask[open]');
-    await page.click('#ask button:last-of-type');
-    await page.waitForSelector('#ask .fit-size');
-    await page.click('#ask .key.lit');
-    await page.waitForFunction(() => {
-      const place: unknown = JSON.parse(sessionStorage.getItem('jasm.at') ?? '{}');
-      return typeof place === 'object' && place && 'id' in place && String(place.id).startsWith('mine');
-    });
+    await page.waitForFunction(isAskingOrShowsGame);
+    if (await page.isVisible('#ask[open]')) {
+      await page.click('#ask button:last-of-type');
+      await page.waitForSelector('#ask .fit-size');
+      await page.click('#ask .key.lit');
+    }
+    await page.waitForFunction(isShowingFile);
     const startedAt = Date.now();
     await page.click('#go');
+    return startedAt;
+  },
+};
+
+const preparePackagePage = async () => {
+  document.head.innerHTML =
+    '<meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/player.css">';
+  document.body.innerHTML = '<input type="file" id="chosen"><div id="place"></div>';
+};
+
+const startPackagePlayer = async ({ swift }: PlayerSettings) => {
+  const jar = document.querySelector<HTMLInputElement>('#chosen')?.files?.[0];
+  if (!jar) throw new Error('no game was chosen');
+  const { createPlayer } = await import('/index.js');
+  const player = createPlayer('#place', { settings: { fullProcessor: !!swift, screen: '240x320' } });
+  await player.open(jar);
+  await player.play();
+};
+
+const jasmPackage: Emulator = {
+  url: `${PACKAGE}/empty-page`,
+  canvas: '#place canvas',
+  keys: USUAL_KEYS,
+  ready: (page) => page.evaluate(preparePackagePage),
+  async open(page, jar, options) {
+    if (options.logsToConsole) await page.evaluate(sendWorkerLogToConsole);
+    await page.setInputFiles('#chosen', jar);
+    const startedAt = Date.now();
+    await page.evaluate(startPackagePlayer, options);
     return startedAt;
   },
 };
@@ -202,4 +239,11 @@ const wie: Emulator = {
   },
 };
 
-export const emulators: Record<string, Emulator> = { jasm, j2meweb: j2meWeb, freej2me, plus: freej2mePlus, wie };
+export const emulators: Record<string, Emulator> = {
+  jasm,
+  package: jasmPackage,
+  j2meweb: j2meWeb,
+  freej2me,
+  plus: freej2mePlus,
+  wie,
+};

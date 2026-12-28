@@ -3,7 +3,7 @@
   "compilerOptions": {
     "lib": ["ESNext", "DOM", "DOM.Iterable", "DOM.AsyncIterable"],
     "types": ["node"],
-    "paths": { "/raw/*": ["../web/*"] },
+    "paths": { "/raw/*": ["../web/*"], "/index.js": ["../sdk/src/index.ts"] },
     "resolveJsonModule": true
   },
   "include": ["**/*.ts", "../web/src/shared/browser.d.ts"]

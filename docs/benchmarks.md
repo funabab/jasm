@@ -145,11 +145,16 @@ J2ME-Loader was not part of this, because it cannot be driven the same way.
 - The key response of FreeJ2ME-Plus is missing from the table for the phone.
 - One phone, one computer, one browser. Firefox and Safari were not measured.
 
+## The package for other websites
+
+`package` in `tools/rivals/emulators.ts` is the player that `jasm-player` puts on a page. On 28 December 2026 it and the website's player, both with release core-6, took turns at the speed test on the phone: four full rounds of the website, five of the package, each from below 40.5 °C. The middle values of the 13 tests differ by 1.2% on average, in favour of the website; `floats` and `ints` are 7 to 8% lower in the package, `strings` 5% higher. The website's player was 1.6% below the table above, which was measured from below 39.5 °C.
+
 ## Making them again
 
 ```sh
 sh tools/emulator/build-wasm.sh
 node tools/website/serve.ts 8123 &
+node tools/website/serve.ts 8132 --site sdk/dist &   # the package, after npm --prefix sdk run build
 (cd j2me-web && python3 server.py 8131) &         # a clone of its repository
 npm install
 python3 tests/emulator/class_library.py --bench .blood/bench.jar
