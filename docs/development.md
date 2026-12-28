@@ -16,7 +16,7 @@ Written for Blood 0.0.23, which does not build static libraries for Android; And
 
 `tools/emulator/build-wasm.sh`:
 
-- `sh tools/emulator/build-wasm.sh [z|s|2|3]` sets how Blood optimizes; `s` is the default. Counted in instructions over six games, `z` is 88 KB smaller and does 12% more work, and `2` is 267 KB larger, over the limit, and does 2% more.
+- `sh tools/emulator/build-wasm.sh [z|s|2|3]` sets how Blood optimizes; `z` is the default. Counted in instructions over six games, `s` is 88 KB larger and does 1% less work, and `2` is 347 KB larger, over the limit, and does 2% more. `z` did 13% more work than `s` until its hot loops were [written for it](emulator.md#making-hot-loops-small-and-fast).
 - It needs `wasm-ld` (`brew install lld@21`; `BLOOD_WASM_LD` points at another one). It runs the module through Binaryen's `wasm-opt` when there is one, which takes about a seventh off its size; without it the build is the same, only larger. `WASM_OPT` points at it, `WASM_OPT=none` skips it, `WASM_OPT_LEVEL` sets another level.
 - Without `--one-caller-inline-max-function-size=300` `wasm-opt` merges the thousand built-in methods into one function of 150 KB, which a phone takes seconds to compile. The limit keeps functions under 19 KB, and costs 5 KB.
 - Only features that browsers have had since 2023 are switched on. The site needs WebAssembly SIMD and OffscreenCanvas: Safari 16.4, Chrome 91, Firefox 105.
@@ -108,6 +108,7 @@ Rules in `.oxlintrc.jsonc` that are off, and why:
 ## Measuring speed
 
 - `node tools/performance/emulator-speed.ts web/bin/jasm.wasm 20000 "$(cat tools/emulator/keys.txt)" GAME.jar...` counts processor time on a virtual clock. `--runs N` keeps the fastest run.
+- `node tools/performance/compare-speed.ts OLD.wasm NEW.wasm...` runs the thirteen tests of [benchmarks.md](benchmarks.md#speed) in Node, the builds taking turns. Measure both ways: games spend little of their time in each kind of drawing, so they hid that release core-4 drew sprites 10% slower than core-3.
 - `node tools/performance/slow-phone.ts GAME.jar...` measures the player in Chrome with the processor slowed down. Chrome does that to the page only and not to its workers, so the worker's code runs on the page's thread there (`slow-phone-page.ts`). It says nothing about memory, graphics or heat of a phone.
 - `slice-probe.ts` wraps the timers of the page before anything else runs, so two versions of `web/` are measured alike. `--web DIR` takes another copy; its player has to have the same events and options.
 

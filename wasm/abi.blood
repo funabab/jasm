@@ -45,11 +45,14 @@ pub fn open(jar: [u8], w: i32, h: i32, now: f64, zone: i32, save: [u8], attrs: [
     if !bad { let _ = vm.start(std.num.clamp(w, 64, 2048), std.num.clamp(h, 64, 2048)) }
     let one: Vec<jasm.Vm> = []
     one.push(move vm)
-    std.hot.box_new(move one)
+    std.hot.box_new_shared(move one)
 }
 
 @export("jm_close")
-pub fn close(h: u64) { std.hot.box_drop<Vec<jasm.Vm>>(h) }
+pub fn close(h: u64) {
+    let (lease, _machine) = borrow_machine(h)
+    std.hot.box_retire<Vec<jasm.Vm>>(move lease)
+}
 
 @export("jm_advance")
 @overflow(wrap)

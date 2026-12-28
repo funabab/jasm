@@ -92,6 +92,7 @@ function findDifference(before: Playthrough, after: Playthrough): string | null 
   return before.frames !== after.frames || before.fault !== after.fault ? 'frame count or fault' : null;
 }
 
+let same = 0;
 let different = 0;
 for (const jarFile of jars) {
   const { playthrough: after, translation } = await play(newBuild, jarFile);
@@ -100,10 +101,12 @@ for (const jarFile of jars) {
   if (before) {
     const difference = findDifference(before, after);
     if (difference) different++;
+    else same++;
     outcome = difference ? `DIFF ${difference}` : `same ${after.shots.length} pictures and sound`;
   } else fs.writeFileSync(keptFileOf(jarFile), JSON.stringify(after));
   const frames = `${before?.frames ?? after.frames} / ${after.frames} frames`;
   console.log(`${path.basename(jarFile).slice(0, 40).padEnd(40)} ${outcome} (${frames}${translation})`);
 }
-console.log(`${jars.length - different} same, ${different} differ`);
+const kept = jars.length - same - different;
+console.log(`${same} same, ${different} differ${kept ? `, ${kept} only kept, compared with nothing` : ''}`);
 process.exit(different ? 1 : 0);

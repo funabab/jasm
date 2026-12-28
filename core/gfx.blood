@@ -46,23 +46,6 @@ pub fn ink_of(px: [u32]) -> Ink {
     if clear { Ink.Cut } else { Ink.Solid }
 }
 
-@inline(always)
-@overflow(wrap)
-priv fn blend_over_4(mut px: [u32], i: u64, s: simd<u32, 4>) {
-    let full = std.simd.u32x4.splat(0xFF000000)
-    if !std.simd.boolx4.any(s >= std.simd.u32x4.splat(0x1000000)) { return }
-    if std.simd.boolx4.all(s >= full) { return std.simd.u32x4.store_slice(s, mut px, i) }
-    let d = std.simd.u32x4.load_slice(px, i)
-    if !std.simd.boolx4.all(d >= full) { return blend_each(mut px, i, s) }
-    let a = s >> 24
-    let t = a + (a >> 7)
-    let m = std.simd.u32x4.splat(0xFF00FF)
-    let g = std.simd.u32x4.splat(0xFF00)
-    let rb = (d & m) + (((s & m) - (d & m)) * t >> 8)
-    let gg = (d & g) + (((s & g) - (d & g)) * t >> 8)
-    std.simd.u32x4.store_slice((rb & m) | (gg & g) | full, mut px, i)
-}
-
 @inline(never)
 priv fn blend_each(mut px: [u32], i: u64, s: simd<u32, 4>) {
     let four = std.simd.u32x4.to_array(s)
@@ -82,19 +65,9 @@ pub fn fill_span(mut given_px: [u32], w: i32, c: Clip, y: i32, x0: i32, x1: i32,
     if a >= b { return }
     let i = pixel_index(w, a, y)
     let end = i + (b - a).to_u64()
+    if color >> 24 == 255 { return flood(mut px[i..end], color) }
     let four = std.simd.u32x4.splat(color)
-    if color >> 24 == 255 {
-        flood(mut px[i..end], color)
-    } else {
-        while i + 4 <= end {
-            blend_over_4(mut px, i, four)
-            i += 4
-        }
-        while i < end {
-            px[i] = blend_over(px[i], color)
-            i += 1
-        }
-    }
+    blend_row(mut px[i..end], { _ => four }, { _ => color })
 }
 
 @overflow(wrap)
@@ -403,90 +376,110 @@ pub fn draw_pixels(mut given_px: [u32], w: i32, c: Clip, src: [u32], stride: i32
         } else if across == 1 {
             copy_row(mut px[d..d + n], src[s.to_u64()..s.to_u64() + n], ink)
         } else if across == -1 {
-            copy_row_backwards(mut px[d..d + n], src[s.to_u64() + 1 - n..s.to_u64() + 1], ink)
+            copy_mirrored(mut px[d..d + n], src[s.to_u64() + 1 - n..s.to_u64() + 1], ink)
         } else {
-            let q: u64 = 0
-            while q + 4 <= n {
-                store_4(mut px, d + q, std.simd.u32x4.from_array([src[s.to_u64()], src[(s + across).to_u64()], src[(s + across * 2).to_u64()], src[(s + across * 3).to_u64()]]), ink)
-                s += across * 4
-                q += 4
-            }
-            while q < n {
-                let v = src[s.to_u64()]
-                px[d + q] = if ink is Ink.Solid { v } else { blend_over(px[d + q], v) }
-                s += across
-                q += 1
-            }
+            copy_column(mut px[d..d + n], src, s, across, ink)
         }
     }
 }
 
-@inline(always)
+priv fn least_drawn(ink: Ink) -> u32 { if ink is Ink.Solid { 0 } else { 0x80000000 } }
+
 @overflow(wrap)
-priv fn store_4(mut px: [u32], i: u64, v: simd<u32, 4>, ink: Ink) {
-    match ink {
-        .Solid => std.simd.u32x4.store_slice(v, mut px, i)
-        .Cut => std.simd.u32x4.store_slice(std.simd.u32x4.select(v >= std.simd.u32x4.splat(0x80000000), v, std.simd.u32x4.load_slice(px, i)), mut px, i)
-        .Blend => blend_over_4(mut px, i, v)
+priv fn copy_row(mut to: [u32], from: [u32], ink: Ink) {
+    if ink is Ink.Blend { blend_row(mut to, { q => std.simd.u32x4.load_slice(from, q) }, { q => from[q] }) } else {
+        lay_row(mut to, least_drawn(ink), { q => std.simd.u32x4.load_slice(from, q) }, { q => from[q] })
     }
 }
 
 @overflow(wrap)
-priv fn copy_row(mut given_to: [u32], from: [u32], ink: Ink) {
+priv fn copy_mirrored(mut to: [u32], from: [u32], ink: Ink) {
+    let last = from.len() - 1
+    if ink is Ink.Blend { blend_row(mut to, { q => backwards(std.simd.u32x4.load_slice(from, last - 3 - q)) }, { q => from[last - q] }) } else {
+        lay_row(mut to, least_drawn(ink), { q => backwards(std.simd.u32x4.load_slice(from, last - 3 - q)) }, { q => from[last - q] })
+    }
+}
+
+@inline
+priv fn backwards(v: simd<u32, 4>) -> simd<u32, 4> {
+    let four = std.simd.u32x4.to_array(v)
+    std.simd.u32x4.from_array([four[3], four[2], four[1], four[0]])
+}
+
+@overflow(wrap)
+priv fn copy_column(mut to: [u32], from: [u32], at: i64, step: i64, ink: Ink) {
+    if ink is Ink.Blend {
+        blend_row(mut to, { q =>
+            let i = at + q.to_i64() * step
+            std.simd.u32x4.from_array([from[i.to_u64()], from[(i + step).to_u64()], from[(i + step * 2).to_u64()], from[(i + step * 3).to_u64()]])
+        }, { q => from[(at + q.to_i64() * step).to_u64()] })
+    } else {
+        lay_row(mut to, least_drawn(ink), { q =>
+            let i = at + q.to_i64() * step
+            std.simd.u32x4.from_array([from[i.to_u64()], from[(i + step).to_u64()], from[(i + step * 2).to_u64()], from[(i + step * 3).to_u64()]])
+        }, { q => from[(at + q.to_i64() * step).to_u64()] })
+    }
+}
+
+@inline
+@overflow(wrap)
+priv fn lay_row(mut given_to: [u32], least: u32, four: u64 -> simd<u32, 4>, one: u64 -> u32) {
     let to = jasm.mem.local(mut given_to)
-    let n = std.num.min(to.len(), from.len())
+    let drawn = std.simd.u32x4.splat(least)
     let q: u64 = 0
-    match ink {
-        .Solid => while q + 4 <= n {
-            store_4(mut to, q, std.simd.u32x4.load_slice(from, q), Ink.Solid)
-            q += 4
-        }
-        .Cut => while q + 4 <= n {
-            store_4(mut to, q, std.simd.u32x4.load_slice(from, q), Ink.Cut)
-            q += 4
-        }
-        .Blend => while q + 4 <= n {
-            store_4(mut to, q, std.simd.u32x4.load_slice(from, q), Ink.Blend)
-            q += 4
-        }
-    }
-    while q < n {
-        to[q] = if ink is Ink.Solid { from[q] } else { blend_over(to[q], from[q]) }
-        q += 1
-    }
-}
-
-@overflow(wrap)
-priv fn copy_row_backwards(mut given_to: [u32], from: [u32], ink: Ink) {
-    let to = jasm.mem.local(mut given_to)
-    let n = std.num.min(to.len(), from.len())
-    let q: u64 = 0
-    while q + 4 <= n {
-        let v = std.simd.u32x4.to_array(std.simd.u32x4.load_slice(from, n - 4 - q))
-        store_4(mut to, q, std.simd.u32x4.from_array([v[3], v[2], v[1], v[0]]), ink)
+    while q + 4 <= to.len() {
+        let v = four(q)
+        std.simd.u32x4.store_slice(std.simd.u32x4.select(v >= drawn, v, std.simd.u32x4.load_slice(to, q)), mut to, q)
         q += 4
     }
-    while q < n {
-        let v = from[n - 1 - q]
-        to[q] = if ink is Ink.Solid { v } else { blend_over(to[q], v) }
+    while q < to.len() {
+        let v = one(q)
+        if v >= least { to[q] = v }
         q += 1
     }
 }
 
+@inline
 @overflow(wrap)
-pub fn load_row(mut given_px: [u32], to_index: u64, m: [u8], from_index: u64, pixels: u64, opaque: bool) {
-    let px = jasm.mem.local(mut given_px)
+priv fn blend_row(mut given_to: [u32], four: u64 -> simd<u32, 4>, one: u64 -> u32) {
+    let to = jasm.mem.local(mut given_to)
     let full = std.simd.u32x4.splat(0xFF000000)
+    let m = std.simd.u32x4.splat(0xFF00FF)
+    let g = std.simd.u32x4.splat(0xFF00)
     let q: u64 = 0
-    while q + 4 <= pixels {
-        let v = std.simd.u32x4.load(m, from_index + q * 4)
-        if opaque { std.simd.u32x4.store_slice(v | full, mut px, to_index + q) } else { blend_over_4(mut px, to_index + q, v) }
+    while q + 4 <= to.len() {
+        let s = four(q)
+        if std.simd.boolx4.any(s >= std.simd.u32x4.splat(0x1000000)) {
+            let d = std.simd.u32x4.load_slice(to, q)
+            if std.simd.boolx4.all(s >= full) { std.simd.u32x4.store_slice(s, mut to, q) } else if std.simd.boolx4.all(d >= full) {
+                let a = s >> 24
+                let t = a + (a >> 7)
+                let rb = (d & m) + (((s & m) - (d & m)) * t >> 8)
+                let gg = (d & g) + (((s & g) - (d & g)) * t >> 8)
+                std.simd.u32x4.store_slice((rb & m) | (gg & g) | full, mut to, q)
+            } else { blend_each(mut to, q, s) }
+        }
         q += 4
     }
-    while q < pixels {
-        let v = std.bytes.load_u32_le(m, from_index + q * 4)
-        px[to_index + q] = if opaque { v | 0xFF000000 } else { blend_over(px[to_index + q], v) }
+    while q < to.len() {
+        to[q] = blend_over(to[q], one(q))
         q += 1
+    }
+}
+
+@overflow(wrap)
+pub fn draw_from_memory(mut given_px: [u32], w: i32, c: Clip, m: [u8], from_index: i64, bytes_per_row: i64, opaque: bool) {
+    let px = jasm.mem.local(mut given_px)
+    let pixels = (c.x1 - c.x0).to_u64()
+    let from = from_index
+    let full = std.simd.u32x4.splat(0xFF000000)
+    for y in c.y0..c.y1 {
+        let d = pixel_index(w, c.x0, y)
+        let start = from.to_u64()
+        if opaque { lay_row(mut px[d..d + pixels], 0, { q => std.simd.u32x4.load(m, start + q * 4) | full }, { q => std.bytes.load_u32_le(m, start + q * 4) | 0xFF000000 }) } else {
+            blend_row(mut px[d..d + pixels], { q => std.simd.u32x4.load(m, start + q * 4) }, { q => std.bytes.load_u32_le(m, start + q * 4) })
+        }
+        from += bytes_per_row
     }
 }
 
@@ -521,13 +514,16 @@ pub fn draw_mask(mut given_px: [u32], w: i32, c: Clip, x: i32, y: i32, mw: i32, 
     let px = jasm.mem.local(mut given_px)
     let r = c.cut(x, y, x + mw, y + mh)
     let alpha = color >> 24
+    let pixels = (r.x1 - r.x0).to_u64()
+    let ink = std.simd.u32x4.splat(color & 0xFFFFFF)
+    let strength = std.simd.u32x4.splat(alpha)
     for j in r.y0..r.y1 {
-        for i in r.x0..r.x1 {
-            let v = cov[((j - y) * mw + i - x).to_u64()].to_u32()
-            if v != 0 {
-                let d = pixel_index(w, i, j)
-                px[d] = blend_over(px[d], (color & 0xFFFFFF) | ((v * alpha / 255) << 24))
-            }
-        }
+        let d = pixel_index(w, r.x0, j)
+        let from = ((j - y) * mw + r.x0 - x).to_u64()
+        blend_row(mut px[d..d + pixels], { q =>
+            let i = from + q
+            let product = std.simd.u32x4.from_array([cov[i].to_u32(), cov[i + 1].to_u32(), cov[i + 2].to_u32(), cov[i + 3].to_u32()]) * strength
+            ((product + (product >> 8) + std.simd.u32x4.splat(1)) >> 8 << 24) | ink
+        }, { q => (color & 0xFFFFFF) | ((cov[from + q].to_u32() * alpha / 255) << 24) })
     }
 }

@@ -44,3 +44,96 @@ test "a slice of a circle holds the same pixels as its angles say" {
         }
     }
 }
+
+priv fn plain_draw(mut to: [u32], w: i32, c: Clip, src: [u32], stride: i32, sx: i32, sy: i32, sw: i32, sh: i32, turn: u32, x: i32, y: i32, ink: Ink) {
+    let (across, down) = if turn >= 4 { (sh, sw) } else { (sw, sh) }
+    let rows = src.len().to_i32() / stride
+    for j in 0..down {
+        for i in 0..across {
+            let (u, v) = match turn {
+                1 => (i, sh - 1 - j)
+                2 => (sw - 1 - i, j)
+                3 => (sw - 1 - i, sh - 1 - j)
+                4 => (j, i)
+                5 => (j, sh - 1 - i)
+                6 => (sw - 1 - j, i)
+                7 => (sw - 1 - j, sh - 1 - i)
+                _ => (i, j)
+            }
+            let (px, py) = (sx + u, sy + v)
+            if px < 0 || py < 0 || px >= stride || py >= rows { continue }
+            if x + i < c.x0 || x + i >= c.x1 || y + j < c.y0 || y + j >= c.y1 { continue }
+            let s = src[(py * stride + px).to_u64()]
+            let d = ((y + j) * w + x + i).to_u64()
+            to[d] = if ink is Ink.Solid { s } else { blend_over(to[d], s) }
+        }
+    }
+}
+
+priv fn speckled(n: u64, alphas: [u32]) -> Vec<u32> {
+    let px: Vec<u32> = []
+    for i in 0..n {
+        let k = i.to_u32().wrapping_mul(2654435761)
+        px.push((alphas[(k >> 7).to_u64() % alphas.len()] << 24) | (k >> 8))
+    }
+    px
+}
+
+test "every way of copying a row draws what pixel by pixel would" {
+    let c = Clip { x0: 1, y0: 2, x1: 23, y1: 21 }
+    for (ink, alphas) in [(Ink.Solid, [255u32, 255, 255]), (Ink.Cut, [0u32, 255, 255]), (Ink.Blend, [0u32, 90, 255])] {
+        let src = speckled(17 * 13, alphas)
+        for under in [255u32, 128] {
+            for turn in 0u32..8 {
+                for (sx, sy, sw, sh, x, y) in [(0i32, 0i32, 17i32, 13i32, 3i32, 4i32), (2, 1, 9, 7, -3, 0), (5, 3, 3, 10, 18, 9), (-2, -1, 21, 16, 2, 3)] {
+                    let fast = speckled(24 * 24, [under])
+                    let plain = fast.clone()
+                    draw_pixels(mut fast, 24, c, src, 17, sx, sy, sw, sh, turn, x, y, ink)
+                    plain_draw(mut plain, 24, c, src, 17, sx, sy, sw, sh, turn, x, y, ink)
+                    for i in 0..fast.len() { assert fast[i] == plain[i] }
+                }
+            }
+        }
+    }
+}
+
+test "pixels out of the memory of a game are drawn like any others" {
+    let c = Clip { x0: 2, y0: 1, x1: 13, y1: 9 }
+    let src = speckled(11 * 8, [0, 90, 255])
+    let memory: Vec<u8> = std.Vec.zeroed_u8(11 * 8 * 4)
+    for i in 0..src.len() { std.bytes.store_u32_le_slice(mut memory, i * 4, src[i]) }
+    for upwards in [false, true] {
+        for opaque in [false, true] {
+            let fast = speckled(16 * 10, [255])
+            let plain = fast.clone()
+            draw_from_memory(mut fast, 16, c, memory, if upwards { 11 * 7 * 4 } else { 0 }, if upwards { -44 } else { 44 }, opaque)
+            for j in 0u64..8 {
+                for i in 0u64..11 {
+                    let s = src[(if upwards { 7 - j } else { j }) * 11 + i]
+                    let d = (j + 1) * 16 + i + 2
+                    plain[d] = if opaque { s | 0xFF000000 } else { blend_over(plain[d], s) }
+                }
+            }
+            for i in 0..fast.len() { assert fast[i] == plain[i] }
+        }
+    }
+}
+
+test "a mask is drawn with the strength it has at each pixel" {
+    let c = Clip { x0: 2, y0: 1, x1: 20, y1: 8 }
+    let mask: Vec<u8> = []
+    for i in 0u32..23 * 9 { mask.push((i * 37 & 255).to_u8()) }
+    for color in [0xFF3080F0u32, 0x80FFFFFF, 0x01000000] {
+        let fast = speckled(24 * 10, [255])
+        let plain = fast.clone()
+        draw_mask(mut fast, 24, c, -1, 0, 23, 9, mask, color)
+        for y in c.y0..c.y1 {
+            for x in c.x0..c.x1 {
+                let strength = mask[(y * 23 + x + 1).to_u64()].to_u32() * (color >> 24) / 255
+                let d = (y * 24 + x).to_u64()
+                plain[d] = blend_over(plain[d], (color & 0xFFFFFF) | (strength << 24))
+            }
+        }
+        for i in 0..fast.len() { assert fast[i] == plain[i] }
+    }
+}

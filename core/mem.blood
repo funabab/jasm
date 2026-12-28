@@ -29,38 +29,39 @@ pub fn local<T>(mut given: [T]) -> [T] from { given } { given }
 
 @inline(always)
 @overflow(wrap)
-pub fn r8(m: [u8], a: u32) -> i32 { m[(a & M8).to_u64()].to_i8().to_i32() }
+pub fn r8(m: [u8], a: u32) -> i32 { if m.len() == SIZE { m[(a & M8).to_u64()].to_i8().to_i32() } else { 0 } }
 @inline(always)
 @overflow(wrap)
-pub fn ru8(m: [u8], a: u32) -> i32 { m[(a & M8).to_u64()].to_i32() }
+pub fn ru8(m: [u8], a: u32) -> i32 { if m.len() == SIZE { m[(a & M8).to_u64()].to_i32() } else { 0 } }
 @inline(always)
 @overflow(wrap)
-pub fn w8(mut m: [u8], a: u32, v: i32) { m[(a & M8).to_u64()] = v.to_u8() }
+pub fn r16(m: [u8], a: u32) -> i32 { if m.len() == SIZE { std.bytes.load_u16_le(m, (a & M16).to_u64()).to_i16().to_i32() } else { 0 } }
 @inline(always)
 @overflow(wrap)
-pub fn r16(m: [u8], a: u32) -> i32 { std.bytes.load_u16_le(m, (a & M16).to_u64()).to_i16().to_i32() }
+pub fn ru16(m: [u8], a: u32) -> i32 { if m.len() == SIZE { std.bytes.load_u16_le(m, (a & M16).to_u64()).to_i32() } else { 0 } }
 @inline(always)
 @overflow(wrap)
-pub fn ru16(m: [u8], a: u32) -> i32 { std.bytes.load_u16_le(m, (a & M16).to_u64()).to_i32() }
+pub fn r32(m: [u8], a: u32) -> i32 { if m.len() == SIZE { std.bytes.load_u32_le(m, (a & M32).to_u64()).to_i32() } else { 0 } }
 @inline(always)
 @overflow(wrap)
-pub fn w16(mut m: [u8], a: u32, v: i32) { std.bytes.store_u16_le_slice(mut m, (a & M16).to_u64(), v.to_u16()) }
+pub fn ru32(m: [u8], a: u32) -> u32 { if m.len() == SIZE { std.bytes.load_u32_le(m, (a & M32).to_u64()) } else { 0 } }
 @inline(always)
 @overflow(wrap)
-pub fn r32(m: [u8], a: u32) -> i32 { std.bytes.load_u32_le(m, (a & M32).to_u64()).to_i32() }
+pub fn w8(mut m: [u8], a: u32, v: i32) { if m.len() == SIZE { m[(a & M8).to_u64()] = v.to_u8() } }
 @inline(always)
 @overflow(wrap)
-pub fn ru32(m: [u8], a: u32) -> u32 { std.bytes.load_u32_le(m, (a & M32).to_u64()) }
+pub fn w16(mut m: [u8], a: u32, v: i32) { if m.len() == SIZE { std.bytes.store_u16_le_slice(mut m, (a & M16).to_u64(), v.to_u16()) } }
 @inline(always)
 @overflow(wrap)
-pub fn w32(mut m: [u8], a: u32, v: i32) { std.bytes.store_u32_le_slice(mut m, (a & M32).to_u64(), v.to_u32()) }
+pub fn w32(mut m: [u8], a: u32, v: i32) { if m.len() == SIZE { std.bytes.store_u32_le_slice(mut m, (a & M32).to_u64(), v.to_u32()) } }
 @inline(always)
 @overflow(wrap)
-pub fn wu32(mut m: [u8], a: u32, v: u32) { std.bytes.store_u32_le_slice(mut m, (a & M32).to_u64(), v) }
+pub fn wu32(mut m: [u8], a: u32, v: u32) { if m.len() == SIZE { std.bytes.store_u32_le_slice(mut m, (a & M32).to_u64(), v) } }
 
 @inline(always)
 @overflow(wrap)
 pub fn r64(m: [u8], a: u32) -> i64 {
+    if m.len() != SIZE { return 0 }
     let lo = std.bytes.load_u32_le(m, (a & M32).to_u64()).to_u64()
     let hi = std.bytes.load_u32_le(m, ((a + 4) & M32).to_u64()).to_u64()
     (lo | (hi << 32)).to_i64()
@@ -69,6 +70,7 @@ pub fn r64(m: [u8], a: u32) -> i64 {
 @inline(always)
 @overflow(wrap)
 pub fn w64(mut m: [u8], a: u32, v: i64) {
+    if m.len() != SIZE { return }
     std.bytes.store_u32_le_slice(mut m, (a & M32).to_u64(), v.to_u32())
     std.bytes.store_u32_le_slice(mut m, ((a + 4) & M32).to_u64(), (v >> 32).to_u32())
 }

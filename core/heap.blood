@@ -32,18 +32,24 @@ priv fn Vm.mark_gap(mut vm: Vm, at: u32, size: u32) {
 }
 
 @overflow(wrap)
-priv fn wipe(mut given_m: [u8], from: u64, to: u64) {
-    let m = jasm.mem.local(mut given_m)
-    let i = from
-    while i + 8 <= to {
-        std.bytes.store_u64_le_slice(mut m, i, 0)
-        i += 8
+priv fn wipe(mut given: [u8]) {
+    let bytes = jasm.mem.local(mut given)
+    let nothing = std.simd.u32x4.splat(0)
+    let i: u64 = 0
+    while i + 32 <= bytes.len() {
+        std.simd.u32x4.store(nothing, mut bytes, i)
+        std.simd.u32x4.store(nothing, mut bytes, i + 16)
+        i += 32
+    }
+    while i < bytes.len() {
+        bytes[i] = 0
+        i += 1
     }
 }
 
 @overflow(wrap)
 pub fn Vm.zero(mut vm: Vm, at: u32, size: u32) {
-    wipe(mut vm.mem, at.to_u64(), (at + size).to_u64())
+    wipe(mut vm.mem[at.to_u64()..(at + size).to_u64()])
 }
 
 @overflow(wrap)

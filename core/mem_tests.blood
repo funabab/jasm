@@ -11,3 +11,12 @@ test "words round trip at every width" {
     w16(mut v, 80, 65535)
     assert r16(v, 80) == -1 && ru16(v, 80) == 65535
 }
+
+test "a memory of another size is neither read nor written" {
+    let v: Vec<u8> = std.Vec.filled(128, 7)
+    w8(mut v, 8, 1)
+    w32(mut v, 8, 1)
+    w64(mut v, 8, 1)
+    assert r8(v, 8) == 0 && r16(v, 8) == 0 && ru32(v, 8) == 0 && r64(v, 8) == 0
+    for b in v { assert b == 7 }
+}

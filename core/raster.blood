@@ -135,8 +135,8 @@ priv fn fill_triangle(mut t: Target, m: [u8], p: Paint, a: Vert, b: Vert, c: Ver
     let (cx, cy) = (t.vx + hw + c.x * qc * hw, t.vy + hh - c.y * qc * hh)
     let area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay)
     if area.abs() < 1.0e-6 || !std.f32.is_finite(area) { return }
-    let top = std.num.max(std.num.min(ay, std.num.min(by, cy)), t.clip.y0.to_f32())
-    let end = std.num.min(std.num.max(ay, std.num.max(by, cy)), t.clip.y1.to_f32())
+    let top = larger(smaller(ay, smaller(by, cy)), t.clip.y0.to_f32())
+    let end = smaller(larger(ay, larger(by, cy)), t.clip.y1.to_f32())
     let y0 = (top - 0.5).ceil().to_i32()
     let y1 = (end - 0.5).ceil().to_i32()
     if y0 >= y1 { return }
@@ -152,7 +152,7 @@ priv fn fill_triangle(mut t: Target, m: [u8], p: Paint, a: Vert, b: Vert, c: Ver
         s.qy = (qc - qa) * e1x - (qb - qa) * e2x
     } else { s.q = 1.0 }
     if p.offset_factor != 0.0 || p.offset_units != 0.0 {
-        s.z += p.offset_factor * std.num.max(s.zx.abs(), s.zy.abs()) + p.offset_units * 0.0000153
+        s.z += p.offset_factor * larger(s.zx.abs(), s.zy.abs()) + p.offset_units * 0.0000153
     }
     let from: u64 = if p.tex0.w > 0 { 0 } else if p.tex1.w > 0 { 2 } else { 4 }
     for i in from..ATTRS {
@@ -164,33 +164,39 @@ priv fn fill_triangle(mut t: Target, m: [u8], p: Paint, a: Vert, b: Vert, c: Ver
         s.ax[i] = (vb - va) * e2y - (vc - va) * e1y
         s.ay[i] = (vc - va) * e1x - (vb - va) * e2x
     }
+    let corners: [(f32, f32); 4] = [(ax, ay), (bx, by), (cx, cy), (ax, ay)]
     for y in y0..y1 {
         let fy = y.to_f32() + 0.5
         let lo: f32 = 1.0e9
         let hi: f32 = -1.0e9
-        edge_reach(ax, ay, bx, by, fy, mut lo, mut hi)
-        edge_reach(bx, by, cx, cy, fy, mut lo, mut hi)
-        edge_reach(cx, cy, ax, ay, fy, mut lo, mut hi)
-        let x0 = (std.num.max(lo, t.clip.x0.to_f32()) - 0.5).ceil().to_i32()
-        let x1 = (std.num.min(hi, t.clip.x1.to_f32()) - 0.5).ceil().to_i32()
+        for i in 0u64..3 { edge_reach(corners[i], corners[i + 1], fy, mut lo, mut hi) }
+        let x0 = (larger(lo, t.clip.x0.to_f32()) - 0.5).ceil().to_i32()
+        let x1 = (smaller(hi, t.clip.x1.to_f32()) - 0.5).ceil().to_i32()
         if x0 < x1 { fill_row(mut t, m, p, s, x0, x1, y, x0.to_f32() + 0.5 - ax, fy - ay, warped) }
     }
 }
 
 @inline
+priv fn smaller(a: f32, b: f32) -> f32 { if b < a { b } else { a } }
+@inline
+priv fn larger(a: f32, b: f32) -> f32 { if b > a { b } else { a } }
+
+@inline
 @overflow(wrap)
-priv fn edge_reach(x0: f32, y0: f32, x1: f32, y1: f32, y: f32, mut lo: f32, mut hi: f32) {
+priv fn edge_reach(from: (f32, f32), to: (f32, f32), y: f32, mut lo: f32, mut hi: f32) {
+    let (x0, y0) = from
+    let (x1, y1) = to
     if (y0 <= y) == (y1 <= y) { return }
     let x = x0 + (y - y0) * (x1 - x0) / (y1 - y0)
-    lo = std.num.min(lo, x)
-    hi = std.num.max(hi, x)
+    lo = smaller(lo, x)
+    hi = larger(hi, x)
 }
 
 priv const EXACT_EVERY: i32 = 16
 
 @inline
 @overflow(wrap)
-priv fn fixed(v: f32) -> i32 { std.num.clamp(v * 65536.0, -2.0e9, 2.0e9).to_i32() }
+priv fn fixed(v: f32) -> i32 { smaller(larger(v * 65536.0, -2.0e9), 2.0e9).to_i32() }
 
 @overflow(wrap)
 priv fn fill_row(mut t: Target, m: [u8], p: Paint, s: Slope, x0: i32, x1: i32, y: i32, dx: f32, dy: f32, warped: bool) {

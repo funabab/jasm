@@ -8,7 +8,7 @@ What a game goes through: `core/zip.blood` reads the JAR, `core/vm.blood` and `c
 
 ## Guest memory
 
-Everything a Java program can touch lies in one block of 64 MB (`mem.SIZE`, 0x4000000). Saving a moment of a game copies this block. An address is masked before it is used, so that it is always in range and the compiler drops the bounds check.
+Everything a Java program can touch lies in one block of 64 MB (`mem.SIZE`, 0x4000000). Saving a moment of a game copies this block. An address is masked before it is used, and the helpers of `core/mem.blood` ask first whether the memory has exactly this size. From both the compiler knows that every address is in range and drops the bounds check, which makes the helpers small enough to be built into the interpreter at every setting. A memory of another size reads as 0 and is not written; only tests can make one, so they need `mem.SIZE` too.
 
 | Address | What |
 | --- | --- |
@@ -151,6 +151,18 @@ A `mut` parameter that is a slice arrives as an address, so its place and length
 | `Multi` | address of the lengths | how many |
 
 - The interface-call cache has 256 lines of 16 bytes: class record, selector, method record. The line is `((record >> 3) ^ (selector * 31)) & 255`. `Lookup` fills it.
+
+## Making hot loops small and fast
+
+The module is built for the smallest size (`--opt=z`). At that setting Blood takes `@inline(always)` as a wish only: a helper that is called from several places stays a call, which in a loop over pixels or samples cost up to half the speed. What works instead:
+
+- A function that takes a closure and is marked `@inline` is always written out where it is used. `lay_row` and `blend_row` in `core/gfx.blood` are the loops that draw a row, and each source of pixels (a picture forwards, mirrored or turned, one colour, the mask of a letter, guest memory) hands them two closures, one for four pixels and one for a single pixel. A closure may be named only once in such a function.
+- A helper called from one place only is built in there. `run_comb` of the reverb and `edge_reach` of the triangles are called in a loop for that reason, not several times in a row.
+- `std.num.min`, `max` and `clamp` on `f32` go through a general comparison that knows NaN. `smaller` and `larger` in `core/raster.blood` are one comparison.
+- `std.slice.fill` sets byte by byte, and the vector conversions between `f32x4` and `i32x4` go lane by lane. New object space is cleared with vector stores.
+- An array in a function that runs for every row is cleared for every row.
+
+The host's handle is made with `std.hot.box_new_shared`. Only for such a handle the standard library has a short way to borrow it, and a game borrows the machine for every built-in method it calls.
 
 ## Heap and collector
 

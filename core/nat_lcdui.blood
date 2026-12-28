@@ -878,17 +878,8 @@ pub fn g_rgb(mut vm: jasm.Vm, a: u32) {
     if c.empty() { return }
     let stride = vm.ui.images[i].w
     let a1 = vm.i(a + 32) != 0
-    rows(mut vm.ui.images[i].px, stride, c, vm.mem, arr + ARR, off, scan, x, y, a1)
-}
-@overflow(wrap)
-priv fn rows(mut given_px: [u32], stride: i32, c: jasm.gfx.Clip, m: [u8], base: u32, off: i64, scan: i64, x: i32, y: i32, alpha: bool) {
-    let px = jasm.mem.local(mut given_px)
-    let n = (c.x1 - c.x0).to_u64()
-    for j in c.y0..c.y1 {
-        let s = base + (off + scan * (j - y).to_i64() + (c.x0 - x).to_i64()).to_u32() * 4
-        let d = (j * stride + c.x0).to_u64()
-        jasm.gfx.load_row(mut px, d, m, s.to_u64(), n, !alpha)
-    }
+    let from = off + scan * (c.y0 - y).to_i64() + (c.x0 - x).to_i64()
+    jasm.gfx.draw_from_memory(mut vm.ui.images[i].px, stride, c, vm.mem, (arr + ARR).to_i64() + from * 4, scan * 4, !a1)
 }
 @overflow(wrap)
 pub fn g_copy(mut vm: jasm.Vm, a: u32) {

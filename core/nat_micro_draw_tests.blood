@@ -1,7 +1,7 @@
 namespace jasm.nat
 
 test "a figure lands where the view and the projection put it, front faces only" {
-    let m: Vec<u8> = std.Vec.filled(128, 0u8)
+    let m: Vec<u8> = std.Vec.zeroed_u8(jasm.mem.SIZE)
     jasm.mem.wu32(mut m, 8, 16)
     let records: [u32; 16] = [jasm.micro.PLAIN, 0, 0x102030, 0, 1, 2, 0, 0, jasm.micro.PLAIN, 1, 0x405060, 3, 5, 4, 0, 0]
     for i in 0u32..16 { jasm.mem.wu32(mut m, ARR + i * 4, records[i.to_u64()]) }
@@ -52,7 +52,7 @@ test "projections follow upstream's formulas" {
 }
 
 test "primitives: a quad, a line, a point and a sprite cover the pixels they should" {
-    let m: Vec<u8> = std.Vec.filled(128, 0u8)
+    let m: Vec<u8> = std.Vec.zeroed_u8(jasm.mem.SIZE)
     for i in 0u32..4 { jasm.mem.wu32(mut m, 64 + i * 4, 0xFF00AA00 + i) }
     let e = Micro.new().env
     e.view = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]
