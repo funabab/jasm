@@ -11,11 +11,10 @@ priv const LIT_INK: u32 = 0xFF0C0C0C
 
 priv struct Sheet { px: Vec<u32>, w: i32, h: i32, clip: jasm.gfx.Clip }
 
-@overflow(wrap)
 priv fn Sheet.fill(mut s: Sheet, x: i32, y: i32, w: i32, h: i32, color: u32) { jasm.gfx.fill_rect(mut s.px, s.w, s.clip, x, y, w, h, color) }
 @overflow(wrap)
-priv fn Sheet.pill(mut s: Sheet, x: i32, y: i32, w: i32, h: i32, r: i32, color: u32) {
-    let r = std.num.clamp(r, 0, std.num.min(w, h) / 2)
+priv fn Sheet.pill(mut s: Sheet, x: i32, y: i32, w: i32, h: i32, round: i32, color: u32) {
+    let r = std.num.clamp(round, 0, std.num.min(w, h) / 2)
     let rf = r.to_f32()
     for j in 0..std.num.max(h, 0) {
         let up = std.num.max(r - j, j - (h - 1 - r)).to_f32() - 0.5
@@ -90,7 +89,6 @@ priv fn prose(mut vm: Vm, mut s: Sheet, u: [u16], x: i32, y: i32, width: i32, si
     at - y
 }
 
-@overflow(wrap)
 priv fn picture(mut vm: Vm, mut s: Sheet, im: u32, x: i32, y: i32) -> (i32, i32) {
     if im == 0 { return (0, 0) }
     let k = jasm.nat.image_id(vm, im)
@@ -99,7 +97,6 @@ priv fn picture(mut vm: Vm, mut s: Sheet, im: u32, x: i32, y: i32) -> (i32, i32)
     (i.w, i.h)
 }
 
-@overflow(wrap)
 priv fn image_size(vm: Vm, im: u32) -> (i32, i32) {
     if im == 0 { return (0, 0) }
     let i: view Image = vm.ui.images[jasm.nat.image_id(vm, im)]
@@ -284,7 +281,7 @@ priv fn draw_bar(mut s: Sheet, top: i32, bottom: i32, scroll: i32, extent: i32) 
 @overflow(wrap)
 priv fn field_units(vm: Vm, text: u32, rule: u32) -> Vec<u16> {
     let u = vm.units(text)
-    if rule & 0x10000 != 0 { for i in 0..u.len() { u[i] = 0x2022 } }
+    if rule & 0x10000 != 0 { for unit in mut u { unit = 0x2022 } }
     u
 }
 
@@ -488,7 +485,6 @@ pub fn Vm.draw_menu(mut vm: Vm) {
     vm.ui.front = std.mem.replace(mut s.px, [])
 }
 
-@overflow(wrap)
 pub fn Vm.redraw(mut vm: Vm) {
     let w = vm.ui.w
     let h = vm.ui.h
@@ -661,7 +657,6 @@ pub fn Vm.date_to(mut vm: Vm, it: u32, t: i64) {
     vm.post(Kind.ItemState, 0, 0, it, 0)
 }
 
-@overflow(wrap)
 priv fn letters_of(code: i32) -> str {
     match code {
         48 => " 0", 49 => ".,!?'-@:/1", 50 => "abc2", 51 => "def3", 52 => "ghi4", 53 => "jkl5"

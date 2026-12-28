@@ -12,15 +12,16 @@
 | macOS player | `sh native/mac.sh` | `.blood/jasm-mac GAME.jar [240x320] [GAME.jad]`; with `JASM_LOG=1` it prints what the game says |
 | Command line | `blood build jasm.cli.main -o .blood/jasm` | plays a JAR without a window, for tests |
 
-Written for Blood 0.0.19, which does not build static libraries for Android; Android phones use the web version. Run one Blood build at a time. The site needs Node 24 or later.
+Written for Blood 0.0.23, which does not build static libraries for Android; Android phones use the web version. Run one Blood build at a time. The site needs Node 24 or later.
 
 `tools/emulator/build-wasm.sh`:
 
-- `sh tools/emulator/build-wasm.sh [z|s|2|3]` sets how Blood optimizes; `z` is the default. `-O2`, `-Os` and `-Oz` play the test games within 3% of each other on a quiet computer, so the smallest is used.
-- It needs `wasm-ld` (`brew install lld@21`; `BLOOD_WASM_LD` points at another one). It runs the module through Binaryen's `wasm-opt` when there is one, which takes about a tenth off its size; without it the build is the same, only larger. `WASM_OPT` points at it, `WASM_OPT=none` skips it, `WASM_OPT_LEVEL` sets another level.
+- `sh tools/emulator/build-wasm.sh [z|s|2|3]` sets how Blood optimizes; `s` is the default. Counted in instructions over six games, `z` is 88 KB smaller and does 12% more work, and `2` is 267 KB larger, over the limit, and does 2% more.
+- It needs `wasm-ld` (`brew install lld@21`; `BLOOD_WASM_LD` points at another one). It runs the module through Binaryen's `wasm-opt` when there is one, which takes about a seventh off its size; without it the build is the same, only larger. `WASM_OPT` points at it, `WASM_OPT=none` skips it, `WASM_OPT_LEVEL` sets another level.
 - Without `--one-caller-inline-max-function-size=300` `wasm-opt` merges the thousand built-in methods into one function of 150 KB, which a phone takes seconds to compile. The limit keeps functions under 16 KB, and the module is no larger.
 - Only features that browsers have had since 2023 are switched on. The site needs WebAssembly SIMD and OffscreenCanvas: Safari 16.4, Chrome 91, Firefox 105.
-- The build fails at a million bytes. `python3 tools/emulator/wasm_functions.py` on a build made with `--symbols` shows what grew; `wasm-objdump -h FILE` (WABT) shows the sections of any build. `core/plain.blood` is there because finding, splitting and sorting from the standard library weigh about 50 KB together.
+- The build fails at a million bytes. `python3 tools/emulator/wasm_functions.py` on a build made with `--symbols` shows what grew; `wasm-objdump -h FILE` (WABT) shows the sections of any build. `core/plain.blood` is there because finding, splitting and sorting from the standard library weigh about 50 KB together, and `core/inflate.blood` because its decompressor weighs 39 KB more than ours. Ours needs twice as long for each byte, about a hundredth of the time a game takes to start.
+- Blood can optimize with a profile (`--pgo`), but refuses it for WebAssembly.
 
 ## The command line
 
@@ -50,6 +51,8 @@ node tools/verify.ts release     # also Safari's engine, and the emulator from i
 From `ci` on it needs Chrome, Python and a JDK; `release` also WebKit (`npx playwright-core install webkit`). `--only NAME,NAME` runs single checks. A check that fails says what to do about it. GitHub runs `ci` for every pull request ([check.yml](../.github/workflows/check.yml)); its machine brings Chrome and a JDK.
 
 `npm install` also switches on `tools/hooks/pre-commit` and tells git to skip the commits in `.git-blame-ignore-revs`, which changed only the layout. GitHub reads that file by itself.
+
+`blood lint` has to stay without a finding. The structs in `blood-lint.json` hold a place in something, such as a reader; they are moved and not copied, since a copy would go on from an old place.
 
 The code has no comments. In TypeScript and JavaScript the lint rule in `tools/lint/no-comments.ts` refuses them, in all other languages `node tools/comments.ts [PATH...]`. Both take their exceptions from `tools/lib/comment-exceptions.ts` (licences, headers of generated files, lines a tool reads) and from `tools/comments-allowed.json`, which names single files with the reason.
 

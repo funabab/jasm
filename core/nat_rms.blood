@@ -38,7 +38,6 @@ pub fn rms_open_shared(mut vm: jasm.Vm, a: u32) {
     vm.set_u(a + 4, 0)
     rms_open(mut vm, a)
 }
-@overflow(wrap)
 pub fn rms_drop(mut vm: jasm.Vm, a: u32) {
     if vm.u(a) == 0 { return vm.npe() }
     let name = vm.text(vm.u(a))
@@ -58,7 +57,6 @@ pub fn strings(mut vm: jasm.Vm, names: [str]) -> u32 {
     }
     arr
 }
-@overflow(wrap)
 pub fn no_strings(mut vm: jasm.Vm, a: u32) { vm.set_u(a, strings(mut vm, [])) }
 @overflow(wrap)
 pub fn rms_list(mut vm: jasm.Vm, a: u32) {
@@ -77,24 +75,18 @@ pub fn rms_close(mut vm: jasm.Vm, a: u32) {
         vm.set_u(o + HDR + 8, 0)
     }
 }
-@overflow(wrap)
 pub fn rms_name(mut vm: jasm.Vm, a: u32) {
     let .Some(i) = shelf_of(mut vm, vm.u(a)) else { return }
     let name: str = vm.rms.stores[i].name.clone()
     let s = vm.string(name)
     vm.set_u(a, s)
 }
-@overflow(wrap)
 pub fn rms_version(mut vm: jasm.Vm, a: u32) { if shelf_of(mut vm, vm.u(a)) is .Some(i) { vm.set_u(a, vm.rms.stores[i].version) } }
-@overflow(wrap)
 pub fn rms_count(mut vm: jasm.Vm, a: u32) { if shelf_of(mut vm, vm.u(a)) is .Some(i) { vm.set_u(a, vm.rms.stores[i].records.len().to_u32()) } }
-@overflow(wrap)
 pub fn rms_size(mut vm: jasm.Vm, a: u32) { if shelf_of(mut vm, vm.u(a)) is .Some(i) { vm.set_u(a, vm.rms.stores[i].size()) } }
-@overflow(wrap)
 pub fn rms_room(mut vm: jasm.Vm, a: u32) { if shelf_of(mut vm, vm.u(a)) is .Some(_) { vm.set_u(a, 0x400000) } }
 @overflow(wrap)
 pub fn rms_modified(mut vm: jasm.Vm, a: u32) { if shelf_of(mut vm, vm.u(a)) is .Some(i) { vm.set_l(a, vm.rms.stores[i].modified) } }
-@overflow(wrap)
 pub fn rms_next(mut vm: jasm.Vm, a: u32) { if shelf_of(mut vm, vm.u(a)) is .Some(i) { vm.set_u(a, vm.rms.stores[i].next) } }
 
 @overflow(wrap)
@@ -159,7 +151,6 @@ pub fn rms_delete(mut vm: jasm.Vm, a: u32) {
     vm.rms.touch(i, vm.clock)
     tell(mut vm, o, id, "recordDeleted")
 }
-@overflow(wrap)
 priv fn record_bytes(mut vm: jasm.Vm, o: u32, id: u32) -> Option<Vec<u8>> {
     let .Some(i) = shelf_of(mut vm, o) else { return .None }
     let .Some(k) = record_at(mut vm, i, id) else { return .None }
@@ -206,7 +197,7 @@ pub fn rms_enumerate(mut vm: jasm.Vm, a: u32) {
     vm.set_u(e + HDR + 16, vm.u(a + 8))
     vm.set_u(e + HDR + 20, vm.u(a + 12))
     gather(mut vm, e)
-    let _ = try vm.pins.pop()
+    vm.unpin()
     if vm.pending == 0 { vm.set_u(a, e) }
 }
 @overflow(wrap)
@@ -237,7 +228,7 @@ priv fn gather(mut vm: jasm.Vm, e: u32) {
                 vm.pins.push(x)
                 let y = vm.new_bytes(record_bytes(mut vm, store, ids[k]) ?? [])
                 let at = vm.call_virtual(order, sel, [order, x, y])
-                let _ = try vm.pins.pop()
+                vm.unpin()
                 if vm.pending != 0 { return }
                 if vm.i(at) != 1 { break }
                 let t = ids[k]
@@ -292,18 +283,13 @@ priv fn step_bytes(mut vm: jasm.Vm, a: u32, back: bool) {
     let arr = vm.new_bytes(d)
     vm.set_u(a, arr)
 }
-@overflow(wrap)
 pub fn records_count(mut vm: jasm.Vm, a: u32) {
     refresh(mut vm, vm.u(a))
     vm.set_u(a, rows_of(vm, vm.u(a)))
 }
-@overflow(wrap)
 pub fn records_next(mut vm: jasm.Vm, a: u32) { step_bytes(mut vm, a, false) }
-@overflow(wrap)
 pub fn records_prev(mut vm: jasm.Vm, a: u32) { step_bytes(mut vm, a, true) }
-@overflow(wrap)
 pub fn records_next_id(mut vm: jasm.Vm, a: u32) { if step(mut vm, vm.u(a), false) is .Some(id) { vm.set_u(a, id) } }
-@overflow(wrap)
 pub fn records_prev_id(mut vm: jasm.Vm, a: u32) { if step(mut vm, vm.u(a), true) is .Some(id) { vm.set_u(a, id) } }
 @overflow(wrap)
 pub fn records_more(mut vm: jasm.Vm, a: u32) {
@@ -317,7 +303,6 @@ pub fn records_before(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 pub fn records_reset(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + HDR + 8, 0) }
-@overflow(wrap)
 pub fn records_rebuild(mut vm: jasm.Vm, a: u32) { gather(mut vm, vm.u(a)) }
 @overflow(wrap)
 pub fn records_keep(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + HDR + 20, vm.u(a + 4)) }

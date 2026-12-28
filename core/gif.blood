@@ -1,8 +1,6 @@
 namespace jasm.gif
 
-@overflow(wrap)
 pub fn is_gif(d: [u8]) -> bool { d.len() > 13 && d[0] == 'G' && d[1] == 'I' && d[2] == 'F' }
-@overflow(wrap)
 pub fn is_bmp(d: [u8]) -> bool { d.len() > 54 && d[0] == 'B' && d[1] == 'M' }
 
 @overflow(wrap)
@@ -139,7 +137,10 @@ priv fn unpack(d: [u8], start: u64, n: u64) -> Vec<u8> {
         }
         old = code
     }
-    while out.len() < n { out.push(0) }
+    if out.len() < n {
+        out.reserve(n - out.len())
+        while out.len() < n { out.push(0) }
+    }
     out
 }
 

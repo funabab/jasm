@@ -35,7 +35,6 @@ priv fn be(d: [u8], at: u64, n: u64) -> u32 {
 @derive(Copy)
 priv struct Raw { tick: u32, status: u8, a: u8, b: u8, tempo: u32 }
 
-@overflow(wrap)
 pub fn is_midi(d: [u8]) -> bool { d.len() > 14 && be(d, 0, 4) == 0x4D546864 }
 @overflow(wrap)
 pub fn parse(d: [u8]) -> Option<Song> {
@@ -109,7 +108,6 @@ pub fn parse(d: [u8]) -> Option<Song> {
     .Some(Song { events: move events, frames: us / ticks * RATE / 1000000 })
 }
 
-@overflow(wrap)
 priv fn note(mut v: Vec<Ev>, from: i64, to: i64, key: i32, loud: i32) {
     if key < 0 || key > 127 || loud <= 0 { return }
     v.push(Ev { at: from, status: 0x90, a: key.to_u8(), b: loud.to_u8() })
@@ -148,7 +146,10 @@ priv fn Tones.run(mut t: Tones, d: [u8], mut i: u64, end: u64, depth: u32) {
                 let from = i
                 while i + 1 < end && !(d[i].to_i8() == -6 && d[i + 1].to_i8().to_i32() == n) { i += 2 }
                 let slot = (n & 127).to_u64()
-                while t.blocks.len() <= slot { t.blocks.push((0, 0)) }
+                if t.blocks.len() <= slot {
+                    t.blocks.reserve(slot + 1 - t.blocks.len())
+                    while t.blocks.len() <= slot { t.blocks.push((0, 0)) }
+                }
                 t.blocks[slot] = (from, i)
                 i += 2
             }
@@ -219,20 +220,16 @@ pub fn ringtone(d: [u8]) -> Option<Song> {
     if d.len() < 4 { return .None }
     let b = Bits { at: 0 }
     let parts = b.take(d, 8)
-    let sound = false
-    for i in 0..parts {
+    let has_sound = for i in 0..parts {
         let command = b.take(d, 7)
         if command == 0x25 || command == 0x22 {
             if b.at % 8 != 0 { b.at += 8 - b.at % 8 }
             continue
         }
-        if command == 0x1D {
-            sound = true
-            break
-        }
+        if command == 0x1D { break true }
         return .None
-    }
-    if !sound { return .None }
+    } else { false }
+    if !has_sound { return .None }
     if b.take(d, 3) == 1 {
         let n = b.take(d, 4)
         for i in 0..n { let _ = b.take(d, 8) }
@@ -287,11 +284,4 @@ pub fn ringtone(d: [u8]) -> Option<Song> {
     }
     if events.len() < 2 { return .None }
     .Some(Song { events: move events, frames: at })
-}
-
-test "a tone sequence repeats its blocks" {
-    let d: Vec<u8> = [0xFE, 1, 0xFD, 30, 0xFB, 0, 60, 16, 62, 16, 0xFA, 0, 0xF9, 0, 0xF9, 0]
-    let s = sequence(d) ?? Song { events: [], frames: 0 }
-    assert s.events.len() == 9
-    assert (s.frames - 88200).abs() < 10
 }

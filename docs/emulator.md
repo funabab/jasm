@@ -133,6 +133,8 @@ In `core/translate.blood`.
 
 `run` in `core/exec.blood` touches guest memory and nothing else. For all other work it leaves with a reason, `Vm.drive` in `core/sched.blood` does the work, and it comes back.
 
+A `mut` parameter that is a slice arrives as an address, so its place and length are read again after every write. Where a loop writes much, it takes a copy of the slice first: `let m = jasm.mem.local(mut memory)`. In the interpreter this removed all 294 bounds checks.
+
 | Why the interpreter leaves | `R_A` | `R_B` |
 | --- | --- | --- |
 | `Budget` | 1 before a call, 0 at the head of a loop | |
@@ -210,7 +212,7 @@ In `core/vm.blood`.
 - `needs http` (`socket`, `file`, `camera`, `bluetooth`) puts what follows behind that capability, up to `needs -` or the end of the file. A build without it has neither the rows nor the handlers.
 - `names bluetooth` keeps the rows in every build and leaves out the handlers, for classes a game must find even where the thing is absent.
 - `!` after a handler means that it is called in every build. It has to refuse by itself (`vm.can`).
-- A handler without a definition writes its name into the log when it is called, so an unfinished class still runs.
+- `generate_api.py` stops when a handler has no definition. It writes only those field addresses into `core/gen_fields.blood` that the core reads.
 - Classes in `CLASSES_NO_GAME_EXTENDS` cannot be extended by a game, so calls to them need no lookup. A class belongs there only when that is true on phones too.
 - The rows are packed with raw deflate, which makes 118 KB into 24. The handlers are split into functions of 128 cases, so that none grows out of hand.
 - From `setARGBColor` on, the methods of `Graphics` are Nokia's `DirectGraphics`. Both are the same object.
@@ -252,6 +254,7 @@ Nokia, Siemens and Motorola sent different numbers for arrows, fire and soft key
 Phones never minded damaged files, and many games have been repacked badly. The readers take what they can get.
 
 - JAR (`core/zip.blood`): the central directory is trusted, checksums are not looked at, and without a directory the local headers are walked. Bytes put in front of the archive move all offsets. An entry may give its length after its data. A cut download keeps what came before the cut.
+- `core/inflate.blood` unpacks JAR entries and PNG pictures. It takes the expected length for the first allocation only and gives up at `limit`, so a false length costs no memory.
 - PNG: checksums are ignored, since games patch palettes in place. A cut file shows the rows it has. JPEG, GIF (first picture) and BMP are read in the same spirit.
 - MIDI files that were cut keep what they have.
 - Record stores: `Shelf.load` keeps the stores before the damage. The block is `JRM1`, a count, then for each store its name, next id, version, time in two words, a count and its records. This format holds visitors' saves and must stay readable.
@@ -271,6 +274,7 @@ In `core/gfx.blood` (2D), `core/raster.blood` (triangles) and `core/font.blood`.
 
 - Callers hand over a slice of pixels, its width and a clip. The clip must lie inside the slice; nothing checks it again. Pixels are ARGB, not multiplied by alpha.
 - A picture is copied in one of three ways (`Ink`): blended, only its opaque pixels, or all of it. Most are one of the last two, which is much quicker.
+- `PieSlice` decides for each pixel of an arc by the side of two lines it lies on, and asks for the angle only near an edge. The result is that of `atan2` for every pixel.
 - Fills go 16 pixels at a time, which a phone does nearly twice as fast as 4.
 - Lines are pulled in to coordinates within 20000 first. Wild numbers would loop for ages.
 - A filled polygon counts the upper end of each edge; the lowest row takes the lower end as well. An outline of a rounded rectangle is what the filled one loses when it shrinks by a pixel on each side.

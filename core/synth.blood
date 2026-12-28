@@ -1,6 +1,5 @@
 namespace jasm.synth
 
-pub const RATE: i32 = 44100
 priv const R: f32 = 44100.0
 pub const BLOCK: u64 = 64
 priv const VOICES: u64 = 40
@@ -29,7 +28,6 @@ priv struct Patch {
     track: bool = false
 }
 
-@overflow(wrap)
 priv fn patch_of(p: u8) -> Patch {
     match p {
         0 | 1 | 2 => Patch { ratio: 1.0, depth: 1.5, hold: 0.25, settle: 0.5, pair: 2.003, pair_level: 0.22, decay: 2.8, release: 0.25, level: 1.1, track: true }
@@ -114,7 +112,6 @@ priv fn drum_of(note: u8) -> Drum {
 @derive(Copy, Eq)
 priv enum Stage { Off, Attack, Decay, Release }
 
-@derive(Copy)
 priv struct Voice {
     stage: Stage
     ch: u8
@@ -149,12 +146,10 @@ pub struct Synth {
     lfo: f32
 }
 
-@overflow(wrap)
 priv fn silent() -> Voice {
     Voice { stage: .Off, ch: 0, note: 0, drum: false, kept: false, age: 0, gain: 0.0, env: 0.0, env_step: 0.0, env_fall: 1.0, depth: 0.0, depth_fall: 1.0, p1: 0.0, p2: 0.0, pm: 0.0, freq: 0.0, patch: Patch {}, low: 0.0, band: 0.0, hit: Drum {} }
 }
 
-@overflow(wrap)
 priv fn channel() -> Channel { Channel { program: 0, volume: 0.62, expression: 1.0, pan: 0.5, bend: 0.0, range: 2.0, wheel: 0.0, pedal: false, rpn: 0x3FFF } }
 
 @overflow(wrap)
@@ -165,12 +160,11 @@ pub fn Synth.new() -> Synth {
     s
 }
 
-@overflow(wrap)
 pub fn Synth.none() -> Synth { Synth { voices: [], ch: [], age: 0, noise: 1, lfo: 0.0 } }
 @overflow(wrap)
 pub fn Synth.reset(mut s: Synth) {
-    for i in 0..s.voices.len() { s.voices[i].stage = .Off }
-    for i in 0..s.ch.len() { s.ch[i] = channel() }
+    for voice in mut s.voices { voice.stage = .Off }
+    for ch in mut s.ch { ch = channel() }
 }
 
 @overflow(wrap)
@@ -181,13 +175,11 @@ pub fn Synth.busy(s: Synth) -> bool {
     false
 }
 
-@overflow(wrap)
 pub fn Synth.volume(s: Synth, ch: u32) -> i32 { (s.ch[(ch & 15).to_u64()].volume.sqrt() * 127.0 + 0.5).to_i32() }
 
 @overflow(wrap)
 priv fn fall(seconds: f32) -> f32 { (-6.9 / (std.num.max(seconds, 0.001) * R)).exp() }
 
-@overflow(wrap)
 priv fn Synth.release(mut s: Synth, i: u64) {
     let v = s.voices[i]
     if v.stage == Stage.Off || v.stage == Stage.Release || v.drum { return }
@@ -328,7 +320,8 @@ priv fn shape(w: Wave, p: f32, d: f32) -> f32 {
 }
 
 @overflow(wrap)
-pub fn Synth.render(mut s: Synth, mut out: [f32], frames: u64, level: f32) {
+pub fn Synth.render(mut s: Synth, mut given_out: [f32], frames: u64, level: f32) {
+    let out = jasm.mem.local(mut given_out)
     s.lfo += 5.4 * frames.to_f32() / R
     if s.lfo > 1.0 { s.lfo -= 1.0 }
     let sway = wave(s.lfo)
@@ -355,7 +348,8 @@ priv fn hiss(mut n: u32) -> f32 {
 }
 
 @overflow(wrap)
-priv fn tone_block(mut v: Voice, mut noise: u32, mut out: [f32], frames: u64, left: f32, right: f32, bend: f32) {
+priv fn tone_block(mut v: Voice, mut noise: u32, mut given_out: [f32], frames: u64, left: f32, right: f32, bend: f32) {
+    let out = jasm.mem.local(mut given_out)
     let p = v.patch
     let d1 = std.num.min(v.freq * bend / R, 0.45)
     let d2 = std.num.min(d1 * p.pair, 0.45)
@@ -419,7 +413,8 @@ priv fn tone_block(mut v: Voice, mut noise: u32, mut out: [f32], frames: u64, le
 }
 
 @overflow(wrap)
-priv fn drum_block(mut v: Voice, mut noise: u32, mut out: [f32], frames: u64, left: f32, right: f32) {
+priv fn drum_block(mut v: Voice, mut noise: u32, mut given_out: [f32], frames: u64, left: f32, right: f32) {
+    let out = jasm.mem.local(mut given_out)
     let h = v.hit
     let f = std.num.min(2.0 * std.f32.sin(3.14159 * h.color / R), 0.98)
     let q = 1.0 - h.ring * 0.85
@@ -448,21 +443,4 @@ priv fn drum_block(mut v: Voice, mut noise: u32, mut out: [f32], frames: u64, le
         out[i * 2 + 1] += x * right
     }
     if v.env * h.tone < 0.0008 && v.depth * h.noise < 0.0008 { v.stage = .Off }
-}
-
-test "a note sounds and then dies away" {
-    let s = Synth.new()
-    s.send(0xC0, 0, 0)
-    s.send(0x90, 69, 100)
-    let peak: f32 = 0.0
-    let out: Vec<f32> = std.Vec.filled(BLOCK * 2, 0.0)
-    for k in 0..200 {
-        for i in 0..out.len() { out[i] = 0.0 }
-        s.render(mut out, BLOCK, 1.0)
-        for x in out { peak = std.num.max(peak, x.abs()) }
-    }
-    assert peak > 0.02 && peak < 1.0
-    s.send(0x80, 69, 0)
-    for k in 0..2000 { s.render(mut out, BLOCK, 1.0) }
-    assert !s.busy()
 }

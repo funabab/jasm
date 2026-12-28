@@ -108,19 +108,15 @@ pub fn Jar.read(j: Jar, i: u32) -> Option<Vec<u8>> {
     let body: [u8] = j.data.view_of()[e.at..e.at + e.packed]
     if e.method == 0 { return .Some(body.to_vec()) }
     if e.method != 8 { return .None }
-    let out = try std.compress.deflate.inflate_raw(body, 0x4000000)
-    out.ok()
+    jasm.inflate.unpack(body, e.size, 0x4000000)
 }
 
 @overflow(wrap)
 pub fn unpack(d: [u8]) -> Vec<u8> {
-    let out = try std.compress.deflate.inflate_raw(d, 0x100000)
-    out.ok() ?? []
+    jasm.inflate.unpack(d, d.len() * 3, 0x100000) ?? []
 }
 
-@overflow(wrap)
 pub fn Jar.empty() -> Jar { Jar { data: [], entries: [], index: Map.new() } }
-@overflow(wrap)
 pub fn Jar.file(j: Jar, name: str) -> Vec<u8> {
     let .Some(i) = j.find(name) else { return [] }
     j.read(i) ?? []

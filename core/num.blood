@@ -20,7 +20,3 @@ pub fn rem(x: f64, y: f64) -> f64 {
     }
     if x < 0.0 { - r } else { r }
 }
-
-test "remainder follows the dividend" {
-    assert rem(5.5, 2.0) == 1.5 && rem(-5.5, 2.0) == -1.5 && rem(1.0, 0.0).is_nan()
-}

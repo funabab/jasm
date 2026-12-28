@@ -1,0 +1,18 @@
+namespace jasm.synth
+
+test "a note sounds and then dies away" {
+    let s = Synth.new()
+    s.send(0xC0, 0, 0)
+    s.send(0x90, 69, 100)
+    let peak: f32 = 0.0
+    let out: Vec<f32> = std.Vec.filled(BLOCK * 2, 0.0)
+    for k in 0..200 {
+        for i in 0..out.len() { out[i] = 0.0 }
+        s.render(mut out, BLOCK, 1.0)
+        for x in out { peak = std.num.max(peak, x.abs()) }
+    }
+    assert peak > 0.02 && peak < 1.0
+    s.send(0x80, 69, 0)
+    for k in 0..2000 { s.render(mut out, BLOCK, 1.0) }
+    assert !s.busy()
+}

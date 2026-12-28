@@ -1,0 +1,13 @@
+namespace jasm.mem
+
+test "words round trip at every width" {
+    let v: Vec<u8> = std.Vec.zeroed_u8(SIZE)
+    w32(mut v, 64, -5)
+    assert r32(v, 64) == -5 && ru8(v, 64) == 251 && r8(v, 64) == -5
+    w64(mut v, 68, -7_000_000_000)
+    assert r64(v, 68) == -7_000_000_000 && r32(v, 64) == -5
+    wf64(mut v, 100, 1.5)
+    assert rf64(v, 100) == 1.5
+    w16(mut v, 80, 65535)
+    assert r16(v, 80) == -1 && ru16(v, 80) == 65535
+}

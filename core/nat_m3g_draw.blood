@@ -10,7 +10,6 @@ pub struct Three {
     ty: i32
     drawn: u64
 }
-@overflow(wrap)
 pub fn Three.new() -> Three { Three { instance: 0, depth: [], w: 0, h: 0, clip: jasm.gfx.Clip { x0: 0, y0: 0, x1: 0, y1: 0 }, tx: 0, ty: 0, drawn: 0 } }
 
 @overflow(wrap)
@@ -87,7 +86,6 @@ priv fn bind(mut vm: jasm.Vm, a: u32, depth: bool, hints: i32) {
     let n = (vm.three.w * vm.three.h).to_u64()
     if vm.three.depth.len() == n { for i in 0..n { vm.three.depth[i] = 1.0 } } else { vm.three.depth = std.Vec.filled(n, 1.0) }
 }
-@overflow(wrap)
 pub fn m3_bind(mut vm: jasm.Vm, a: u32) { bind(mut vm, a, true, 0) }
 @overflow(wrap)
 pub fn m3_bind_hints(mut vm: jasm.Vm, a: u32) { bind(mut vm, a, vm.i(a + 8) != 0, vm.i(a + 12)) }
@@ -247,7 +245,6 @@ pub fn m3_get_light(mut vm: jasm.Vm, a: u32) {
 
 @derive(Copy)
 priv struct Lamp { mode: i32, color: [f32; 3], fade: [f32; 3], at: [f32; 3], dir: [f32; 3], edge: f32, exponent: f32, scope: i32 }
-@derive(Copy)
 priv struct Item { order: i32, node: u32, vb: u32, ib: u32, look: u32, alpha: f32, scope: i32, m: [f32; 16], shape: i32 }
 priv struct Scene { proj: [f32; 16], items: Vec<Item>, lamps: Vec<Lamp>, scope: i32 }
 
@@ -657,7 +654,6 @@ priv fn draw_part(vm: jasm.Vm, mut t: jasm.raster.Target, lamps: [Lamp], it: Ite
     }
     ix.len() / 3
 }
-@overflow(wrap)
 priv fn corner(x: f32, y: f32, u: f32, v: f32, z: f32, a: f32, f: f32) -> jasm.raster.Vert { jasm.raster.Vert { x, y, z, w: 1.0, at: [u, v, 0.0, 0.0, 255.0, 255.0, 255.0, a, f] } }
 @overflow(wrap)
 priv fn draw_sprite(vm: jasm.Vm, mut t: jasm.raster.Target, it: Item, proj: [f32; 16]) {
@@ -783,7 +779,6 @@ priv fn render_part(mut vm: jasm.Vm, a: u32, scope: i32) {
     show(mut vm, mut t, move s)
     put_back(mut vm, move t)
 }
-@overflow(wrap)
 pub fn m3_render_part(mut vm: jasm.Vm, a: u32) { render_part(mut vm, a, -1) }
 @overflow(wrap)
 pub fn m3_render_part_scope(mut vm: jasm.Vm, a: u32) { render_part(mut vm, a, vm.i(a + 20)) }
@@ -831,9 +826,7 @@ priv fn trace(mut vm: jasm.Vm, node: u32, m: [f32; 16], scope: i32, o: [f32; 3],
         }
     }
 }
-@overflow(wrap)
 priv fn across(a: [f32; 3], b: [f32; 3]) -> [f32; 3] { [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]] }
-@overflow(wrap)
 priv fn dot3(a: [f32; 3], b: [f32; 3]) -> f32 { a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
 @overflow(wrap)
 priv fn pick_mesh(mut vm: jasm.Vm, a: u32, scope: i32, o: [f32; 3], d: [f32; 3], ri: u32) {

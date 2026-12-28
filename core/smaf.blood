@@ -35,7 +35,6 @@ priv fn Cur.vlq(mut c: Cur, d: [u8]) -> i64 {
     v.to_i64()
 }
 
-@overflow(wrap)
 priv fn base(code: u8) -> i64 { match code { 0 => 1, 1 => 2, 2 => 4, 3 => 5, 16 => 10, 17 => 20, 18 => 40, _ => 50 } }
 
 @overflow(wrap)
@@ -226,7 +225,10 @@ priv fn Sound.recording(mut s: Sound, d: [u8], from: u64, to: u64) {
         }
         let _ = c.span(q)
         let start = std.num.min(c.tick * base(d[from + 4]) * s.rate.to_i64() / 1000, 8000000).to_u64()
-        while s.samples.len() < start { s.samples.push(0) }
+        if s.samples.len() < start {
+            s.samples.reserve(start - s.samples.len())
+            while s.samples.len() < start { s.samples.push(0) }
+        }
         let (w, last) = find(d, from + 6, to, 0x41776100 | (e & 63))
         if kind >> 4 & 7 == 0 {
             while w < last {
@@ -250,18 +252,4 @@ priv fn adpcm(d: [u8], mut out: Vec<i16>) {
             out.push(last.to_i16())
         }
     }
-}
-
-test "a phone's sequence of notes" {
-    let q: Vec<u8> = [0, 0xFF, 0xF0, 3, 0x43, 0, 0xF7, 0, 0, 0x30, 7, 0, 0, 0x32, 1, 0, 0x1C, 10, 0, 0, 0x71, 128, 0, 0, 0x70, 38, 0x80, 2, 0x51, 1, 0, 0, 0, 0]
-    let d: Vec<u8> = ['M', 'M', 'M', 'D', 0, 0, 0, 0, 'M', 'T', 'R', 1, 0, 0, 0, 0, 0, 0, 2, 2, 0, 0, 'M', 't', 's', 'q', 0, 0, 0, 0]
-    d[29] = q.len().to_u8()
-    d[15] = q.len().to_u8() + 14
-    d[7] = q.len().to_u8() + 22
-    for b in q { d.push(b) }
-    let s = read(d) ?? Sound { events: [], frames: 0, samples: [], rate: 0 }
-    assert s.events.len() == 6
-    assert s.events[0].status == 0xC0 && s.events[0].a == 7
-    assert s.events[1].status == 0xC1 || s.events[1].status == 0x90
-    assert s.frames == 131 * 4 * 441 / 10
 }

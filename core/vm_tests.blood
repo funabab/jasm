@@ -1,0 +1,9 @@
+namespace jasm
+
+test "the older Micro3D packages are read as version 3" {
+    assert older("com/vodafone/v10/graphics/j3d/Figure") == "com/mascotcapsule/micro3d/v3/Figure"
+    assert older("(Lcom/motorola/graphics/j3d/Vector3D;I)Lcom/motorola/graphics/j3d/AffineTrans;") == "(Lcom/mascotcapsule/micro3d/v3/Vector3D;I)Lcom/mascotcapsule/micro3d/v3/AffineTrans;"
+    assert older("com/jblend/graphics/j3d/Graphics3D") == "jasm/J3D"
+    assert older("Lcom/vodafone/v10/graphics/j3d/Graphics3D;") == "Ljasm/J3D;"
+    assert older("com/other/graphics/j3d/Figure") == "com/other/graphics/j3d/Figure"
+}

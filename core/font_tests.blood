@@ -1,0 +1,12 @@
+namespace jasm.font
+
+test "letters have ink and spaces do not" {
+    let f = Fonts.new()
+    let a = f.glyph('A', 16, 0)
+    let s = f.glyph(' ', 16, 0)
+    assert f.glyphs[a].cov.len() > 0 && f.glyphs[s].cov.len() == 0 && f.glyphs[s].advance > 0
+    let ink: u32 = 0
+    for v in f.glyphs[a].cov { ink += v.to_u32() }
+    assert ink > 4000 && ink < 40000
+    assert f.width([65, 65], 16, 0) == f.glyphs[a].advance * 2
+}

@@ -4,7 +4,6 @@ namespace jasm.nat
 pub fn full_new(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + jasm.D_FULL, jasm.FULL_SCREEN) }
 @overflow(wrap)
 pub fn device_vibra(mut vm: jasm.Vm, a: u32) { vm.ui.vibrate = if vm.i(a) > 0 { std.num.clamp(vm.l(a + 4), 0, 10000).to_i32() } else { 0 } }
-@overflow(wrap)
 pub fn device_still(mut vm: jasm.Vm, a: u32) { vm.ui.vibrate = 0 }
 
 @overflow(wrap)
@@ -17,7 +16,6 @@ pub fn direct_image(mut vm: jasm.Vm, a: u32) {
     let id = vm.add_image(w, h, move px, color >> 24 == 255)
     vm.set_u(a, wrap_image(mut vm, id, true))
 }
-@overflow(wrap)
 pub fn direct_get(mut vm: jasm.Vm, a: u32) {
     if vm.u(a) == 0 { vm.npe() }
 }

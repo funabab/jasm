@@ -1,0 +1,6 @@
+namespace jasm
+
+test "descriptors are measured in words" {
+    assert arg_words("(IJ[[Ljava/lang/String;D[BLa;)V") == 8
+    assert ret_words("()J") == 2 && ret_words("([J)V") == 0 && ret_words("(D)[J") == 1
+}

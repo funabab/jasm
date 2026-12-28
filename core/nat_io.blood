@@ -115,7 +115,6 @@ priv fn skip(mut vm: jasm.Vm, s: u32, want: i64) -> i64 {
 }
 @overflow(wrap)
 pub fn in_skip(mut vm: jasm.Vm, a: u32) { vm.set_l(a, skip(mut vm, vm.u(a), vm.l(a + 4))) }
-@overflow(wrap)
 pub fn in_no_reset(mut vm: jasm.Vm, a: u32) { vm.throw_new("java/io/IOException", "mark not supported") }
 
 @overflow(wrap)
@@ -142,7 +141,6 @@ pub fn bin_read(mut vm: jasm.Vm, a: u32) { vm.set_i(a, pull(mut vm, vm.u(a))) }
 pub fn bin_read_all(mut vm: jasm.Vm, a: u32) { read_part(mut vm, a, vm.u(a), vm.u(a + 4), 0, whole(vm, vm.u(a + 4))) }
 @overflow(wrap)
 pub fn bin_read_part(mut vm: jasm.Vm, a: u32) { read_part(mut vm, a, vm.u(a), vm.u(a + 4), vm.i(a + 8), vm.i(a + 12)) }
-@overflow(wrap)
 pub fn bin_skip(mut vm: jasm.Vm, a: u32) { in_skip(mut vm, a) }
 @overflow(wrap)
 pub fn bin_available(mut vm: jasm.Vm, a: u32) {
@@ -192,13 +190,9 @@ priv fn forward(mut vm: jasm.Vm, a: u32, name: str, desc: str) {
     let at = vm.call_virtual(s, sel, [s, vm.u(a + 4)])
     if desc.ends_with("I") { vm.set_u(a, vm.u(at)) }
 }
-@overflow(wrap)
 pub fn din_available(mut vm: jasm.Vm, a: u32) { forward(mut vm, a, "available", "()I") }
-@overflow(wrap)
 pub fn din_close(mut vm: jasm.Vm, a: u32) { forward(mut vm, a, "close", "()V") }
-@overflow(wrap)
 pub fn din_mark(mut vm: jasm.Vm, a: u32) { forward(mut vm, a, "mark", "(I)V") }
-@overflow(wrap)
 pub fn din_reset(mut vm: jasm.Vm, a: u32) { forward(mut vm, a, "reset", "()V") }
 @overflow(wrap)
 priv fn big(mut vm: jasm.Vm, a: u32, n: u32) -> i64 {
@@ -350,7 +344,6 @@ pub fn bout_size(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + HDR + 4))
 @overflow(wrap)
 pub fn bout_reset(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + HDR + 4, 0) }
 
-@overflow(wrap)
 pub fn dout_new(mut vm: jasm.Vm, a: u32) { din_new(mut vm, a) }
 @overflow(wrap)
 priv fn emit(mut vm: jasm.Vm, a: u32, v: i64, n: u32) {
@@ -392,9 +385,7 @@ pub fn dout_utf(mut vm: jasm.Vm, a: u32) {
     emit(mut vm, a, d.len().to_i64(), 2)
     put(mut vm, vm.u(vm.u(a) + HDR), d.view_of())
 }
-@overflow(wrap)
 pub fn dout_flush(mut vm: jasm.Vm, a: u32) { forward(mut vm, a, "flush", "()V") }
-@overflow(wrap)
 pub fn dout_close(mut vm: jasm.Vm, a: u32) { forward(mut vm, a, "close", "()V") }
 
 @overflow(wrap)
@@ -418,23 +409,14 @@ priv fn out_chars(mut vm: jasm.Vm, a: u32, ln: bool) {
 }
 @overflow(wrap)
 priv fn bool_text(vm: jasm.Vm, a: u32) -> str { if vm.i(a + 4) != 0 { "true" } else { "false" } }
-@overflow(wrap)
 pub fn ps_ln(mut vm: jasm.Vm, a: u32) { out(mut vm, "", true) }
-@overflow(wrap)
 pub fn ps_str(mut vm: jasm.Vm, a: u32) { out_obj(mut vm, a, false) }
-@overflow(wrap)
 pub fn ps_str_ln(mut vm: jasm.Vm, a: u32) { out_obj(mut vm, a, true) }
-@overflow(wrap)
 pub fn ps_obj(mut vm: jasm.Vm, a: u32) { out_obj(mut vm, a, false) }
-@overflow(wrap)
 pub fn ps_obj_ln(mut vm: jasm.Vm, a: u32) { out_obj(mut vm, a, true) }
-@overflow(wrap)
 pub fn ps_chars(mut vm: jasm.Vm, a: u32) { out_chars(mut vm, a, false) }
-@overflow(wrap)
 pub fn ps_chars_ln(mut vm: jasm.Vm, a: u32) { out_chars(mut vm, a, true) }
-@overflow(wrap)
 pub fn ps_bool(mut vm: jasm.Vm, a: u32) { out(mut vm, bool_text(vm, a), false) }
-@overflow(wrap)
 pub fn ps_bool_ln(mut vm: jasm.Vm, a: u32) { out(mut vm, bool_text(vm, a), true) }
 @overflow(wrap)
 pub fn ps_char(mut vm: jasm.Vm, a: u32) { out(mut vm, jasm.text_of([vm.i(a + 4).to_u16()]), false) }
@@ -562,7 +544,6 @@ pub fn isr_close(mut vm: jasm.Vm, a: u32) {
     let sel = vm.sel_named("close", "()V")
     let _ = vm.call_virtual(s, sel, [s])
 }
-@overflow(wrap)
 pub fn osw_new(mut vm: jasm.Vm, a: u32) { din_new(mut vm, a) }
 @overflow(wrap)
 pub fn osw_char(mut vm: jasm.Vm, a: u32) {
@@ -594,5 +575,4 @@ pub fn osw_chars(mut vm: jasm.Vm, a: u32) {
     let t = jasm.text_of(u)
     put(mut vm, vm.u(vm.u(a) + HDR), t)
 }
-@overflow(wrap)
 pub fn osw_close(mut vm: jasm.Vm, a: u32) { din_close(mut vm, a) }

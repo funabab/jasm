@@ -1,0 +1,19 @@
+{
+  "affine": [
+    "jasm.Field",
+    "jasm.Job",
+    "jasm.Reader",
+    "jasm.Search",
+    "jasm.Thread",
+    "jasm.Words",
+    "jasm.font.Cursor",
+    "jasm.jpeg.Dec",
+    "jasm.micro.Reader",
+    "jasm.midi.Bits",
+    "jasm.midi.Cur",
+    "jasm.nat.Parts",
+    "jasm.nat.Stat",
+    "jasm.rms.Reader",
+    "jasm.smaf.Cur"
+  ]
+}

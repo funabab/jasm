@@ -111,7 +111,8 @@ priv fn Decoder.take(mut d: Decoder) -> u64 {
 }
 
 @overflow(wrap)
-priv fn space(mut lsf: [f32]) {
+priv fn space(mut given_lsf: [f32]) {
+    let lsf = jasm.mem.local(mut given_lsf)
     let least: f32 = 205.0
     for i in 0u64..10 {
         lsf[i] = std.num.max(lsf[i], least)
@@ -388,8 +389,8 @@ priv fn Decoder.pulses(mut d: Decoder, part: u64) -> Vec<f32> {
     c
 }
 
-@overflow(wrap)
-priv fn couple(mut c: [f32], first: u64, second: u64, minus: bool) {
+priv fn couple(mut given_c: [f32], first: u64, second: u64, minus: bool) {
+    let c = jasm.mem.local(mut given_c)
     let s: f32 = if minus { -1.0 } else { 1.0 }
     c[first] = s
     c[second] += if second < first { 0.0 - s } else { s }
@@ -410,7 +411,8 @@ priv fn Decoder.smooth(mut d: Decoder, lsf: [f32], gain: f32) -> f32 {
 }
 
 @overflow(wrap)
-priv fn Decoder.disperse(mut d: Decoder, mut code: [f32], pitch: f32, gain: f32) {
+priv fn Decoder.disperse(mut d: Decoder, mut given_code: [f32], pitch: f32, gain: f32) {
+    let code = jasm.mem.local(mut given_code)
     let k: i32 = if pitch <= WEAK_PITCH_GAIN { 0 } else if pitch < 0.9 { 1 } else { 2 }
     if gain > 2.0 * d.last_gain { d.onset = 2 } else if d.onset > 0 { d.onset -= 1 }
     if d.onset == 0 {
@@ -435,24 +437,28 @@ priv fn Decoder.disperse(mut d: Decoder, mut code: [f32], pitch: f32, gain: f32)
 }
 
 @overflow(wrap)
-priv fn resonate(a: [f32], mut past: [f32], mut x: [f32]) -> bool {
+priv fn resonate(a: [f32], mut given_past: [f32], mut given_x: [f32]) -> bool {
+    let past = jasm.mem.local(mut given_past)
+    let x = jasm.mem.local(mut given_x)
     let over = false
-    for i in 0u64..x.len() {
-        let y = x[i]
+    for sample in mut x {
+        let y = sample
         for k in 0u64..10 { y -= a[k] * past[k] }
         for k in 0u64..9 { past[9 - k] = past[8 - k] }
         past[0] = std.num.clamp(y, -32768.0, 32767.0)
         if past[0] != y { over = true }
-        x[i] = past[0]
+        sample = past[0]
     }
     over
 }
 
 @overflow(wrap)
-priv fn whiten(a: [f32], mut past: [f32], mut x: [f32]) {
-    for i in 0u64..x.len() {
-        let was = x[i]
-        for k in 0u64..10 { x[i] += a[k] * past[k] }
+priv fn whiten(a: [f32], mut given_past: [f32], mut given_x: [f32]) {
+    let past = jasm.mem.local(mut given_past)
+    let x = jasm.mem.local(mut given_x)
+    for sample in mut x {
+        let was = sample
+        for k in 0u64..10 { sample += a[k] * past[k] }
         for k in 0u64..9 { past[9 - k] = past[8 - k] }
         past[0] = was
     }

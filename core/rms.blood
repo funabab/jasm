@@ -14,7 +14,6 @@ pub struct Store {
 
 pub struct Shelf { stores: Vec<Store>, serial: u32, changed: bool }
 
-@overflow(wrap)
 pub fn Shelf.new() -> Shelf { Shelf { stores: [], serial: 1, changed: false } }
 @overflow(wrap)
 pub fn Shelf.named(s: Shelf, name: str) -> Option<u64> {
@@ -72,8 +71,7 @@ pub fn Store.find(s: Store, id: u32) -> Option<u64> {
     if lo < s.records.len() && s.records[lo].id == id { .Some(lo) } else { .None }
 }
 
-@overflow(wrap)
-pub fn Store.forget(mut s: Store, at: u64) { let _ = try s.records.remove(at) }
+pub fn Store.forget(mut s: Store, at: u64) { let .Ok(_) = try s.records.remove(at) else { return } }
 @overflow(wrap)
 pub fn Store.size(s: Store) -> u32 {
     let n: u64 = 0
@@ -158,21 +156,4 @@ pub fn Shelf.load(mut s: Shelf, d: [u8]) -> bool {
     }
     s.changed = false
     true
-}
-
-test "stores survive a round trip" {
-    let s = Shelf.new()
-    let a = s.make("scores", 5)
-    s.stores[a].records.push(Record { id: 1, data: [1, 2, 3] })
-    s.stores[a].records.push(Record { id: 4, data: [] })
-    s.stores[a].next = 5
-    let b = s.make("gone", 5)
-    s.drop(b)
-    let d = s.save()
-    let t = Shelf.new()
-    assert t.load(d)
-    let i = t.named("scores") ?? 99
-    assert i != 99 && t.named("gone") is .None
-    assert t.stores[i].next == 5 && t.stores[i].find(4) is .Some(_) && t.stores[i].find(2) is .None
-    assert t.stores[i].records[0].data[2] == 3
 }

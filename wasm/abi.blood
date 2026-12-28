@@ -15,6 +15,15 @@ priv fn take(h: u64) -> (std.hot.BoxLease<Vec<jasm.Vm>>, Vec<jasm.Vm>) {
     }
 }
 
+@inline(never)
+@overflow(wrap)
+priv fn with(h: u64, act: (mut jasm.Vm) -> u32) -> u32 {
+    let (lease, vm) = take(h)
+    let answer = act(mut vm[0])
+    back(move lease, move vm)
+    answer
+}
+
 @inline
 priv fn back(move lease: std.hot.BoxLease<Vec<jasm.Vm>>, move vm: Vec<jasm.Vm>) { std.hot.box_restore<Vec<jasm.Vm>>(move lease, move vm) }
 
@@ -43,31 +52,27 @@ pub fn open(jar: [u8], w: i32, h: i32, now: f64, zone: i32, save: [u8], attrs: [
 pub fn close(h: u64) { std.hot.box_drop<Vec<jasm.Vm>>(h) }
 
 @export("jm_advance")
+@overflow(wrap)
 pub fn advance(h: u64, now: f64, budget: u32) -> i32 {
-    let (lease, vm) = take(h)
-    let r = advance_of(mut vm[0], now, budget)
-    back(move lease, move vm)
-    r
+    with(h) { mut vm => advance_of(mut vm, now, budget).to_u32() }.to_i32()
 }
 
-@overflow(wrap)
 priv fn advance_of(mut vm: jasm.Vm, now: f64, budget: u32) -> i32 {
     if vm.fault.len() > 0 || vm.host.done { 1000 } else { vm.advance(now.to_i64(), budget) }
 }
 
 @export("jm_go")
+@overflow(wrap)
 pub fn go(h: u64) -> i32 {
-    let (lease, vm) = take(h)
-    let r = vm[0].go_on()
-    back(move lease, move vm)
-    r
+    with(h) { mut vm => vm.go_on().to_u32() }.to_i32()
 }
 
 @export("jm_hook")
 pub fn hook(h: u64, at: u32, mp: u32) {
-    let (lease, vm) = take(h)
-    vm[0].hook(at, mp)
-    back(move lease, move vm)
+    let _ = with(h) { mut vm => {
+        vm.hook(at, mp)
+        0
+    } }
 }
 
 @export("jm_native")
@@ -80,10 +85,7 @@ pub fn native(h: u64, id: u32) -> u32 {
 
 @export("jm_about")
 pub fn about(h: u64, what: u32, x: u32, y: u32) -> u32 {
-    let (lease, vm) = take(h)
-    let r = vm[0].about(what, x, y)
-    back(move lease, move vm)
-    r
+    with(h) { mut vm => vm.about(what, x, y) }
 }
 
 @export("jm_rem")
@@ -91,10 +93,7 @@ pub fn rem(x: f64, y: f64) -> f64 { jasm.num.rem(x, y) }
 
 @export("jm_frame")
 pub fn frame(h: u64, mut out: [u8]) -> u32 {
-    let (lease, vm) = take(h)
-    let r = frame_of(mut vm[0], mut out)
-    back(move lease, move vm)
-    r
+    with(h) { mut vm => frame_of(mut vm, mut out) }
 }
 
 @overflow(wrap)
@@ -113,10 +112,7 @@ priv fn frame_of(mut vm: jasm.Vm, mut out: [u8]) -> u32 {
 
 @export("jm_pixels")
 pub fn pixels(h: u64, mut out: [u8]) -> u32 {
-    let (lease, vm) = take(h)
-    let r = pixels_of(mut vm[0], mut out)
-    back(move lease, move vm)
-    r
+    with(h) { mut vm => pixels_of(mut vm, mut out) }
 }
 
 @overflow(wrap)
@@ -128,24 +124,23 @@ priv fn pixels_of(mut vm: jasm.Vm, mut out: [u8]) -> u32 {
 
 @export("jm_key")
 pub fn key(h: u64, code: i32, down: i32) {
-    let (lease, vm) = take(h)
-    if down == 2 { vm[0].post(jasm.Kind.Type, code, 0, 0, 0) } else { vm[0].key(code, down != 0) }
-    back(move lease, move vm)
+    let _ = with(h) { mut vm => {
+        if down == 2 { vm.post(jasm.Kind.Type, code, 0, 0, 0) } else { vm.key(code, down != 0) }
+        0
+    } }
 }
 
 @export("jm_pointer")
 pub fn pointer(h: u64, x: i32, y: i32, what: i32) {
-    let (lease, vm) = take(h)
-    vm[0].pointer(x, y, what)
-    back(move lease, move vm)
+    let _ = with(h) { mut vm => {
+        vm.pointer(x, y, what)
+        0
+    } }
 }
 
 @export("jm_audio")
 pub fn audio(h: u64, mut out: [u8]) -> u32 {
-    let (lease, vm) = take(h)
-    let r = audio_of(mut vm[0], mut out)
-    back(move lease, move vm)
-    r
+    with(h) { mut vm => audio_of(mut vm, mut out) }
 }
 
 @overflow(wrap)
@@ -158,11 +153,9 @@ priv fn audio_of(mut vm: jasm.Vm, mut out: [u8]) -> u32 {
 }
 
 @export("jm_state")
+@overflow(wrap)
 pub fn state(h: u64, what: u32) -> i32 {
-    let (lease, vm) = take(h)
-    let r = state_of(mut vm[0], what)
-    back(move lease, move vm)
-    r
+    with(h) { mut vm => state_of(mut vm, what).to_u32() }.to_i32()
 }
 
 @overflow(wrap)
@@ -191,9 +184,10 @@ priv fn state_of(mut vm: jasm.Vm, what: u32) -> i32 {
 
 @export("jm_set")
 pub fn set(h: u64, what: u32, value: i32) {
-    let (lease, vm) = take(h)
-    set_of(mut vm[0], what, value)
-    back(move lease, move vm)
+    let _ = with(h) { mut vm => {
+        set_of(mut vm, what, value)
+        0
+    } }
 }
 
 @overflow(wrap)
@@ -215,10 +209,7 @@ priv fn give(s: [u8], mut out: [u8]) -> u32 {
 @export("jm_text")
 pub fn text(h: u64, what: u32, mut out: [u8]) -> u32 {
     let room = out.len()
-    let (lease, vm) = take(h)
-    let s = text_of(mut vm[0], what, room)
-    back(move lease, move vm)
-    give(s, mut out)
+    with(h) { mut vm => give(text_of(mut vm, what, room), mut out) }
 }
 
 @overflow(wrap)
@@ -249,13 +240,9 @@ priv fn text_of(mut vm: jasm.Vm, what: u32, room: u64) -> str {
 @export("jm_ask")
 pub fn ask(h: u64, mut out: [u8]) -> u32 {
     let room = out.len()
-    let (lease, vm) = take(h)
-    let d = ask_of(mut vm[0], room)
-    back(move lease, move vm)
-    give(d, mut out)
+    with(h) { mut vm => give(ask_of(mut vm, room), mut out) }
 }
 
-@overflow(wrap)
 priv fn ask_of(mut vm: jasm.Vm, room: u64) -> Vec<u8> {
     let d = vm.next_ask()
     if d.len() <= room { vm.asked() }
@@ -264,44 +251,36 @@ priv fn ask_of(mut vm: jasm.Vm, room: u64) -> Vec<u8> {
 
 @export("jm_answer")
 pub fn answer(h: u64, id: u32, status: i32, data: [u8]) {
-    let (lease, vm) = take(h)
-    vm[0].answer(id, status, data)
-    back(move lease, move vm)
+    let _ = with(h) { mut vm => {
+        vm.answer(id, status, data)
+        0
+    } }
 }
 
 @export("jm_screen")
 pub fn screen(h: u64, mut out: [u8]) -> u32 {
-    let (lease, vm) = take(h)
-    let s = vm[0].face()
-    back(move lease, move vm)
-    give(s, mut out)
+    with(h) { mut vm => give(vm.face(), mut out) }
 }
 
 @export("jm_image")
 pub fn image(h: u64, i: u32, mut out: [u8]) -> u32 {
-    let (lease, vm) = take(h)
-    let n = vm[0].image_out(i, mut out)
-    back(move lease, move vm)
-    n
+    with(h) { mut vm => vm.image_out(i, mut out) }
 }
 
 @export("jm_act")
 pub fn act(h: u64, id: u32, what: u32, item: i32, value: f64, data: [u8]) {
-    let (lease, vm) = take(h)
-    vm[0].act(id, what, item, value, data)
-    back(move lease, move vm)
+    let _ = with(h) { mut vm => {
+        vm.act(id, what, item, value, data)
+        0
+    } }
 }
 
 @export("jm_save")
 pub fn save(h: u64, mut out: [u8]) -> u32 {
     let room = out.len()
-    let (lease, vm) = take(h)
-    let d = save_of(mut vm[0], room)
-    back(move lease, move vm)
-    give(d, mut out)
+    with(h) { mut vm => give(save_of(mut vm, room), mut out) }
 }
 
-@overflow(wrap)
 priv fn save_of(mut vm: jasm.Vm, room: u64) -> Vec<u8> {
     let d = vm.rms.save()
     if d.len() <= room { vm.rms.changed = false }
@@ -310,17 +289,15 @@ priv fn save_of(mut vm: jasm.Vm, room: u64) -> Vec<u8> {
 
 @export("jm_track")
 pub fn track(h: u64, t: u32, mut out: [u8]) -> u32 {
-    let (lease, vm) = take(h)
-    let d = vm[0].audio.raw_of(t)
-    back(move lease, move vm)
-    give(d, mut out)
+    with(h) { mut vm => give(vm.audio.raw_of(t), mut out) }
 }
 
 @export("jm_track_fill")
 pub fn track_fill(h: u64, t: u32, samples: [u8], channels: u32, rate: i32) {
-    let (lease, vm) = take(h)
-    track_fill_of(mut vm[0], t, samples, channels, rate)
-    back(move lease, move vm)
+    let _ = with(h) { mut vm => {
+        track_fill_of(mut vm, t, samples, channels, rate)
+        0
+    } }
 }
 
 @overflow(wrap)

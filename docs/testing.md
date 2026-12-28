@@ -4,7 +4,7 @@
 
 ## Where a test belongs
 
-- A rule that needs no page is a unit test in `tests/unit/`, run by Node as it stands. What needs a page is a check in `tests/browser/parts/`. What needs only the emulator is in `tests/emulator/`. Before a new one is written, look whether a larger run already goes through the same code.
+- A rule that needs no page is a unit test in `tests/unit/`, run by Node as it stands. What needs a page is a check in `tests/browser/parts/`. What needs only the emulator is in `tests/emulator/`. Tests of the core are in `core/NAME_tests.blood` beside `core/NAME.blood`; a struct whose methods they call has to be `pub`, since private methods end at the file. Before a new one is written, look whether a larger run already goes through the same code.
 - `tests/lib/` is shared by all of them: `Checklist` prints and counts, `eventually` waits, `TestPhone` plays a JAR in Node without a page, `openSourceSite` serves `web/` and `tests/` to Chrome without a server.
 - `tests/unit/emulator-constants.test.ts` reads the Blood source, `generate_api.py` and the TypeScript as text. A constant that is written in another way (another indent, a sum in place of a number) is not found, and the test says so by a missing name.
 

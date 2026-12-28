@@ -47,7 +47,7 @@ pub fn main() -> u8 needs { std.sys.Host } {
         let .Some(p) = jasm.decode_image(data) else { return 1 }
         let out: Vec<u8> = []
         for v in p.px { for s in 0u32..4 { out.push((v >> (s * 8)).to_u8()) } }
-        let _ = try std.sys.Fs.write(o.frames, out)
+        keep(o.frames, out)
         return 0
     }
     if o.play {
@@ -64,7 +64,7 @@ pub fn main() -> u8 needs { std.sys.Host } {
                 b.push((v.to_u16() & 255).to_u8())
                 b.push((v.to_u16() >> 8).to_u8())
             }
-            let _ = try std.sys.Fs.write(o.frames, b)
+            keep(o.frames, b)
         }
         m.play(t)
         let end = std.num.min(o.end, m.length(t) * 1000 / jasm.audio.RATE + 500)
@@ -74,7 +74,7 @@ pub fn main() -> u8 needs { std.sys.Host } {
             m.out.clear()
         }
         std.sys.Stdio.eprintln("${m.length(t) * 1000 / jasm.audio.RATE} ms, ${m.tracks[t.to_u64() - 1].events.len()} notes and settings")
-        let _ = try std.sys.Fs.write(o.sound, wav(out))
+        keep(o.sound, wav(out))
         return 0
     }
     let made = try jasm.zip.Jar.open(move data)
@@ -172,9 +172,13 @@ priv fn play(mut vm: jasm.Vm, o: view Options) needs { std.sys.Host } {
     }
     let spent = (std.sys.Clock.now().to_i64() - began) / 1000000
     std.sys.Stdio.eprintln("${o.w}x${o.h} ${now} ms played in ${spent} ms, ${vm.ui.frame} frames, ${ops} slices, ${vm.collections} collections, ${vm.live / 1024} KB live, code ${vm.perm / 1024} KB")
-    if o.frames.len() > 0 { let _ = try std.sys.Fs.write(o.frames, frames) }
-    if o.sound.len() > 0 { let _ = try std.sys.Fs.write(o.sound, wav(sound)) }
-    if o.save.len() > 0 { let _ = try std.sys.Fs.write(o.save, vm.rms.save()) }
+    if o.frames.len() > 0 { keep(o.frames, frames) }
+    if o.sound.len() > 0 { keep(o.sound, wav(sound)) }
+    if o.save.len() > 0 { keep(o.save, vm.rms.save()) }
+}
+
+priv fn keep(path: str, data: Vec<u8>) needs { std.sys.Host } {
+    if (try std.sys.Fs.write(path, data)).is_err() { std.sys.Stdio.eprintln("cannot write ${path}") }
 }
 
 priv fn wav(s: [f32]) -> Vec<u8> {

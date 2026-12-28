@@ -25,6 +25,9 @@ pub const HEAP_BASE: u32 = 0xF00000
 pub const HEAP_END: u32 = 0x4000000
 
 @inline(always)
+pub fn local<T>(mut given: [T]) -> [T] from { given } { given }
+
+@inline(always)
 @overflow(wrap)
 pub fn r8(m: [u8], a: u32) -> i32 { m[(a & M8).to_u64()].to_i8().to_i32() }
 @inline(always)
@@ -82,15 +85,3 @@ pub fn rf64(m: [u8], a: u32) -> f64 { std.f64.from_bits(r64(m, a).to_u64()) }
 @inline(always)
 @overflow(wrap)
 pub fn wf64(mut m: [u8], a: u32, v: f64) { w64(mut m, a, v.to_bits().to_i64()) }
-
-test "words round trip at every width" {
-    let v: Vec<u8> = std.Vec.zeroed_u8(SIZE)
-    w32(mut v, 64, -5)
-    assert r32(v, 64) == -5 && ru8(v, 64) == 251 && r8(v, 64) == -5
-    w64(mut v, 68, -7_000_000_000)
-    assert r64(v, 68) == -7_000_000_000 && r32(v, 64) == -5
-    wf64(mut v, 100, 1.5)
-    assert rf64(v, 100) == 1.5
-    w16(mut v, 80, 65535)
-    assert r16(v, 80) == -1 && ru16(v, 80) == 65535
-}

@@ -1,0 +1,49 @@
+namespace jasm.raster
+
+priv const BLEND_REPLACE: i32 = 68
+
+test "triangles that share an edge cover each pixel once" {
+    let t = Target { px: std.Vec.filled(400, 0xFF000000), depth: std.Vec.filled(400, 1.0), w: 20, h: 20, clip: jasm.gfx.Clip { x0: 0, y0: 0, x1: 20, y1: 20 }, vx: 0.0, vy: 0.0, vw: 20.0, vh: 20.0, near: 0.0, far: 1.0 }
+    let p = Paint { tex0: no_tex(), tex1: no_tex(), tinted: true, foggy: false, fog: 0, blend: BLEND_ALPHA_ADD, threshold: 0, depth_test: false, write_depth: false, write_color: true, offset_factor: 0.0, offset_units: 0.0, cull: CULL_NONE, cw: false, perspective: true, less: false, lit: 0 }
+    let at: [f32; 9] = [0.0, 0.0, 0.0, 0.0, 100.5, 100.5, 100.5, 255.5, 1.0]
+    let v: Vec<Vert> = []
+    for (x, y, w) in [(-1.0f32, -1.0f32, 1.0f32), (1.0, -1.0, 2.0), (1.0, 1.0, 3.0), (-1.0, 1.0, 1.5)] { v.push(Vert { x: x * w, y: y * w, z: 0.0, w, at }) }
+    let m: Vec<u8> = []
+    triangle(mut t, m, p, v[0], v[1], v[2])
+    triangle(mut t, m, p, v[0], v[2], v[3])
+    for i in 0u64..400 { assert t.px[i] & 255 >= 99 && t.px[i] & 255 <= 101 }
+}
+
+test "Micro3D's blends, light and depth test do what their numbers say" {
+    let t = Target { px: std.Vec.filled(16, 0xFF204060), depth: std.Vec.filled(16, 1.0), w: 4, h: 4, clip: jasm.gfx.Clip { x0: 0, y0: 0, x1: 4, y1: 4 }, vx: 0.0, vy: 0.0, vw: 4.0, vh: 4.0, near: 0.0, far: 1.0 }
+    let p = Paint { tex0: no_tex(), tex1: no_tex(), tinted: true, foggy: false, fog: 0, blend: BLEND_HALF, threshold: 0, depth_test: true, write_depth: false, write_color: true, offset_factor: 0.0, offset_units: 0.0, cull: CULL_NONE, cw: false, perspective: true, less: true, lit: 0 }
+    let at: [f32; 9] = [0.0, 0.0, 0.0, 0.0, 200.5, 100.5, 50.5, 128.5, 1.0]
+    let v: Vec<Vert> = []
+    for (x, y) in [(-1.0f32, -1.0f32), (3.0, -1.0), (-1.0, 3.0)] { v.push(Vert { x, y, z: 0.0, w: 1.0, at }) }
+    let m: Vec<u8> = []
+    triangle(mut t, m, p, v[0], v[1], v[2])
+    assert t.px[5] == 0xFF745249
+    p.blend = BLEND_SUBTRACT
+    triangle(mut t, m, p, v[0], v[1], v[2])
+    assert t.px[5] == 0xFF000017
+    p.blend = BLEND_REPLACE
+    p.lit = 0x80000000
+    triangle(mut t, m, p, v[0], v[1], v[2])
+    assert t.px[5] == 0xFF643219
+    p.lit = 0xC0000000 | 129 | (255 << 9) | (64 << 17)
+    triangle(mut t, m, p, v[0], v[1], v[2])
+    assert t.px[5] == 0xFF32190D
+    p.lit = 0xC0000000 | 128 | (255 << 9) | (64 << 17)
+    triangle(mut t, m, p, v[0], v[1], v[2])
+    assert t.px[5] == 0xFFC86432
+    p.lit = 0
+    for i in 0u64..16 { t.depth[i] = 0.5 }
+    at[4] = 0.5
+    let w: Vec<Vert> = []
+    for (x, y) in [(-1.0f32, -1.0f32), (3.0, -1.0), (-1.0, 3.0)] { w.push(Vert { x, y, z: 0.0, w: 1.0, at }) }
+    triangle(mut t, m, p, w[0], w[1], w[2])
+    assert t.px[5] == 0xFFC86432
+    p.less = false
+    triangle(mut t, m, p, w[0], w[1], w[2])
+    assert t.px[5] == 0xFF006432
+}

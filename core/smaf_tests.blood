@@ -1,0 +1,15 @@
+namespace jasm.smaf
+
+test "a phone's sequence of notes" {
+    let q: Vec<u8> = [0, 0xFF, 0xF0, 3, 0x43, 0, 0xF7, 0, 0, 0x30, 7, 0, 0, 0x32, 1, 0, 0x1C, 10, 0, 0, 0x71, 128, 0, 0, 0x70, 38, 0x80, 2, 0x51, 1, 0, 0, 0, 0]
+    let d: Vec<u8> = ['M', 'M', 'M', 'D', 0, 0, 0, 0, 'M', 'T', 'R', 1, 0, 0, 0, 0, 0, 0, 2, 2, 0, 0, 'M', 't', 's', 'q', 0, 0, 0, 0]
+    d[29] = q.len().to_u8()
+    d[15] = q.len().to_u8() + 14
+    d[7] = q.len().to_u8() + 22
+    for b in q { d.push(b) }
+    let s = read(d) ?? Sound { events: [], frames: 0, samples: [], rate: 0 }
+    assert s.events.len() == 6
+    assert s.events[0].status == 0xC0 && s.events[0].a == 7
+    assert s.events[1].status == 0xC1 || s.events[1].status == 0x90
+    assert s.frames == 131 * 4 * 441 / 10
+}

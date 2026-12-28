@@ -15,6 +15,7 @@ import {
   checkHostRequests,
   checkPhoneScreens,
   checkTextEntry,
+  lintEmulator,
 } from './emulator-checks.ts';
 import { checkDesign, checkRepository, checkSyntax, checkTypes } from './repository-checks.ts';
 
@@ -49,6 +50,12 @@ export const CHECKS: Check[] = [
     level: 'quick',
     run: () => runInstalled('oxlint', '--format', 'unix'),
     help: 'mend the cause; docs/development.md says why a rule is off',
+  },
+  {
+    name: 'blood',
+    level: 'quick',
+    run: lintEmulator,
+    help: 'blood lint; mend the cause, and name a struct in blood-lint.json only when it is moved on purpose',
   },
   {
     name: 'comments',

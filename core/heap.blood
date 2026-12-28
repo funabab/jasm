@@ -32,7 +32,8 @@ priv fn Vm.gap(mut vm: Vm, at: u32, size: u32) {
 }
 
 @overflow(wrap)
-priv fn wipe(mut m: [u8], from: u64, to: u64) {
+priv fn wipe(mut given_m: [u8], from: u64, to: u64) {
+    let m = jasm.mem.local(mut given_m)
     let i = from
     while i + 8 <= to {
         std.bytes.store_u64_le_slice(mut m, i, 0)
@@ -92,7 +93,6 @@ pub fn Vm.alloc(mut vm: Vm, class_record: u32, size: u32) -> u32 {
     at
 }
 
-@overflow(wrap)
 priv fn Vm.oom(mut vm: Vm) -> u32 { vm.host.oom }
 
 @overflow(wrap)
@@ -101,7 +101,6 @@ pub fn Vm.new_object(mut vm: Vm, c: u32) -> u32 {
     vm.alloc(ptr, vm.u(ptr + C_SIZE))
 }
 
-@overflow(wrap)
 pub fn Vm.new_named(mut vm: Vm, name: str) -> u32 {
     let c = vm.class_named(name)
     if c is .Some(k) { vm.new_object(k) } else { 0 }
@@ -157,7 +156,8 @@ priv fn extent(m: [u8], o: u32) -> u32 {
 }
 
 @overflow(wrap)
-priv fn follow(m: [u8], classes: [Class], mut marks: [u32], mut work: Vec<u32>) {
+priv fn follow(m: [u8], classes: [Class], mut given_marks: [u32], mut work: Vec<u32>) {
+    let marks = jasm.mem.local(mut given_marks)
     while work.len() > 0 {
         let o = work[work.len() - 1]
         work.truncate(work.len() - 1)
@@ -176,7 +176,8 @@ priv fn follow(m: [u8], classes: [Class], mut marks: [u32], mut work: Vec<u32>) 
 }
 
 @overflow(wrap)
-priv fn sort(mut v: [u32]) {
+priv fn sort(mut given_v: [u32]) {
+    let v = jasm.mem.local(mut given_v)
     let step = v.len() / 2
     while step > 0 {
         for i in step..v.len() {
@@ -288,15 +289,4 @@ pub fn Vm.collect(mut vm: Vm) {
 priv fn Vm.free_run(mut vm: Vm, from: u32, to: u32) {
     vm.runs.push((from, to - from))
     vm.gap(from, to - from)
-}
-
-test "sorting" {
-    let v: Vec<u32> = []
-    let x: u32 = 7
-    for _i in 0..300 {
-        x = x.wrapping_mul(1103515245).wrapping_add(12345)
-        v.push(x >> 20)
-    }
-    sort(mut v)
-    for i in 1..v.len() { assert v[i - 1] <= v[i] }
 }

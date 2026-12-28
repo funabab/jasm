@@ -21,7 +21,6 @@ priv struct Dec {
     run: i32
 }
 
-@overflow(wrap)
 pub fn is_jpeg(d: [u8]) -> bool { d.len() > 4 && d[0] == 0xFF && d[1] == 0xD8 }
 
 @overflow(wrap)
@@ -94,7 +93,8 @@ priv fn table(d: [u8], at: u64) -> Huff {
 }
 
 @overflow(wrap)
-priv fn block(mut s: Dec, d: [u8], mut c: [i16], b: u64, mut last: i32, dc: Huff, ac: Huff, from: i32, to: i32, high: i32, low: i32, whole: bool) {
+priv fn block(mut s: Dec, d: [u8], mut given_c: [i16], b: u64, mut last: i32, dc: Huff, ac: Huff, from: i32, to: i32, high: i32, low: i32, whole: bool) {
+    let c = jasm.mem.local(mut given_c)
     if whole {
         last += s.value(d, s.symbol(d, dc) & 15)
         c[b] = last.to_i16()
@@ -192,7 +192,8 @@ priv fn Dec.refine(mut s: Dec, d: [u8], mut c: [i16], i: u64, one: i32) {
 }
 
 @overflow(wrap)
-priv fn idct(c: [i16], b: u64, q: [i32], mut out: [u8], at: u64, stride: u64) {
+priv fn idct(c: [i16], b: u64, q: [i32], mut given_out: [u8], at: u64, stride: u64) {
+    let out = jasm.mem.local(mut given_out)
     let t: [i32; 64] = [0; 64]
     for i in 0u64..8 {
         let r = wave(c[b + i].to_i32() * q[i], c[b + 8 + i].to_i32() * q[8 + i], c[b + 16 + i].to_i32() * q[16 + i], c[b + 24 + i].to_i32() * q[24 + i], c[b + 32 + i].to_i32() * q[32 + i], c[b + 40 + i].to_i32() * q[40 + i], c[b + 48 + i].to_i32() * q[48 + i], c[b + 56 + i].to_i32() * q[56 + i])
@@ -305,10 +306,10 @@ pub fn decode(d: [u8]) -> Option<jasm.png.Picture> {
                 }
                 let mx = (w + hm * 8 - 1) / (hm * 8)
                 let my = (h + vm * 8 - 1) / (vm * 8)
-                for i in 0..parts.len() {
-                    parts[i].bw = mx * parts[i].h
-                    parts[i].bh = my * parts[i].v
-                    parts[i].coef = std.Vec.filled((parts[i].bw * parts[i].bh * 64).to_u64(), 0)
+                for part in mut parts {
+                    part.bw = mx * part.h
+                    part.bh = my * part.v
+                    part.coef = std.Vec.filled((part.bw * part.bh * 64).to_u64(), 0)
                 }
             }
             0xDD => interval = w16(d, b)
@@ -332,7 +333,7 @@ pub fn decode(d: [u8]) -> Option<jasm.png.Picture> {
                 let high = (d[p + 2] >> 4).to_i32()
                 let low = (d[p + 2] & 15).to_i32()
                 let s = Dec { at: end, bits: 0, have: 0, over: false, run: 0 }
-                for k in 0..parts.len() { parts[k].last = 0 }
+                for part in mut parts { part.last = 0 }
                 let k0 = inside[0]
                 let alone = inside.len() == 1
                 let across = if alone { (w * parts[k0].h + hm * 8 - 1) / (hm * 8) } else { (w + hm * 8 - 1) / (hm * 8) }
@@ -349,7 +350,7 @@ pub fn decode(d: [u8]) -> Option<jasm.png.Picture> {
                             s.have = 0
                             s.over = false
                             s.run = 0
-                            for k in 0..parts.len() { parts[k].last = 0 }
+                            for part in mut parts { part.last = 0 }
                             left = interval
                         }
                         left -= 1
@@ -375,17 +376,17 @@ pub fn decode(d: [u8]) -> Option<jasm.png.Picture> {
         }
     }
     if parts.len() == 0 { return .None }
-    for k in 0..parts.len() {
-        let stride = (parts[k].bw * 8).to_u64()
-        let px: Vec<u8> = std.Vec.zeroed_u8(stride * (parts[k].bh * 8).to_u64())
-        let q = parts[k].quant
-        for by in 0u64..parts[k].bh.to_u64() {
-            for bx in 0u64..parts[k].bw.to_u64() {
-                idct(parts[k].coef, (by * parts[k].bw.to_u64() + bx) * 64, quant[q], mut px, by * 8 * stride + bx * 8, stride)
+    for part in mut parts {
+        let stride = (part.bw * 8).to_u64()
+        let px: Vec<u8> = std.Vec.zeroed_u8(stride * (part.bh * 8).to_u64())
+        let q = part.quant
+        for by in 0u64..part.bh.to_u64() {
+            for bx in 0u64..part.bw.to_u64() {
+                idct(part.coef, (by * part.bw.to_u64() + bx) * 64, quant[q], mut px, by * 8 * stride + bx * 8, stride)
             }
         }
-        parts[k].px = move px
-        parts[k].coef = []
+        part.px = move px
+        part.coef = []
     }
     let out: Vec<u32> = Vec.with_capacity((w * h).to_u64())
     let color = parts.len() == 3 && adobe != 0

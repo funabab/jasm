@@ -17,12 +17,10 @@ pub struct Host {
 
 pub struct Job { timer: u32, task: u32, at: i64, period: i64, slot: u32, serial: u32 }
 
-@overflow(wrap)
 pub fn Host.new() -> Host {
     Host { slept: 0, oom: 0, yielded: false, spins: 0, ui: NONE, thread_no: 0, done: false, seed: 0x2545F4914F6CDD1D, zone: 0, out: "", jobs: [] }
 }
 
-@overflow(wrap)
 pub fn Host.is_ui(h: Host, slot: u32) -> bool { h.ui == slot }
 
 @overflow(wrap)
@@ -80,7 +78,6 @@ pub fn Vm.read_attributes(mut vm: Vm, d: [u8]) {
     }
 }
 
-@overflow(wrap)
 pub fn Vm.read_manifest(mut vm: Vm) {
     if vm.resource("META-INF/MANIFEST.MF") is .Some(d) { vm.read_attributes(d) }
     vm.props = Map.new()
@@ -121,12 +118,11 @@ pub fn Vm.pump(mut vm: Vm) {
             i += 1
         } else {
             vm.set_u(task + HDR, 2)
-            let _ = try vm.host.jobs.swap_remove(i)
+            let .Ok(_) = try vm.host.jobs.swap_remove(i) else { return }
         }
     }
 }
 
-@overflow(wrap)
 pub fn Vm.quit(mut vm: Vm) {
     vm.host.done = true
     vm.host.yielded = true
@@ -191,7 +187,6 @@ pub fn Vm.system_property(vm: Vm, name: str) -> Option<str> {
 }
 
 @overflow(wrap)
-pub fn Vm.unfinished(mut vm: Vm, name: str) { vm.say("unfinished native ${name}") }
 
 @overflow(wrap)
 pub fn Vm.index_api(mut vm: Vm) {
@@ -219,7 +214,6 @@ priv fn Words.next(mut w: Words, d: [u8]) -> str {
     s
 }
 
-@overflow(wrap)
 priv fn number(s: str) -> i64 { std.text.parse_i64(s) ?? 0 }
 
 @overflow(wrap)

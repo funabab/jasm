@@ -71,7 +71,7 @@ priv fn fc_new(mut vm: jasm.Vm, url: str) -> u32 {
     vm.set_u(o + jasm.at.FILE_PATH, s)
     let s = vm.string(std.text.from_utf8_lossy(full[cut..]))
     vm.set_u(o + jasm.at.FILE_NAME, s)
-    vm.pins.truncate(vm.pins.len() - 1)
+    vm.unpin()
     o
 }
 @overflow(wrap)
@@ -88,7 +88,6 @@ priv fn fc_ask(mut vm: jasm.Vm, o: u32, what: u32, a: i32, name: str, move data:
     if !vm.asking() { vm.request(what, a, 0, name, move data) }
     vm.answered()
 }
-@overflow(wrap)
 priv fn fc_done(mut vm: jasm.Vm, o: u32, what: u32, a: i32, move data: Vec<u8>) -> Option<jasm.Reply> {
     let r = fc_ask(mut vm, o, what, a, fc_name(vm, o), move data)?
     if r.status < 0 {
@@ -99,7 +98,6 @@ priv fn fc_done(mut vm: jasm.Vm, o: u32, what: u32, a: i32, move data: Vec<u8>) 
     .Some(move r)
 }
 priv struct Stat { bits: u32, size: i64, modified: i64 }
-@overflow(wrap)
 priv fn fc_stat(mut vm: jasm.Vm, o: u32) -> Option<Stat> {
     let r = fc_ask(mut vm, o, jasm.ASK_FILE_STAT, 0, fc_name(vm, o), [])?
     let full = r.status > 0 && r.data.len() >= 16
@@ -109,15 +107,10 @@ priv fn fc_stat(mut vm: jasm.Vm, o: u32) -> Option<Stat> {
 priv fn fc_bit(mut vm: jasm.Vm, a: u32, bit: u32) {
     if fc_stat(mut vm, vm.u(a)) is .Some(s) { vm.set_b(a, s.bits & bit != 0) }
 }
-@overflow(wrap)
 pub fn fc_exists(mut vm: jasm.Vm, a: u32) { fc_bit(mut vm, a, 1) }
-@overflow(wrap)
 pub fn fc_is_folder(mut vm: jasm.Vm, a: u32) { fc_bit(mut vm, a, 2) }
-@overflow(wrap)
 pub fn fc_can_read(mut vm: jasm.Vm, a: u32) { fc_bit(mut vm, a, 4) }
-@overflow(wrap)
 pub fn fc_can_write(mut vm: jasm.Vm, a: u32) { fc_bit(mut vm, a, 8) }
-@overflow(wrap)
 pub fn fc_hidden(mut vm: jasm.Vm, a: u32) { fc_bit(mut vm, a, 16) }
 @overflow(wrap)
 pub fn fc_size(mut vm: jasm.Vm, a: u32) {
@@ -138,16 +131,13 @@ priv fn fc_room(mut vm: jasm.Vm, a: u32, which: i32) {
     let .Some(r) = fc_done(mut vm, vm.u(a), jasm.ASK_FILE_ROOM, which, []) else { return }
     vm.set_l(a, if r.data.len() >= 8 { std.bytes.load_u64_le(r.data, 0).to_i64() } else { 0 })
 }
-@overflow(wrap)
 pub fn fc_free(mut vm: jasm.Vm, a: u32) { fc_room(mut vm, a, 0) }
-@overflow(wrap)
 pub fn fc_total(mut vm: jasm.Vm, a: u32) { fc_room(mut vm, a, 1) }
 @overflow(wrap)
 pub fn fc_folder_size(mut vm: jasm.Vm, a: u32) { fc_room(mut vm, a, if vm.i(a + 4) != 0 { 3 } else { 2 }) }
 
 @overflow(wrap)
 priv fn fc_named(vm: jasm.Vm, o: u32) -> str { vm.text(vm.u(o + jasm.at.FILE_NAME)) }
-@overflow(wrap)
 pub fn fc_create(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     if fc_named(vm, o).ends_with("/") { return vm.throw_new(IOE, "This method can't create directories") }
@@ -163,7 +153,6 @@ pub fn fc_mkdir(mut vm: jasm.Vm, a: u32) {
         vm.set_u(vm.u(a) + jasm.at.FILE_NAME, s)
     }
 }
-@overflow(wrap)
 pub fn fc_delete(mut vm: jasm.Vm, a: u32) { let _ = fc_done(mut vm, vm.u(a), jasm.ASK_FILE_DROP, 0, []) }
 @overflow(wrap)
 pub fn fc_truncate(mut vm: jasm.Vm, a: u32) {
@@ -184,11 +173,8 @@ priv fn fc_mode(mut vm: jasm.Vm, a: u32, which: i32) {
     if vm.u(o + jasm.at.FILE_SHUT) != 0 { return vm.throw_new(CLOSED, "Connection already closed") }
     vm.tell(jasm.ASK_FILE_MODE, which, vm.i(a + 4), fc_name(vm, o), [])
 }
-@overflow(wrap)
 pub fn fc_set_readable(mut vm: jasm.Vm, a: u32) { fc_mode(mut vm, a, 0) }
-@overflow(wrap)
 pub fn fc_set_writable(mut vm: jasm.Vm, a: u32) { fc_mode(mut vm, a, 1) }
-@overflow(wrap)
 pub fn fc_set_hidden(mut vm: jasm.Vm, a: u32) { fc_mode(mut vm, a, 2) }
 
 @overflow(wrap)
@@ -221,7 +207,7 @@ priv fn fc_names(mut vm: jasm.Vm, a: u32, filter: [u8], hidden: bool) {
         if i > from && fits(d[from..plain], filter) {
             let at = found.len()
             while at > 0 && earlier(d[from..i], d[found[at - 1].0..found[at - 1].1]) { at -= 1 }
-            let _ = try found.insert(at, (from, i))
+            let .Ok(_) = try found.insert(at, (from, i)) else { return }
         }
         from = i + 1
     }
@@ -233,10 +219,9 @@ priv fn fc_names(mut vm: jasm.Vm, a: u32, filter: [u8], hidden: bool) {
         vm.set_u(arr + ARR + i.to_u32() * 4, s)
     }
     let e = enumerate(mut vm, arr, found.len().to_u32())
-    vm.pins.truncate(vm.pins.len() - 1)
+    vm.unpin()
     vm.set_u(a, e)
 }
-@overflow(wrap)
 pub fn fc_list(mut vm: jasm.Vm, a: u32) { fc_names(mut vm, a, "*", false) }
 @overflow(wrap)
 pub fn fc_list_some(mut vm: jasm.Vm, a: u32) {
@@ -265,7 +250,7 @@ pub fn fc_move_to(mut vm: jasm.Vm, a: u32) {
     let p = vm.string(here[..cut])
     vm.pins.push(p)
     let n = vm.string(to)
-    vm.pins.truncate(vm.pins.len() - 1)
+    vm.unpin()
     vm.set_u(vm.u(a) + jasm.at.FILE_PATH, p)
     vm.set_u(vm.u(a) + jasm.at.FILE_NAME, n)
 }
@@ -288,18 +273,16 @@ priv fn fc_stream(mut vm: jasm.Vm, o: u32) -> u32 {
     if arr == 0 { return 0 }
     vm.pins.push(arr)
     let s = vm.new_named("java/io/ByteArrayInputStream")
-    vm.pins.truncate(vm.pins.len() - 1)
+    vm.unpin()
     if s == 0 { return 0 }
     vm.set_u(s + HDR, arr)
     vm.set_u(s + HDR + 8, vm.len(arr))
     s
 }
-@overflow(wrap)
 pub fn fc_in(mut vm: jasm.Vm, a: u32) {
     let s = fc_stream(mut vm, vm.u(a))
     if s != 0 { vm.set_u(a, s) }
 }
-@overflow(wrap)
 pub fn fc_data_in(mut vm: jasm.Vm, a: u32) {
     let s = fc_stream(mut vm, vm.u(a))
     if s != 0 { vm.set_u(a, wrap_stream(mut vm, s, "java/io/DataInputStream")) }
@@ -326,7 +309,6 @@ priv fn fc_sink(mut vm: jasm.Vm, o: u32, from: i64, fresh: bool) -> u32 {
     if fresh { vm.tell(jasm.ASK_FILE_SAVE, 0, 1, name, []) }
     s
 }
-@overflow(wrap)
 pub fn fc_out(mut vm: jasm.Vm, a: u32) {
     let s = fc_sink(mut vm, vm.u(a), 0, true)
     if s != 0 { vm.set_u(a, s) }
@@ -336,7 +318,6 @@ pub fn fc_out_at(mut vm: jasm.Vm, a: u32) {
     let s = fc_sink(mut vm, vm.u(a), vm.l(a + 4), false)
     if s != 0 { vm.set_u(a, s) }
 }
-@overflow(wrap)
 pub fn fc_data_out(mut vm: jasm.Vm, a: u32) {
     let s = fc_sink(mut vm, vm.u(a), 0, true)
     if s != 0 { vm.set_u(a, wrap_stream(mut vm, s, "java/io/DataOutputStream")) }
@@ -364,6 +345,6 @@ pub fn fc_roots(mut vm: jasm.Vm, a: u32) {
     let arr = strings(mut vm, names)
     vm.pins.push(arr)
     let e = enumerate(mut vm, arr, names.len().to_u32())
-    vm.pins.truncate(vm.pins.len() - 1)
+    vm.unpin()
     vm.set_u(a, e)
 }

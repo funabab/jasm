@@ -1,0 +1,8 @@
+namespace jasm.midi
+
+test "a tone sequence repeats its blocks" {
+    let d: Vec<u8> = [0xFE, 1, 0xFD, 30, 0xFB, 0, 60, 16, 62, 16, 0xFA, 0, 0xF9, 0, 0xF9, 0]
+    let s = sequence(d) ?? Song { events: [], frames: 0 }
+    assert s.events.len() == 9
+    assert (s.frames - 88200).abs() < 10
+}

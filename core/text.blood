@@ -27,7 +27,6 @@ pub fn units_of(s: str) -> Vec<u16> {
     v
 }
 
-@overflow(wrap)
 pub fn Vm.string(mut vm: Vm, s: str) -> u32 {
     let u = units_of(s)
     vm.new_string(u)
@@ -80,7 +79,6 @@ pub fn text_of(units: [u16]) -> str {
     std.text.from_utf8_lossy(out)
 }
 
-@overflow(wrap)
 pub fn Vm.text(vm: Vm, s: u32) -> str {
     if s == 0 { return "" }
     text_of(vm.units(s))

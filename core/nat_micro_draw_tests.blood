@@ -1,0 +1,91 @@
+namespace jasm.nat
+
+test "a figure lands where the view and the projection put it, front faces only" {
+    let m: Vec<u8> = std.Vec.filled(128, 0u8)
+    jasm.mem.wu32(mut m, 8, 16)
+    let records: [u32; 16] = [jasm.micro.PLAIN, 0, 0x102030, 0, 1, 2, 0, 0, jasm.micro.PLAIN, 1, 0x405060, 3, 5, 4, 0, 0]
+    for i in 0u32..16 { jasm.mem.wu32(mut m, ARR + i * 4, records[i.to_u64()]) }
+    let e = Micro.new().env
+    e.view = [1.0, 0.0, 0.0, 2.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0]
+    e.cx = 8
+    e.cy = 8
+    project(mut e, 16, 16, 0x90, 4096, 4096, 0, 0)
+    assert e.kind == 0x90 && !e.deep && e.sx == 0.125 && e.tx == 0.0
+    let v: Vec<f32> = [-4.0, -4.0, 0.0, 4.0, -4.0, 0.0, -4.0, 4.0, 0.0, 0.0, 0.0, 0.0, 6.0, 0.0, 0.0, 0.0, 6.0, 0.0]
+    let s = Queued { env: e.clone(), cmd: 0, tris: 0, pattern: 0, lit: false, v: move v, n: [], t: [], c: [] }
+    let t = jasm.raster.Target { px: std.Vec.filled(256, 0xFF000000), depth: std.Vec.filled(256, 1.0), w: 16, h: 16, clip: jasm.gfx.Clip { x0: 0, y0: 0, x1: 16, y1: 16 }, vx: 0.0, vy: 0.0, vw: 16.0, vh: 16.0, near: 0.0, far: 1.0 }
+    mc_figure(mut t, m, s, 1)
+    assert t.px[5 * 16 + 6] == 0xFF102030 && t.px[5 * 16 + 5] == 0xFF000000 && t.px[4 * 16 + 6] == 0xFF000000
+    assert t.px[11 * 16 + 6] == 0xFF102030 && t.px[11 * 16 + 8] == 0xFF000000
+    assert t.depth[5 * 16 + 6] == 0.5 && t.depth[0] == 1.0
+    for i in 0u64..256 { t.px[i] = 0xFF000000 }
+    s.pattern = 1
+    mc_figure(mut t, m, s, 2)
+    for i in 0u64..256 { assert t.px[i] == 0xFF000000 }
+    for i in 0u64..256 { t.depth[i] = 1.0 }
+    mc_figure(mut t, m, s, 1)
+    assert t.px[5 * 16 + 6] == 0xFF102030 && t.px[10 * 16 + 11] == 0xFF000000
+    jasm.mem.wu32(mut m, ARR + 32, jasm.micro.PLAIN | jasm.micro.TWO_SIDED)
+    mc_figure(mut t, m, s, 1)
+    assert t.px[10 * 16 + 11] == 0xFF405060
+}
+
+test "projections follow upstream's formulas" {
+    let e = Micro.new().env
+    e.view = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+    e.cx = 30
+    e.cy = 80
+    project(mut e, 120, 160, 0x92, 10, 1000, 1024, 0)
+    assert e.deep && e.near == 10.0 && (e.sx - 1.0).abs() < 0.00001 && (e.sy - 0.75).abs() < 0.00001
+    assert e.tx == -0.5 && e.ty == 0.0
+    assert (e.sz * 10.0 + e.tz + 10.0).abs() < 0.001 && (e.sz * 1000.0 + e.tz - 1000.0).abs() < 0.01
+    let p = mc_vert(e, [0.0, 0.0, 50.0], 0)
+    assert p.w == 50.0 && ((p.x / p.w + 1.0) * 60.0 - 30.0).abs() < 0.0001 && ((1.0 - p.y / p.w) * 80.0 - 80.0).abs() < 0.0001
+    project(mut e, 120, 160, 0x93, 10, 1000, 8192, 4096)
+    assert e.kind == 0x93 && e.sx == 10.0 && e.sy == 20.0
+    project(mut e, 120, 160, 0x91, 240, 160, 0, 0)
+    assert e.kind == 0x91 && !e.deep && e.sx == 1.0 / 120.0 && e.sy == 0.0125 && e.sz == 1.0 / 65536.0
+    project(mut e, 120, 160, 0x91, 0, 160, 0, 0)
+    project(mut e, 120, 160, 0x92, 10, 10, 512, 0)
+    project(mut e, 120, 160, 0x93, 10, 1000, 0, 4096)
+    assert e.kind == 0x91 && e.sx == 1.0 / 120.0
+}
+
+test "primitives: a quad, a line, a point and a sprite cover the pixels they should" {
+    let m: Vec<u8> = std.Vec.filled(128, 0u8)
+    for i in 0u32..4 { jasm.mem.wu32(mut m, 64 + i * 4, 0xFF00AA00 + i) }
+    let e = Micro.new().env
+    e.view = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+    e.cx = 8
+    e.cy = 8
+    e.tex[0] = Skin { base: 64, w: 2, h: 2 }
+    e.count = 1
+    project(mut e, 16, 16, 0x90, 4096, 4096, 0, 0)
+    let t = jasm.raster.Target { px: std.Vec.filled(256, 0xFF000000), depth: std.Vec.filled(256, 1.0), w: 16, h: 16, clip: jasm.gfx.Clip { x0: 0, y0: 0, x1: 16, y1: 16 }, vx: 0.0, vy: 0.0, vw: 16.0, vh: 16.0, near: 0.0, far: 1.0 }
+    let quad = Queued { env: e.clone(), cmd: 0x04010400, tris: 0, pattern: 0, lit: false, v: [-4.0, -4.0, 9.0, 4.0, -4.0, 9.0, 4.0, 4.0, 9.0, -4.0, 4.0, 9.0], n: [], t: [], c: [0x112233] }
+    mc_prims(mut t, m, quad, 1)
+    let inked: i32 = 0
+    for i in 0u64..256 { if t.px[i] == 0xFF112233 { inked += 1 } }
+    assert inked == 64 && t.px[4 * 16 + 4] == 0xFF112233 && t.px[11 * 16 + 11] == 0xFF112233
+    let line = Queued { env: e.clone(), cmd: 0x02010400, tris: 0, pattern: 0, lit: false, v: [-6.0, 5.5, 0.0, 6.0, 5.5, 0.0], n: [], t: [], c: [0x445566] }
+    mc_prims(mut t, m, line, 1)
+    let point = Queued { env: e.clone(), cmd: 0x01010400, tris: 0, pattern: 0, lit: false, v: [-6.75, -5.25, 0.0], n: [], t: [], c: [0x778899] }
+    mc_prims(mut t, m, point, 1)
+    inked = 0
+    for i in 0u64..256 {
+        if t.px[i] == 0xFF445566 {
+            inked += 1
+            assert i / 16 == 13
+        }
+        if t.px[i] == 0xFF778899 { assert i == 2 * 16 + 1 }
+    }
+    assert inked == 12 && t.px[13 * 16 + 2] == 0xFF445566 && t.px[13 * 16 + 13] == 0xFF445566 && t.px[2 * 16 + 1] == 0xFF778899
+    let sprite = Queued { env: e.clone(), cmd: 0x05021000, tris: 0, pattern: 0, lit: false, v: [0.0, 0.0, 0.0, 2.0, 2.0, 20.0], n: [], t: [4, 4, 0, 1, 0, 2, 2, 3], c: [] }
+    mc_prims(mut t, m, sprite, 1)
+    inked = 0
+    for i in 0u64..256 { if t.px[i] == 0xFF00AA01 { inked += 1 } }
+    assert inked == 16 && t.px[6 * 16 + 6] == 0xFF00AA01 && t.px[9 * 16 + 9] == 0xFF00AA01 && t.px[5 * 16 + 6] == 0xFF112233
+    for i in 0u64..256 { t.px[i] = 0xFF000000 }
+    mc_prims(mut t, m, quad, 2)
+    for i in 0u64..256 { assert t.px[i] == 0xFF000000 }
+}

@@ -1,0 +1,18 @@
+namespace jasm.rms
+
+test "stores survive a round trip" {
+    let s = Shelf.new()
+    let a = s.make("scores", 5)
+    s.stores[a].records.push(Record { id: 1, data: [1, 2, 3] })
+    s.stores[a].records.push(Record { id: 4, data: [] })
+    s.stores[a].next = 5
+    let b = s.make("gone", 5)
+    s.drop(b)
+    let d = s.save()
+    let t = Shelf.new()
+    assert t.load(d)
+    let i = t.named("scores") ?? 99
+    assert i != 99 && t.named("gone") is .None
+    assert t.stores[i].next == 5 && t.stores[i].find(4) is .Some(_) && t.stores[i].find(2) is .None
+    assert t.stores[i].records[0].data[2] == 3
+}

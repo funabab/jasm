@@ -69,7 +69,6 @@ pub fn media_types(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 pub fn media_protocols(mut vm: jasm.Vm, a: u32) { vm.set_u(a, strings(mut vm, ["device", "resource", "capture"][..if vm.can(jasm.CAN_CAMERA) { 3u64 } else { 2u64 }])) }
-@overflow(wrap)
 pub fn media_clock(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.new_named("jasm/Clock")) }
 @overflow(wrap)
 pub fn clock_time(mut vm: jasm.Vm, a: u32) { vm.set_l(a, vm.clock * 1000) }
@@ -94,9 +93,7 @@ priv fn raise(mut vm: jasm.Vm, a: u32, state: i32) {
     let o = vm.u(a)
     if vm.i(o + P_STATE) < state { vm.set_i(o + P_STATE, state) }
 }
-@overflow(wrap)
 pub fn player_realize(mut vm: jasm.Vm, a: u32) { raise(mut vm, a, 200) }
-@overflow(wrap)
 pub fn player_prefetch(mut vm: jasm.Vm, a: u32) { raise(mut vm, a, 300) }
 @overflow(wrap)
 pub fn player_start(mut vm: jasm.Vm, a: u32) {
@@ -267,7 +264,6 @@ pub fn knob_max_pitch(mut vm: jasm.Vm, a: u32) { vm.set_i(a, 0) }
 pub fn knob_min_pitch(mut vm: jasm.Vm, a: u32) { vm.set_i(a, 0) }
 @overflow(wrap)
 pub fn knob_stop(mut vm: jasm.Vm, a: u32) { vm.set_l(a, 0x7FFFFFFFFFFFFFFF) }
-@overflow(wrap)
 priv fn knob_send(mut vm: jasm.Vm, a: u32, status: u32, x: u32, y: u32) {
     let .Some(t) = knob_track(vm, a) else { return }
     if vm.audio.tracks[t].kind == jasm.audio.Kind.Notes { vm.audio.tracks[t].synth.send(status.to_u8(), (x & 127).to_u8(), (y & 127).to_u8()) }
@@ -288,8 +284,7 @@ pub fn knob_channel(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 pub fn hear_ends(mut vm: jasm.Vm) {
     if vm.audio.ended.len() == 0 { return }
-    let ended = vm.audio.ended.clone()
-    vm.audio.ended.clear()
+    let ended = std.mem.take(mut vm.audio.ended)
     for (t, again) in ended {
         let o = vm.audio.tracks[t.to_u64() - 1].owner
         if o == 0 {

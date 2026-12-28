@@ -56,19 +56,16 @@ pub fn length_at(b: [u8], i: u64) -> u64 {
     (LENGTH[o.to_u64()] - '0').to_u64()
 }
 
-@overflow(wrap)
 priv fn Tr.emit(mut t: Tr, w: u64) {
     t.code.push(w)
     t.last = NONE
 }
 
-@overflow(wrap)
 priv fn Tr.emit_def(mut t: Tr, instruction: u64, result: u32) {
     t.code.push(instruction)
     t.last = result
 }
 
-@overflow(wrap)
 priv fn Tr.sp(t: Tr) -> u32 { t.slots.len().to_u32() }
 @overflow(wrap)
 priv fn Tr.home(t: Tr, k: u32) -> u32 { t.base + k }
@@ -121,13 +118,11 @@ priv fn Tr.detach(mut t: Tr, n: u32) -> bool {
     any
 }
 
-@overflow(wrap)
 priv fn Tr.push_reg(mut t: Tr, r: u32) {
     t.last = NONE
     t.slots.push(Slot { konst: false, v: r.to_i32() })
 }
 
-@overflow(wrap)
 priv fn Tr.push_const(mut t: Tr, v: i32) {
     t.last = NONE
     t.slots.push(Slot { konst: true, v })
@@ -146,14 +141,12 @@ priv fn Tr.push_long(mut t: Tr, v: i64) {
     t.push_const((v >> 32).to_i32())
 }
 
-@overflow(wrap)
 priv fn Tr.push_home(mut t: Tr) -> u32 {
     let h = t.home(t.sp())
     t.push_reg(h)
     h
 }
 
-@overflow(wrap)
 priv fn Tr.push_home2(mut t: Tr) -> u32 {
     let h = t.push_home()
     let _ = t.push_home()
@@ -316,7 +309,6 @@ priv fn Tr.branch(mut t: Tr, opcode: u32, a: u32, b: u32, target: u32, back: boo
     }
 }
 
-@overflow(wrap)
 priv fn Vm.pool_class(mut vm: Vm, d: [u8], pool: [Const], i: u32) -> Option<u32> {
     let s = vm.pool_utf(d, pool, i)
     vm.find_class(s)
@@ -337,7 +329,6 @@ pub fn Vm.mentions(vm: Vm, c: u32, t: str) -> bool {
     false
 }
 
-@overflow(wrap)
 priv fn Vm.pool_member(mut vm: Vm, d: [u8], pool: [Const], i: u32) -> (u32, u32) {
     let at = if i.to_u64() < pool.len() { pool[i.to_u64()].b.to_u64() } else { 0 }
     let nt = if at < pool.len() { pool[at] } else { pool[0] }
@@ -515,7 +506,6 @@ priv fn Vm.tr_call(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], o: u8, i: u32)
     if ret == 2 { let _ = t.push_home2() }
 }
 
-@overflow(wrap)
 priv fn Vm.tr_ldc(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], i: u32) {
     let c = pool[i.to_u64()]
     match c.tag {

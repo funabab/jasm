@@ -35,9 +35,7 @@ pub fn alert_types(mut vm: jasm.Vm, a: u32) {
     let v = statics(mut vm, "javax/microedition/lcdui/AlertType", "javax/microedition/lcdui/AlertType", 5)
     for i in 0..v.len() { vm.set_u(v[i] + HDR, i.to_u32() + 1) }
 }
-@overflow(wrap)
 pub fn alert_init(mut vm: jasm.Vm, a: u32) { stock_command(mut vm, "javax/microedition/lcdui/Alert", "OK", 4) }
-@overflow(wrap)
 pub fn list_init(mut vm: jasm.Vm, a: u32) { stock_command(mut vm, "javax/microedition/lcdui/List", "Select", 8) }
 
 @overflow(wrap)
@@ -67,17 +65,13 @@ priv fn alert_put(mut vm: jasm.Vm, a: u32, at: u32) {
 }
 @overflow(wrap)
 pub fn alert_type(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + A_TYPE)) }
-@overflow(wrap)
 pub fn alert_set_type(mut vm: jasm.Vm, a: u32) { alert_put(mut vm, a, A_TYPE) }
 @overflow(wrap)
 pub fn screen_text(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + A_TEXT)) }
-@overflow(wrap)
 pub fn alert_set_text(mut vm: jasm.Vm, a: u32) { alert_put(mut vm, a, A_TEXT) }
 @overflow(wrap)
 pub fn alert_image(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + A_IMAGE)) }
-@overflow(wrap)
 pub fn alert_set_image(mut vm: jasm.Vm, a: u32) { alert_put(mut vm, a, A_IMAGE) }
-@overflow(wrap)
 pub fn alert_set_gauge(mut vm: jasm.Vm, a: u32) { alert_put(mut vm, a, A_GAUGE) }
 @overflow(wrap)
 pub fn alert_gauge(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + A_GAUGE)) }
@@ -121,13 +115,9 @@ priv fn choices_new(mut vm: jasm.Vm, a: u32, at: u32, words: bool) {
         if vm.pending != 0 { return }
     }
 }
-@overflow(wrap)
 pub fn list_new(mut vm: jasm.Vm, a: u32) { choices_new(mut vm, a, 24, false) }
-@overflow(wrap)
 pub fn list_new_items(mut vm: jasm.Vm, a: u32) { choices_new(mut vm, a, 24, true) }
-@overflow(wrap)
 pub fn group_new(mut vm: jasm.Vm, a: u32) { choices_new(mut vm, a, I_OWN, false) }
-@overflow(wrap)
 pub fn group_new_items(mut vm: jasm.Vm, a: u32) { choices_new(mut vm, a, I_OWN, true) }
 @overflow(wrap)
 pub fn list_set_select(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + 28, vm.u(a + 4)) }
@@ -273,7 +263,6 @@ pub fn choice_set_flags(mut vm: jasm.Vm, a: u32) {
     }
     changed(mut vm, vm.u(a))
 }
-@overflow(wrap)
 pub fn choice_font(mut vm: jasm.Vm, a: u32) { font_default(mut vm, a) }
 
 @overflow(wrap)
@@ -288,11 +277,8 @@ priv fn text_new(mut vm: jasm.Vm, a: u32) {
     vm.set_u(b + 4, vm.u(a + 12))
     vm.set_u(b + 8, vm.u(a + 16))
 }
-@overflow(wrap)
 pub fn textbox_new(mut vm: jasm.Vm, a: u32) { text_new(mut vm, a) }
-@overflow(wrap)
 pub fn textfield_new(mut vm: jasm.Vm, a: u32) { text_new(mut vm, a) }
-@overflow(wrap)
 pub fn text_get(mut vm: jasm.Vm, a: u32) {
     let b = text_base(mut vm, vm.u(a))
     vm.set_u(a, vm.u(b))
@@ -358,7 +344,6 @@ priv fn text_word(mut vm: jasm.Vm, a: u32, at: u32) {
     let b = text_base(mut vm, vm.u(a))
     vm.set_u(a, vm.u(b + at))
 }
-@overflow(wrap)
 pub fn text_max(mut vm: jasm.Vm, a: u32) { text_word(mut vm, a, 4) }
 @overflow(wrap)
 pub fn text_set_max(mut vm: jasm.Vm, a: u32) {
@@ -372,9 +357,7 @@ pub fn text_size(mut vm: jasm.Vm, a: u32) {
     let b = text_base(mut vm, vm.u(a))
     vm.set_u(a, vm.len(vm.u(b)))
 }
-@overflow(wrap)
 pub fn text_caret(mut vm: jasm.Vm, a: u32) { text_size(mut vm, a) }
-@overflow(wrap)
 pub fn text_constraints(mut vm: jasm.Vm, a: u32) { text_word(mut vm, a, 8) }
 @overflow(wrap)
 pub fn text_set_constraints(mut vm: jasm.Vm, a: u32) {
@@ -393,7 +376,6 @@ pub fn text_type(mut vm: jasm.Vm, o: u32, c: u32) {
     }
     if text_takes(rule, c) && n < vm.i(b + 4) { text_splice(mut vm, o, n, 0, [c.to_u16()]) }
 }
-@overflow(wrap)
 priv fn text_takes(rule: u32, c: u32) -> bool {
     let digit = c >= '0' && c <= '9'
     match rule & 0xFFFF { 2 => digit || c == '-', 3 => digit || c == '+' || c == '*' || c == '#', 5 => digit || c == '-' || c == '.', _ => c >= 32 || c == 10 }
@@ -409,7 +391,6 @@ pub fn text_enter(mut vm: jasm.Vm, o: u32, u: [u16]) {
 }
 @overflow(wrap)
 pub fn text_rule(mut vm: jasm.Vm, o: u32) -> u32 { vm.u(text_base(mut vm, o) + 8) }
-@overflow(wrap)
 pub fn text_now(mut vm: jasm.Vm, o: u32) -> Vec<u16> { vm.units(vm.u(text_base(mut vm, o))) }
 
 pub const F_ITEMS: u32 = 24
@@ -462,9 +443,7 @@ priv fn append_made(mut vm: jasm.Vm, a: u32, cls: str) {
     vm.set_u(a + 4, it)
     form_append(mut vm, a)
 }
-@overflow(wrap)
 pub fn form_append_text(mut vm: jasm.Vm, a: u32) { append_made(mut vm, a, "javax/microedition/lcdui/StringItem") }
-@overflow(wrap)
 pub fn form_append_image(mut vm: jasm.Vm, a: u32) { append_made(mut vm, a, "javax/microedition/lcdui/ImageItem") }
 @overflow(wrap)
 pub fn form_insert(mut vm: jasm.Vm, a: u32) { form_take(mut vm, vm.u(a), vm.u(a + 4), vm.u(a + 8)) }
@@ -509,11 +488,9 @@ priv fn item_put(mut vm: jasm.Vm, a: u32, at: u32) {
     vm.set_u(vm.u(a) + at, vm.u(a + 4))
     touch(mut vm, vm.u(vm.u(a) + I_SCREEN))
 }
-@overflow(wrap)
 pub fn item_set_label(mut vm: jasm.Vm, a: u32) { item_put(mut vm, a, HDR) }
 @overflow(wrap)
 pub fn item_layout(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + I_LAYOUT)) }
-@overflow(wrap)
 pub fn item_set_layout(mut vm: jasm.Vm, a: u32) { item_put(mut vm, a, I_LAYOUT) }
 @overflow(wrap)
 pub fn item_add_command(mut vm: jasm.Vm, a: u32) {
@@ -540,7 +517,6 @@ pub fn item_set_size(mut vm: jasm.Vm, a: u32) {
     vm.set_u(vm.u(a) + I_PW + 4, vm.u(a + 8))
     item_put(mut vm, a, I_PW)
 }
-@overflow(wrap)
 pub fn spacer_new(mut vm: jasm.Vm, a: u32) { item_set_size(mut vm, a) }
 @overflow(wrap)
 pub fn item_width(mut vm: jasm.Vm, a: u32) {
@@ -552,11 +528,9 @@ pub fn item_height(mut vm: jasm.Vm, a: u32) {
     let h = vm.i(vm.u(a) + I_PW + 4)
     vm.set_i(a, if h > 0 { h } else { jasm.font.height(vm.ui.sizes[1]) + 4 })
 }
-@overflow(wrap)
 pub fn item_notify(mut vm: jasm.Vm, a: u32) { vm.post(jasm.Kind.ItemState, 0, 0, vm.u(a), 0) }
 @overflow(wrap)
 pub fn item_text(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + I_OWN)) }
-@overflow(wrap)
 pub fn item_set_text(mut vm: jasm.Vm, a: u32) { item_put(mut vm, a, I_OWN) }
 @overflow(wrap)
 pub fn string_item_new(mut vm: jasm.Vm, a: u32) {
@@ -593,7 +567,6 @@ pub fn date_field_new(mut vm: jasm.Vm, a: u32) {
     vm.set_u(vm.u(a) + HDR, vm.u(a + 4))
     vm.set_u(vm.u(a) + I_OWN + 4, vm.u(a + 8))
 }
-@overflow(wrap)
 pub fn date_field_mode(mut vm: jasm.Vm, a: u32) { gauge_max(mut vm, a) }
 @overflow(wrap)
 pub fn date_field_set_mode(mut vm: jasm.Vm, a: u32) { item_put(mut vm, a, I_OWN + 4) }

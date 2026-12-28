@@ -3,7 +3,6 @@ namespace jasm.gfx
 @derive(Copy)
 pub struct Clip { x0: i32, y0: i32, x1: i32, y1: i32 }
 
-@overflow(wrap)
 pub fn Clip.cut(c: Clip, x0: i32, y0: i32, x1: i32, y1: i32) -> Clip {
     let r = Clip {
         x0: std.num.max(c.x0, x0), y0: std.num.max(c.y0, y0)
@@ -12,7 +11,6 @@ pub fn Clip.cut(c: Clip, x0: i32, y0: i32, x1: i32, y1: i32) -> Clip {
     if r.x1 <= r.x0 || r.y1 <= r.y0 { Clip { x0: r.x0, y0: r.y0, x1: r.x0, y1: r.y0 } } else { r }
 }
 
-@overflow(wrap)
 pub fn Clip.empty(c: Clip) -> bool { c.x1 <= c.x0 || c.y1 <= c.y0 }
 
 @inline
@@ -76,7 +74,8 @@ priv fn one_by_one(mut px: [u32], i: u64, s: simd<u32, 4>) {
 priv fn at(w: i32, x: i32, y: i32) -> u64 { (y * w + x).to_u64() }
 
 @overflow(wrap)
-pub fn span(mut px: [u32], w: i32, c: Clip, y: i32, x0: i32, x1: i32, color: u32) {
+pub fn span(mut given_px: [u32], w: i32, c: Clip, y: i32, x0: i32, x1: i32, color: u32) {
+    let px = jasm.mem.local(mut given_px)
     if y < c.y0 || y >= c.y1 { return }
     let a = std.num.max(x0, c.x0)
     let b = std.num.min(x1, c.x1)
@@ -99,7 +98,8 @@ pub fn span(mut px: [u32], w: i32, c: Clip, y: i32, x0: i32, x1: i32, color: u32
 }
 
 @overflow(wrap)
-priv fn flood(mut to: [u32], color: u32) {
+priv fn flood(mut given_to: [u32], color: u32) {
+    let to = jasm.mem.local(mut given_to)
     let n = to.len()
     let four = std.simd.u32x4.splat(color)
     let i: u64 = 0
@@ -132,7 +132,8 @@ pub fn fill_rect(mut px: [u32], w: i32, c: Clip, x: i32, y: i32, rw: i32, rh: i3
 }
 
 @overflow(wrap)
-pub fn line(mut px: [u32], w: i32, c: Clip, x0: i32, y0: i32, x1: i32, y1: i32, color: u32, dotted: bool) {
+pub fn line(mut given_px: [u32], w: i32, c: Clip, x0: i32, y0: i32, x1: i32, y1: i32, color: u32, dotted: bool) {
+    let px = jasm.mem.local(mut given_px)
     if !dotted && y0 == y1 { return span(mut px, w, c, y0, std.num.min(x0, x1), std.num.max(x0, x1) + 1, color) }
     let farthest: i32 = 20000
     let x = std.num.clamp(x0, 0 - farthest, farthest)
@@ -173,7 +174,6 @@ pub fn draw_rect(mut px: [u32], w: i32, c: Clip, x: i32, y: i32, rw: i32, rh: i3
     }
 }
 
-@overflow(wrap)
 priv fn half(rx: f32, ry: f32, dy: f32) -> f32 {
     if ry <= 0.0 { return 0.0 }
     let t = 1.0f32 - (dy / ry) * (dy / ry)
@@ -223,6 +223,34 @@ pub fn draw_round(mut px: [u32], w: i32, c: Clip, x: i32, y: i32, rw: i32, rh: i
     }
 }
 
+priv const DEGREES: f32 = 57.29578
+priv const TOO_CLOSE_TO_AN_EDGE: f32 = 0.0001
+
+@derive(Copy)
+pub struct PieSlice { from: f32, sweep: f32, start_x: f32, start_y: f32, end_x: f32, end_y: f32 }
+
+pub fn PieSlice.new(from: f32, sweep: f32) -> PieSlice {
+    let start = from / DEGREES
+    let end = (from + sweep) / DEGREES
+    PieSlice { from, sweep, start_x: std.f32.cos(start), start_y: std.f32.sin(start), end_x: std.f32.cos(end), end_y: std.f32.sin(end) }
+}
+
+@inline
+pub fn PieSlice.contains(pie: PieSlice, x: f32, y: f32) -> bool {
+    let after_start = pie.start_x * y - pie.start_y * x
+    let before_end = x * pie.end_y - y * pie.end_x
+    let margin = (x.abs() + y.abs()) * TOO_CLOSE_TO_AN_EDGE
+    if after_start.abs() <= margin || before_end.abs() <= margin { return pie.contains_by_angle(x, y) }
+    if pie.sweep <= 180.0 { after_start > 0.0 && before_end > 0.0 } else { after_start > 0.0 || before_end > 0.0 }
+}
+
+@inline(never)
+pub fn PieSlice.contains_by_angle(pie: PieSlice, x: f32, y: f32) -> bool {
+    let turned = std.f32.atan2(y, x) * DEGREES - pie.from
+    while turned < 0.0 { turned += 360.0 }
+    turned <= pie.sweep
+}
+
 @overflow(wrap)
 pub fn arc(mut px: [u32], w: i32, c: Clip, x: i32, y: i32, aw: i32, ah: i32, start: i32, sweep: i32, color: u32, fill: bool) {
     let ow = if fill { aw } else { aw + 1 }
@@ -234,11 +262,12 @@ pub fn arc(mut px: [u32], w: i32, c: Clip, x: i32, y: i32, aw: i32, ah: i32, sta
     }
     let from = (if sweep < 0 { start + sweep } else { start }) % 360
     if from < 0 { from += 360 }
-    let len = sweep.abs().to_f32()
+    let pie = PieSlice.new(from.to_f32(), sweep.abs().to_f32())
     let rx = ow.to_f32() / 2.0
     let ry = oh.to_f32() / 2.0
     for j in std.num.max(0i32, c.y0 - y)..std.num.min(oh, c.y1 - y) {
         let dy = ry - j.to_f32() - 0.5
+        let up = dy / ry
         let k = inset(rx, ry, j, oh)
         let to = ow
         if !fill && j > 0 && j < oh - 1 {
@@ -246,10 +275,7 @@ pub fn arc(mut px: [u32], w: i32, c: Clip, x: i32, y: i32, aw: i32, ah: i32, sta
         }
         for i in std.num.max(k, c.x0 - x)..std.num.min(ow - k, c.x1 - x) {
             if !fill && i >= to && i < ow - to { continue }
-            let a = std.f32.atan2(dy / ry, (i.to_f32() + 0.5 - rx) / rx) * 57.29578
-            let rel = a - from.to_f32()
-            while rel < 0.0 { rel += 360.0 }
-            if rel <= len { dot(mut px, w, c, x + i, y + j, color) }
+            if pie.contains((i.to_f32() + 0.5 - rx) / rx, up) { dot(mut px, w, c, x + i, y + j, color) }
         }
     }
 }
@@ -330,7 +356,6 @@ pub fn fill_tri(mut px: [u32], w: i32, c: Clip, x0: i32, y0: i32, x1: i32, y1: i
     }
 }
 
-@overflow(wrap)
 priv fn sorted(x0: i32, y0: i32, x1: i32, y1: i32, x2: i32, y2: i32) -> (i32, i32, i32, i32, i32, i32) {
     if y0 > y1 { return sorted(x1, y1, x0, y0, x2, y2) }
     if y1 > y2 { return sorted(x0, y0, x2, y2, x1, y1) }
@@ -338,7 +363,8 @@ priv fn sorted(x0: i32, y0: i32, x1: i32, y1: i32, x2: i32, y2: i32) -> (i32, i3
 }
 
 @overflow(wrap)
-pub fn blit(mut px: [u32], w: i32, c: Clip, src: [u32], stride: i32, sx: i32, sy: i32, sw: i32, sh: i32, turn: u32, x: i32, y: i32, ink: Ink) {
+pub fn blit(mut given_px: [u32], w: i32, c: Clip, src: [u32], stride: i32, sx: i32, sy: i32, sw: i32, sh: i32, turn: u32, x: i32, y: i32, ink: Ink) {
+    let px = jasm.mem.local(mut given_px)
     let dw = if turn >= 4 { sh } else { sw }
     let dh = if turn >= 4 { sw } else { sh }
     let r = c.cut(x, y, x.wrapping_add(dw), y.wrapping_add(dh))
@@ -406,7 +432,8 @@ priv fn put4(mut px: [u32], i: u64, v: simd<u32, 4>, ink: Ink) {
 }
 
 @overflow(wrap)
-priv fn row(mut to: [u32], from: [u32], ink: Ink) {
+priv fn row(mut given_to: [u32], from: [u32], ink: Ink) {
+    let to = jasm.mem.local(mut given_to)
     let n = std.num.min(to.len(), from.len())
     let q: u64 = 0
     match ink {
@@ -430,7 +457,8 @@ priv fn row(mut to: [u32], from: [u32], ink: Ink) {
 }
 
 @overflow(wrap)
-priv fn row_back(mut to: [u32], from: [u32], ink: Ink) {
+priv fn row_back(mut given_to: [u32], from: [u32], ink: Ink) {
+    let to = jasm.mem.local(mut given_to)
     let n = std.num.min(to.len(), from.len())
     let q: u64 = 0
     while q + 4 <= n {
@@ -446,7 +474,8 @@ priv fn row_back(mut to: [u32], from: [u32], ink: Ink) {
 }
 
 @overflow(wrap)
-pub fn row_from(mut px: [u32], to_index: u64, m: [u8], from_index: u64, pixels: u64, opaque: bool) {
+pub fn row_from(mut given_px: [u32], to_index: u64, m: [u8], from_index: u64, pixels: u64, opaque: bool) {
+    let px = jasm.mem.local(mut given_px)
     let full = std.simd.u32x4.splat(0xFF000000)
     let q: u64 = 0
     while q + 4 <= pixels {
@@ -462,7 +491,8 @@ pub fn row_from(mut px: [u32], to_index: u64, m: [u8], from_index: u64, pixels: 
 }
 
 @overflow(wrap)
-pub fn row_to(mut m: [u8], to_index: u64, px: [u32], from_index: u64, pixels: u64) {
+pub fn row_to(mut given_m: [u8], to_index: u64, px: [u32], from_index: u64, pixels: u64) {
+    let m = jasm.mem.local(mut given_m)
     let q: u64 = 0
     while q + 4 <= pixels {
         std.simd.u32x4.store(std.simd.u32x4.load_slice(px, from_index + q), mut m, to_index + q * 4)
@@ -487,7 +517,8 @@ pub fn copy_area(mut px: [u32], w: i32, c: Clip, sx: i32, sy: i32, aw: i32, ah: 
 }
 
 @overflow(wrap)
-pub fn mask(mut px: [u32], w: i32, c: Clip, x: i32, y: i32, mw: i32, mh: i32, cov: [u8], color: u32) {
+pub fn mask(mut given_px: [u32], w: i32, c: Clip, x: i32, y: i32, mw: i32, mh: i32, cov: [u8], color: u32) {
+    let px = jasm.mem.local(mut given_px)
     let r = c.cut(x, y, x + mw, y + mh)
     let alpha = color >> 24
     for j in r.y0..r.y1 {
@@ -499,32 +530,4 @@ pub fn mask(mut px: [u32], w: i32, c: Clip, x: i32, y: i32, mw: i32, mh: i32, co
             }
         }
     }
-}
-
-test "shapes stay inside their clip and cover their corners" {
-    let v: Vec<u32> = std.Vec.filled(100, 0xFF000000)
-    let c = Clip { x0: 0, y0: 0, x1: 10, y1: 10 }
-    fill_rect(mut v, 10, c, -5, -5, 7, 7, 0xFFFFFFFF)
-    assert v[0] == 0xFFFFFFFF && v[11] == 0xFFFFFFFF && v[2] == 0xFF000000
-    fill_tri(mut v, 10, c, 0, 9, 9, 9, 9, 0, 0xFF00FF00)
-    assert v[99] == 0xFF00FF00 && v[90] == 0xFF00FF00 && v[9] == 0xFF00FF00
-    line(mut v, 10, c, 0, 0, 9, 9, 0xFFFF0000, false)
-    assert v[0] == 0xFFFF0000 && v[99] == 0xFFFF0000 && v[55] == 0xFFFF0000
-}
-
-test "transforms follow the Sprite constants" {
-    let s: Vec<u32> = [1, 2, 3, 4]
-    let want: [[u32; 4]; 8] = [[1, 2, 3, 4], [3, 4, 1, 2], [2, 1, 4, 3], [4, 3, 2, 1], [1, 3, 2, 4], [3, 1, 4, 2], [2, 4, 1, 3], [4, 2, 3, 1]]
-    for t in 0u64..8u64 {
-        let d: Vec<u32> = std.Vec.filled(4, 0)
-        blit(mut d, 2, Clip { x0: 0, y0: 0, x1: 2, y1: 2 }, s, 2, 0, 0, 2, 2, t.to_u32(), 0, 0, Ink.Solid)
-        for i in 0u64..4u64 { assert d[i] == want[t][i] }
-    }
-}
-
-test "blending meets both ends" {
-    assert over(0xFF102030, 0x00FFFFFF) == 0xFF102030
-    assert over(0xFF102030, 0xFFABCDEF) == 0xFFABCDEF
-    let m = over(0xFF000000, 0x80FFFFFF)
-    assert m & 255 >= 127 && m & 255 <= 129
 }

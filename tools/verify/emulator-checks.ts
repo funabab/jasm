@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { errorMessage } from '../../web/src/shared/errors.ts';
 import { inRoot } from '../lib/paths.ts';
-import { isInstalled, lastLine, run, runNode, runPython } from './commands.ts';
+import { failIfAny, isInstalled, lastLine, run, runNode, runPython } from './commands.ts';
 
 const DAMAGED_FILES = 1200;
 
@@ -29,6 +29,13 @@ export const checkHostRequests = async (): Promise<string> =>
 
 export const checkDamagedGames = async (): Promise<string> =>
   lastLine(await runNode('tests/emulator/damaged-games.ts', '--count', String(DAMAGED_FILES)));
+
+export async function lintEmulator(): Promise<string> {
+  if (!isInstalled('blood', '--version')) return 'left out: Blood is not installed';
+  const findings = (await run('blood', ['lint'])).split('\n').filter((line) => line.includes(' lint['));
+  failIfAny(findings, 'blood lint found');
+  return '';
+}
 
 export async function checkEmulatorFromSource(): Promise<string> {
   if (!isInstalled('blood', '--version')) return 'left out: Blood is not installed';

@@ -18,7 +18,6 @@ priv fn key_hash(mut vm: jasm.Vm, x: u32) -> u32 {
     vm.u(at)
 }
 
-@overflow(wrap)
 priv fn objects(mut vm: jasm.Vm, n: u32) -> u32 {
     let c = vm.known.object
     let arr = vm.array_of(c)
@@ -124,9 +123,7 @@ priv fn vec_edge(mut vm: jasm.Vm, a: u32, last: bool, what: str) -> u32 {
     }
     vm.u(vm.u(o + HDR) + ARR + (if last { n - 1 } else { 0 }) * 4)
 }
-@overflow(wrap)
 pub fn vec_first(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vec_edge(mut vm, a, false, "java/util/NoSuchElementException")) }
-@overflow(wrap)
 pub fn vec_last(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vec_edge(mut vm, a, true, "java/util/NoSuchElementException")) }
 @overflow(wrap)
 pub fn vec_remove_at(mut vm: jasm.Vm, a: u32) {
@@ -195,7 +192,6 @@ priv fn enumerate(mut vm: jasm.Vm, items: u32, n: u32) -> u32 {
     vm.set_u(e + HDR + 8, n)
     e
 }
-@overflow(wrap)
 pub fn vec_elements(mut vm: jasm.Vm, a: u32) { vm.set_u(a, enumerate(mut vm, vm.u(a), 0xFFFFFFFF)) }
 @overflow(wrap)
 priv fn enum_left(vm: jasm.Vm, e: u32) -> bool {
@@ -219,7 +215,6 @@ pub fn stack_push(mut vm: jasm.Vm, a: u32) {
     vec_push(mut vm, vm.u(a), vm.u(a + 4))
     vm.set_u(a, vm.u(a + 4))
 }
-@overflow(wrap)
 pub fn stack_peek(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vec_edge(mut vm, a, true, "java/util/EmptyStackException")) }
 @overflow(wrap)
 pub fn stack_pop(mut vm: jasm.Vm, a: u32) {
@@ -258,7 +253,6 @@ priv fn map_make(mut vm: jasm.Vm, o: u32, cap: u32) {
     vm.set_u(o + USED, 0)
     vm.set_u(o + FREE, 0)
 }
-@overflow(wrap)
 pub fn map_new(mut vm: jasm.Vm, a: u32) { map_make(mut vm, vm.u(a), 11) }
 @overflow(wrap)
 pub fn map_new_cap(mut vm: jasm.Vm, a: u32) { map_make(mut vm, vm.u(a), std.num.clamp(vm.u(a + 4), 1, 0x8000)) }
@@ -395,9 +389,7 @@ priv fn map_list(mut vm: jasm.Vm, a: u32, table: u32) {
     for i in 0..n { vm.set_u(arr + ARR + i * 4, vm.u(cell(vm, o, table, order[i.to_u64()]))) }
     vm.set_u(a, enumerate(mut vm, arr, n))
 }
-@overflow(wrap)
 pub fn map_keys(mut vm: jasm.Vm, a: u32) { map_list(mut vm, a, KEYS) }
-@overflow(wrap)
 pub fn map_values(mut vm: jasm.Vm, a: u32) { map_list(mut vm, a, VALUES) }
 
 priv const MASK48: i64 = 0xFFFFFFFFFFFF
@@ -501,7 +493,6 @@ priv fn zone_make(mut vm: jasm.Vm, offset: i32) -> u32 {
     vm.set_i(o + HDR, offset)
     o
 }
-@overflow(wrap)
 pub fn zone_default(mut vm: jasm.Vm, a: u32) { vm.set_u(a, zone_make(mut vm, vm.host.zone)) }
 @overflow(wrap)
 pub fn zone_named(mut vm: jasm.Vm, a: u32) {
@@ -519,7 +510,6 @@ pub fn zone_named(mut vm: jasm.Vm, a: u32) {
     }
     vm.set_u(a, zone_make(mut vm, off))
 }
-@overflow(wrap)
 pub fn zone_id(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.string("GMT")) }
 @overflow(wrap)
 priv fn cal_make(mut vm: jasm.Vm, zone: u32) -> u32 {
@@ -528,12 +518,10 @@ priv fn cal_make(mut vm: jasm.Vm, zone: u32) -> u32 {
     vm.set_u(o + HDR + 8, zone)
     o
 }
-@overflow(wrap)
 pub fn cal_get_instance(mut vm: jasm.Vm, a: u32) {
     let z = zone_make(mut vm, vm.host.zone)
     vm.set_u(a, cal_make(mut vm, z))
 }
-@overflow(wrap)
 pub fn cal_get_instance_zone(mut vm: jasm.Vm, a: u32) { vm.set_u(a, cal_make(mut vm, vm.u(a))) }
 @overflow(wrap)
 pub fn cal_date(mut vm: jasm.Vm, a: u32) {

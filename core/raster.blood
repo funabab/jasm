@@ -20,7 +20,6 @@ pub const BLEND_ALPHA: i32 = 64
 pub const BLEND_ALPHA_ADD: i32 = 65
 pub const BLEND_MODULATE: i32 = 66
 pub const BLEND_MODULATE_TWICE: i32 = 67
-pub const BLEND_REPLACE: i32 = 68
 pub const BLEND_HALF: i32 = 69
 pub const BLEND_SUBTRACT: i32 = 70
 
@@ -43,7 +42,6 @@ pub struct Vert { x: f32, y: f32, z: f32, w: f32, at: [f32; 9] }
 @derive(Copy)
 pub struct Tex { base: u32, w: i32, h: i32, format: i32, func: i32, color: u32, wrap_s: bool, wrap_t: bool, smooth: bool }
 
-@derive(Copy)
 pub struct Paint {
     tex0: Tex
     tex1: Tex
@@ -64,7 +62,6 @@ pub struct Paint {
     lit: u32
 }
 
-@overflow(wrap)
 pub fn no_tex() -> Tex { Tex { base: 0, w: 0, h: 0, format: 0, func: 0, color: 0, wrap_s: true, wrap_t: true, smooth: false } }
 
 @overflow(wrap)
@@ -91,7 +88,6 @@ priv fn inside(v: Vert, k: u32) -> f32 {
     }
 }
 
-@overflow(wrap)
 pub fn facing(a: Vert, b: Vert, c: Vert, cw: bool) -> bool {
     let d = a.x * (b.y * c.w - c.y * b.w) - b.x * (a.y * c.w - c.y * a.w) + c.x * (a.y * b.w - b.y * a.w)
     if cw { d < 0.0 } else { d > 0.0 }
@@ -276,7 +272,7 @@ priv fn all_times(a: u32, b: u32) -> u32 {
     (times(a >> 24, b >> 24) << 24) | (times((a >> 16) & 255, (b >> 16) & 255) << 16) | (times((a >> 8) & 255, (b >> 8) & 255) << 8) | times(a & 255, b & 255)
 }
 
-@inline
+@inline(always)
 @overflow(wrap)
 priv fn texel(m: [u8], x: Tex, u: i32, v: i32) -> u32 {
     let a = if x.wrap_s { u & (x.w - 1) } else { pin(u, 0, x.w - 1) }
@@ -297,15 +293,21 @@ priv fn fetch(m: [u8], x: Tex, u: i32, v: i32) -> u32 {
     lerp(lerp(texel(m, x, i, j), texel(m, x, i + 1, j), fx), lerp(texel(m, x, i, j + 1), texel(m, x, i + 1, j + 1), fx), fy)
 }
 
+@inline(always)
+priv fn has_alpha(t: Tex) -> bool { t.format == FORMAT_ALPHA || t.format == FORMAT_LUMINANCE_ALPHA || t.format == FORMAT_RGBA }
+
+@inline
+priv fn without_texture(t: Tex) -> u32 { (if has_alpha(t) { 0 } else { 0xFF000000 }) | (if t.format != FORMAT_ALPHA { 0 } else { 0xFFFFFF }) }
+
 @inline
 @overflow(wrap)
 priv fn blend_tex(c: u32, x: u32, t: Tex) -> u32 {
-    let has_alpha = t.format == FORMAT_ALPHA || t.format == FORMAT_LUMINANCE_ALPHA || t.format == FORMAT_RGBA
+    let has_alpha = has_alpha(t)
     let has_color = t.format != FORMAT_ALPHA
     match t.func {
         FUNC_REPLACE => (if has_alpha { x & 0xFF000000 } else { c & 0xFF000000 }) | (if has_color { x & 0xFFFFFF } else { c & 0xFFFFFF })
         FUNC_MODULATE => {
-            let y = x | (if has_alpha { 0 } else { 0xFF000000 }) | (if has_color { 0 } else { 0xFFFFFF })
+            let y = x | without_texture(t)
             if c == 0xFFFFFFFF { y } else { all_times(c, y) }
         }
         FUNC_DECAL => {
@@ -330,6 +332,7 @@ priv fn blend_tex(c: u32, x: u32, t: Tex) -> u32 {
 
 @overflow(wrap)
 @inline priv fn blended(c: u32, x: u32, k: u32) -> u32 { std.num.min(times(c, 255 - x) + times(k, x), 255) }
+@overflow(wrap)
 @inline priv fn sum(a: u32, b: u32) -> u32 { std.num.min(a + b, 255) }
 @inline priv fn less(a: u32, b: u32) -> u32 { if a > b { a - b } else { 0 } }
 @inline
@@ -354,50 +357,4 @@ priv fn put(d: u32, c: u32, blend: i32) -> u32 {
         }
         _ => 0xFF000000 | c
     }
-}
-
-test "triangles that share an edge cover each pixel once" {
-    let t = Target { px: std.Vec.filled(400, 0xFF000000), depth: std.Vec.filled(400, 1.0), w: 20, h: 20, clip: jasm.gfx.Clip { x0: 0, y0: 0, x1: 20, y1: 20 }, vx: 0.0, vy: 0.0, vw: 20.0, vh: 20.0, near: 0.0, far: 1.0 }
-    let p = Paint { tex0: no_tex(), tex1: no_tex(), tinted: true, foggy: false, fog: 0, blend: BLEND_ALPHA_ADD, threshold: 0, depth_test: false, write_depth: false, write_color: true, offset_factor: 0.0, offset_units: 0.0, cull: CULL_NONE, cw: false, perspective: true, less: false, lit: 0 }
-    let at: [f32; 9] = [0.0, 0.0, 0.0, 0.0, 100.5, 100.5, 100.5, 255.5, 1.0]
-    let v: Vec<Vert> = []
-    for (x, y, w) in [(-1.0f32, -1.0f32, 1.0f32), (1.0, -1.0, 2.0), (1.0, 1.0, 3.0), (-1.0, 1.0, 1.5)] { v.push(Vert { x: x * w, y: y * w, z: 0.0, w, at }) }
-    let m: Vec<u8> = []
-    triangle(mut t, m, p, v[0], v[1], v[2])
-    triangle(mut t, m, p, v[0], v[2], v[3])
-    for i in 0u64..400 { assert t.px[i] & 255 >= 99 && t.px[i] & 255 <= 101 }
-}
-
-test "Micro3D's blends, light and depth test do what their numbers say" {
-    let t = Target { px: std.Vec.filled(16, 0xFF204060), depth: std.Vec.filled(16, 1.0), w: 4, h: 4, clip: jasm.gfx.Clip { x0: 0, y0: 0, x1: 4, y1: 4 }, vx: 0.0, vy: 0.0, vw: 4.0, vh: 4.0, near: 0.0, far: 1.0 }
-    let p = Paint { tex0: no_tex(), tex1: no_tex(), tinted: true, foggy: false, fog: 0, blend: BLEND_HALF, threshold: 0, depth_test: true, write_depth: false, write_color: true, offset_factor: 0.0, offset_units: 0.0, cull: CULL_NONE, cw: false, perspective: true, less: true, lit: 0 }
-    let at: [f32; 9] = [0.0, 0.0, 0.0, 0.0, 200.5, 100.5, 50.5, 128.5, 1.0]
-    let v: Vec<Vert> = []
-    for (x, y) in [(-1.0f32, -1.0f32), (3.0, -1.0), (-1.0, 3.0)] { v.push(Vert { x, y, z: 0.0, w: 1.0, at }) }
-    let m: Vec<u8> = []
-    triangle(mut t, m, p, v[0], v[1], v[2])
-    assert t.px[5] == 0xFF745249
-    p.blend = BLEND_SUBTRACT
-    triangle(mut t, m, p, v[0], v[1], v[2])
-    assert t.px[5] == 0xFF000017
-    p.blend = BLEND_REPLACE
-    p.lit = 0x80000000
-    triangle(mut t, m, p, v[0], v[1], v[2])
-    assert t.px[5] == 0xFF643219
-    p.lit = 0xC0000000 | 129 | (255 << 9) | (64 << 17)
-    triangle(mut t, m, p, v[0], v[1], v[2])
-    assert t.px[5] == 0xFF32190D
-    p.lit = 0xC0000000 | 128 | (255 << 9) | (64 << 17)
-    triangle(mut t, m, p, v[0], v[1], v[2])
-    assert t.px[5] == 0xFFC86432
-    p.lit = 0
-    for i in 0u64..16 { t.depth[i] = 0.5 }
-    at[4] = 0.5
-    let w: Vec<Vert> = []
-    for (x, y) in [(-1.0f32, -1.0f32), (3.0, -1.0), (-1.0, 3.0)] { w.push(Vert { x, y, z: 0.0, w: 1.0, at }) }
-    triangle(mut t, m, p, w[0], w[1], w[2])
-    assert t.px[5] == 0xFFC86432
-    p.less = false
-    triangle(mut t, m, p, w[0], w[1], w[2])
-    assert t.px[5] == 0xFF006432
 }

@@ -26,7 +26,7 @@ Browsers need WebAssembly SIMD and OffscreenCanvas: Safari 16.4, Chrome 91, Fire
 | macOS player | `sh native/mac.sh` | `.blood/jasm-mac GAME.jar [240x320] [GAME.jad]` |
 | Command line | `blood build jasm.cli.main -o .blood/jasm` | plays a JAR without a window, for tests |
 
-Written for Blood 0.0.19. The browser build also needs `wasm-ld` (`brew install lld@21`); Binaryen's `wasm-opt` makes it a tenth smaller. [docs/development.md](docs/development.md#building) has the details.
+Written for Blood 0.0.23. The browser build also needs `wasm-ld` (`brew install lld@21`); Binaryen's `wasm-opt` makes it a seventh smaller. [docs/development.md](docs/development.md#building) has the details.
 
 ## Put it online
 

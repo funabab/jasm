@@ -56,7 +56,6 @@ pub fn mc_vec_crossed(mut vm: jasm.Vm, a: u32) {
     let v = jasm.micro.cross(vec_of(vm, vm.u(a)), vec_of(vm, vm.u(a + 4)))
     vm.set_u(a, new_vec(mut vm, v))
 }
-@overflow(wrap)
 pub fn mc_vec_unit(mut vm: jasm.Vm, a: u32) { put_vec(mut vm, vm.u(a), jasm.micro.unit(vec_of(vm, vm.u(a)))) }
 
 @overflow(wrap)
@@ -72,11 +71,9 @@ priv fn at_ints(mut vm: jasm.Vm, a: u32, off: i32, out: bool) {
     let there = arr + ARR + off.to_u32() * 4
     if out { copy(mut vm, vm.u(a) + 8, there, 48) } else { copy(mut vm, there, vm.u(a) + 8, 48) }
 }
-@overflow(wrap)
 pub fn mc_at_set(mut vm: jasm.Vm, a: u32) { at_ints(mut vm, a, 0, false) }
 @overflow(wrap)
 pub fn mc_at_set_from(mut vm: jasm.Vm, a: u32) { at_ints(mut vm, a, vm.i(a + 8), false) }
-@overflow(wrap)
 pub fn mc_at_get(mut vm: jasm.Vm, a: u32) { at_ints(mut vm, a, 0, true) }
 @overflow(wrap)
 pub fn mc_at_get_from(mut vm: jasm.Vm, a: u32) { at_ints(mut vm, a, vm.i(a + 8), true) }
@@ -119,7 +116,6 @@ pub fn mc_at_turn_y(mut vm: jasm.Vm, a: u32) { put_mat(mut vm, vm.u(a), jasm.mic
 @overflow(wrap)
 pub fn mc_at_turn_z(mut vm: jasm.Vm, a: u32) { put_mat(mut vm, vm.u(a), jasm.micro.turned(mat_of(vm, vm.u(a)), 2, vm.i(a + 4))) }
 priv const SAME: [i32; 12] = [4096, 0, 0, 0, 0, 4096, 0, 0, 0, 0, 4096, 0]
-@overflow(wrap)
 pub fn mc_at_identity(mut vm: jasm.Vm, a: u32) { put_mat(mut vm, vm.u(a), SAME) }
 @overflow(wrap)
 priv fn at_apply(mut vm: jasm.Vm, a: u32, round: i32) {
@@ -127,9 +123,7 @@ priv fn at_apply(mut vm: jasm.Vm, a: u32, round: i32) {
     let v = jasm.micro.transform(mat_of(vm, vm.u(a)), vec_of(vm, vm.u(a + 4)), round)
     vm.set_u(a, new_vec(mut vm, v))
 }
-@overflow(wrap)
 pub fn mc_at_transform(mut vm: jasm.Vm, a: u32) { at_apply(mut vm, a, 2048) }
-@overflow(wrap)
 pub fn mc_at_point(mut vm: jasm.Vm, a: u32) { at_apply(mut vm, a, if vm.micro.old { 0 } else { 2048 }) }
 
 @overflow(wrap)
@@ -202,7 +196,6 @@ priv fn layout_scale(mut vm: jasm.Vm, o: u32, sx: i32, sy: i32) {
     vm.set_i(o + jasm.at.MC_FIGURELAYOUT_SCALEY, sy)
     vm.set_i(o + jasm.at.MC_FIGURELAYOUT_PROJECTION, 0x90)
 }
-@overflow(wrap)
 pub fn mc_layout_new(mut vm: jasm.Vm, a: u32) {
     layout_affine(mut vm, vm.u(a), 0)
     layout_scale(mut vm, vm.u(a), 512, 512)
@@ -258,7 +251,6 @@ pub fn mc_layout_size(mut vm: jasm.Vm, a: u32) {
     vm.set_i(vm.u(a) + jasm.at.MC_FIGURELAYOUT_PROJECTION, 0x93)
 }
 
-@overflow(wrap)
 priv fn mc_file(mut vm: jasm.Vm, name: u32) -> Option<Vec<u8>> {
     if name == 0 {
         vm.npe()

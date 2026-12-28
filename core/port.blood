@@ -74,7 +74,6 @@ pub fn Vm.set_host(mut vm: Vm, can: u32) {
     for id in std.mem.replace(mut vm.port.out, []) { vm.answer(id, FAILED, []) }
 }
 
-@overflow(wrap)
 pub fn Vm.tell(mut vm: Vm, what: u32, a: i32, b: i32, name: str, move data: Vec<u8>) {
     vm.port.asks.push(Ask { id: 0, what, a, b, name: name.clone(), data: move data })
 }
@@ -85,14 +84,12 @@ priv fn Vm.next_id(mut vm: Vm) -> u32 {
     vm.port.last
 }
 
-@overflow(wrap)
 pub fn Vm.request(mut vm: Vm, what: u32, a: i32, b: i32, name: str, move data: Vec<u8>) {
     let id = vm.next_id()
     vm.threads[vm.cur.to_u64()].ask = id
     vm.port.asks.push(Ask { id, what, a, b, name: name.clone(), data: move data })
 }
 
-@overflow(wrap)
 pub fn Vm.poll(mut vm: Vm, what: u32, a: i32, b: i32, name: str, move data: Vec<u8>) -> u32 {
     let id = vm.next_id()
     vm.port.asks.push(Ask { id, what, a, b, name: name.clone(), data: move data })
@@ -136,7 +133,7 @@ pub fn Vm.answered(mut vm: Vm) -> Option<Reply> {
 pub fn Vm.answer(mut vm: Vm, id: u32, status: i32, data: [u8]) {
     for i in 0..vm.port.out.len() {
         if vm.port.out[i] == id {
-            let _ = try vm.port.out.swap_remove(i)
+            let .Ok(_) = try vm.port.out.swap_remove(i) else { return }
             break
         }
     }
@@ -177,7 +174,6 @@ pub fn Vm.next_ask(vm: Vm) -> Vec<u8> {
     out
 }
 
-@overflow(wrap)
 pub fn Vm.asked(mut vm: Vm) {
     if vm.port.asks.len() == 0 { return }
     if (try vm.port.asks.remove(0)).ok() is .Some(q) && q.id != 0 { vm.port.out.push(q.id) }
@@ -245,7 +241,6 @@ pub fn Vm.take(mut vm: Vm, handle: i32, guest_address: u32, most: u32) -> i32 {
     k.to_i32()
 }
 
-@overflow(wrap)
 pub fn Vm.skip_rest(mut vm: Vm, handle: i32) {
     let i = vm.inbox(handle)
     vm.port.inboxes[i].at = vm.port.inboxes[i].data.len()

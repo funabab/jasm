@@ -17,7 +17,6 @@ priv fn Feed.b(mut f: Feed) -> u32 {
 priv fn Feed.h(mut f: Feed) -> u32 { let l = f.b(); l | (f.b() << 8) }
 @overflow(wrap)
 priv fn Feed.u(mut f: Feed) -> u32 { let l = f.h(); l | (f.h() << 16) }
-@overflow(wrap)
 priv fn Feed.f(mut f: Feed) -> u32 { f.u() }
 @overflow(wrap)
 priv fn Feed.rgb(mut f: Feed) -> u32 {
@@ -39,7 +38,6 @@ priv fn Feed.count(mut f: Feed, size: u64) -> u32 {
 
 priv struct Load { objs: Vec<u32>, used: Vec<bool>, name: str, depth: u32 }
 
-@overflow(wrap)
 pub fn m3_load_name(mut vm: jasm.Vm, a: u32) {
     if vm.u(a) == 0 { return vm.npe() }
     let name = vm.text(vm.u(a))
@@ -53,7 +51,6 @@ pub fn m3_load_bytes(mut vm: jasm.Vm, a: u32) {
     let from = std.num.clamp(vm.i(a + 4), 0, d.len().to_i32()).to_u64()
     load_all(mut vm, a, d[from..].to_vec(), "", 0)
 }
-@overflow(wrap)
 priv fn load_all(mut vm: jasm.Vm, a: u32, d: Vec<u8>, name: str, depth: u32) {
     let v = load(mut vm, d, name, depth)
     if vm.pending != 0 { return }
@@ -102,7 +99,6 @@ priv fn load(mut vm: jasm.Vm, d: Vec<u8>, name: str, depth: u32) -> Vec<u32> {
     for i in 2..l.objs.len() { if !l.used[i] { out.push(l.objs[i]) } }
     out
 }
-@overflow(wrap)
 priv fn load_picture(mut vm: jasm.Vm, d: [u8]) -> Vec<u32> {
     let im = image_from(mut vm, d)
     if im == 0 { return [] }
@@ -111,7 +107,6 @@ priv fn load_picture(mut vm: jasm.Vm, d: [u8]) -> Vec<u32> {
     image_2d(mut vm, o, if vm.ui.images[k].ink is jasm.gfx.Ink.Solid { 99 } else { 100 }, k)
     [o]
 }
-@overflow(wrap)
 priv fn take_ref(mut l: Load, mut f: Feed) -> u32 {
     let i = f.u().to_u64()
     if i == 0 { return 0 }
@@ -136,7 +131,6 @@ priv fn take_matrix(mut vm: jasm.Vm, mut f: Feed, at: u32) {
 }
 @overflow(wrap)
 priv fn words(mut vm: jasm.Vm, mut f: Feed, at: u32, n: u32) { for i in 0..n { vm.set_u(at + i * 4, f.u()) } }
-@overflow(wrap)
 priv fn flag(mut vm: jasm.Vm, mut f: Feed, at: u32) { vm.set_u(at, f.b()) }
 
 @overflow(wrap)

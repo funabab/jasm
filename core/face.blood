@@ -1,6 +1,5 @@
 namespace jasm
 
-priv const ACT_FOCUS: u32 = 0
 priv const ACT_COMMAND: u32 = 1
 priv const ACT_TEXT: u32 = 2
 priv const ACT_PICK: u32 = 3

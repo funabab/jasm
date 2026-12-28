@@ -2,7 +2,6 @@ namespace jasm.nat
 
 priv const IAE: str = "java/lang/IllegalArgumentException"
 
-@overflow(wrap)
 pub fn host_boot(mut vm: jasm.Vm, a: u32) { vm.ui.midlet = vm.u(a) }
 @overflow(wrap)
 pub fn midlet_property(mut vm: jasm.Vm, a: u32) {
@@ -11,7 +10,6 @@ pub fn midlet_property(mut vm: jasm.Vm, a: u32) {
     let v = vm.manifest.lookup_str(key)
     vm.set_u(a, if v is .Some(s) { vm.string(s) } else { 0 })
 }
-@overflow(wrap)
 pub fn midlet_destroyed(mut vm: jasm.Vm, a: u32) { vm.quit() }
 @overflow(wrap)
 pub fn midlet_platform(mut vm: jasm.Vm, a: u32) {
@@ -35,7 +33,6 @@ pub fn paint_begin(mut vm: jasm.Vm, a: u32) {
     vm.set_i(g + G_X0 + 8, c.x1)
     vm.set_i(g + G_X0 + 12, c.y1)
 }
-@overflow(wrap)
 pub fn paint_end(mut vm: jasm.Vm, a: u32) {
     vm.ui.painting = false
     if vm.u(a) != vm.ui.current { return }
@@ -49,15 +46,12 @@ pub fn paint_failed(mut vm: jasm.Vm, a: u32) {
     vm.report(vm.u(a + 20))
     paint_end(mut vm, a)
 }
-@overflow(wrap)
 priv fn screen_clip(vm: jasm.Vm) -> jasm.gfx.Clip { jasm.gfx.Clip { x0: 0, y0: 0, x1: vm.ui.w, y1: vm.ui.h } }
 
-@overflow(wrap)
 pub fn display_get(mut vm: jasm.Vm, a: u32) {
     if vm.ui.display == 0 { vm.ui.display = vm.new_named("javax/microedition/lcdui/Display") }
     vm.set_u(a, vm.ui.display)
 }
-@overflow(wrap)
 pub fn display_current(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.ui.current) }
 @overflow(wrap)
 pub fn display_set(mut vm: jasm.Vm, a: u32) {
@@ -115,7 +109,6 @@ pub fn disp_set_title(mut vm: jasm.Vm, a: u32) {
     vm.set_u(vm.u(a) + jasm.D_TITLE, vm.u(a + 4))
     touch(mut vm, vm.u(a))
 }
-@overflow(wrap)
 pub fn touch(mut vm: jasm.Vm, d: u32) {
     if d == vm.ui.current && vm.kind_of_screen() == jasm.Screen.Form {
         let w = vm.ui.w
@@ -130,7 +123,6 @@ pub fn disp_set_ticker(mut vm: jasm.Vm, a: u32) {
     vm.set_u(vm.u(a) + jasm.D_TICKER, vm.u(a + 4))
     touch(mut vm, vm.u(a))
 }
-@overflow(wrap)
 pub fn list_add(mut vm: jasm.Vm, at: u32, x: u32) {
     if vm.u(at) == 0 {
         let v = vm.new_named("java/util/Vector")
@@ -190,14 +182,12 @@ pub fn command_type(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + HDR + 
 @overflow(wrap)
 pub fn command_priority(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + HDR + 8)) }
 
-@overflow(wrap)
 pub fn canvas_repaint(mut vm: jasm.Vm, a: u32) {
     if vm.u(a) != vm.ui.current { return }
     let w = vm.ui.w
     let h = vm.ui.h
     vm.repaint(0, 0, w, h)
 }
-@overflow(wrap)
 pub fn canvas_repaint_any(mut vm: jasm.Vm, a: u32) {
     let w = vm.ui.w
     let h = vm.ui.h
@@ -207,7 +197,6 @@ pub fn canvas_repaint_any(mut vm: jasm.Vm, a: u32) {
 pub fn canvas_repaint_part(mut vm: jasm.Vm, a: u32) {
     if vm.u(a) == vm.ui.current { vm.repaint(vm.i(a + 4), vm.i(a + 8), vm.i(a + 12), vm.i(a + 16)) }
 }
-@overflow(wrap)
 pub fn canvas_service(mut vm: jasm.Vm, a: u32) {
     let d = vm.u(a)
     if !vm.ui.dirty || d != vm.ui.current || vm.ui.painting { return }
@@ -260,7 +249,6 @@ priv fn flush(mut vm: jasm.Vm, o: u32, c: jasm.gfx.Clip) {
     if b != 0 { vm.present(vm.u(b + HDR), c) }
     vm.ui.flushed = true
 }
-@overflow(wrap)
 pub fn game_flush(mut vm: jasm.Vm, a: u32) {
     if vm.u(a) == vm.ui.current && paints_itself(mut vm, vm.u(a)) {
         canvas_repaint_any(mut vm, a)
@@ -285,7 +273,6 @@ pub fn game_flush_part(mut vm: jasm.Vm, a: u32) {
     let c = screen_clip(vm).cut(vm.i(a + 4), vm.i(a + 8), vm.i(a + 4).wrapping_add(vm.i(a + 12)), vm.i(a + 8).wrapping_add(vm.i(a + 16)))
     flush(mut vm, vm.u(a), c)
 }
-@overflow(wrap)
 pub fn game_keys(mut vm: jasm.Vm, a: u32) {
     vm.set_u(a, vm.ui.keys | vm.ui.latched)
     vm.ui.latched = 0
@@ -305,7 +292,6 @@ pub fn font_make(mut vm: jasm.Vm, face: i32, style: i32, size: i32) -> u32 {
     vm.set_i(o + HDR + 8, size)
     o
 }
-@overflow(wrap)
 pub fn font_default(mut vm: jasm.Vm, a: u32) { vm.set_u(a, font_make(mut vm, 0, 0, 0)) }
 @overflow(wrap)
 pub fn font_get(mut vm: jasm.Vm, a: u32) { vm.set_u(a, font_make(mut vm, vm.i(a), vm.i(a + 4), vm.i(a + 8))) }
@@ -397,7 +383,6 @@ pub fn image_from(mut vm: jasm.Vm, d: [u8]) -> u32 {
     let id = vm.add_image(w, h, p.px.clone(), opaque)
     wrap_image(mut vm, id, false)
 }
-@overflow(wrap)
 pub fn image_load(mut vm: jasm.Vm, a: u32) {
     if vm.u(a) == 0 { return vm.npe() }
     let name = vm.text(vm.u(a))
@@ -432,7 +417,6 @@ pub fn drain(mut vm: jasm.Vm, s: u32) -> Vec<u8> {
     }
     out
 }
-@overflow(wrap)
 pub fn image_stream(mut vm: jasm.Vm, a: u32) {
     if vm.u(a) == 0 { return vm.npe() }
     let d = drain(mut vm, vm.u(a))
@@ -504,7 +488,6 @@ pub fn image_width(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.ui.images[image_id(
 pub fn image_height(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.ui.images[image_id(vm, vm.u(a))].h) }
 @overflow(wrap)
 pub fn image_mutable(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + HDR + 4)) }
-@overflow(wrap)
 pub fn image_graphics(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     vm.set_u(a, pen_on(mut vm, o))
@@ -677,7 +660,6 @@ priv fn clip_to(mut vm: jasm.Vm, a: u32, base: jasm.gfx.Clip) {
     let c = base.cut(x, y, x.wrapping_add(std.num.max(vm.i(a + 12), 0)), y.wrapping_add(std.num.max(vm.i(a + 16), 0)))
     set_clip(mut vm, vm.u(a), c)
 }
-@overflow(wrap)
 pub fn g_clip_rect(mut vm: jasm.Vm, a: u32) {
     note_box(mut vm, a, 1)
     let g = vm.u(a)
@@ -781,9 +763,7 @@ priv fn draw_arc(mut vm: jasm.Vm, a: u32, fill: bool) {
     let a8 = vm.u(g + G_COLOR)
     jasm.gfx.arc(mut vm.ui.images[i].px, w, a1, a2, a3, a4, a5, a6, a7, a8, fill)
 }
-@overflow(wrap)
 pub fn g_arc(mut vm: jasm.Vm, a: u32) { draw_arc(mut vm, a, false) }
-@overflow(wrap)
 pub fn g_fill_arc(mut vm: jasm.Vm, a: u32) { draw_arc(mut vm, a, true) }
 @overflow(wrap)
 pub fn g_fill_tri(mut vm: jasm.Vm, a: u32) {
@@ -908,7 +888,8 @@ pub fn g_rgb(mut vm: jasm.Vm, a: u32) {
     rows(mut vm.ui.images[i].px, stride, c, vm.mem, arr + ARR, off, scan, x, y, a1)
 }
 @overflow(wrap)
-priv fn rows(mut px: [u32], stride: i32, c: jasm.gfx.Clip, m: [u8], base: u32, off: i64, scan: i64, x: i32, y: i32, alpha: bool) {
+priv fn rows(mut given_px: [u32], stride: i32, c: jasm.gfx.Clip, m: [u8], base: u32, off: i64, scan: i64, x: i32, y: i32, alpha: bool) {
+    let px = jasm.mem.local(mut given_px)
     let n = (c.x1 - c.x0).to_u64()
     for j in c.y0..c.y1 {
         let s = base + (off + scan * (j - y).to_i64() + (c.x0 - x).to_i64()).to_u32() * 4

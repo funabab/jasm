@@ -27,7 +27,6 @@ priv fn cam_on_show(vm: jasm.Vm, o: u32) -> bool {
     s != 0 && vm.i(o + jasm.at.CAM_HIDDEN) == 0 && (s == vm.ui.current || cam_item(vm, o))
 }
 
-@overflow(wrap)
 pub fn cam_look(mut vm: jasm.Vm) {
     let o = vm.port.cam.o
     if vm.port.cam.ask != 0 || vm.clock < vm.port.cam.next || !cam_on_show(vm, o) { return }
@@ -75,7 +74,6 @@ pub fn cam_show(mut vm: jasm.Vm) {
     let c = jasm.gfx.Clip { x0: 0, y0: 0, x1: vm.ui.w, y1: vm.ui.h }
     jasm.gfx.blit(mut vm.ui.front, vm.ui.w, c, vm.port.cam.px, w, 0, 0, w, h, 0, x, y, jasm.gfx.Ink.Solid)
 }
-@overflow(wrap)
 priv fn cam_wipe(mut vm: jasm.Vm) {
     vm.port.cam.px = []
     vm.repaint(0, 0, vm.ui.w, vm.ui.h)
@@ -104,9 +102,7 @@ priv fn cam_ready(mut vm: jasm.Vm, a: u32, state: i32) -> bool {
     if vm.i(o + P_STATE) < state { vm.set_i(o + P_STATE, state) }
     true
 }
-@overflow(wrap)
 pub fn cam_realize(mut vm: jasm.Vm, a: u32) { let _ = cam_ready(mut vm, a, 200) }
-@overflow(wrap)
 pub fn cam_prefetch(mut vm: jasm.Vm, a: u32) { let _ = cam_ready(mut vm, a, 300) }
 @overflow(wrap)
 pub fn cam_start(mut vm: jasm.Vm, a: u32) {

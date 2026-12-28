@@ -1,6 +1,5 @@
 namespace jasm.m3d
 
-@overflow(wrap)
 pub fn identity() -> [f32; 16] { [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0] }
 @overflow(wrap)
 pub fn mul(a: [f32; 16], b: [f32; 16]) -> [f32; 16] {
@@ -11,7 +10,6 @@ pub fn mul(a: [f32; 16], b: [f32; 16]) -> [f32; 16] {
     r
 }
 
-@overflow(wrap)
 pub fn apply(m: [f32; 16], x: f32, y: f32, z: f32, w: f32) -> [f32; 4] {
     [
         m[0] * x + m[1] * y + m[2] * z + m[3] * w
@@ -21,11 +19,8 @@ pub fn apply(m: [f32; 16], x: f32, y: f32, z: f32, w: f32) -> [f32; 4] {
     ]
 }
 
-@overflow(wrap)
 pub fn translation(x: f32, y: f32, z: f32) -> [f32; 16] { [1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, y, 0.0, 0.0, 1.0, z, 0.0, 0.0, 0.0, 1.0] }
-@overflow(wrap)
 pub fn scaling(x: f32, y: f32, z: f32) -> [f32; 16] { [x, 0.0, 0.0, 0.0, 0.0, y, 0.0, 0.0, 0.0, 0.0, z, 0.0, 0.0, 0.0, 0.0, 1.0] }
-@overflow(wrap)
 pub fn transpose(m: [f32; 16]) -> [f32; 16] { [m[0], m[4], m[8], m[12], m[1], m[5], m[9], m[13], m[2], m[6], m[10], m[14], m[3], m[7], m[11], m[15]] }
 @overflow(wrap)
 pub fn inverse(m: [f32; 16]) -> Option<[f32; 16]> {
@@ -64,7 +59,6 @@ pub fn inverse(m: [f32; 16]) -> Option<[f32; 16]> {
     ])
 }
 
-@overflow(wrap)
 pub fn normals(m: [f32; 16]) -> [f32; 9] {
     [
         m[5] * m[10] - m[6] * m[9], m[6] * m[8] - m[4] * m[10], m[4] * m[9] - m[5] * m[8]
@@ -73,7 +67,6 @@ pub fn normals(m: [f32; 16]) -> [f32; 9] {
     ]
 }
 
-@overflow(wrap)
 pub fn unit(x: f32, y: f32, z: f32) -> [f32; 3] {
     let n = x * x + y * y + z * z
     if n <= 1.0e-20 { return [0.0, 0.0, 0.0] }
@@ -81,7 +74,6 @@ pub fn unit(x: f32, y: f32, z: f32) -> [f32; 3] {
     [x * k, y * k, z * k]
 }
 
-@overflow(wrap)
 pub fn turn(angle: f32, x: f32, y: f32, z: f32) -> [f32; 4] {
     let a = unit(x, y, z)
     let h = angle * 0.008726646
@@ -96,7 +88,6 @@ pub fn unturn(q: [f32; 4]) -> [f32; 4] {
     [2.0 * std.f32.atan2(n, q[3]) * 57.29578, q[0] / n, q[1] / n, q[2] / n]
 }
 
-@overflow(wrap)
 pub fn spin(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
     [
         a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1]
@@ -106,7 +97,6 @@ pub fn spin(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
     ]
 }
 
-@overflow(wrap)
 pub fn steady(q: [f32; 4]) -> [f32; 4] {
     let n = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]
     if n <= 1.0e-20 { return [0.0, 0.0, 0.0, 1.0] }
@@ -114,7 +104,6 @@ pub fn steady(q: [f32; 4]) -> [f32; 4] {
     [q[0] * k, q[1] * k, q[2] * k, q[3] * k]
 }
 
-@overflow(wrap)
 pub fn rotation(q0: [f32; 4]) -> [f32; 16] {
     let q = steady(q0)
     let (x, y, z, w) = (q[0], q[1], q[2], q[3])
@@ -143,11 +132,4 @@ pub fn slerp(a: [f32; 4], b0: [f32; 4], t: f32) -> [f32; 4] {
         q = std.f32.sin(t * o) * s
     }
     steady([a[0] * p + b[0] * q, a[1] * p + b[1] * q, a[2] * p + b[2] * q, a[3] * p + b[3] * q])
-}
-
-test "a matrix times its inverse is the identity" {
-    let m = mul(mul(translation(1.0, -2.0, 3.0), rotation(turn(40.0, 1.0, 2.0, 0.5))), scaling(2.0, 3.0, 0.5))
-    let r = mul(m, inverse(m) ?? identity())
-    let want = identity()
-    for i in 0u64..16 { assert (r[i] - want[i]).abs() < 0.0001 }
 }

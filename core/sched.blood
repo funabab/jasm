@@ -38,7 +38,6 @@ pub fn Vm.throw_new(mut vm: Vm, name: str, message: str) {
     vm.fill_trace(o)
 }
 
-@overflow(wrap)
 pub fn Vm.npe(mut vm: Vm) { vm.throw_new("java/lang/NullPointerException", "") }
 
 @overflow(wrap)
@@ -258,7 +257,6 @@ pub fn Vm.call_virtual(mut vm: Vm, o: u32, sel: u32, args: [u32]) -> u32 {
     at
 }
 
-@overflow(wrap)
 priv fn Vm.missing_type(vm: Vm, what: str) -> str {
     if what.starts_with("abstract") { "java/lang/AbstractMethodError" }
     else if what.starts_with("damaged") { "java/lang/LinkageError" }
@@ -350,7 +348,6 @@ pub fn Vm.set_hot(mut vm: Vm, mode: i32) {
     }
 }
 
-@overflow(wrap)
 pub fn Vm.quick_native(mut vm: Vm, id: u32) -> u32 {
     let pc = vm.u(jasm.mem.R_PC)
     let fp = vm.u(jasm.mem.R_FP)
@@ -663,7 +660,6 @@ priv fn Vm.stillborn(vm: Vm) -> bool {
     true
 }
 
-@overflow(wrap)
 priv fn Vm.finish_thread(mut vm: Vm, i: u64) {
     let e = vm.pending
     vm.pending = 0
@@ -686,7 +682,6 @@ pub fn Vm.wake_all(mut vm: Vm, o: u32) {
     }
 }
 
-@overflow(wrap)
 pub fn Vm.advance(mut vm: Vm, now: i64, budget: u32) -> i32 {
     vm.left = budget
     vm.pay()

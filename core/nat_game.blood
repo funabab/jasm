@@ -433,7 +433,6 @@ pub fn tiles_set_animated(mut vm: jasm.Vm, a: u32) {
     let at = anim_slot(mut vm, a)
     if at != 0 { vm.set_u(at, vm.u(a + 8)) }
 }
-@overflow(wrap)
 pub fn tiles_animated(mut vm: jasm.Vm, a: u32) {
     let at = anim_slot(mut vm, a)
     if at != 0 { vm.set_u(a, vm.u(at)) }
@@ -456,7 +455,6 @@ pub fn tiles_set(mut vm: jasm.Vm, a: u32) {
     if vm.i(a + 12) > vm.i(vm.u(a) + T_TILES) { return vm.throw_new(IOOB, "") }
     vm.set_u(at, vm.u(a + 12))
 }
-@overflow(wrap)
 pub fn tiles_get(mut vm: jasm.Vm, a: u32) {
     let at = cell_slot(mut vm, a)
     if at != 0 { vm.set_u(a, vm.u(at)) }

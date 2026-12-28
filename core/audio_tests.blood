@@ -1,0 +1,7 @@
+namespace jasm.audio
+
+test "wav samples come out as they went in" {
+    let d: Vec<u8> = ['R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0, 1, 0, 0x40, 0x1F, 0, 0, 0x80, 0x3E, 0, 0, 2, 0, 16, 0, 'd', 'a', 't', 'a', 4, 0, 0, 0, 1, 0, 0xFF, 0x7F]
+    let p = wav(d) ?? Wave { data: [], channels: 1, rate: 1 }
+    assert p.rate == 8000 && p.data.len() == 2 && p.data[0] == 1 && p.data[1] == 32767
+}

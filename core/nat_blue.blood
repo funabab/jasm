@@ -42,7 +42,7 @@ priv fn uuid_make(mut vm: jasm.Vm, hex: str) -> u32 {
     if o == 0 { return 0 }
     vm.pins.push(o)
     let s = vm.string(hex)
-    vm.pins.truncate(vm.pins.len() - 1)
+    vm.unpin()
     vm.set_u(o + jasm.at.UUID_HEX, s)
     o
 }
@@ -165,7 +165,6 @@ pub fn de_insert(mut vm: jasm.Vm, a: u32) {
     if at > vec_count(vm, v) { return vm.throw_new("java/lang/IndexOutOfBoundsException", "") }
     if vec_open(mut vm, v, at) { vm.set_u(vm.u(v + HDR) + ARR + at * 4, vm.u(a + 4)) }
 }
-@overflow(wrap)
 pub fn de_size(mut vm: jasm.Vm, a: u32) {
     let v = de_items(mut vm, a)
     if v != 0 { vm.set_u(a, vec_count(vm, v)) }
@@ -261,13 +260,13 @@ priv fn sdp_read(mut vm: jasm.Vm, d: [u8], at: u64, depth: u32) -> (u32, u64) {
                 }
                 vm.pins.push(e)
                 vec_push(mut vm, v, e)
-                vm.pins.truncate(vm.pins.len() - 1)
+                vm.unpin()
                 q = next
             }
         }
         _ => {}
     }
-    vm.pins.truncate(vm.pins.len() - 1)
+    vm.unpin()
     vm.set_i(o + jasm.at.DATAELEMENT_TYPE, t)
     vm.set_u(o + jasm.at.DATAELEMENT_VALUE, v)
     (if ok { o } else { 0 }, p + n)
@@ -368,7 +367,7 @@ priv fn record_make(mut vm: jasm.Vm, head: str, attrs: [u8], host: u32, owner: u
     vm.set_u(o + jasm.at.RECORD_HEAD, s)
     vm.set_u(o + jasm.at.RECORD_HOST, host)
     vm.set_u(o + jasm.at.RECORD_OWNER, owner)
-    vm.pins.truncate(vm.pins.len() - 1)
+    vm.unpin()
     o
 }
 @overflow(wrap)
@@ -443,7 +442,7 @@ pub fn record_set(mut vm: jasm.Vm, a: u32) {
     vm.set_l(k + jasm.at.DATAELEMENT_NUMBER, id.to_i64())
     vm.pins.push(k)
     vec_push(mut vm, v, k)
-    vm.pins.truncate(vm.pins.len() - 1)
+    vm.unpin()
     vec_push(mut vm, v, vm.u(a + 8))
     vm.set_i(a, 1)
 }
@@ -483,7 +482,7 @@ priv fn remote_make(mut vm: jasm.Vm, address: str, name: str, bits: i32) -> u32 
     }
     let k = devclass_make(mut vm, bits)
     vm.set_u(o + jasm.at.REMOTEDEVICE_KIND, k)
-    vm.pins.truncate(vm.pins.len() - 1)
+    vm.unpin()
     o
 }
 @overflow(wrap)
@@ -554,11 +553,10 @@ pub fn local_get(mut vm: jasm.Vm, a: u32) {
         let found = vm.new_named("java/util/Vector")
         vm.set_u(agent + jasm.at.DISCOVERYAGENT_FOUND, found)
     }
-    vm.pins.truncate(vm.pins.len() - 1)
+    vm.unpin()
     vm.port.blue.local = o
     vm.set_u(a, o)
 }
-@overflow(wrap)
 pub fn local_property(mut vm: jasm.Vm, a: u32) {
     let v = match vm.text(vm.u(a)) {
         "bluetooth.api.version" => "1.1"
@@ -573,7 +571,6 @@ pub fn local_property(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 pub fn local_on(mut vm: jasm.Vm, a: u32) { vm.set_i(a, if vm.can(jasm.CAN_BLUETOOTH) { 1 } else { 0 }) }
-@overflow(wrap)
 pub fn local_class(mut vm: jasm.Vm, a: u32) { vm.set_u(a, devclass_make(mut vm, 0x204)) }
 priv fn access(code: i32, none: bool) -> bool { none && code == 0 || code >= 0x9E8B00 && code <= 0x9E8B3F }
 @overflow(wrap)
@@ -733,12 +730,12 @@ pub fn blue_answer(mut vm: jasm.Vm, id: u32, status: i32, data: [u8]) -> bool {
                 if d == 0 { break }
                 vm.pins.push(d)
                 vec_push(mut vm, found, d)
-                vm.pins.truncate(vm.pins.len() - 1)
+                vm.unpin()
                 vm.post(jasm.Kind.Blue, 0, 0, listener, d)
             }
         }
         vm.post(jasm.Kind.Blue, 3, if status >= 0 { 0 } else { 7 }, listener, 0)
-        vm.pins.truncate(vm.pins.len() - 1)
+        vm.unpin()
         return true
     }
     for i in 0..vm.port.blue.searches.len() {
@@ -801,7 +798,7 @@ priv fn blue_new(mut vm: jasm.Vm, name: str) -> u32 {
         vm.pins.push(o)
         let attrs = sdp_service(hex_fill(uuid, 32) ?? "00000000000000000000000000000000", packets, port.to_i32(), label)
         let rec = record_make(mut vm, head, attrs, 0, o)
-        vm.pins.truncate(vm.pins.len() - 1)
+        vm.unpin()
         vm.set_u(o + jasm.at.BLUELISTENER_RECORD, rec)
         vm.tell(jasm.ASK_BT_RECORD, vm.i(o + jasm.at.LINK_HANDLE), 0, "", move attrs)
     }

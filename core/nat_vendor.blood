@@ -1,17 +1,12 @@
 namespace jasm.nat
 
-@overflow(wrap)
 pub fn nothing(mut vm: jasm.Vm, a: u32) {}
-@overflow(wrap)
 pub fn no(mut vm: jasm.Vm, a: u32) { vm.set_u(a, 0) }
 @overflow(wrap)
 pub fn no_long(mut vm: jasm.Vm, a: u32) { vm.set_l(a, 0) }
-@overflow(wrap)
 pub fn none(mut vm: jasm.Vm, a: u32) { vm.set_u(a, 0) }
-@overflow(wrap)
 pub fn null(mut vm: jasm.Vm, a: u32) { vm.set_u(a, 0) }
 
-@overflow(wrap)
 pub fn vib_start(mut vm: jasm.Vm, a: u32) { vm.ui.vibrate = 500 }
 @overflow(wrap)
 pub fn vib_ms(mut vm: jasm.Vm, a: u32) { vm.ui.vibrate = std.num.clamp(vm.i(a), 0, 10000) }
@@ -25,7 +20,6 @@ priv fn start_track(mut vm: jasm.Vm, t: u32, n: i32) {
     vm.audio.tracks[t.to_u64() - 1].loops = if n <= 0 || n == 255 { -1 } else { n }
     vm.audio.play(t)
 }
-@overflow(wrap)
 priv fn beeper(mut vm: jasm.Vm, s: view jasm.midi.Song) {
     if vm.beep == 0 { vm.beep = vm.audio.add_song(s) } else {
         vm.audio.stop(vm.beep)
@@ -92,7 +86,6 @@ pub fn melody_play(mut vm: jasm.Vm, a: u32) {
     let s = jasm.midi.tune(keys, 90)
     beeper(mut vm, s)
 }
-@overflow(wrap)
 pub fn melody_stop(mut vm: jasm.Vm, a: u32) { if vm.beep != 0 { vm.audio.stop(vm.beep) } }
 
 @overflow(wrap)
@@ -177,7 +170,6 @@ pub fn smn_mask(mut vm: jasm.Vm, a: u32) {
     if vm.u(a) == 0 || vm.u(a + 4) == 0 { return vm.npe() }
     vm.set_u(a, cut_out(mut vm, vm.u(a), vm.u(a + 4)))
 }
-@overflow(wrap)
 priv fn inside_image(vm: jasm.Vm, im: u32, x: i32, y: i32) -> bool {
     let k = image_id(vm, im)
     x >= 0 && y >= 0 && x < vm.ui.images[k].w && y < vm.ui.images[k].h
@@ -210,9 +202,7 @@ priv fn flip(mut vm: jasm.Vm, a: u32, turn: u32) {
         }
     }
 }
-@overflow(wrap)
 pub fn smn_flip_x(mut vm: jasm.Vm, a: u32) { flip(mut vm, a, 2) }
-@overflow(wrap)
 pub fn smn_flip_y(mut vm: jasm.Vm, a: u32) { flip(mut vm, a, 1) }
 
 @overflow(wrap)
@@ -295,7 +285,6 @@ pub fn ext_get(mut vm: jasm.Vm, a: u32) {
 pub fn gob_visible(mut vm: jasm.Vm, a: u32) { vm.set_b(a, vm.u(vm.u(a) + jasm.at.GRAPHICOBJECT_HIDDEN) == 0) }
 @overflow(wrap)
 pub fn gob_show(mut vm: jasm.Vm, a: u32) { vm.set_b(vm.u(a) + jasm.at.GRAPHICOBJECT_HIDDEN, vm.u(a + 4) == 0) }
-@overflow(wrap)
 priv fn gob_make(mut vm: jasm.Vm, o: u32, im: u32, mask: u32, n: i32) {
     if im == 0 { return vm.npe() }
     let pic = if mask == 0 { im } else { cut_out(mut vm, im, mask) }
@@ -467,17 +456,14 @@ priv fn file_name(mut vm: jasm.Vm, s: u32) -> str {
     let n = jasm.plain.lower(vm.text(s))
     "\u{1}file/${n}"
 }
-@overflow(wrap)
 priv fn file_find(mut vm: jasm.Vm, s: u32) -> Option<u64> {
     let n = file_name(mut vm, s)
     vm.rms.named(n)
 }
-@overflow(wrap)
 priv fn file_of(vm: jasm.Vm, h: i32) -> Option<u64> {
     if h < 0 || h.to_u64() >= vm.files.len() || !vm.files[h.to_u64()].open { return .None }
     vm.rms.by_id(vm.files[h.to_u64()].store)
 }
-@overflow(wrap)
 priv fn io_error(mut vm: jasm.Vm) { vm.throw_new("java/io/IOException", "") }
 @overflow(wrap)
 pub fn file_open(mut vm: jasm.Vm, a: u32) {
@@ -600,7 +586,6 @@ pub fn file_list(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 pub fn file_space(mut vm: jasm.Vm, a: u32) { vm.set_i(a, 1000000) }
-@overflow(wrap)
 pub fn str_bytes_static(mut vm: jasm.Vm, a: u32) {
     if vm.u(a) == 0 { return vm.npe() }
     let t = vm.text(vm.u(a))
@@ -655,13 +640,10 @@ priv fn vdf_id(vm: jasm.Vm, a: u32) -> u32 {
     let s = vm.u(vm.u(a) + jasm.at.SOUNDTRACK_SOUND)
     if s == 0 { 0 } else { vm.u(s + HDR) }
 }
-@overflow(wrap)
 pub fn vdf_player(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.new_named("com/vodafone/v10/sound/SoundPlayer")) }
-@overflow(wrap)
 pub fn vdf_track(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.new_named("com/vodafone/v10/sound/SoundTrack")) }
 @overflow(wrap)
 pub fn vdf_tracks(mut vm: jasm.Vm, a: u32) { vm.set_i(a, 4) }
-@overflow(wrap)
 pub fn vdf_play(mut vm: jasm.Vm, a: u32) {
     let t = vdf_id(vm, a)
     if t != 0 { start_track(mut vm, t, 1) }
@@ -671,12 +653,10 @@ pub fn vdf_play_n(mut vm: jasm.Vm, a: u32) {
     let t = vdf_id(vm, a)
     if t != 0 { start_track(mut vm, t, vm.i(a + 4)) }
 }
-@overflow(wrap)
 pub fn vdf_stop(mut vm: jasm.Vm, a: u32) {
     let t = vdf_id(vm, a)
     if t != 0 { vm.audio.stop(t) }
 }
-@overflow(wrap)
 pub fn vdf_resume(mut vm: jasm.Vm, a: u32) {
     let t = vdf_id(vm, a)
     if t != 0 { vm.audio.play(t) }
@@ -696,7 +676,6 @@ pub fn vdf_track_state(mut vm: jasm.Vm, a: u32) {
     let t = vdf_id(vm, a)
     vm.set_i(a, if t == 0 { 0 } else if vm.audio.tracks[t.to_u64() - 1].playing { 2 } else { 1 })
 }
-@overflow(wrap)
 pub fn vdf_control(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.new_named("com/vodafone/v10/system/device/DeviceControl")) }
 @overflow(wrap)
 pub fn vdf_state(mut vm: jasm.Vm, a: u32) { vm.set_u(a, if vm.i(a + 4) == 3 { vm.ui.keys } else { 100 }) }

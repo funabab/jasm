@@ -1,0 +1,330 @@
+namespace jasm.inflate
+
+priv const FAST_BITS: u32 = 9
+priv const FAST_CODES: u64 = 512
+priv const LONGEST_CODE: u32 = 15
+priv const LENGTH_CODES: u64 = 286
+priv const DISTANCE_CODES: u64 = 30
+priv const END_OF_BLOCK: u32 = 256
+priv const LONGEST_COPY: u64 = 258
+priv const ROOM_PER_STEP: u64 = 272
+priv const BYTES_PAST_THE_END: u32 = 8
+priv const MOST_BYTES_PER_PACKED_BYTE: u64 = 1032
+
+priv const LENGTH_BASE: [u16; 32] = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258, 0, 0, 0]
+priv const LENGTH_EXTRA: [u8; 32] = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0, 0, 0, 0]
+priv const DISTANCE_BASE: [u16; 32] = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577, 0, 0]
+priv const DISTANCE_EXTRA: [u8; 32] = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 0, 0]
+priv const ORDER_OF_CODE_LENGTHS: [u8; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
+
+@derive(Copy, Eq)
+priv enum Step { Done, NeedsRoom, Damaged }
+
+@derive(Copy)
+priv struct Bits {
+    held: u64
+    count: u32
+    at: u64
+    past: u32
+}
+
+priv struct Codes {
+    fast: [u16; 512]
+    of_length: [u16; 16]
+    symbols: [u16; 288]
+}
+
+@inline
+@overflow(wrap)
+priv fn Bits.fill(mut bits: Bits, input: [u8]) {
+    if bits.at + 8 <= input.len() {
+        bits.held |= std.bytes.load_u64_le(input, bits.at) << (bits.count & 63)
+        bits.at += ((63 - bits.count) >> 3).to_u64()
+        bits.count |= 56
+    } else {
+        bits = filled_near_the_end(bits, input)
+    }
+}
+
+@inline(never)
+@overflow(wrap)
+priv fn filled_near_the_end(before: Bits, input: [u8]) -> Bits {
+    let bits = before
+    while bits.count <= 56 {
+        if bits.at < input.len() {
+            bits.held |= input[bits.at].to_u64() << bits.count
+            bits.at += 1
+        } else {
+            bits.past += 1
+        }
+        bits.count += 8
+    }
+    bits
+}
+
+@inline
+@overflow(wrap)
+priv fn Bits.take(mut bits: Bits, n: u32) -> u32 {
+    let value = (bits.held & ((1u64 << (n & 63)) - 1)).to_u32()
+    bits.held >>= n & 63
+    bits.count -= n
+    value
+}
+
+@overflow(wrap)
+priv fn Bits.has_read_past_the_end(bits: Bits) -> bool { bits.past * 8 > bits.count }
+
+priv fn Codes.empty() -> Codes { Codes { fast: [0u16; 512], of_length: [0u16; 16], symbols: [0u16; 288] } }
+
+@overflow(wrap)
+priv fn Codes.build(mut codes: Codes, lengths: [u8], may_be_incomplete: bool) -> bool {
+    codes.of_length = [0u16; 16]
+    codes.fast = [0u16; 512]
+    for length in lengths { codes.of_length[(length & 15).to_u64()] += 1 }
+    codes.of_length[0] = 0
+    let first_code: [u32; 16] = [0u32; 16]
+    let first_symbol: [u32; 16] = [0u32; 16]
+    let longest: u64 = 0
+    let free: i32 = 1
+    for n in 1u64..16 {
+        let count = codes.of_length[n].to_i32()
+        first_code[n] = (first_code[n - 1] + codes.of_length[n - 1].to_u32()) << 1
+        first_symbol[n] = first_symbol[n - 1] + codes.of_length[n - 1].to_u32()
+        free = (free << 1) - count
+        if free < 0 { return false }
+        if count > 0 { longest = n }
+    }
+    if free > 0 && longest > 0 && !(may_be_incomplete && longest == 1) { return false }
+    for symbol in 0u64..lengths.len() {
+        let length = lengths[symbol].to_u32()
+        if length == 0 { continue }
+        let n = (length & 15).to_u64()
+        codes.symbols[first_symbol[n].to_u64()] = symbol.to_u16()
+        first_symbol[n] += 1
+        let code = first_code[n]
+        first_code[n] += 1
+        if length > FAST_BITS { continue }
+        let slot = (reversed(code, length)).to_u64()
+        let entry = ((symbol.to_u32() << 4) | length).to_u16()
+        while slot < FAST_CODES {
+            codes.fast[slot] = entry
+            slot += 1u64 << length
+        }
+    }
+    true
+}
+
+@overflow(wrap)
+priv fn reversed(code: u32, length: u32) -> u32 {
+    let left = code
+    let out: u32 = 0
+    for _ in 0..length {
+        out = (out << 1) | (left & 1)
+        left >>= 1
+    }
+    out
+}
+
+priv const NO_SYMBOL: u32 = 0xFFFF
+
+@inline
+@overflow(wrap)
+priv fn Codes.next(codes: Codes, mut bits: Bits) -> u32 {
+    let entry = codes.fast[bits.held & (FAST_CODES - 1)].to_u32()
+    if entry == 0 { entry = codes.long_entry(bits.held.to_u32()) }
+    bits.held >>= entry & 15
+    bits.count -= entry & 15
+    entry >> 4
+}
+
+@inline(never)
+@overflow(wrap)
+priv fn Codes.long_entry(codes: Codes, held: u32) -> u32 {
+    let left = held
+    let code: i32 = 0
+    let first: i32 = 0
+    let index: i32 = 0
+    for n in 1u32..LONGEST_CODE + 1 {
+        code |= (left & 1).to_i32()
+        left >>= 1
+        let count = codes.of_length[n.to_u64()].to_i32()
+        if code - count < first { return (codes.symbols[(index + code - first).to_u64()].to_u32() << 4) | n }
+        index += count
+        first = (first + count) << 1
+        code <<= 1
+    }
+    NO_SYMBOL << 4
+}
+
+@overflow(wrap)
+priv fn read_codes(input: [u8], mut bits: Bits, mut lengths_of: Codes, mut distances_of: Codes) -> bool {
+    bits.fill(input)
+    let length_codes = bits.take(5).to_u64() + 257
+    let distance_codes = bits.take(5).to_u64() + 1
+    let given = bits.take(4).to_u64() + 4
+    if length_codes > LENGTH_CODES || distance_codes > DISTANCE_CODES { return false }
+    let lengths: [u8; 320] = [0u8; 320]
+    for i in 0..given {
+        bits.fill(input)
+        lengths[ORDER_OF_CODE_LENGTHS[i].to_u64()] = bits.take(3).to_u8()
+    }
+    if !lengths_of.build(lengths[0..19], false) { return false }
+    lengths = [0u8; 320]
+    let all = length_codes + distance_codes
+    let at: u64 = 0
+    while at < all {
+        bits.fill(input)
+        if bits.has_read_past_the_end() { return false }
+        let symbol = lengths_of.next(mut bits)
+        if symbol < 16 {
+            lengths[at] = symbol.to_u8()
+            at += 1
+            continue
+        }
+        let repeated: u8 = 0
+        let times: u64 = 0
+        if symbol == 16 {
+            if at == 0 { return false }
+            repeated = lengths[at - 1]
+            times = bits.take(2).to_u64() + 3
+        } else if symbol == 17 {
+            times = bits.take(3).to_u64() + 3
+        } else if symbol == 18 {
+            times = bits.take(7).to_u64() + 11
+        } else {
+            return false
+        }
+        if at + times > all { return false }
+        for _ in 0..times {
+            lengths[at] = repeated
+            at += 1
+        }
+    }
+    if lengths[END_OF_BLOCK.to_u64()] == 0 { return false }
+    lengths_of.build(lengths[0..length_codes], true) && distances_of.build(lengths[length_codes..all], true)
+}
+
+@overflow(wrap)
+priv fn fixed_codes(mut lengths_of: Codes, mut distances_of: Codes) -> bool {
+    let lengths: [u8; 288] = [8u8; 288]
+    for i in 144u64..256 { lengths[i] = 9 }
+    for i in 256u64..280 { lengths[i] = 7 }
+    let distances: [u8; 32] = [5u8; 32]
+    lengths_of.build(lengths, true) && distances_of.build(distances, true)
+}
+
+@overflow(wrap)
+priv fn unpack_block(input: [u8], mut shared: Bits, lengths_of: Codes, distances_of: Codes, mut given_out: [u8], mut end: u64) -> Step {
+    let out = jasm.mem.local(mut given_out)
+    let bits = shared
+    let at = end
+    let step = Step.NeedsRoom
+    while at + ROOM_PER_STEP <= out.len() {
+        bits.fill(input)
+        let symbol = lengths_of.next(mut bits)
+        if symbol < END_OF_BLOCK {
+            out[at] = symbol.to_u8()
+            at += 1
+            symbol = lengths_of.next(mut bits)
+            if symbol < END_OF_BLOCK {
+                out[at] = symbol.to_u8()
+                at += 1
+                if bits.past > BYTES_PAST_THE_END { return .Damaged }
+                continue
+            }
+            bits.fill(input)
+        }
+        if symbol == END_OF_BLOCK {
+            step = if bits.has_read_past_the_end() { .Damaged } else { .Done }
+            break
+        }
+        let k = (symbol - END_OF_BLOCK - 1).to_u64()
+        if k > 28 { return .Damaged }
+        let count = LENGTH_BASE[k].to_u64() + bits.take(LENGTH_EXTRA[k].to_u32()).to_u64()
+        let d = distances_of.next(mut bits).to_u64()
+        if d > 29 { return .Damaged }
+        let distance = DISTANCE_BASE[d].to_u64() + bits.take(DISTANCE_EXTRA[d].to_u32()).to_u64()
+        if distance > at || bits.has_read_past_the_end() { return .Damaged }
+        copy_back(mut out, at, distance, count)
+        at += count
+    }
+    shared = bits
+    end = at
+    step
+}
+
+@overflow(wrap)
+priv fn copy_back(mut out: [u8], at: u64, distance: u64, count: u64) {
+    let i: u64 = 0
+    if distance >= 8 {
+        while i < count {
+            std.bytes.store_u64_le_slice(mut out, at + i, std.bytes.load_u64_le(out, at + i - distance))
+            i += 8
+        }
+        return
+    }
+    while i < count {
+        out[at + i] = out[at + i - distance]
+        i += 1
+    }
+}
+
+@overflow(wrap)
+priv fn copy_in(mut out: [u8], at: u64, bytes: [u8]) {
+    for i in 0u64..bytes.len() { out[at + i] = bytes[i] }
+}
+
+@overflow(wrap)
+priv fn make_room(mut out: Vec<u8>, at: u64, more: u64, limit: u64) -> bool {
+    if at > limit { return false }
+    let larger = std.Vec.zeroed_u8(std.num.max(out.len() * 2, at + more + ROOM_PER_STEP))
+    std.slice.copy_from(mut larger, out.view_of()[0..at])
+    out = move larger
+    true
+}
+
+@overflow(wrap)
+pub fn unpack(input: [u8], expected: u64, limit: u64) -> Option<Vec<u8>> {
+    let likely = std.num.min(std.num.min(expected, limit), input.len() * MOST_BYTES_PER_PACKED_BYTE)
+    let out: Vec<u8> = std.Vec.zeroed_u8(likely + ROOM_PER_STEP)
+    let at: u64 = 0
+    let bits = Bits { held: 0, count: 0, at: 0, past: 0 }
+    let lengths_of = Codes.empty()
+    let distances_of = Codes.empty()
+    let is_last = false
+    while !is_last {
+        bits.fill(input)
+        is_last = bits.take(1) == 1
+        let kind = bits.take(2)
+        if kind == 0 {
+            let _ = bits.take(bits.count & 7)
+            bits.fill(input)
+            let size = bits.take(16).to_u64()
+            let check = bits.take(16).to_u64()
+            if bits.has_read_past_the_end() || size ^ check != 0xFFFF { return .None }
+            let from = bits.at - (bits.count / 8 - bits.past).to_u64()
+            if from + size > input.len() { return .None }
+            if at + size + LONGEST_COPY > out.len() && !make_room(mut out, at, size, limit) { return .None }
+            copy_in(mut out, at, input[from..from + size])
+            at += size
+            bits = Bits { held: 0, count: 0, at: from + size, past: 0 }
+            continue
+        }
+        let is_good = match kind {
+            1 => fixed_codes(mut lengths_of, mut distances_of)
+            2 => read_codes(input, mut bits, mut lengths_of, mut distances_of)
+            _ => false
+        }
+        if !is_good { return .None }
+        while true {
+            match unpack_block(input, mut bits, lengths_of, distances_of, mut out, mut at) {
+                .Done => break
+                .Damaged => return .None
+                .NeedsRoom => if !make_room(mut out, at, 0, limit) { return .None }
+            }
+        }
+    }
+    if at > limit { return .None }
+    out.truncate(at)
+    .Some(move out)
+}

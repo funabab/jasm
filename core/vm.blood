@@ -56,7 +56,6 @@ pub struct Vm {
     rerun: bool
     kept: (u32, u32)
     nested: u32
-    budget: u32
     log: Vec<str>
     fault: str
     runs: Vec<(u32, u32)>
@@ -141,7 +140,6 @@ pub fn Vm.new(move jar: jasm.zip.Jar) -> Vm {
         rerun: false
         kept: (0, 0)
         nested: 0
-        budget: 0
         log: []
         fault: ""
         runs: []
@@ -207,29 +205,33 @@ pub fn Vm.new(move jar: jasm.zip.Jar) -> Vm {
     vm
 }
 
-@overflow(wrap)
 priv fn Vm.must(mut vm: Vm, name: str) -> u32 {
     let c = vm.class_named(name)
     assert c is .Some(_)
     c ?? 0
 }
 
+@inline(never)
+pub fn Vm.unpin(mut vm: Vm) { if vm.pins.len() > 0 { vm.pins.truncate(vm.pins.len() - 1) } }
+
+@inline(never)
+pub fn Vm.u(vm: Vm, a: u32) -> u32 { jasm.mem.ru32(vm.mem, a) }
+@inline(never)
+pub fn Vm.set_u(mut vm: Vm, a: u32, v: u32) { jasm.mem.wu32(mut vm.mem, a, v) }
 @overflow(wrap)
-@inline pub fn Vm.i(vm: Vm, a: u32) -> i32 { jasm.mem.r32(vm.mem, a) }
-@inline pub fn Vm.u(vm: Vm, a: u32) -> u32 { jasm.mem.ru32(vm.mem, a) }
+@inline(always) pub fn Vm.i(vm: Vm, a: u32) -> i32 { vm.u(a).to_i32() }
 @inline pub fn Vm.l(vm: Vm, a: u32) -> i64 { jasm.mem.r64(vm.mem, a) }
-@inline pub fn Vm.f(vm: Vm, a: u32) -> f32 { jasm.mem.rf32(vm.mem, a) }
+@inline(always) pub fn Vm.f(vm: Vm, a: u32) -> f32 { std.f32.from_bits(vm.u(a)) }
 @inline pub fn Vm.d(vm: Vm, a: u32) -> f64 { jasm.mem.rf64(vm.mem, a) }
-@inline pub fn Vm.set_i(mut vm: Vm, a: u32, v: i32) { jasm.mem.w32(mut vm.mem, a, v) }
-@inline pub fn Vm.set_u(mut vm: Vm, a: u32, v: u32) { jasm.mem.wu32(mut vm.mem, a, v) }
+@overflow(wrap)
+@inline(always) pub fn Vm.set_i(mut vm: Vm, a: u32, v: i32) { vm.set_u(a, v.to_u32()) }
 @inline pub fn Vm.set_l(mut vm: Vm, a: u32, v: i64) { jasm.mem.w64(mut vm.mem, a, v) }
-@inline pub fn Vm.set_f(mut vm: Vm, a: u32, v: f32) { jasm.mem.wf32(mut vm.mem, a, v) }
+@inline(always) pub fn Vm.set_f(mut vm: Vm, a: u32, v: f32) { vm.set_u(a, v.to_bits()) }
 @inline pub fn Vm.set_d(mut vm: Vm, a: u32, v: f64) { jasm.mem.wf64(mut vm.mem, a, v) }
-@inline pub fn Vm.set_b(mut vm: Vm, a: u32, v: bool) { jasm.mem.w32(mut vm.mem, a, if v { 1 } else { 0 }) }
+@inline(always) pub fn Vm.set_b(mut vm: Vm, a: u32, v: bool) { vm.set_u(a, if v { 1 } else { 0 }) }
 @overflow(wrap)
-@inline pub fn Vm.len(vm: Vm, o: u32) -> u32 { jasm.mem.ru32(vm.mem, o + 8) }
-@overflow(wrap)
-@inline pub fn Vm.class_of(vm: Vm, o: u32) -> u32 { jasm.mem.ru32(vm.mem, jasm.mem.ru32(vm.mem, o)) }
+@inline(always) pub fn Vm.len(vm: Vm, o: u32) -> u32 { vm.u(o + 8) }
+@inline(always) pub fn Vm.class_of(vm: Vm, o: u32) -> u32 { vm.u(vm.u(o)) }
 
 @overflow(wrap)
 pub fn Vm.put_code(mut vm: Vm, at: u32, w: u64) { jasm.mem.w64(mut vm.mem, at, w.to_i64()) }
@@ -255,9 +257,7 @@ pub fn Vm.sym(mut vm: Vm, s: str) -> u32 {
     i
 }
 
-@overflow(wrap)
 pub fn Vm.name(vm: Vm, s: u32) -> view str { vm.syms[s.to_u64()] }
-@overflow(wrap)
 pub fn Vm.class_name(vm: Vm, c: u32) -> view str { vm.syms[vm.classes[c.to_u64()].name.to_u64()] }
 
 @overflow(wrap)
@@ -270,19 +270,16 @@ pub fn Vm.sel(mut vm: Vm, name: u32, desc: u32) -> u32 {
     i
 }
 
-@overflow(wrap)
 pub fn Vm.sel_named(mut vm: Vm, name: str, desc: str) -> u32 {
     let n = vm.sym(name)
     let d = vm.sym(desc)
     vm.sel(n, d)
 }
 
-@overflow(wrap)
 pub fn Vm.say(mut vm: Vm, move s: str) {
     if vm.log.len() < 400 { vm.log.push(move s) }
 }
 
-@overflow(wrap)
 pub fn Vm.class_named(mut vm: Vm, name: str) -> Option<u32> {
     let s = vm.sym(name)
     vm.find_class(s)
@@ -311,7 +308,6 @@ pub fn Vm.find_class(mut vm: Vm, s: u32) -> Option<u32> {
     .None
 }
 
-@overflow(wrap)
 pub fn Class.blank(name: u32, sup: u32, flags: u32) -> Class {
     Class {
         name, sup, flags, ifaces: [], fields: [], methods: [], pool: [], data: [], ptr: 0, size: HDR,
@@ -320,17 +316,14 @@ pub fn Class.blank(name: u32, sup: u32, flags: u32) -> Class {
     }
 }
 
-@overflow(wrap)
 pub fn kind_shift(newarray_kind: u32) -> u32 {
     match newarray_kind { 4 | 8 => 0, 5 | 9 => 1, 7 | 11 => 3, _ => 2 }
 }
 
-@overflow(wrap)
 priv fn kind_of(c: u8) -> u32 {
     match c { 'Z' => 4, 'C' => 5, 'F' => 6, 'D' => 7, 'B' => 8, 'S' => 9, 'I' => 10, 'J' => 11, _ => 0 }
 }
 
-@overflow(wrap)
 pub fn kind_name(k: u32) -> str {
     match k { 4 => "[Z", 5 => "[C", 6 => "[F", 7 => "[D", 8 => "[B", 9 => "[S", 10 => "[I", _ => "[J" }
 }
@@ -368,7 +361,6 @@ pub fn Vm.array_of(mut vm: Vm, elem: u32) -> u32 {
     vm.class_named(name) ?? vm.known.object
 }
 
-@overflow(wrap)
 priv fn alias(s: str) -> str {
     jasm.plain.swap(jasm.plain.swap(s, "com/siemens/mp/color_game/", "javax/microedition/lcdui/game/"), "com/siemens/mp/media/", "javax/microedition/media/")
 }
@@ -382,14 +374,6 @@ priv fn older(s: str) -> str {
     t
 }
 
-test "the older Micro3D packages are read as version 3" {
-    assert older("com/vodafone/v10/graphics/j3d/Figure") == "com/mascotcapsule/micro3d/v3/Figure"
-    assert older("(Lcom/motorola/graphics/j3d/Vector3D;I)Lcom/motorola/graphics/j3d/AffineTrans;") == "(Lcom/mascotcapsule/micro3d/v3/Vector3D;I)Lcom/mascotcapsule/micro3d/v3/AffineTrans;"
-    assert older("com/jblend/graphics/j3d/Graphics3D") == "jasm/J3D"
-    assert older("Lcom/vodafone/v10/graphics/j3d/Graphics3D;") == "Ljasm/J3D;"
-    assert older("com/other/graphics/j3d/Figure") == "com/other/graphics/j3d/Figure"
-}
-
 @overflow(wrap)
 pub fn pool_bytes(d: [u8], pool: [Const], i: u32) -> [u8] {
     if i.to_u64() >= pool.len() { return d[0..0] }
@@ -399,7 +383,6 @@ pub fn pool_bytes(d: [u8], pool: [Const], i: u32) -> [u8] {
     if c.tag != 1 || end > d.len() { d[0..0] } else { d[at..end] }
 }
 
-@overflow(wrap)
 pub fn Vm.pool_utf(mut vm: Vm, d: [u8], pool: [Const], i: u32) -> u32 {
     if i.to_u64() >= pool.len() { return vm.sym("") }
     let c = pool[i.to_u64()]
@@ -523,9 +506,7 @@ pub fn Vm.blank_method(mut vm: Vm, cls: u32, name: u32, desc: u32, flags: u32) -
     }
 }
 
-@overflow(wrap)
 priv fn is_ref(desc: str) -> bool { desc.starts_with("L") || desc.starts_with("[") }
-@overflow(wrap)
 priv fn is_wide(desc: str) -> bool { desc == "J" || desc == "D" }
 
 @overflow(wrap)

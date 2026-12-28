@@ -7,7 +7,6 @@ pub struct Mock { due: Vec<Due>, nodes: Vec<Node>, socks: Vec<Sock> }
 
 pub fn Mock.new() -> Mock { Mock { due: [], nodes: [Node { name: "c:", folder: true, data: [] }, Node { name: "e:", folder: true, data: [] }], socks: [] } }
 
-@overflow(wrap)
 priv fn word(d: [u8], at: u64) -> u32 { std.bytes.load_u32_le(d, at) }
 priv fn bytes(s: str) -> Vec<u8> {
     let b: [u8] = s
@@ -32,7 +31,6 @@ pub fn Mock.serve(mut m: Mock, mut vm: jasm.Vm) {
     }
 }
 
-@overflow(wrap)
 priv fn Mock.reply(mut m: Mock, what: u32, a: i32, b: i32, name: str, data: [u8]) -> (i32, Vec<u8>) {
     match what {
         jasm.ASK_HTTP => web(name, data)
@@ -159,7 +157,7 @@ priv fn Mock.file(mut m: Mock, what: u32, a: i32, b: i32, full: str, data: [u8])
         jasm.ASK_FILE_DROP => {
             let .Some(i) = at else { return (jasm.ABSENT, bytes("Unable to delete")) }
             for n in m.nodes { if inside(n.name, name, true) { return (jasm.FAILED, bytes("Unable to delete")) } }
-            let _ = try m.nodes.remove(i)
+            let .Ok(_) = try m.nodes.remove(i) else { return (jasm.ABSENT, bytes("Unable to delete")) }
             (0, none)
         }
         jasm.ASK_FILE_LIST => {

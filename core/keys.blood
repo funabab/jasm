@@ -5,7 +5,6 @@ pub const MOTOROLA: u32 = 2
 pub const MOTOROLA_PLUS: u32 = 3
 pub const NOKIA: u32 = 4
 
-@overflow(wrap)
 pub fn Vm.keys_of(vm: Vm) -> u32 {
     match vm.ui.maker { 0 => vm.ui.phone, NOKIA => 0, _ => vm.ui.maker }
 }
@@ -20,7 +19,6 @@ pub fn Vm.code_on_phone(vm: Vm, code: i32) -> i32 {
     }
 }
 
-@overflow(wrap)
 priv fn motorola(code: i32) -> i32 {
     match code { -2 => -6, -3 => -2, -4 => -5, -5 => -20, -6 => -21, -7 => -22, _ => code }
 }
@@ -112,7 +110,6 @@ pub fn Vm.learn_keys(mut vm: Vm) {
     else if bits & NOKIA_SOFT_KEYS != 0 { vm.ui.phone = 0 }
 }
 
-@overflow(wrap)
 priv fn Vm.callee(vm: Vm, c: u32, i: u32) -> Option<(u32, u32, u32)> {
     let pool: view Vec<Const> = vm.classes[c.to_u64()].pool
     if i.to_u64() >= pool.len() || pool[i.to_u64()].tag != 10 { return .None }

@@ -18,7 +18,6 @@ pub fn obj_hash(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 pub fn obj_equals(mut vm: jasm.Vm, a: u32) { vm.set_b(a, vm.u(a) == vm.u(a + 4)) }
-@overflow(wrap)
 priv fn dotted(vm: jasm.Vm, c: u32) -> str {
     let raw: str = vm.class_name(c).to_owned()
     std.text.replace_ascii_byte(raw, '/', '.')
@@ -46,7 +45,6 @@ pub fn obj_notify(mut vm: jasm.Vm, a: u32) {
         }
     }
 }
-@overflow(wrap)
 pub fn obj_notify_all(mut vm: jasm.Vm, a: u32) {
     vm.wake_all(vm.u(a))
 }
@@ -62,14 +60,12 @@ priv fn wait_for(mut vm: jasm.Vm, o: u32, ms: i64) {
     vm.threads[t].state = jasm.Run.Waiting
     vm.park = true
 }
-@overflow(wrap)
 pub fn obj_wait(mut vm: jasm.Vm, a: u32) { wait_for(mut vm, vm.u(a), 0) }
 @overflow(wrap)
 pub fn obj_wait_ms(mut vm: jasm.Vm, a: u32) { wait_for(mut vm, vm.u(a), vm.l(a + 4)) }
 
 @overflow(wrap)
 priv fn mirrored(vm: jasm.Vm, a: u32) -> u32 { vm.u(vm.u(a) + HDR) }
-@overflow(wrap)
 pub fn class_name(mut vm: jasm.Vm, a: u32) {
     let s = dotted(vm, mirrored(vm, a))
     vm.set_u(a, vm.string(s))
@@ -101,12 +97,10 @@ pub fn class_assignable(mut vm: jasm.Vm, a: u32) {
     if vm.u(a + 4) == 0 { return vm.npe() }
     vm.set_b(a, vm.is_a(mirrored(vm, a + 4), mirrored(vm, a)))
 }
-@overflow(wrap)
 pub fn class_new(mut vm: jasm.Vm, a: u32) {
     let c = mirrored(vm, a)
     vm.set_u(a, vm.construct(c))
 }
-@overflow(wrap)
 pub fn class_for_name(mut vm: jasm.Vm, a: u32) {
     if vm.u(a) == 0 { return vm.npe() }
     let name = vm.text(vm.u(a))
@@ -140,7 +134,6 @@ pub fn open_resource(mut vm: jasm.Vm, name: str) -> u32 {
     o
 }
 
-@overflow(wrap)
 pub fn str_new(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.new_string([])) }
 @overflow(wrap)
 pub fn str_new_copy(mut vm: jasm.Vm, a: u32) {
@@ -166,7 +159,8 @@ pub fn sub(mut vm: jasm.Vm, s: u32, from: u32, n: u32) -> u32 {
     o
 }
 @overflow(wrap)
-priv fn shift(mut m: [u8], from: u64, to: u64, n: u64) {
+priv fn shift(mut given_m: [u8], from: u64, to: u64, n: u64) {
+    let m = jasm.mem.local(mut given_m)
     if to <= from || to >= from + n {
         let i: u64 = 0
         while i + 16 <= n {
@@ -189,11 +183,9 @@ priv fn shift(mut m: [u8], from: u64, to: u64, n: u64) {
         }
     }
 }
-@overflow(wrap)
 pub fn copy(mut vm: jasm.Vm, from: u32, to: u32, bytes: u32) {
     shift(mut vm.mem, from.to_u64(), to.to_u64(), bytes.to_u64())
 }
-@overflow(wrap)
 pub fn str_new_chars(mut vm: jasm.Vm, a: u32) { str_new_copy(mut vm, a) }
 @overflow(wrap)
 pub fn str_new_chars_part(mut vm: jasm.Vm, a: u32) {
@@ -356,7 +348,6 @@ priv fn has_at(mut vm: jasm.Vm, a: u32, at: i32) {
     if t == 0 { return vm.npe() }
     vm.set_b(a, matches(vm, vm.u(a), at, t, 0, vm.len(t).to_i32(), false))
 }
-@overflow(wrap)
 pub fn str_starts(mut vm: jasm.Vm, a: u32) { has_at(mut vm, a, 0) }
 @overflow(wrap)
 pub fn str_starts_at(mut vm: jasm.Vm, a: u32) { has_at(mut vm, a, vm.i(a + 8)) }
@@ -391,7 +382,6 @@ priv fn find(mut vm: jasm.Vm, a: u32, from: i32) {
     }
     vm.set_i(a, -1)
 }
-@overflow(wrap)
 pub fn str_find(mut vm: jasm.Vm, a: u32) { find(mut vm, a, 0) }
 @overflow(wrap)
 pub fn str_find_from(mut vm: jasm.Vm, a: u32) { find(mut vm, a, vm.i(a + 8)) }
@@ -465,9 +455,7 @@ pub fn str_trim(mut vm: jasm.Vm, a: u32) {
     while to > from && vm.unit(s, to - 1) <= 32 { to -= 1 }
     cut(mut vm, a, from.to_i32(), to.to_i32())
 }
-@overflow(wrap)
 pub fn str_self(mut vm: jasm.Vm, a: u32) {}
-@overflow(wrap)
 pub fn str_intern(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.intern(vm.u(a))) }
 @overflow(wrap)
 pub fn str_chars(mut vm: jasm.Vm, a: u32) {
@@ -514,7 +502,6 @@ priv fn encode(mut vm: jasm.Vm, a: u32, enc: str) {
     }
     vm.set_u(a, vm.new_bytes(out.view_of()))
 }
-@overflow(wrap)
 pub fn str_bytes(mut vm: jasm.Vm, a: u32) { encode(mut vm, a, "") }
 @overflow(wrap)
 pub fn str_bytes_enc(mut vm: jasm.Vm, a: u32) {
@@ -599,22 +586,18 @@ priv fn java_float(s: str) -> str {
     }
     out
 }
-@overflow(wrap)
 pub fn text_f(x: f32) -> str {
     let s: str = ""
     std.text.push_f32_shortest(mut s, x)
     java_float(s)
 }
-@overflow(wrap)
 pub fn text_d(x: f64) -> str {
     let s: str = ""
     std.text.push_f64_shortest(mut s, x)
     java_float(s)
 }
-@overflow(wrap)
 priv fn of_unit(mut vm: jasm.Vm, c: i32) -> u32 { vm.new_string([c.to_u16()]) }
 
-@overflow(wrap)
 pub fn str_of_obj(mut vm: jasm.Vm, a: u32) { vm.set_u(a, string_of(mut vm, vm.u(a))) }
 @overflow(wrap)
 pub fn str_of_chars(mut vm: jasm.Vm, a: u32) {
@@ -646,7 +629,6 @@ priv fn sb_make(mut vm: jasm.Vm, o: u32, cap: u32) {
     let c = vm.known.chars
     vm.set_u(o + HDR, vm.new_array(c, cap))
 }
-@overflow(wrap)
 pub fn sb_new(mut vm: jasm.Vm, a: u32) { sb_make(mut vm, vm.u(a), 16) }
 @overflow(wrap)
 pub fn sb_new_cap(mut vm: jasm.Vm, a: u32) {
@@ -794,7 +776,6 @@ priv fn sb_insert(mut vm: jasm.Vm, a: u32, s: u32) {
 }
 @overflow(wrap)
 pub fn sb_ins_obj(mut vm: jasm.Vm, a: u32) { sb_insert(mut vm, a, string_of(mut vm, vm.u(a + 8))) }
-@overflow(wrap)
 pub fn sb_ins_str(mut vm: jasm.Vm, a: u32) { sb_ins_obj(mut vm, a) }
 @overflow(wrap)
 pub fn sb_ins_chars(mut vm: jasm.Vm, a: u32) {
@@ -842,14 +823,12 @@ pub fn sb_reverse(mut vm: jasm.Vm, a: u32) {
         i += 1
     }
 }
-@overflow(wrap)
 pub fn sb_string(mut vm: jasm.Vm, a: u32) { vm.set_u(a, sb_text(mut vm, vm.u(a))) }
 
 @overflow(wrap)
 pub fn m_abs_i(mut vm: jasm.Vm, a: u32) { if vm.i(a) < 0 { vm.set_i(a, 0i32.wrapping_sub(vm.i(a))) } }
 @overflow(wrap)
 pub fn m_abs_l(mut vm: jasm.Vm, a: u32) { if vm.l(a) < 0 { vm.set_l(a, 0i64.wrapping_sub(vm.l(a))) } }
-@overflow(wrap)
 pub fn m_abs_f(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(a) & 0x7FFFFFFF) }
 @overflow(wrap)
 pub fn m_abs_d(mut vm: jasm.Vm, a: u32) { vm.set_u(a + 4, vm.u(a + 4) & 0x7FFFFFFF) }
@@ -984,11 +963,8 @@ pub fn bool_init(mut vm: jasm.Vm, a: u32) {
 
 @overflow(wrap)
 pub fn int_radix(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.string(radix(vm.i(a).to_i64(), vm.u(a + 4)))) }
-@overflow(wrap)
 pub fn int_hex(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.string(radix(vm.u(a).to_i64(), 16))) }
-@overflow(wrap)
 pub fn int_oct(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.string(radix(vm.u(a).to_i64(), 8))) }
-@overflow(wrap)
 pub fn int_bin(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.string(radix(vm.u(a).to_i64(), 2))) }
 @overflow(wrap)
 pub fn long_radix(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.string(radix(vm.l(a), vm.u(a + 8)))) }
@@ -1024,7 +1000,6 @@ priv fn parse(mut vm: jasm.Vm, s: u32, base: u32, low: i64, high: i64) -> i64 {
     }
     v
 }
-@overflow(wrap)
 priv fn parse_i(mut vm: jasm.Vm, a: u32, base: u32) -> i32 { parse(mut vm, vm.u(a), base, -2147483648, 2147483647).to_i32() }
 @overflow(wrap)
 pub fn int_parse(mut vm: jasm.Vm, a: u32) { vm.set_i(a, parse_i(mut vm, a, 10)) }
@@ -1036,7 +1011,6 @@ pub fn boxed_int(mut vm: jasm.Vm, v: i32) -> u32 {
     vm.set_i(o + HDR, v)
     o
 }
-@overflow(wrap)
 pub fn int_value_of(mut vm: jasm.Vm, a: u32) {
     let v = parse_i(mut vm, a, 10)
     if vm.pending == 0 { vm.set_u(a, boxed_int(mut vm, v)) }
@@ -1107,11 +1081,8 @@ pub fn sys_time(mut vm: jasm.Vm, a: u32) {
     vm.set_l(a, vm.clock)
     spin(mut vm, 1)
 }
-@overflow(wrap)
 pub fn sys_gc(mut vm: jasm.Vm, a: u32) {}
-@overflow(wrap)
 pub fn sys_exit(mut vm: jasm.Vm, a: u32) { vm.quit() }
-@overflow(wrap)
 pub fn runtime_exit(mut vm: jasm.Vm, a: u32) { vm.quit() }
 @overflow(wrap)
 priv fn asker_mentions(vm: jasm.Vm, a: u32, t: str) -> bool {
@@ -1137,7 +1108,6 @@ pub fn sys_property(mut vm: jasm.Vm, a: u32) {
     }
     vm.set_u(a, if v is .Some(s) { vm.string(s) } else { 0 })
 }
-@overflow(wrap)
 pub fn sys_identity(mut vm: jasm.Vm, a: u32) { obj_hash(mut vm, a) }
 @overflow(wrap)
 pub fn sys_copy(mut vm: jasm.Vm, a: u32) {
@@ -1166,7 +1136,6 @@ pub fn sys_copy(mut vm: jasm.Vm, a: u32) {
     let sh = jasm.kind_shift(vm.classes[sc].kind)
     copy(mut vm, src + ARR + (from.to_u32() << sh), dst + ARR + (to.to_u32() << sh), n.to_u32() << sh)
 }
-@overflow(wrap)
 pub fn runtime_get(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.new_named("java/lang/Runtime")) }
 @overflow(wrap)
 pub fn runtime_total(mut vm: jasm.Vm, a: u32) { vm.set_l(a, 0x1000000) }
@@ -1183,7 +1152,6 @@ priv fn thread_make(mut vm: jasm.Vm, o: u32, target: u32, name: u32) {
     vm.set_u(o + HDR + 8, if name != 0 { name } else { vm.string("Thread-${vm.host.thread_no}") })
     vm.set_i(o + HDR + 12, 5)
 }
-@overflow(wrap)
 pub fn thread_new(mut vm: jasm.Vm, a: u32) { thread_make(mut vm, vm.u(a), 0, 0) }
 @overflow(wrap)
 pub fn thread_new_name(mut vm: jasm.Vm, a: u32) { thread_make(mut vm, vm.u(a), 0, vm.u(a + 4)) }
@@ -1218,7 +1186,6 @@ priv fn running(vm: jasm.Vm, o: u32) -> bool {
 }
 @overflow(wrap)
 pub fn thread_alive(mut vm: jasm.Vm, a: u32) { vm.set_b(a, running(vm, vm.u(a))) }
-@overflow(wrap)
 pub fn thread_join(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     if !running(vm, o) || vm.nested > 0 { return }
@@ -1280,7 +1247,6 @@ pub fn thread_sleep(mut vm: jasm.Vm, a: u32) {
     vm.threads[t].state = .Sleeping
     vm.park = true
 }
-@overflow(wrap)
 pub fn thread_yield(mut vm: jasm.Vm, a: u32) {
     vm.park = true
     spin(mut vm, 8)
@@ -1296,7 +1262,6 @@ priv fn spin(mut vm: jasm.Vm, weight: u32) {
     vm.park = true
 }
 
-@overflow(wrap)
 pub fn throw_init(mut vm: jasm.Vm, a: u32) { vm.fill_trace(vm.u(a)) }
 @overflow(wrap)
 pub fn throw_init_msg(mut vm: jasm.Vm, a: u32) {
@@ -1308,13 +1273,11 @@ pub fn throw_init_index(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     vm.pins.push(o)
     let s = vm.string("${vm.i(a + 4)}")
-    vm.pins.truncate(vm.pins.len() - 1)
+    vm.unpin()
     vm.set_u(o + HDR, s)
     vm.fill_trace(o)
 }
-@overflow(wrap)
 pub fn throw_message(mut vm: jasm.Vm, a: u32) { box_i(mut vm, a) }
-@overflow(wrap)
 pub fn throw_string(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.string(vm.describe(vm.u(a)))) }
 @overflow(wrap)
 pub fn throw_print(mut vm: jasm.Vm, a: u32) {

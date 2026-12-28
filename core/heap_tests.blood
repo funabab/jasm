@@ -1,0 +1,12 @@
+namespace jasm
+
+test "sorting" {
+    let v: Vec<u32> = []
+    let x: u32 = 7
+    for _i in 0..300 {
+        x = x.wrapping_mul(1103515245).wrapping_add(12345)
+        v.push(x >> 20)
+    }
+    sort(mut v)
+    for i in 1..v.len() { assert v[i - 1] <= v[i] }
+}

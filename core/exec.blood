@@ -43,7 +43,8 @@ priv fn fcmp(x: f32, y: f32, nan: i32) -> i32 { if x < y { -1 } else if x == y {
 priv fn dcmp(x: f64, y: f64, nan: i32) -> i32 { if x < y { -1 } else if x == y { 0 } else if x > y { 1 } else { nan } }
 
 @overflow(wrap)
-pub fn run(mut m: [u8], mut budget: u32) -> Why {
+pub fn run(mut memory: [u8], mut budget: u32) -> Why {
+    let m = jasm.mem.local(mut memory)
     if m.len() != jasm.mem.SIZE { return .Link }
     let pc = jasm.mem.ru32(m, jasm.mem.R_PC)
     let fp = jasm.mem.ru32(m, jasm.mem.R_FP)

@@ -67,22 +67,16 @@ priv fn http_new(mut vm: jasm.Vm, name: str) -> u32 {
     vm.set_u(o + jasm.at.HTTP_METHOD, get)
     let none = vm.string("")
     vm.set_u(o + jasm.at.HTTP_ASKED, none)
-    vm.pins.truncate(vm.pins.len() - 1)
+    vm.unpin()
     o
 }
 @overflow(wrap)
 priv fn http_url(vm: jasm.Vm, a: u32) -> Url { url_of(vm.text(vm.u(vm.u(a) + jasm.at.HTTP_URL))) }
-@overflow(wrap)
 priv fn string_or_null(mut vm: jasm.Vm, a: u32, s: str) { vm.set_u(a, if s.len() == 0 { 0 } else { vm.string(s) }) }
-@overflow(wrap)
 pub fn http_protocol(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.string(if http_url(vm, a).secure { "https" } else { "http" })) }
-@overflow(wrap)
 pub fn http_host(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.string(http_url(vm, a).host)) }
-@overflow(wrap)
 pub fn http_file(mut vm: jasm.Vm, a: u32) { string_or_null(mut vm, a, http_url(vm, a).file) }
-@overflow(wrap)
 pub fn http_ref(mut vm: jasm.Vm, a: u32) { string_or_null(mut vm, a, http_url(vm, a).part) }
-@overflow(wrap)
 pub fn http_query(mut vm: jasm.Vm, a: u32) { string_or_null(mut vm, a, http_url(vm, a).query) }
 @overflow(wrap)
 pub fn http_port(mut vm: jasm.Vm, a: u32) {
@@ -174,7 +168,6 @@ priv fn http_send(mut vm: jasm.Vm, o: u32) -> bool {
 }
 @overflow(wrap)
 priv fn http_reply(vm: jasm.Vm, o: u32) -> str { vm.text(vm.u(o + jasm.at.HTTP_REPLY)) }
-@overflow(wrap)
 priv fn http_named(mut vm: jasm.Vm, o: u32, name: str) -> Option<str> {
     if !http_send(mut vm, o) { return .None }
     header(http_reply(vm, o), name)
@@ -184,7 +177,6 @@ pub fn http_code(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     if http_send(mut vm, o) { vm.set_i(a, vm.i(o + jasm.at.HTTP_CODE)) }
 }
-@overflow(wrap)
 pub fn http_message(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     if !http_send(mut vm, o) { return }
@@ -192,7 +184,6 @@ pub fn http_message(mut vm: jasm.Vm, a: u32) {
     let end = (try std.text.find(all, "\n")).ok() ?? all.len()
     vm.set_u(a, vm.string(all[..end]))
 }
-@overflow(wrap)
 priv fn http_text(mut vm: jasm.Vm, a: u32, name: str) {
     let v = http_named(mut vm, vm.u(a), name)
     if vm.park || vm.pending != 0 { return }
@@ -203,9 +194,7 @@ pub fn http_field(mut vm: jasm.Vm, a: u32) {
     if vm.u(a + 4) == 0 { return vm.set_u(a, 0) }
     http_text(mut vm, a, vm.text(vm.u(a + 4)))
 }
-@overflow(wrap)
 pub fn http_type(mut vm: jasm.Vm, a: u32) { http_text(mut vm, a, "content-type") }
-@overflow(wrap)
 pub fn http_encoding(mut vm: jasm.Vm, a: u32) { http_text(mut vm, a, "content-encoding") }
 @overflow(wrap)
 priv fn http_line(mut vm: jasm.Vm, a: u32, key: bool) {
@@ -214,11 +203,8 @@ priv fn http_line(mut vm: jasm.Vm, a: u32, key: bool) {
     let at = header_at(http_reply(vm, o), vm.i(a + 4))
     vm.set_u(a, if at is .Some((k, v)) { vm.string(if key { k } else { v }) } else { 0 })
 }
-@overflow(wrap)
 pub fn http_field_at(mut vm: jasm.Vm, a: u32) { http_line(mut vm, a, false) }
-@overflow(wrap)
 pub fn http_key_at(mut vm: jasm.Vm, a: u32) { http_line(mut vm, a, true) }
-@overflow(wrap)
 priv fn http_int(mut vm: jasm.Vm, a: u32, name: str, other: i64) -> i64 {
     let v = http_named(mut vm, vm.u(a), name)
     if v is .Some(s) { (try std.text.parse_i64(s)).ok() ?? other } else { other }
@@ -259,11 +245,8 @@ pub fn http_field_date(mut vm: jasm.Vm, a: u32) {
     if vm.u(a + 4) == 0 { return vm.set_l(a, vm.l(a + 8)) }
     http_time(mut vm, a, vm.text(vm.u(a + 4)), vm.l(a + 8))
 }
-@overflow(wrap)
 pub fn http_date(mut vm: jasm.Vm, a: u32) { http_time(mut vm, a, "date", 0) }
-@overflow(wrap)
 pub fn http_expires(mut vm: jasm.Vm, a: u32) { http_time(mut vm, a, "expires", 0) }
-@overflow(wrap)
 pub fn http_modified(mut vm: jasm.Vm, a: u32) { http_time(mut vm, a, "last-modified", 0) }
 
 @overflow(wrap)
@@ -276,12 +259,10 @@ priv fn http_stream(mut vm: jasm.Vm, o: u32) -> u32 {
     vm.set_u(s + HDR + 8, vm.len(body))
     s
 }
-@overflow(wrap)
 pub fn http_in(mut vm: jasm.Vm, a: u32) {
     let s = http_stream(mut vm, vm.u(a))
     if s != 0 { vm.set_u(a, s) }
 }
-@overflow(wrap)
 pub fn http_data_in(mut vm: jasm.Vm, a: u32) {
     let s = http_stream(mut vm, vm.u(a))
     if s != 0 { vm.set_u(a, wrap_stream(mut vm, s, "java/io/DataInputStream")) }
@@ -298,12 +279,10 @@ priv fn http_sink(mut vm: jasm.Vm, o: u32) -> u32 {
     vm.set_u(vm.u(o + jasm.at.HTTP_OUT) + HDR, buf)
     vm.u(o + jasm.at.HTTP_OUT)
 }
-@overflow(wrap)
 pub fn http_out(mut vm: jasm.Vm, a: u32) {
     let s = http_sink(mut vm, vm.u(a))
     if s != 0 { vm.set_u(a, s) }
 }
-@overflow(wrap)
 pub fn http_data_out(mut vm: jasm.Vm, a: u32) {
     let s = http_sink(mut vm, vm.u(a))
     if s != 0 { vm.set_u(a, wrap_stream(mut vm, s, "java/io/DataOutputStream")) }
@@ -313,13 +292,9 @@ pub fn http_close(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     vm.set_u(o + jasm.at.HTTP_STATE, vm.u(o + jasm.at.HTTP_STATE) | SHUT)
 }
-@overflow(wrap)
 pub fn http_security(mut vm: jasm.Vm, a: u32) {
     if http_send(mut vm, vm.u(a)) { vm.set_u(a, vm.new_named("jasm/Secure")) }
 }
-@overflow(wrap)
 pub fn secure_name(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.string("TLS")) }
-@overflow(wrap)
 pub fn secure_version(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.string("3.1")) }
-@overflow(wrap)
 pub fn secure_suite(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.string("TLS_RSA_WITH_AES_128_CBC_SHA")) }
