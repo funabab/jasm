@@ -31,7 +31,7 @@ export function Game() {
 ></iframe>
 ```
 
-```sh tab="Terminal"
+```sh tab="Node.js"
 npx jasm-player my-game.jar
 ```
 
