@@ -1,0 +1,253 @@
+html {
+  scroll-padding-top: calc(var(--bar-height) + 32px);
+}
+.brand > a {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+}
+.brand b a:last-child {
+  margin-left: 4px;
+  color: var(--ink-3);
+}
+.brand b a:hover {
+  color: var(--ink);
+}
+.bar-end {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+.bar-end .bar-open {
+  display: flex;
+  gap: 14px;
+}
+.bar-open svg {
+  display: none;
+  width: 22px;
+  height: 22px;
+  fill: currentcolor;
+  shape-rendering: crispEdges;
+}
+.bar-open kbd {
+  font: 500 14px/1.6 var(--mono);
+  color: var(--ink-2);
+}
+.bar-source {
+  padding: 12px 0;
+  font-size: 15px;
+  font-weight: 500;
+  color: #a2a2a2;
+}
+.bar-source:hover {
+  color: #f0f0f0;
+}
+.docs {
+  display: grid;
+  grid-template-columns: 184px minmax(0, 720px) 184px;
+  justify-content: space-between;
+  gap: 48px;
+  padding-top: var(--bar-height);
+}
+.side,
+.here {
+  position: sticky;
+  top: var(--bar-height);
+  align-self: start;
+  max-height: calc(100vh - var(--bar-height));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  padding: 44px 0 40px;
+}
+.docs ul,
+.menu ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.contents {
+  display: grid;
+  gap: 26px;
+}
+:is(.contents, .here) p {
+  margin-bottom: 6px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+:is(.contents, .here, .here-short) a {
+  display: block;
+  position: relative;
+  padding: 5px 0;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--ink-3);
+}
+:is(.contents, .here, .here-short) a:is(:hover, [aria-current]) {
+  color: var(--ink);
+}
+.contents a[aria-current] {
+  font-weight: 600;
+}
+.side a[aria-current]::before {
+  content: '';
+  position: absolute;
+  top: 12px;
+  left: -15px;
+  width: 6px;
+  height: 6px;
+  background: var(--red);
+}
+.side {
+  margin-left: -15px;
+  padding-left: 15px;
+}
+.here .inner {
+  padding-left: 14px;
+}
+:is(.contents, .here) a:focus-visible {
+  outline-offset: -2px;
+}
+main {
+  min-width: 0;
+  padding: 44px 0 72px;
+}
+.here-short {
+  display: none;
+}
+.page-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 28px;
+  margin-top: 64px;
+  font-size: 15px;
+  color: var(--ink-3);
+}
+.page-tools a {
+  padding: 10px 0;
+}
+.page-tools a:hover {
+  color: var(--ink);
+}
+.neighbours {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 16px;
+}
+.neighbours .key {
+  display: grid;
+  gap: 2px;
+  padding: 14px 20px 18px;
+}
+.neighbours small {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+.neighbours span {
+  font-size: 18px;
+}
+.neighbours .next {
+  grid-column: 2;
+  text-align: right;
+}
+.docs-foot {
+  background: #121212;
+  font-size: 15px;
+  color: var(--ink-3);
+}
+.docs-foot .wrap {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px 40px;
+  padding: 36px 0 44px;
+}
+.docs-foot nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+}
+.docs-foot a {
+  color: var(--ink-2);
+}
+.docs-foot a:hover {
+  color: var(--ink);
+}
+.menu {
+  max-height: 100dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.menu .contents {
+  display: block;
+  columns: 2 150px;
+  padding: 8px 0 0;
+}
+.menu .contents > div {
+  break-inside: avoid;
+  padding-bottom: 24px;
+}
+.menu .contents a {
+  padding: 11px 0;
+  font-size: 16px;
+  color: var(--ink-2);
+}
+.menu .contents a[aria-current] {
+  color: var(--ink);
+}
+@media (max-width: 1099px) {
+  .docs {
+    grid-template-columns: 184px minmax(0, 720px);
+    justify-content: start;
+    gap: clamp(32px, 6vw, 80px);
+  }
+  .here {
+    display: none;
+  }
+  .here-short {
+    display: block;
+    margin-top: 28px;
+    font-size: 15px;
+  }
+  .here-short summary {
+    width: fit-content;
+    padding: 10px 0;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .here-short a {
+    padding: 11px 0;
+  }
+  .here-short .inner {
+    padding-left: 18px;
+  }
+}
+@media (max-width: 899px) {
+  .docs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .side,
+  .bar-open :is(kbd, span),
+  .bar-source {
+    display: none;
+  }
+  .bar-end .bar-open {
+    width: 48px;
+    height: 44px;
+    padding: 0 0 4px;
+    display: grid;
+    place-items: center;
+  }
+  .bar-open svg {
+    display: block;
+  }
+  .bar-end {
+    gap: 14px;
+  }
+  main {
+    padding: 28px 0 56px;
+  }
+}

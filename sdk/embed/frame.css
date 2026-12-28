@@ -1,0 +1,15 @@
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+html {
+  overflow: hidden;
+  font:
+    14px/1.4 system-ui,
+    sans-serif;
+}
+.jasm-screen:focus-visible,
+.jasm-bar button:focus-visible {
+  outline-offset: -2px;
+}

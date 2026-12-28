@@ -2,6 +2,7 @@ import { addressParts } from './parts/addresses.ts';
 import { controllerAloneParts } from './parts/controller-alone.ts';
 import { controllerParts } from './parts/controller.ts';
 import { controlsParts } from './parts/controls.ts';
+import { docsParts } from './parts/docs.ts';
 import { errorParts } from './parts/errors.ts';
 import { gameListParts } from './parts/game-list.ts';
 import { hurryParts } from './parts/hurry.ts';
@@ -20,6 +21,7 @@ import { playParts } from './runner.ts';
 
 const { hasFailures } = await playParts([
   ...landingParts,
+  ...docsParts,
   ...libraryParts,
   ...gameListParts,
   ...languageParts,

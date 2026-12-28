@@ -1,11 +1,11 @@
 import type { Game } from '../../emulator/games/game.ts';
-import { getSpeaker, isSilencedByBrowser, onSpeakerChange } from '../../emulator/player/speaker.ts';
+import { startSound, isSilencedByBrowser, onSpeakerChange } from '../../emulator/player/speaker.ts';
 import { $ } from '../../shared/dom.ts';
 import { setIcons } from '../../shared/elements.ts';
 import { coarsePointer } from '../../shared/media-queries.ts';
 import { changeSetting, settings } from '../settings.ts';
 import { updateButtonHints } from './controller-assignments.ts';
-import { restoreDisplayLock } from './display-lock.ts';
+import { restoreDisplayLock } from '../../shared/display-lock.ts';
 import { announce, focusGame, holder, root, toolbar } from './game-elements.ts';
 import { applyKeypadSetting, layOutGameView, toggleFullScreen } from './game-layout.ts';
 import { isPanelOpen, runningPlayer, state } from './game-state.ts';
@@ -101,7 +101,7 @@ function setUpSoundButton() {
     const onlyWaitsForClick = (wasSilentBeforePress || isSilencedByBrowser()) && settings.volume > 0;
     wasSilentBeforePress = false;
     if (onlyWaitsForClick) {
-      getSpeaker();
+      startSound();
       return;
     }
     changeSetting('volume', settings.volume ? 0 : DEFAULT_VOLUME);

@@ -1,0 +1,17 @@
+---
+import type { MarkdownHeading } from 'astro';
+
+interface Props {
+  headings: MarkdownHeading[];
+}
+
+const { headings } = Astro.props;
+---
+
+<ul>
+  {headings.map(({ depth, slug, text }) => (
+    <li class:list={{ inner: depth > 2 }}>
+      <a href={`#${slug}`}>{text}</a>
+    </li>
+  ))}
+</ul>

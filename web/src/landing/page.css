@@ -92,7 +92,7 @@ h3 {
   max-width: 46ch;
   text-wrap: pretty;
 }
-:is(.play, .features, .speed) {
+:is(.play, .features, .speed, .developers) {
   position: relative;
   isolation: isolate;
   background: var(--ground);

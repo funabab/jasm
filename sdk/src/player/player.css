@@ -1,0 +1,600 @@
+.jasm {
+  --jasm-accent: currentColor;
+  --jasm-radius: 8px;
+  --jasm-key: rgb(128 128 128 / 0.16);
+  --jasm-line: rgb(128 128 128 / 0.4);
+  --jasm-space: 8px;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas: 'stage stage' 'bar bar' 'soft soft' 'arrows digits' 'settings settings';
+  column-gap: 20px;
+  align-content: start;
+  width: 100%;
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: start;
+  -webkit-text-size-adjust: 100%;
+}
+.jasm,
+.jasm *,
+.jasm *::before,
+.jasm *::after {
+  box-sizing: border-box;
+}
+.jasm p,
+.jasm h2,
+.jasm ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.jasm button,
+.jasm select {
+  min-width: 0;
+  min-height: 36px;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--jasm-radius);
+  background: var(--jasm-key);
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: none;
+  cursor: pointer;
+}
+.jasm select option {
+  background: Canvas;
+  color: CanvasText;
+}
+@media (hover: hover) {
+  .jasm button:hover {
+    background: rgb(128 128 128 / 0.3);
+  }
+}
+.jasm button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.jasm-icon {
+  display: block;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.jasm-stage {
+  grid-area: stage;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+}
+.jasm-screen {
+  position: relative;
+  width: 100%;
+  aspect-ratio: var(--jasm-aspect, 0.75);
+  overflow: hidden;
+  border-radius: var(--jasm-radius);
+  background: #000;
+  outline-offset: 2px;
+}
+.jasm-screen[data-size='small'] {
+  width: 50%;
+}
+.jasm-screen[data-size='whole'] {
+  width: var(--jasm-whole, 100%);
+}
+.jasm-picture {
+  --w: 100cqw;
+  --h: 100cqh;
+  position: absolute;
+  inset: 0;
+  container-type: size;
+}
+.jasm-picture > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  outline: 0;
+  touch-action: none;
+}
+.jasm-notice {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 8px 12px;
+  background: rgb(0 0 0 / 0.75);
+  color: #fff;
+  text-align: center;
+  pointer-events: none;
+}
+.jasm-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.jasm-cover {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: safe center;
+  overflow: auto;
+  padding: 18px;
+  background: #161616 center / cover;
+  color: #fff;
+  text-align: center;
+}
+.jasm-cover[data-look='over-picture'] {
+  background-color: transparent;
+}
+.jasm-message {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+}
+.jasm-cover[data-look='over-picture']::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 0.62);
+}
+.jasm-message > * {
+  max-width: 28ch;
+}
+.jasm-cover button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 18px;
+  background: #fff;
+  color: #111;
+}
+@media (hover: hover) {
+  .jasm-cover button:hover {
+    background: #ddd;
+  }
+}
+.jasm-cover code {
+  max-width: 100%;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 0.12);
+  color: inherit;
+  font:
+    12px / 1.5 ui-monospace,
+    monospace;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.jasm-cover progress {
+  appearance: none;
+  width: 140px;
+  height: 4px;
+  border: 0;
+  border-radius: 2px;
+  overflow: hidden;
+  background: rgb(255 255 255 / 0.25);
+}
+.jasm-cover progress::-webkit-progress-bar {
+  background: transparent;
+}
+.jasm-cover progress::-webkit-progress-value {
+  background: #fff;
+}
+.jasm-cover progress::-moz-progress-bar {
+  background: #fff;
+}
+.jasm-cover progress:indeterminate {
+  animation: jasm-wait 1s ease-in-out infinite alternate;
+}
+.jasm-cover progress:indeterminate::-moz-progress-bar {
+  width: 40%;
+}
+@keyframes jasm-wait {
+  to {
+    background: rgb(255 255 255 / 0.7);
+  }
+}
+.jasm-cover[data-look='drop'] {
+  border: 1.5px dashed var(--jasm-line);
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+}
+.jasm[data-state='empty'] .jasm-screen {
+  background: none;
+}
+.jasm-cover[data-look='drop'] button {
+  border-color: var(--jasm-line);
+  background: none;
+  color: inherit;
+}
+.jasm-cover[data-look='drop'] .jasm-icon {
+  width: 28px;
+  height: 28px;
+}
+.jasm-over .jasm-screen {
+  outline: 2px solid var(--jasm-accent);
+}
+.jasm-over .jasm-cover[data-look='drop'] {
+  border-style: solid;
+  border-color: currentColor;
+  background: var(--jasm-key);
+}
+
+.jasm-bar {
+  grid-area: bar;
+  display: flex;
+  gap: 4px;
+  margin-top: var(--jasm-space);
+}
+.jasm-bar button {
+  display: grid;
+  place-items: center;
+  flex: 0 1 38px;
+  height: 38px;
+  padding: 0;
+  background: none;
+}
+@media (hover: hover) {
+  .jasm-bar button:hover {
+    background: var(--jasm-key);
+  }
+}
+.jasm-bar button[aria-expanded='true'],
+.jasm-bar button[aria-pressed='true'] {
+  background: var(--jasm-key);
+}
+.jasm-bar .asks {
+  background: var(--jasm-accent);
+}
+.jasm-bar .asks .jasm-icon {
+  filter: invert(1);
+}
+.jasm-gap {
+  flex: 1;
+}
+.jasm-bar .type-field {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  font-size: 16px;
+  pointer-events: none;
+}
+
+.jasm-soft {
+  grid-area: soft;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: var(--jasm-space);
+}
+.jasm-soft button {
+  min-width: 72px;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jasm-soft button:empty::before {
+  content: '';
+  display: block;
+  width: 16px;
+  height: 2px;
+  margin: 0 auto;
+  background: currentcolor;
+  opacity: 0.35;
+}
+.jasm-soft,
+.jasm-arrows,
+.jasm-digits {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.jasm-arrows {
+  grid-area: arrows;
+  align-self: center;
+  display: grid;
+  grid-template: repeat(3, 1fr) / repeat(3, 1fr);
+  gap: 4px;
+  aspect-ratio: 1;
+  margin-top: 12px;
+}
+.jasm-arrows button,
+.jasm-digits button {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  padding: 0;
+}
+.jasm-arrows .jasm-icon {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+  stroke: none;
+}
+.jasm-arrows [data-key='up'] {
+  grid-area: 1 / 2;
+}
+.jasm-arrows [data-key='left'] {
+  grid-area: 2 / 1;
+}
+.jasm-arrows [data-key='fire'] {
+  grid-area: 2 / 2;
+}
+.jasm-arrows [data-key='right'] {
+  grid-area: 2 / 3;
+}
+.jasm-arrows [data-key='down'] {
+  grid-area: 3 / 2;
+}
+.jasm-digits {
+  grid-area: digits;
+  align-self: center;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-auto-rows: minmax(36px, 1fr);
+  gap: 6px;
+  margin-top: 12px;
+}
+.jasm-soft .jasm-down,
+.jasm-arrows .jasm-down,
+.jasm-digits .jasm-down {
+  background: rgb(128 128 128 / 0.55);
+}
+
+.jasm-settings {
+  grid-area: settings;
+  min-width: 0;
+  margin-top: 12px;
+}
+.jasm-page {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  padding-top: 12px;
+}
+.jasm-tabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--jasm-line);
+}
+.jasm-tabs button {
+  margin-bottom: -1px;
+  padding: 0 9px;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  opacity: 0.75;
+}
+.jasm-tabs [aria-selected='true'] {
+  border-bottom-color: var(--jasm-accent);
+  opacity: 1;
+}
+.jasm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.jasm-row select {
+  max-width: 100%;
+}
+.jasm-row input {
+  flex: 0 1 60%;
+  min-width: 0;
+  margin: 0;
+  accent-color: auto;
+}
+.jasm-seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.jasm-seg button {
+  min-height: 32px;
+  padding: 0 9px;
+  background: none;
+}
+.jasm-seg [aria-pressed='true'],
+.jasm-keys [aria-pressed='true'] {
+  border-color: var(--jasm-line);
+  background: var(--jasm-key);
+}
+.jasm-hint {
+  font-size: 13px;
+  opacity: 0.8;
+}
+.jasm-page > .jasm-row + .jasm-hint {
+  margin-top: -6px;
+}
+.jasm-action {
+  justify-self: start;
+}
+.jasm-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.jasm-confirm .jasm-hint {
+  flex: 1 0 100%;
+}
+.jasm-keys {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 4px 8px;
+  align-items: center;
+}
+.jasm-has-controller {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr);
+}
+.jasm-keys button {
+  min-height: 32px;
+  padding: 0 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jasm-moments {
+  display: grid;
+  gap: 10px;
+}
+.jasm-moments li {
+  display: grid;
+  gap: 4px;
+}
+.jasm-moment {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px;
+  text-align: start;
+}
+.jasm-moment img {
+  width: 48px;
+  height: 64px;
+  object-fit: contain;
+}
+
+.jasm-touch {
+  grid-template-areas: 'bar bar' 'stage stage' 'soft soft' 'arrows digits' 'settings settings';
+}
+.jasm-touch .jasm-bar {
+  margin: 0 0 var(--jasm-space);
+}
+.jasm-tuning.jasm-wide {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-areas: 'stage settings' 'bar settings' '. settings';
+  column-gap: 22px;
+}
+.jasm-touch.jasm-tuning.jasm-wide {
+  grid-template-areas: 'bar settings' 'stage settings' '. settings';
+}
+.jasm-tuning.jasm-wide .jasm-settings {
+  margin-top: 0;
+}
+
+.jasm-fill {
+  height: 100%;
+  grid-template-rows: minmax(0, 1fr) auto auto auto auto;
+  align-content: stretch;
+}
+.jasm-fill.jasm-touch {
+  grid-template-rows: auto minmax(0, 1fr) auto auto auto;
+}
+.jasm-fill .jasm-stage {
+  container-type: size;
+}
+.jasm-fill .jasm-screen {
+  width: min(100cqw, 100cqh * var(--jasm-aspect, 0.75));
+}
+.jasm-fill .jasm-screen[data-size='small'] {
+  width: min(50cqw, 50cqh * var(--jasm-aspect, 0.75));
+}
+.jasm-fill .jasm-screen[data-size='whole'] {
+  width: var(--jasm-whole, 100cqw);
+}
+.jasm-fill .jasm-settings {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.jasm-fill.jasm-tuning:not(.jasm-wide) {
+  grid-template-rows: minmax(0, 1fr) auto 0 0 minmax(0, 1.2fr);
+}
+.jasm-fill.jasm-touch.jasm-tuning:not(.jasm-wide) {
+  grid-template-rows: auto minmax(0, 1fr) 0 0 minmax(0, 1.2fr);
+}
+.jasm-fill.jasm-tuning .jasm-settings {
+  max-height: 100%;
+}
+.jasm-fill.jasm-tuning.jasm-wide {
+  grid-template-rows: minmax(0, 1fr) auto 0;
+}
+.jasm-fill.jasm-touch.jasm-tuning.jasm-wide {
+  grid-template-rows: auto minmax(0, 1fr) 0;
+}
+.jasm-across.jasm-touch:not(.jasm-tuning) {
+  grid-template-columns: minmax(0, 1fr) var(--jasm-stage-width, minmax(0, 1.2fr)) minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-areas: 'bar stage digits' 'soft stage digits' 'arrows stage digits';
+  column-gap: 16px;
+}
+.jasm-across.jasm-touch:not(.jasm-tuning) .jasm-bar {
+  visibility: hidden;
+}
+.jasm-across.jasm-touch.jasm-awake .jasm-bar,
+.jasm-across.jasm-touch[data-state='paused'] .jasm-bar {
+  visibility: visible;
+}
+.jasm-across.jasm-touch:not(.jasm-tuning) .jasm-soft {
+  margin-top: 0;
+}
+.jasm-across.jasm-touch:not(.jasm-tuning) .jasm-soft button {
+  flex: 1;
+}
+.jasm-across.jasm-touch:not(.jasm-tuning) .jasm-arrows {
+  justify-self: center;
+  max-width: 100%;
+  max-height: calc(100% - 12px);
+  height: 190px;
+}
+.jasm-across.jasm-touch:not(.jasm-tuning) .jasm-digits {
+  margin-top: 0;
+  grid-auto-rows: minmax(36px, 52px);
+}
+
+.jasm-full {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom))
+    max(8px, env(safe-area-inset-left));
+  background: #000;
+  color: #f2f2f2;
+}
+.jasm-full .jasm-screen {
+  border-radius: 0;
+}
+
+.jasm :focus-visible {
+  outline: 2px solid var(--jasm-accent);
+  outline-offset: 2px;
+}
+.jasm-cover :focus-visible {
+  outline-color: #fff;
+}
+.jasm-cover[data-look='drop'] :focus-visible {
+  outline-color: currentColor;
+}
+
+.jasm .ps button {
+  border: 0;
+  border-radius: 0;
+  background: none;
+}

@@ -1,6 +1,6 @@
 import { parseSize } from '../../emulator/discovery/phone-screen-sizes.ts';
 import { findPreview, storedPreview } from '../../emulator/discovery/preview-finder.ts';
-import { screenSizeFor } from '../../emulator/discovery/screen-size-check.ts';
+import { screenSizeFor } from '../../emulator/discovery/stored-screen-size.ts';
 import { fetchGame } from '../../emulator/games/download-cache.ts';
 import type { Game } from '../../emulator/games/game.ts';
 import { readAttributes } from '../../emulator/games/sources.ts';

@@ -1,0 +1,38 @@
+---
+import Icon from '../shared/Icon.astro';
+import Key from '../shared/Key.astro';
+
+const siteRoot = import.meta.env.BASE_URL;
+---
+
+<header class="bar">
+  <div class="bar-in wrap">
+    <div class="brand">
+      <a href={siteRoot} aria-label="JASM, start page">
+        <span class="mark" aria-hidden="true"></span>
+      </a>
+      <b>
+        <a href={siteRoot}>JASM</a> <a href={`${siteRoot}docs/`}>Docs</a>
+      </b>
+    </div>
+    <div class="bar-end">
+      <Key
+        class="bar-open"
+        aria-label="Search the docs"
+        aria-haspopup="dialog"
+        aria-controls="search"
+        aria-keyshortcuts="/ Control+K Meta+K"
+      >
+        <Icon name="search" />
+        <span>Search</span>
+        <kbd>/</kbd>
+      </Key>
+      <a class="bar-source" href="https://github.com/funabab/jasm">
+        GitHub
+      </a>
+      <button class="menu-open" type="button" aria-haspopup="dialog" aria-controls="menu">
+        Menu
+      </button>
+    </div>
+  </div>
+</header>

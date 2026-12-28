@@ -61,6 +61,10 @@ In `file-drop.ts`.
 - The controller goes on playing by itself 6 seconds after the visitor's last press.
 - Drawings and texts that are in the window when the script starts stay as they are. Only what is below comes in dots.
 
+## For developers
+
+`Developers.astro` shows `web/src/docs/ways.md`, with the code boxes and tabs of the [docs](website.md#the-docs). It says what the package is and leads there; everything else belongs into the docs.
+
 ## The bars
 
 The front of loose dots in a bar moves by whole tiles of its pattern (16 px, animation `run` in `speed.css`). A dot that is lit then stays lit where it is.

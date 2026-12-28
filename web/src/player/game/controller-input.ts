@@ -1,11 +1,11 @@
 import { controllerId } from '../../shared/button-marks.ts';
 import { findElement } from '../../shared/dom.ts';
 import { coarsePointer } from '../../shared/media-queries.ts';
-import { focus, pressFocused, directionOf } from '../interface/focus-navigation.ts';
+import { focus, pressFocused, directionOf } from '../../shared/focus-navigation.ts';
 import { settings } from '../settings.ts';
 import { isUnusualAxis, noteUnusualAxis } from './controller-assignments.ts';
 import { ignoreHeldButtons, pressHeldButtons, releaseControllerKeys } from './controller-keys.ts';
-import { typeIntoForm } from './form-letters.ts';
+import { formLetters } from './form-letters.ts';
 import { cover, root, settingsPanel } from './game-elements.ts';
 import { layOutGameView } from './game-layout.ts';
 import { isPanelOpen, isTabOpen, state } from './game-state.ts';
@@ -50,7 +50,7 @@ export function handleControllerInput(
     releaseControllerKeys();
     return;
   }
-  if (typeIntoForm(input, isDown, isRepeated) || isRepeated) return;
+  if (formLetters.handleInput(input, isDown, isRepeated) || isRepeated) return;
   if (isDown && !state.isControllerUsed && coarsePointer.matches) {
     state.isControllerUsed = true;
     layOutGameView();

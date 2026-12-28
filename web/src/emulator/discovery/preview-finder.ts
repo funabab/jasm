@@ -9,7 +9,7 @@ import { emulatorReady } from '../machine/core-file.ts';
 import type { PreviewJob, PreviewMoment, PreviewResult } from '../messages.ts';
 import type { Turn } from '../player/rotation.ts';
 import { DEFAULT_SCREEN, parseSize } from './phone-screen-sizes.ts';
-import { screenSizeFor } from './screen-size-check.ts';
+import { screenSizeFor } from './stored-screen-size.ts';
 
 export interface PreviewNote {
   v: number;

@@ -41,7 +41,17 @@ JASM is a J2ME emulator of less than 1 MB. It is a port of [J2ME-Loader](https:/
 - **Knows the phones' own extras**: 3D (M3G and Mascot Capsule), sound, the camera, files, and the classes of Nokia, Siemens and others.
 - **Turns landscape games** upright, and lets you type in games that ask for a name.
 
-It needs Safari 16.4, Chrome 91 or Firefox 105, or a later version.
+It needs Safari 16.4, Chrome 91 or Firefox 114, or a later version.
+
+## On your own website
+
+`jasm-player` puts a phone game on any page: as a package with versions for React, Vue, Svelte and Angular, as a script, or as an iframe. [The docs](https://jasm.devfunsho.me/docs/) show how.
+
+```js
+import { createPlayer } from 'jasm-player';
+
+createPlayer('#game', { jar: '/games/my-game.jar' });
+```
 
 ## How it compares
 
@@ -69,6 +79,7 @@ You need [Node](https://nodejs.org/) 24 or later. The build downloads the finish
 ```sh
 git clone https://github.com/funabab/jasm.git
 cd jasm
+npm ci
 npm --prefix web ci
 npm --prefix web run build
 node tools/website/serve.ts 8080

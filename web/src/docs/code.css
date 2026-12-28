@@ -1,0 +1,127 @@
+.text pre {
+  margin: 0;
+  padding: 20px 22px;
+  overflow-x: auto;
+  background: var(--well);
+  color: #dcdcdc;
+  font: 14.5px/1.65 var(--mono);
+  tab-size: 2;
+  clip-path: var(--cut);
+  scrollbar-width: thin;
+  scrollbar-color: #4a4a4a transparent;
+}
+.text pre code {
+  font: inherit;
+}
+.text pre:focus-visible {
+  outline-offset: -4px;
+}
+.code {
+  position: relative;
+  background: var(--well);
+  clip-path: var(--cut);
+}
+.code pre {
+  clip-path: none;
+}
+.copy {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-height: 44px;
+  padding: 0 18px;
+  font-size: 15px;
+  color: var(--ink-3);
+  background: var(--well);
+  clip-path: var(--cut);
+}
+.copy:hover {
+  color: var(--ink);
+}
+.copy:focus-visible {
+  outline-offset: -4px;
+}
+.code pre {
+  padding-right: 84px;
+}
+.text figure {
+  margin: 0;
+}
+.text figure + figure {
+  margin-top: 12px;
+}
+.text figure[hidden] {
+  display: none;
+}
+.js .tabs {
+  background: var(--well);
+  clip-path: var(--cut);
+}
+.js .tabs figure {
+  margin: 0;
+}
+.js .tabs:not(:has(.tab-bar)) {
+  padding-top: 46px;
+}
+.js .tabs:not(:has(.tab-bar)) figure:not(:first-child) {
+  display: none;
+}
+.tab-bar {
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: var(--raised);
+}
+.tab-bar button {
+  flex: none;
+  min-height: 46px;
+  padding: 0 18px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+.tab-bar button:hover {
+  color: var(--ink);
+}
+.tab-bar [aria-selected='true'] {
+  background: var(--well);
+  color: var(--ink);
+}
+.tab-bar button:focus-visible {
+  outline-offset: -5px;
+}
+.token:is(.comment, .prolog, .doctype) {
+  color: #8f8f8f;
+}
+.token:is(.punctuation, .operator) {
+  color: #a0a0a0;
+}
+.token:is(.string, .attr-value, .template-string, .url) {
+  color: var(--red-text);
+}
+.token:is(.keyword, .boolean, .number, .builtin, .atrule, .tag, .selector) {
+  color: #ffffff;
+}
+.token:is(.attr-name, .property, .parameter) {
+  color: #c2c2c2;
+}
+.token:is(.attr-value, .tag) > .token.punctuation {
+  color: #a0a0a0;
+}
+@media (max-width: 600px) {
+  .text pre {
+    padding: 16px;
+    font-size: 13.5px;
+  }
+  .code pre {
+    padding-right: 16px;
+  }
+  .code > .copy {
+    position: static;
+    display: block;
+    width: 100%;
+    padding: 0 16px 6px;
+    text-align: left;
+    clip-path: none;
+  }
+}

@@ -1,36 +1,14 @@
 import { must } from '../../../tools/lib/args.ts';
-import type { Message, PageMessages, WorkerAnswer } from '../../../web/src/emulator/messages.ts';
 import { PHONE, WIDE } from '../browsers.ts';
 import { BUTTON, FakeController } from '../fake-controller.ts';
 import { watchGameWorkers } from '../game-workers.ts';
+import { followNameInGame } from '../name-in-game.ts';
 import { part } from '../runner.ts';
 import type { Check } from '../../lib/checklist.ts';
 import { NAME_ENTRY_JAR } from '../test-files.ts';
 import type { Visitor } from '../visitor.ts';
 
-declare global {
-  var nameInGame: string | undefined;
-}
-
 const LONGER_THAN_THE_BAR_STAYS_MS = 2600;
-
-const followNameInGame = () => {
-  const requestId = -7;
-  let log = '';
-  let followed: Worker | undefined;
-  const readAnswer = ({ data }: MessageEvent<Message<PageMessages> | WorkerAnswer>) => {
-    if (data.type !== 'answer' || data.to !== 'log' || data.id !== requestId) return;
-    log += data.value ?? '';
-    const names = log.split('\n').filter((line) => /^(name|done)/.test(line));
-    globalThis.nameInGame = names.at(-1)?.trimEnd();
-  };
-  setInterval(() => {
-    const worker = gameWorkers.at(-1)?.worker;
-    if (worker !== followed) worker?.addEventListener('message', readAnswer);
-    followed = worker;
-    worker?.postMessage({ type: 'log', id: requestId });
-  }, 100);
-};
 
 class NameEntry {
   readonly #visitor: Visitor;

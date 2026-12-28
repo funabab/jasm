@@ -1,0 +1,10 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ESNext", "DOM", "DOM.Iterable", "DOM.AsyncIterable"],
+    "types": ["node"],
+    "typeRoots": ["../node_modules/@types"],
+    "experimentalDecorators": true
+  },
+  "include": ["../web/src/shared/browser.d.ts", "src/**/*.ts", "build/**/*.ts"]
+}

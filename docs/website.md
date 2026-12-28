@@ -7,6 +7,7 @@ The three large parts have a page of their own: [landing-page.md](landing-page.m
 | Folder of `web/src/` | What |
 | --- | --- |
 | `pages/`, `layouts/`, `components/` | the landing page (`index.astro`), the player (`play.astro`), a page for each game (`play/[game].astro`), and their parts |
+| `docs/` | the docs for developers, [below](#the-docs) |
 | `landing/` | scripts of the landing page |
 | `player/` | scripts of the library and of the game view |
 | `styles/` | shared colours, typefaces and corners (`tokens.css`), keys, the comparison |
@@ -67,6 +68,19 @@ A game in several languages is one entry and one address (`web/src/emulator/game
 - `Page.astro`: `hidden` is for a page nobody should link to, `noindex` only asks search engines not to list it. Everything that needs a whole address is left out when `SITE_URL` is not set.
 - `web/src/player/early-layout.js` is the one script written into a page as text; the policy admits it by its hash. `Player.astro` takes out its type comments and indentation before the hash is made. A `//` after code on the same line would stay in every page.
 - `/design/` shows every colour, key and icon. It exists only under `npm --prefix web run dev` (`web/src/integrations/site-extras.ts`).
+
+## The docs
+
+`/docs/` explains the package `jasm-player` to developers. A page is a Markdown file in `web/src/docs/pages/` with a title and a description; `contents.ts` has the order at the side, and the build stops when a file is not in it. `pages/docs/[...page].astro` puts the frame around it.
+
+- A page is of one kind: how to start, how to use one framework, how to do one thing, or a list of what there is. A guide shows the common way and links to the list; a list has every name as a heading, so that each has an address. Troubleshooting begins with what somebody sees, not with the cause.
+- The first sentence says what the reader gets. Code comes before the explanation, can be copied and works as it is.
+- `<div class="tabs">` around code blocks with `tab="React"` behind the language makes tabs (`web/src/build/docs-markdown.ts`, `code-boxes.ts`). Without a script all are shown. The framework and the package manager somebody chose are kept.
+- `<div class="live" data-live="plain">` is a player that runs (`live-player.ts`). It imports the source of `sdk/`, with the site's own worker and emulator. The Vite plugin `createBuiltParts` gives it the styles, which are empty in the source.
+- That import splits files the game player uses into more pieces, and more pieces pack worse. `FILES_SENT_TOGETHER` in `astro.config.ts` puts the small ones together again. Each group has only what the landing page loads at the same time anyway.
+- The search (`search.ts`) has one entry for each heading, from `docs/search.json`, fetched when it is opened. Each page is also there as Markdown, `docs/saving.md`, and `llms.txt` lists them.
+- Links between pages are relative, `../saving/#on-your-server`, so they work in any folder. `pages` in `tools/verify.ts` follows them all, with their headings. `tests/unit/docs.test.ts` compares the lists with `sdk/src/types.ts`, the styles and the exports.
+- Starlight was looked at and left out: its theme script and styles need a wider policy, and nearly every part would have had to be replaced for our look.
 
 ## Pictures for shared links
 

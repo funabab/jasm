@@ -1,0 +1,27 @@
+---
+import { docsChapters } from '../../build/docs-pages.ts';
+
+interface Props {
+  current: string;
+}
+
+const { current } = Astro.props;
+const siteRoot = import.meta.env.BASE_URL;
+---
+
+<nav class="contents" aria-label="Pages of the docs">
+  {docsChapters.map(({ title, pages }) => (
+    <div>
+      <p>{title}</p>
+      <ul>
+        {pages.map((page) => (
+          <li>
+            <a href={siteRoot + page.address} aria-current={page.name === current ? 'page' : undefined}>
+              {page.title}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  ))}
+</nav>

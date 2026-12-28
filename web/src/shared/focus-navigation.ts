@@ -1,4 +1,4 @@
-import { $$, findElement } from '../../shared/dom.ts';
+import { $$, findElement, focusedElement } from './dom.ts';
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
 export type ScreenBox = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom' | 'width' | 'height'>;
@@ -15,23 +15,33 @@ const DIRECTIONS: Record<string, Direction> = {
 };
 const OVERLAP_ALLOWED_PX = 4;
 
-const html = document.documentElement;
-
 export const directionOf = (input: string): Direction | undefined => DIRECTIONS[input];
 
-export const isControllerInUse = (): boolean => html.classList.contains('by-pad');
-export const markControllerInUse = (): void => html.classList.add('by-pad');
-const markControllerUnused = () => html.classList.remove('by-pad');
+let isByController = false;
+let tellDevice: ((isController: boolean) => void) | undefined;
 
-addEventListener('pointerdown', markControllerUnused, true);
-addEventListener('keydown', markControllerUnused, true);
-addEventListener(
-  'pointermove',
-  (e) => {
-    if (e.pointerType === 'mouse' && (e.movementX || e.movementY)) markControllerUnused();
-  },
-  true,
-);
+function setByController(isController: boolean) {
+  if (isByController === isController) return;
+  isByController = isController;
+  tellDevice?.(isController);
+}
+
+export const isControllerInUse = (): boolean => isByController;
+export const markControllerInUse = (): void => setByController(true);
+
+export function followInputDevice(tell?: (isController: boolean) => void): void {
+  tellDevice = tell;
+  const markControllerUnused = () => setByController(false);
+  addEventListener('pointerdown', markControllerUnused, true);
+  addEventListener('keydown', markControllerUnused, true);
+  addEventListener(
+    'pointermove',
+    (e) => {
+      if (e.pointerType === 'mouse' && (e.movementX || e.movementY)) markControllerUnused();
+    },
+    true,
+  );
+}
 
 export const focus = (el: HTMLElement | null | undefined, options?: FocusOptions): void =>
   el?.focus(isControllerInUse() ? { ...options, focusVisible: true } : options);
@@ -46,7 +56,7 @@ export const focusableIn = (scope: ParentNode): HTMLElement[] =>
 
 export function boxOnScreen(el: Element): ScreenBox {
   const box = el.getBoundingClientRect();
-  if (!html.classList.contains('spun')) return box;
+  if (!document.documentElement.classList.contains('spun')) return box;
   return {
     left: box.top,
     right: box.bottom,
@@ -89,7 +99,7 @@ function findNearest(candidates: HTMLElement[], from: HTMLElement, direction: Di
 
 function moveInOpenList(list: HTMLElement, step: -1 | 0 | 1) {
   const entries = $$(':scope > *', list);
-  const index = entries.findIndex((entry) => entry === document.activeElement);
+  const index = entries.findIndex((entry) => entry === focusedElement());
   focus(entries[Math.min(entries.length - 1, Math.max(0, index + step))]);
 }
 
@@ -128,7 +138,7 @@ export function moveFocus(scope: ParentNode, direction: Direction, focusable?: H
     return true;
   }
   const candidates = focusable ?? focusableIn(scope);
-  const focused = document.activeElement;
+  const focused = focusedElement();
   if (!(focused instanceof HTMLElement) || !candidates.includes(focused)) {
     focus(candidates[0]);
     return candidates.length > 0;
@@ -140,7 +150,7 @@ export function moveFocus(scope: ParentNode, direction: Direction, focusable?: H
 }
 
 export function pressFocused(scope: ParentNode): void {
-  const focused = document.activeElement;
+  const focused = focusedElement();
   if (focused instanceof HTMLElement && focused !== document.body && scope.contains(focused)) focused.click();
   else focus(focusableIn(scope)[0]);
 }

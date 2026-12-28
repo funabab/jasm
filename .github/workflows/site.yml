@@ -72,7 +72,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: web/package-lock.json
+          cache-dependency-path: '**/package-lock.json'
       - uses: actions/download-artifact@v8
         with:
           name: hidden
@@ -83,6 +83,7 @@ jobs:
       - run: node tools/emulator/release-files.ts pictures
         env:
           GH_TOKEN: ${{ github.token }}
+      - run: npm ci
       - run: npm ci --prefix web
       - run: npm run build --prefix web
       - run: node tools/verify.ts ci --only syntax,unit,list,repository,design,emulator,budgets,pages

@@ -17,6 +17,7 @@ import {
   checkTextEntry,
   lintEmulator,
 } from './emulator-checks.ts';
+import { buildPackage, playPackage, playPackageEverywhere, playPackageForCi } from './package-checks.ts';
 import { checkDesign, checkRepository, checkSyntax, checkTypes } from './repository-checks.ts';
 
 export const LEVELS = ['quick', 'ci', 'full', 'release'] as const;
@@ -34,6 +35,13 @@ const PLAYED_IN_BROWSER = {
   ci: playPartsForCi,
   full: playAllParts,
   release: playAllPartsWithSafari,
+};
+
+const PACKAGE_PLAYED = {
+  quick: playPackage,
+  ci: playPackageForCi,
+  full: playPackage,
+  release: playPackageEverywhere,
 };
 
 export const CHECKS: Check[] = [
@@ -166,11 +174,25 @@ export const CHECKS: Check[] = [
     after: 'timing',
   },
   {
+    name: 'package',
+    level: 'ci',
+    run: buildPackage,
+    help: 'node sdk/build/build.ts; its tools come with npm ci --prefix sdk',
+    after: 'storage',
+  },
+  {
+    name: 'players',
+    level: 'ci',
+    run: (level) => PACKAGE_PLAYED[level](),
+    help: 'node tests/sdk/run.ts --only NAME, after node sdk/build/build.ts; --help says more',
+    after: 'package',
+  },
+  {
     name: 'core',
     level: 'release',
     run: checkEmulatorFromSource,
     help: 'blood test; python3 tests/emulator/class_library.py',
-    after: 'storage',
+    after: 'players',
   },
   {
     name: 'decoders',

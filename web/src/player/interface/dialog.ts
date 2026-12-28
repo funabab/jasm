@@ -4,7 +4,7 @@ import { $, $$, getElementOf } from '../../shared/dom.ts';
 import { h } from '../../shared/elements.ts';
 import type { Child } from '../../shared/elements.ts';
 import { reducedMotion } from '../../shared/media-queries.ts';
-import { directionOf, moveFocus } from './focus-navigation.ts';
+import { directionOf, moveFocus } from '../../shared/focus-navigation.ts';
 
 type Answer = string | boolean | null;
 type Choice<T extends Answer> = readonly [label: string, value: T | (() => T), face?: 'lit' | 'grave'];

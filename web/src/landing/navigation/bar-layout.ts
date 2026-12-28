@@ -32,7 +32,8 @@ export function measureBar({ row, mark, brandName, links, libraryButton, menuBut
     return [(box.left - rowBox.left) / DOT_PX, (box.right - rowBox.left) / DOT_PX];
   };
   const shownLinks = links.filter((link) => link.offsetWidth);
-  const stops = [brandName, ...shownLinks, shownLinks.length ? libraryButton : menuButton].map(spanOf);
+  const endOfRun = libraryButton.offsetWidth ? libraryButton : menuButton;
+  const stops = [brandName, ...shownLinks, endOfRun].map(spanOf);
   const names = stops.slice(0, -1);
   const button = libraryButton.getBoundingClientRect();
   const rows = Math.ceil(rowBox.height / DOT_PX);

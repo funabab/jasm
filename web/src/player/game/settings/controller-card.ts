@@ -1,3 +1,4 @@
+import { GROUP_KEYS } from '../../../emulator/controls/controller-mapping.ts';
 import { isControllerAction } from '../../../emulator/player/keys.ts';
 import { controllerId, controllerName, createButtonMark, hasStandardLayout } from '../../../shared/button-marks.ts';
 import { createControllerDrawing } from '../../../shared/controller-drawing.ts';
@@ -6,14 +7,7 @@ import { h } from '../../../shared/elements.ts';
 import { openForm } from '../../interface/dialog.ts';
 import type { Form } from '../../interface/dialog.ts';
 import { gameHasOwnSettings, settings } from '../../settings.ts';
-import {
-  assignableInputs,
-  assignmentName,
-  assignmentOf,
-  GROUP_KEYS,
-  inputName,
-  inputsOfGroup,
-} from '../controller-assignments.ts';
+import { assignableInputs, assignmentName, assignmentOf, inputName, inputsOfGroup } from '../controller-assignments.ts';
 import type { Assignment } from '../controller-assignments.ts';
 import { chooseSetting } from './apply-settings.ts';
 

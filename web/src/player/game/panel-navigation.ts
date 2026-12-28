@@ -1,6 +1,6 @@
 import { findElement } from '../../shared/dom.ts';
-import { focus, focusableIn, moveFocus } from '../interface/focus-navigation.ts';
-import type { Direction } from '../interface/focus-navigation.ts';
+import { focus, focusableIn, moveFocus } from '../../shared/focus-navigation.ts';
+import type { Direction } from '../../shared/focus-navigation.ts';
 import { cover, settingsPanel, toolbar } from './game-elements.ts';
 import { isPanelOpen } from './game-state.ts';
 import { focusOpenTab } from './settings-panel.ts';

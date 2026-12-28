@@ -1,12 +1,13 @@
+import { createButtonHint } from '../../shared/button-marks.ts';
 import { parseSize } from '../../emulator/discovery/phone-screen-sizes.ts';
 import { isOutdatedCatalog } from '../../emulator/games/catalog.ts';
 import { $, $$, findElement, getElementOf } from '../../shared/dom.ts';
 import { h } from '../../shared/elements.ts';
 import { catalog } from '../games/game-list.ts';
 import { storedGamePicture } from '../games/live-preview.ts';
-import { focus } from '../interface/focus-navigation.ts';
-import type { Direction } from '../interface/focus-navigation.ts';
-import { LetterPicker } from '../interface/letter-picker.ts';
+import { focus } from '../../shared/focus-navigation.ts';
+import type { Direction } from '../../shared/focus-navigation.ts';
+import { LetterPicker } from '../../shared/letter-picker.ts';
 import { playButton } from './caption.ts';
 import { paintCover } from './covers.ts';
 import { libraryGames, makerOf } from './library-games.ts';
@@ -54,10 +55,14 @@ export function openSearch(query = ''): void {
 }
 
 export function openSearchByController(query = ''): void {
-  letterPicker ??= new LetterPicker(letterPickerElement, (letter) => {
-    field.value = letter === '\b' ? field.value.slice(0, -1) : field.value + letter;
-    search();
-  });
+  letterPicker ??= new LetterPicker(
+    letterPickerElement,
+    (letter) => {
+      field.value = letter === '\b' ? field.value.slice(0, -1) : field.value + letter;
+      search();
+    },
+    { createHint: createButtonHint },
+  );
   letterPickerElement.hidden = false;
   searchDialog.classList.add('typed');
   openSheet(searchDialog);

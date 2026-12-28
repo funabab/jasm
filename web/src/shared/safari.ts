@@ -1,1 +1,1 @@
-export const isSafari = 'GestureEvent' in window;
+export const isSafari = 'GestureEvent' in globalThis;

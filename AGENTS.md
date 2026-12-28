@@ -19,6 +19,8 @@ Read the document of the part you change. When your change makes it wrong, corre
 | `web/src/player/library/`, `interface/` | [docs/library-page.md](docs/library-page.md) |
 | `web/src/player/game/`, settings | [docs/game-view.md](docs/game-view.md) |
 | how anything looks, words on the site | [docs/design.md](docs/design.md) |
+| `sdk/` | [docs/sdk.md](docs/sdk.md) |
+| `web/src/docs/` | [docs/website.md](docs/website.md#the-docs) |
 | `tools/library/`, `web/catalog/` | [docs/library.md](docs/library.md) |
 | `tests/` | [docs/testing.md](docs/testing.md) |
 | `tools/`, types, lint, releases | [docs/development.md](docs/development.md) |
@@ -29,7 +31,7 @@ Some changes need a second one elsewhere: [docs/development.md](docs/development
 ## Commands
 
 ```sh
-npm install                   # once, here and in web/
+npm install                   # once, here, in web/ and in sdk/
 npm run format                # before every commit; never lay out by hand
 node tools/verify.ts quick    # seconds; every commit runs it, never use --no-verify
 node tools/verify.ts full     # minutes; before a push and before you call a change finished
@@ -50,7 +52,7 @@ Write none, in any language; the checks refuse them. Let a name say it. A reason
 ## Never
 
 - Commit a game, a picture of one, or a file of more than a megabyte. Tests use our own game, `web/demo/red-route.jar`.
-- Let an address load a JAR, or allow another server for games.
+- Let an address load a JAR, or allow another server for games. The one exception is the [frame for other websites](docs/sdk.md#in-a-frame), which plays only games of the website around it.
 - Delete or overwrite saves, moments or files a visitor added. Write the new one first, then remove the old.
 - Edit `web/catalog/archive.json` by hand, or change the address of a game.
 - Let the emulator reach a megabyte, or add a package that visitors download.

@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | The site | `npm --prefix web ci`, then `npm --prefix web run build` | `web/dist/`; it needs no Blood |
 | The site while it is changed | `npm --prefix web run dev` | also `/design/`, every colour, key and icon |
+| The package `jasm-player` | `npm --prefix sdk ci`, then `npm --prefix sdk run build` | `sdk/dist/`, and `sdk/dist-site/` for jasmplayer.devfunsho.me; it needs `web/bin/jasm.wasm`, which the site's build fetches |
 | The emulator for the browser | `sh tools/emulator/build-wasm.sh` | `web/bin/jasm.wasm` |
 | macOS player | `sh native/mac.sh` | `.blood/jasm-mac GAME.jar [240x320] [GAME.jad]`; with `JASM_LOG=1` it prints what the game says |
 | Command line | `blood build jasm.cli.main -o .blood/jasm` | plays a JAR without a window, for tests |
@@ -19,7 +20,7 @@ Written for Blood 0.0.23, which does not build static libraries for Android; And
 - `sh tools/emulator/build-wasm.sh [z|s|2|3]` sets how Blood optimizes; `z` is the default. Counted in instructions over six games, `s` is 88 KB larger and does 1% less work, and `2` is 347 KB larger, over the limit, and does 2% more. `z` did 13% more work than `s` until its hot loops were [written for it](emulator.md#making-hot-loops-small-and-fast).
 - It needs `wasm-ld` (`brew install lld@21`; `BLOOD_WASM_LD` points at another one). It runs the module through Binaryen's `wasm-opt` when there is one, which takes about a seventh off its size; without it the build is the same, only larger. `WASM_OPT` points at it, `WASM_OPT=none` skips it, `WASM_OPT_LEVEL` sets another level.
 - Without `--one-caller-inline-max-function-size=300` `wasm-opt` merges the thousand built-in methods into one function of 150 KB, which a phone takes seconds to compile. The limit keeps functions under 19 KB, and costs 5 KB.
-- Only features that browsers have had since 2023 are switched on. The site needs WebAssembly SIMD and OffscreenCanvas: Safari 16.4, Chrome 91, Firefox 105.
+- Only features that browsers have had since 2023 are switched on. The site needs WebAssembly SIMD and OffscreenCanvas: Safari 16.4, Chrome 91, Firefox 114.
 - The build fails at a million bytes. `python3 tools/emulator/wasm_functions.py` on a build made with `--symbols` shows what grew; `wasm-objdump -h FILE` (WABT) shows the sections of any build. `core/plain.blood` is there because finding, splitting and sorting from the standard library weigh about 50 KB together, and `core/inflate.blood` because its decompressor weighs 39 KB more than ours. Ours needs twice as long for each byte, about a hundredth of the time a game takes to start.
 - Blood can optimize with a profile (`--pgo`), but refuses it for WebAssembly.
 
@@ -48,7 +49,7 @@ node tools/verify.ts full        # minutes: also how everything looks, moves and
 node tools/verify.ts release     # also Safari's engine, and the emulator from its source where Blood is installed
 ```
 
-From `ci` on it needs Chrome, Python and a JDK; `release` also WebKit (`npx playwright-core install webkit`). `--only NAME,NAME` runs single checks. A check that fails says what to do about it. GitHub runs `ci` for every pull request ([check.yml](../.github/workflows/check.yml)); its machine brings Chrome and a JDK. It sees whether everything works, in about two minutes, since its minutes cost money; what is about looks, animation, layout or time stays in `full`. A new browser part joins `PARTS_FOR_CI` in `tools/verify/browser-checks.ts` only if it is short and guards something a visitor would lose.
+The checks need `npm ci` in `web/` and `sdk/` too. From `ci` on they need Chrome, Python and a JDK; `release` also WebKit and Firefox (`npx playwright-core install webkit firefox`). `--only NAME,NAME` runs single checks. A check that fails says what to do about it. GitHub runs `ci` for every pull request ([check.yml](../.github/workflows/check.yml)); its machine brings Chrome and a JDK. It sees whether everything works, in about two minutes, since its minutes cost money; what is about looks, animation, layout or time stays in `full`. A new browser part joins `PARTS_FOR_CI` in `tools/verify/browser-checks.ts` or `package-checks.ts` only if it is short and guards something a visitor would lose.
 
 `npm install` also switches on `tools/hooks/pre-commit` and tells git to skip the commits in `.git-blame-ignore-revs`, which changed only the layout. GitHub reads that file by itself.
 
@@ -114,6 +115,7 @@ Look at what `--fix` did: it may change what the code does.
 | How share pictures look (`tools/library/share-picture.html`, `share-picture-canvas.ts`) | raise `DESIGN_VERSION` in `web/src/build/share-picture-name.ts` |
 | The place of the first game's name (`measureShelf()` in `web/src/player/library/shelf-layout.ts`) | `web/src/player/early-layout.js`, which does the same before the page is ready |
 | What can go wrong on the way to a game | [its kind, its words and its tests](website.md#errors) |
+| An option, setting, event or error of the package (`sdk/src/types.ts`) | [sdk.md](sdk.md#what-has-to-change-together) |
 | A colour | `web/src/styles/tokens.css`, nowhere else |
 | Figures on the landing page | `docs/benchmarks.md` and `web/src/data/benchmarks.json`, both, and the table in the [README](../README.md) |
 | How the landing page or the game view looks | the [README's pictures](#making-files-that-are-generated) |

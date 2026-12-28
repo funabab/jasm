@@ -1,5 +1,6 @@
 import { parseSize } from '../../emulator/discovery/phone-screen-sizes.ts';
 import type { CatalogGame, Game } from '../../emulator/games/game.ts';
+import type { Program } from '../../emulator/machine/programs.ts';
 import type { PhoneScreens } from '../../emulator/player/phone-screens.ts';
 import type { Player } from '../../emulator/player/player.ts';
 import type { Pair, Turn } from '../../emulator/player/rotation.ts';
@@ -19,11 +20,6 @@ export interface LibraryHooks {
 
 export const SETTINGS_TABS = ['Game', 'Saves', 'Controls', 'Picture', 'Sound'] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
-
-export interface Program {
-  number: number;
-  description: string;
-}
 
 interface GameViewState {
   library: LibraryHooks | null;

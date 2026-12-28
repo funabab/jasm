@@ -1,3 +1,4 @@
+import { focusedElement } from '../../shared/dom.ts';
 import type { GameEvents } from '../messages.ts';
 import type { PhoneKey } from './keys.ts';
 import { createButton, createElement, PhoneImages, setIfChanged } from './phone-screen-elements.ts';
@@ -83,7 +84,7 @@ export class PhoneScreens {
   }
 
   get isWriting(): boolean {
-    const focused = document.activeElement;
+    const focused = focusedElement();
     return !this.root.hidden && this.root.contains(focused) && isTextInput(focused);
   }
 
@@ -143,7 +144,7 @@ export class PhoneScreens {
     this.keyboardCover = cover;
     this.root.style.setProperty('--under', cover + 'px');
     this.root.classList.toggle('raised', cover > 0);
-    if (cover) document.activeElement?.scrollIntoView({ block: 'nearest' });
+    if (cover) focusedElement()?.scrollIntoView({ block: 'nearest' });
   }
 
   private build(kind: PhoneScreen['kind']): ScreenParts {
@@ -309,7 +310,7 @@ export class PhoneScreens {
   }
 
   private moveKeyboardFocus({ textInput }: ShownItem) {
-    const active = document.activeElement;
+    const active = focusedElement();
     if (textInput) {
       if (active !== textInput) textInput.focus({ preventScroll: true });
     } else if (this.isWriting && active instanceof HTMLElement) active.blur();

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import zlib from 'node:zlib';
 import { isStringList } from '../../web/src/shared/guards.ts';
 import { readJson, readList } from '../library/list.ts';
@@ -6,6 +7,7 @@ import { must } from '../lib/args.ts';
 import { inRoot } from '../lib/paths.ts';
 import { failIfAny } from './commands.ts';
 
+const LINK = /<a\b[^>]*? href="([^"#]*)(?:#([^"]*))?"/g;
 const PARTS_OF_ALL_PAGES = [0, 0.2, 0.4, 0.6, 0.8];
 const TRUSTED_ADDRESS =
   /^https:\/\/((\*|www|web)\.)?(archive\.org|github\.com|funabab\.github\.io|blood-lang\.org|www\.w3\.org|schema\.org)\b/;
@@ -62,11 +64,36 @@ function checkNumberOfPages(gamePages: readonly string[]): void {
   if (!hidden.length && gamePages.length !== games) throw new Error(`${games} games, but ${gamePages.length} pages`);
 }
 
+const hasPlace = (file: string, place: string) => read(file).includes(` id="${decodeURIComponent(place)}"`);
+
+function brokenLinks(page: string): string[] {
+  const folder = path.posix.dirname(`/${page}`);
+  return [...read(page).matchAll(LINK)].flatMap(([, address = '', place]) => {
+    if (/^\w+:/.test(address)) return [];
+    const target = address ? path.posix.join('.', path.posix.resolve('/', folder, address)) : page;
+    const file = address === '' || path.posix.extname(address) ? target : path.posix.join(target, 'index.html');
+    const inside = file.replace(/^\//, '');
+    const isThere = fs.existsSync(inSite(inside)) && (!place || hasPlace(inside, place));
+    return isThere ? [] : [`${page}: ${address}${place ? `#${place}` : ''}`];
+  });
+}
+
 export function checkPages(): void {
   const gamePages = fs.readdirSync(inSite('play')).filter((name) => name !== 'index.html');
   checkNumberOfPages(gamePages);
   const sample = PARTS_OF_ALL_PAGES.map((part) => must(gamePages[Math.floor(part * gamePages.length)], 'a game page'));
-  const pages = ['index.html', '404.html', 'play/index.html', ...sample.map((name) => `play/${name}/index.html`)];
+  const docs = fs
+    .readdirSync(inSite('docs'), { recursive: true, encoding: 'utf8' })
+    .filter((file) => file.endsWith('.html'))
+    .map((file) => `docs/${file.split(path.sep).join('/')}`);
+  failIfAny(['index.html', ...docs].flatMap(brokenLinks), 'these links lead nowhere');
+  const pages = [
+    'index.html',
+    '404.html',
+    'play/index.html',
+    ...docs,
+    ...sample.map((name) => `play/${name}/index.html`),
+  ];
 
   const mayNameIt = (page: string) => (page === 'index.html' ? 1 : 0);
   failIfAny(

@@ -1,3 +1,4 @@
+import { focusedElement } from '../../shared/dom.ts';
 import type { PhoneKey } from './keys.ts';
 import { createButton, createElement, setAttributeIfChanged, setIfChanged } from './phone-screen-elements.ts';
 import type { PhoneImages } from './phone-screen-elements.ts';
@@ -78,8 +79,9 @@ function updateLabel({ root, label }: ItemParts, item: PhoneScreenItem) {
   root.dataset.place = PLACES[item.place ?? 0];
 }
 
-function connectLabel({ label, index }: ItemParts, input: HTMLElement) {
-  input.id = label.htmlFor = `ps-${index}`;
+let labelledInputs = 0;
+function connectLabel({ label }: ItemParts, input: HTMLElement) {
+  input.id = label.htmlFor = `ps-${++labelledInputs}`;
 }
 
 function sendFocusOnce({ index, context }: ItemParts) {
@@ -239,7 +241,7 @@ function createSlider(parts: ItemParts): ItemContent {
   return {
     update({ max = 0, value = 0 }) {
       setIfChanged(slider, 'max', String(max));
-      if (document.activeElement !== slider || +slider.value !== value) setIfChanged(slider, 'value', String(value));
+      if (focusedElement() !== slider || +slider.value !== value) setIfChanged(slider, 'value', String(value));
       slider.style.setProperty('--v', String(max > 0 ? value / max : 0));
     },
   };

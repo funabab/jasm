@@ -27,6 +27,7 @@ function loadSections(): void {
   const whenIdle = window.requestIdleCallback ?? ((task: () => void) => setTimeout(task, IDLE_FALLBACK_MS));
   whenIdle(() => void import('./speed/benchmark-bars.ts').then((module) => module.startBenchmarkBars()));
   whenNear('#play', WELL_INSIDE_WINDOW, async () => (await import('./game/game-demo.ts')).startGameDemo);
+  whenNear('.developers', '900px 0px', async () => (await import('../docs/code-boxes.ts')).startCodeBoxes);
   whenNear('.ride', '900px 0px', async () => (await import('./ending/bus-ride.ts')).startBusRide);
   whenNear('.board', '600px 0px', async () => (await import('./features/features-board.ts')).startFeaturesBoard);
   whenNear('.foot', '600px 0px', async () => (await import('./footer/footer-snake.ts')).startFooterSnake);

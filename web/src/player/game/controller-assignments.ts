@@ -1,5 +1,6 @@
+import { CORNER_OF_DIGIT, DIRECTION_GROUPS, GROUP_KEYS } from '../../emulator/controls/controller-mapping.ts';
 import { isPhoneKey } from '../../emulator/player/keys.ts';
-import type { ControllerAction, PhoneKey } from '../../emulator/player/keys.ts';
+import type { ControllerAction } from '../../emulator/player/keys.ts';
 import { controllerId, hasStandardLayout, inputLabel, setButtonHint } from '../../shared/button-marks.ts';
 import { $, $$ } from '../../shared/dom.ts';
 import { oneOf } from '../../shared/guards.ts';
@@ -8,30 +9,10 @@ import { arrowRing, digitKeys, sill, toolbar } from './game-elements.ts';
 
 export type Assignment = ControllerAction | 'arrows' | 'digits' | 'own' | 'none';
 
-const DIRECTION_GROUPS = {
-  d: ['b12', 'b13', 'b14', 'b15'],
-  l: ['l-up', 'l-down', 'l-left', 'l-right'],
-  r: ['r-up', 'r-down', 'r-left', 'r-right'],
-};
 const GROUP_NAMES: Record<string, string> = { d: 'D-pad', l: 'Left stick', r: 'Right stick' };
 const isGroup = oneOf('d', 'l', 'r');
 export const inputsOfGroup = (input: string): string[] | undefined =>
   isGroup(input) ? DIRECTION_GROUPS[input] : undefined;
-
-export const GROUP_KEYS: Record<'arrows' | 'digits', PhoneKey[]> = {
-  arrows: ['up', 'down', 'left', 'right'],
-  digits: ['2', '8', '4', '6'],
-};
-const CORNER_OF_DIGIT: Partial<Record<ControllerAction, string>> = {
-  1: 'up-left',
-  3: 'up-right',
-  7: 'down-left',
-  9: 'down-right',
-};
-const digitInCorner = (corner: string) =>
-  Object.keys(CORNER_OF_DIGIT)
-    .filter(isPhoneKey)
-    .find((digit) => CORNER_OF_DIGIT[digit] === corner);
 
 const ASSIGNMENT_NAMES: Partial<Record<Assignment, string>> = {
   fire: 'OK',
@@ -114,29 +95,4 @@ export function updateButtonHints(): void {
     setButtonHint($('.pms', button), buttons.slice(0, 2).join(' '));
   }
   setButtonHint($('.tools > .pms', toolbar), inputsFor('pause')[0] ?? '');
-}
-
-export function phoneKeysFor(heldInputs: Iterable<string>): Set<PhoneKey> {
-  const inputs = new Set(heldInputs);
-  const keys = new Set<PhoneKey>();
-  for (const group of Object.values(DIRECTION_GROUPS)) {
-    const held = group.filter((input) => inputs.has(input));
-    const arrows = held.map(
-      (input) => GROUP_KEYS.arrows[GROUP_KEYS.digits.findIndex((key) => key === settings.pad[input])],
-    );
-    const digit = digitInCorner(arrows.join('-'));
-    if (!digit) continue;
-    keys.add(digit);
-    for (const input of held) inputs.delete(input);
-  }
-  for (const input of inputs) {
-    const action = settings.pad[input];
-    if (isPhoneKey(action)) keys.add(action);
-  }
-  if (settings.diagonals !== 'numbers') return keys;
-  const arrows = GROUP_KEYS.arrows.filter((arrow) => keys.has(arrow));
-  const digit = digitInCorner(arrows.join('-'));
-  if (!digit) return keys;
-  for (const arrow of arrows) keys.delete(arrow);
-  return keys.add(digit);
 }

@@ -23,17 +23,21 @@ class Speaker extends AudioWorkletProcessor {
     this.writtenTo = 0;
     this.isPlaying = false;
     this.isGameSilent = false;
+    this.isClosed = false;
     this.calmBlocks = 0;
     this.idleFrames = 0;
     this.lastLeft = 0;
     this.lastRight = 0;
     const receive = (
-      /** @type {MessageEvent<Int16Array | Float32Array | 'flush' | 'rest' | { port: MessagePort }>} */ { data },
+      /** @type {MessageEvent<Int16Array | Float32Array | 'flush' | 'rest' | 'close' | { port: MessagePort }>} */ {
+        data,
+      },
     ) => {
       if (data === 'flush') {
         this.readAt = this.writtenTo = 0;
         this.isPlaying = false;
       } else if (data === 'rest') this.isGameSilent = true;
+      else if (data === 'close') this.isClosed = true;
       else if ('port' in data) data.port.onmessage = receive;
       else this.queue(data);
     };
@@ -81,6 +85,7 @@ class Speaker extends AudioWorkletProcessor {
    */
   process(_, outputs) {
     const [left, right] = outputs[0] ?? [];
+    if (this.isClosed) return false;
     if (!left) return true;
     const { ring } = this;
     const surplus = this.writtenTo - this.readAt - this.targetQueued;

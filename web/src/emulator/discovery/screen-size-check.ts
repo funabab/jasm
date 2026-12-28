@@ -1,9 +1,8 @@
-import { isString } from '../../shared/guards.ts';
 import { loadedCore, probeJar } from '../machine/machine.ts';
+import { startScreenSizeWorker } from '../files/screen-size-file.ts';
 import { emulatorReady } from '../machine/core-file.ts';
 import type { ScreenSizeJob, ScreenSizeResult, ScreenSizes, SizePreview } from '../messages.ts';
 import type { Pair } from '../player/rotation.ts';
-import * as store from '../storage/database.ts';
 import { DEFAULT_SCREEN, formatSize, parseSize } from './phone-screen-sizes.ts';
 
 export interface ScreenSizeCheck {
@@ -59,7 +58,7 @@ export function checkScreenSize(jar: ArrayBuffer, attrs = '', knownSizes?: Scree
   const startWorker = async () => {
     await emulatorReady();
     if (isClosed) return;
-    worker = new Worker(new URL('../workers/screen-size-worker.ts', import.meta.url), { type: 'module' });
+    worker = startScreenSizeWorker();
     worker.onmessage = ({ data }: MessageEvent<ScreenSizeResult>) => {
       const answer = pendingAnswers.get(data.id);
       pendingAnswers.delete(data.id);
@@ -84,31 +83,4 @@ export function checkScreenSize(jar: ArrayBuffer, attrs = '', knownSizes?: Scree
     },
     close,
   };
-}
-
-const runningChecks = new Map<string, Promise<string>>();
-
-export function screenSizeFor(game: { id: string; screen?: string }, jar: ArrayBuffer, attrs: string): Promise<string> {
-  if (game.screen) return Promise.resolve(game.screen);
-  const key = `size/${game.id}/${jar.byteLength}`;
-  let check = runningChecks.get(key);
-  if (!check) {
-    check = findScreenSize(key, jar, attrs).catch((e: unknown) => {
-      runningChecks.delete(key);
-      throw e;
-    });
-    runningChecks.set(key, check);
-  }
-  return check;
-}
-
-async function findScreenSize(key: string, jar: ArrayBuffer, attrs: string): Promise<string> {
-  const stored = await store.get('kv', key, isString).catch(() => null);
-  if (stored) return stored;
-  const check = checkScreenSize(jar, attrs);
-  const { sizes } = await check.sizes;
-  const size = formatSize(sizes[0] ?? DEFAULT_SCREEN);
-  check.close();
-  store.put('kv', key, size).catch(() => {});
-  return size;
 }

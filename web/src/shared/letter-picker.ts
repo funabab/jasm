@@ -1,12 +1,13 @@
-import { createButtonHint } from '../../shared/button-marks.ts';
-import { $$ } from '../../shared/dom.ts';
-import { h } from '../../shared/elements.ts';
+import { $$, focusedElement } from './dom.ts';
+import { h } from './elements.ts';
+import type { Child } from './elements.ts';
 import { focus, moveFocus, pressFocused } from './focus-navigation.ts';
 import type { Direction } from './focus-navigation.ts';
 
 interface LetterPickerOptions {
   signs?: boolean;
   number?: boolean;
+  createHint: (input: string) => Child;
 }
 
 const LETTERS_AND_DIGITS = '1234567890qwertyuiopasdfghjkl\bzxcvbnm ';
@@ -22,6 +23,7 @@ const KEY_OF_BUTTON: Record<string, string> = { b2: '\b', b3: ' ', [CASE_BUTTON]
 
 export class LetterPicker {
   readonly el: HTMLElement;
+  private readonly createHint: LetterPickerOptions['createHint'];
   private lastFocused: HTMLElement | null = null;
   private isUpperCase = false;
   private isCaseChosen = false;
@@ -29,9 +31,10 @@ export class LetterPicker {
   constructor(
     el: HTMLElement,
     type: (character: string) => void,
-    { signs = false, number = false }: LetterPickerOptions = {},
+    { signs = false, number = false, createHint }: LetterPickerOptions,
   ) {
     this.el = el;
+    this.createHint = createHint;
     const createKey = (character: string) => {
       const named = NAMED_KEYS[character];
       return h(
@@ -42,7 +45,7 @@ export class LetterPicker {
           'aria-label': named?.name,
           onclick: () => type(signs && this.isUpperCase ? character.toUpperCase() : character),
         },
-        named ? [named.face, createButtonHint(named.button)] : character.toUpperCase(),
+        named ? [named.face, createHint(named.button)] : character.toUpperCase(),
       );
     };
     el.classList.toggle('number', number);
@@ -89,13 +92,13 @@ export class LetterPicker {
       return true;
     }
     const hasMoved = moveFocus(this.el, direction);
-    const focused = document.activeElement;
+    const focused = focusedElement();
     this.lastFocused = focused instanceof HTMLElement ? focused : null;
     return hasMoved;
   }
 
   private hasFocus(): boolean {
-    return this.el.contains(document.activeElement);
+    return this.el.contains(focusedElement());
   }
 
   private findKey(character: string) {
@@ -108,6 +111,8 @@ export class LetterPicker {
       const { k: character = '' } = button.dataset;
       if (/^[a-z]$/.test(character)) button.textContent = isUpperCase ? character.toUpperCase() : character;
     }
-    this.findKey(CASE_KEY)?.replaceChildren(isUpperCase ? 'abc' : 'ABC', createButtonHint(CASE_BUTTON));
+    const caseKey = this.findKey(CASE_KEY);
+    const hint = this.createHint(CASE_BUTTON);
+    caseKey?.replaceChildren(isUpperCase ? 'abc' : 'ABC', ...(hint instanceof Node ? [hint] : []));
   }
 }

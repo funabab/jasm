@@ -1,5 +1,4 @@
 import type { Player } from '../../../emulator/player/player.ts';
-import { setVolume } from '../../../emulator/player/speaker.ts';
 import { waitForBrightPicture } from '../../games/bright-picture.ts';
 import { ask } from '../../interface/dialog.ts';
 import { changeSetting, settings } from '../../settings.ts';
@@ -30,7 +29,7 @@ function restartFromSettings() {
 
 const EFFECTS: Partial<Record<Setting, () => void>> = {
   volume: () => {
-    setVolume(settings.volume);
+    state.player?.setVolume(settings.volume);
     updateSoundButton();
   },
   keypad: applyKeypadSetting,

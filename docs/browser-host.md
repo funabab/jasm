@@ -1,6 +1,6 @@
 # The browser host
 
-The TypeScript that plays one game in a page and brings games to it: `web/src/emulator/` and `web/src/shared/`. It knows nothing of the pages; the linter refuses an import from them. Paths below begin in `web/src/emulator/`, those with `shared/` in `web/src/shared/`.
+The TypeScript that plays one game in a page and brings games to it: `web/src/emulator/` and `web/src/shared/`. It knows nothing of the pages; the linter refuses an import from them. The package for other websites is built from it too ([sdk.md](sdk.md)), so nothing in it may take for granted that a page has only one player. Paths below begin in `web/src/emulator/`, those with `shared/` in `web/src/shared/`.
 
 The translator and the emulator's memory are in [translator.md](translator.md). What a game asks of a host, and what a page can offer, is in [ports.md](ports.md).
 
@@ -93,9 +93,9 @@ ScaleFX, xBR, Super-xBR and OmniScale are written again from their authors' sour
 
 ## Sound
 
-The page has one `AudioContext` (`player/speaker.ts`). Browsers limit their number, and it may only start after the visitor did something. Browsers do not agree on what counts, a controller's button for example, so `navigator.userActivation` is also asked four times a second until sound is on. A game that starts before that plays silently, and its sound joins in where it is.
+The page has one `AudioContext` (`player/speaker.ts`), and each game a `Speaker` with its own queue and volume. Browsers limit the number of contexts, and it may only start after the visitor did something. Browsers do not agree on what counts, a controller's button for example, so `navigator.userActivation` is also asked four times a second until sound is on. A game that starts before that plays silently, and its sound joins in where it is.
 
-Sound that is on costs a phone about a fifth of a processor, heard or not. After five seconds of nothing to play the worklet says `idle` and the context is suspended. The worker sends `soundNeeded` when there is sound again.
+Sound that is on costs a phone about a fifth of a processor, heard or not. After five seconds of nothing to play the worklet says `idle`, and once every game's has said so the context is suspended. The worker sends `soundNeeded` when there is sound again.
 
 A phone takes the speaker away for a call or an alarm. Safari then says `interrupted`. It comes back with the next touch or when the page is shown again, and what was queued before is dropped as too old.
 
@@ -235,7 +235,7 @@ Files of the site itself are fetched with `fetchSiteFile` and `fetchSiteJson` (`
 
 ## IndexedDB
 
-In `storage/database.ts`.
+`storage/indexed-database.ts` knows how browsers behave, `storage/database.ts` the site's tables.
 
 - Opening may be refused or never be answered. After `OPEN_TIMEOUT_MS` everything fails, so the page goes on without storage. If the database opens later, it is used from then on.
 - Safari keeps a page that was left together with its open transactions, and the next page then waits for them for ever. `pagehide` therefore aborts all of them; they run again if the visitor comes back.
@@ -259,10 +259,16 @@ A folder on the visitor's disk is read in place (`games/folder.ts`), where the b
 
 The browser may ask for permission again after a restart, and only a click can start that question. So listing never asks; it throws `FolderPermissionError`, and the page offers a button.
 
+## Where the files come from
+
+`files/` says where the emulator, the workers and the sound worklet are. Vite needs the addresses written out there. The package replaces these three small files by its own (`sdk/src/files/`), so nothing else may name a worker's address.
+
 ## Shared pieces
 
 - A listener of `Emitter` (`shared/events.ts`) that fails does not stop the others.
 - `shared/browser.d.ts` lists what TypeScript does not know because only some browsers have it.
 - `shared/dom.ts` is a file of its own so that the landing page does not load the rest of `shared/elements.ts`.
 - A list opened by `createChooser` stops its keys from reaching the page. `createDivider` waits on a touch screen for a move to the side, since the finger may only want to scroll.
+- `focusedElement` (`shared/dom.ts`) looks into shadow roots. `document.activeElement` names only the element around one.
+- The display stays on while anybody wants it (`shared/display-lock.ts`), since two players may.
 - The runner's trail is 0 when drawn in, 1 at rest and 2 at full speed (`shared/runner.ts`). `web/src/assets/logo.svg` is the runner at rest.

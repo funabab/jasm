@@ -27,7 +27,7 @@ const focusIsOn = (visitor: Visitor, name: string) =>
 
 const controlsNothingLeadsTo = (visitor: Visitor, scope: string) =>
   visitor.evaluate(async (scope) => {
-    const { moveFocus, focusableIn } = await import('/raw/src/player/interface/focus-navigation.ts');
+    const { moveFocus, focusableIn } = await import('/raw/src/shared/focus-navigation.ts');
     const container = el(scope);
     const focusedBefore = focused();
     const controls = focusableIn(container);

@@ -1,0 +1,130 @@
+.chapter {
+  margin-bottom: 14px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+main h1 {
+  font-size: clamp(40px, 5.4vw, 64px);
+}
+main .lede {
+  max-width: 56ch;
+}
+.text {
+  margin-top: 40px;
+  color: #cdcdcd;
+}
+.text > * + * {
+  margin-top: 20px;
+}
+.text h2 {
+  margin-top: 64px;
+  font-size: clamp(28px, 3vw, 36px);
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+  color: var(--ink);
+}
+.text h3 {
+  margin-top: 44px;
+  color: var(--ink);
+}
+.text h2 + h3 {
+  margin-top: 28px;
+}
+.text :is(h2, h3) + * {
+  margin-top: 14px;
+}
+.text h3 code {
+  font-size: 19px;
+  letter-spacing: 0;
+}
+.text :is(p, li) {
+  max-width: 68ch;
+  text-wrap: pretty;
+}
+.text :is(ul, ol) {
+  padding-left: 22px;
+}
+.docs .text ul {
+  padding-left: 22px;
+  list-style: square;
+}
+.text li::marker {
+  color: var(--ink-3);
+}
+.text li + li {
+  margin-top: 8px;
+}
+.text :is(p, li, td, blockquote) a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: #7a7a7a;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+.text :is(p, li, td, blockquote) a:hover {
+  text-decoration-color: currentcolor;
+}
+.text strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+.text :not(pre) > code {
+  font: 0.9em/1.4 var(--mono);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.text :is(p, li, td, blockquote) > code {
+  padding: 1px 5px;
+  background: #262626;
+}
+.text blockquote {
+  margin-inline: 0;
+  padding: 18px 22px;
+  background: var(--surface);
+  clip-path: var(--cut);
+}
+.text table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 16px;
+  line-height: 1.45;
+}
+.text :is(th, td) {
+  padding: 12px 20px 12px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.text :is(th, td):last-child {
+  padding-right: 0;
+}
+.text th {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+.text td:first-child {
+  color: var(--ink);
+}
+.text td:first-child code {
+  white-space: nowrap;
+}
+@media (max-width: 600px) {
+  .text {
+    margin-top: 32px;
+  }
+  .text h2 {
+    margin-top: 52px;
+  }
+  .text table {
+    font-size: 15px;
+  }
+  .text :is(th, td) {
+    padding-right: 14px;
+  }
+  .text td code {
+    padding-inline: 3px;
+    white-space: normal;
+  }
+}

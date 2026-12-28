@@ -1,0 +1,43 @@
+---
+import Key from '../shared/Key.astro';
+import { Content as WaysToUseIt } from '../../docs/ways.md';
+
+const FACTS = [
+  ['For any website', 'A package with versions for React, Vue, Svelte and Angular, a script, or one iframe.'],
+  ['It takes your look', 'Font and colour come from your page, and CSS changes every other part.'],
+  ['43 KB until Play', 'The emulator, about 0.5 MB, comes with the first game.'],
+];
+---
+
+<section id="developers" class="developers" aria-labelledby="developers-title">
+  <div class="wrap">
+    <h2 id="developers-title" data-come>
+      Put a game <span>on your own site.</span>
+    </h2>
+    <p class="lede">
+      JASM Player is this emulator for developers. You give it a .jar file. It brings the screen, the phone’s keys,
+      sound, controllers and saves.
+    </p>
+    <div class="ways">
+      <div class="text">
+        <WaysToUseIt />
+      </div>
+      <ul>
+        {FACTS.map(([title, text]) => (
+          <li>
+            <h3>{title}</h3>
+            <p>{text}</p>
+          </li>
+        ))}
+      </ul>
+    </div>
+    <div class="actions">
+      <Key href="docs/" class="cta" wipe>
+        <span>Read the docs</span>
+      </Key>
+      <a class="quiet" href="docs/quick-start/">
+        Quick start
+      </a>
+    </div>
+  </div>
+</section>

@@ -1,0 +1,124 @@
+---
+import type { GetStaticPaths } from 'astro';
+import { docsPages } from '../../build/docs-pages.ts';
+import { FIRST_PAGE } from '../../docs/contents.ts';
+import Page from '../../layouts/Page.astro';
+import Bar from '../../components/docs/Bar.astro';
+import Contents from '../../components/docs/Contents.astro';
+import OnThisPage from '../../components/docs/OnThisPage.astro';
+import Search from '../../components/docs/Search.astro';
+import '../../styles/tokens.css';
+import '../../styles/key.css';
+import '../../docs/docs.css';
+
+interface Props {
+  name: string;
+}
+
+export const getStaticPaths = (() =>
+  docsPages.map(({ name }) => ({
+    params: { page: name === FIRST_PAGE ? undefined : name },
+    props: { name },
+  }))) satisfies GetStaticPaths;
+
+const { name } = Astro.props;
+const place = docsPages.findIndex((entry) => entry.name === name);
+const page = docsPages[place];
+if (!page) throw new Error(`there is no page ${name}`);
+const { title, description, chapter, source } = page;
+const { Content } = source;
+const headings = source.getHeadings();
+const siteRoot = import.meta.env.BASE_URL;
+const neighbours = [
+  { rel: 'prev', word: 'Previous', page: docsPages[place - 1] },
+  { rel: 'next', word: 'Next', page: docsPages[place + 1] },
+];
+const structuredData = (toUrl: (path: string) => string, pageUrl: string) => [
+  {
+    '@type': 'TechArticle',
+    headline: title,
+    description,
+    url: pageUrl,
+    inLanguage: 'en',
+    isPartOf: { '@id': toUrl('#site') },
+  },
+];
+---
+
+<Page
+  title={name === FIRST_PAGE ? 'JASM Player docs · J2ME games on your website' : `${title} · JASM Player docs`}
+  {description}
+  {structuredData}
+  pictureAlt="JASM: bloody fast J2ME emulator"
+>
+  <link slot="head" rel="alternate" type="text/markdown" href={`${siteRoot}docs/${name}.md`} />
+  <a class="skip" href="#text">
+    Skip to the text
+  </a>
+  <Bar />
+  <div class="docs wrap">
+    <aside class="side">
+      <Contents current={name} />
+    </aside>
+    <main id="text">
+      <p class="chapter">{chapter}</p>
+      <h1>{name === FIRST_PAGE ? 'JASM Player' : title}</h1>
+      <p class="lede">{description}</p>
+      {headings.length > 1 && (
+        <details class="here-short">
+          <summary>On this page</summary>
+          <OnThisPage {headings} />
+        </details>
+      )}
+      <article class="text">
+        <Content />
+      </article>
+      <p class="page-tools">
+        <a href={`https://github.com/funabab/jasm/edit/main/web/src/docs/pages/${name}.md`}>Edit this page</a>
+        <a href={`${siteRoot}docs/${name}.md`} data-copy-page>
+          Copy it as Markdown
+        </a>
+      </p>
+      <nav class="neighbours" aria-label="Next pages">
+        {neighbours.map(
+          ({ rel, word, page: neighbour }) =>
+            neighbour && (
+              <a class={`key ${rel}`} {rel} href={siteRoot + neighbour.address}>
+                <small>{word}</small>
+                <span>{neighbour.title}</span>
+              </a>
+            ),
+        )}
+      </nav>
+    </main>
+    <aside class="here">
+      {headings.length > 1 && (
+        <nav aria-label="On this page">
+          <p>On this page</p>
+          <OnThisPage {headings} />
+        </nav>
+      )}
+    </aside>
+  </div>
+  <footer class="docs-foot">
+    <div class="wrap">
+      <p>JASM is open source under Apache 2.0. Phone games belong to their makers.</p>
+      <nav aria-label="Footer">
+        <a href={siteRoot}>JASM</a>
+        <a href={`${siteRoot}play/`}>Games</a>
+        <a href="https://github.com/funabab/jasm">GitHub</a>
+        <a href={`${siteRoot}licenses.txt`}>Licences</a>
+      </nav>
+    </div>
+  </footer>
+  <dialog id="menu" class="menu" aria-label="Pages of the docs">
+    <form method="dialog">
+      <button>Close</button>
+    </form>
+    <Contents current={name} />
+  </dialog>
+  <Search />
+  <script>
+    import '../../docs/page.ts';
+  </script>
+</Page>

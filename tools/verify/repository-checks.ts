@@ -11,6 +11,7 @@ for name in sys.argv[1:]:
 `;
 const TYPESCRIPT_PROJECTS = [
   'tools',
+  'sdk',
   'tests',
   'web/src/emulator/workers',
   'web/tsconfig.astro.json',

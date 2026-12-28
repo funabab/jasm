@@ -34,3 +34,6 @@ interface Navigator {
   readonly connection?: { readonly saveData?: boolean };
   readonly standalone?: boolean;
 }
+interface Document {
+  readonly featurePolicy?: { allowsFeature(name: string): boolean };
+}

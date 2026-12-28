@@ -10,13 +10,14 @@ What the code cannot say by itself. The code has no comments; what somebody has 
 | [java-classes.md](java-classes.md) | before changing a native method (`core/nat_*.blood`): the rules, and the details games depend on |
 | [translator.md](translator.md) | before changing `web/src/emulator/machine/`: how hot code becomes WebAssembly, and the memory of a running game |
 | [browser-host.md](browser-host.md) | before changing the rest of `web/src/emulator/`: worker, picture, sound, keys, previews, screen sizes, downloads, storage |
-| [website.md](website.md) | before changing a page, the list in the browser, the service worker, the policy, or to put the site online; for what a visitor may load |
+| [website.md](website.md) | before changing a page, the docs for developers, the list in the browser, the service worker, the policy, or to put the site online; for what a visitor may load |
 | [landing-page.md](landing-page.md) | before changing `web/src/landing/`: the sections, their scripts, what moves |
 | [library-page.md](library-page.md) | before changing `web/src/player/library/` or `interface/`: the shelf, previews, covers, search, dialogs, the visitor's files |
 | [game-view.md](game-view.md) | before changing `web/src/player/game/` or a setting: opening a game, saves, moments, layout, keys |
 | [library.md](library.md) | to make the list of games again, or to correct a game in it |
 | [ports.md](ports.md) | to write or change a host: network, files, camera, Bluetooth, the phone's own screens |
 | [parity.md](parity.md) | to look up a Java class, a sound format or a setting: what works, and what differs from J2ME-Loader |
+| [sdk.md](sdk.md) | before changing `sdk/`: the player other websites use, its styles, its files, how it is tested |
 | [benchmarks.md](benchmarks.md) | for speed, start and compatibility next to other emulators |
 | [design.md](design.md) | before changing how anything looks |
 
@@ -28,15 +29,18 @@ What the code cannot say by itself. The code has no comments; what somebody has 
 | --- | --- |
 | `core/` | the emulator: `translate`, `exec`, `sched`, `heap`, `nat_*` (the Java classes' native part); `api/*.api` declares the classes |
 | `wasm/abi.blood` | the 26 functions a host calls |
-| `web/src/emulator/` | the browser host: `machine/` (the module and the translator), `workers/`, `player/`, `picture/`, `audio/`, `games/` (list, downloads), `discovery/` (previews, screen sizes), `storage/`. Never imports from the pages |
+| `web/src/emulator/` | the browser host: `machine/` (the module and the translator), `workers/`, `player/`, `picture/`, `audio/`, `controls/` (touch keys, controllers, typing), `games/` (list, downloads), `discovery/` (previews, screen sizes), `storage/`. Never imports from the pages |
 | `web/src/shared/` | what pages and host both use |
 | `web/src/landing/`, `web/src/player/` | the scripts of the two pages; `player/` has `game/`, `library/`, `interface/` |
+| `web/src/docs/` | the docs for developers at `/docs/`: `pages/` has the texts |
 | `web/src/pages/`, `components/`, `layouts/`, `styles/` | the markup, and the colours in `styles/tokens.css` |
 | `web/src/build/`, `integrations/`, `service-worker/` | what runs when the site is built, and the offline part |
 | `web/catalog/` | the list of games, written by `tools/library/build.sh` |
+| `sdk/` | the npm package `jasm-player`: the same browser host as a player for other websites, in a page, in a frame or from the terminal. Of the site only the docs import from it |
 | `native/`, `cli/`, `demo/` | the macOS player, the command line, our own game Red Route |
 | `tests/unit/` | `node --test`; `tests/games/*.java` are games made for testing, `tests/emulator/` plays them |
 | `tests/browser/` | the site in Chrome: one `part(...)` for each thing a visitor does |
+| `tests/sdk/` | the package on a small website of its own, in Chrome, Safari's engine and Firefox |
 | `tools/` | [building, checking, measuring, releasing](development.md#the-tools) |
 
 A folder is named after what is in it, never after a language or a time (`js/`, `new/`, `old/`). Tests and tools stay as long as removing them would let a fault through that nothing else finds.

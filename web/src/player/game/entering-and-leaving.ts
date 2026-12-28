@@ -5,7 +5,7 @@ import { $ } from '../../shared/dom.ts';
 import { dissolve } from '../../shared/dither.ts';
 import { loadGameSettings } from '../settings.ts';
 import { ignoreHeldButtons } from './controller-keys.ts';
-import { keepDisplayOn } from './display-lock.ts';
+import { keepDisplayOn } from '../../shared/display-lock.ts';
 import { focusGame, glass, holder, keypad, root, sill } from './game-elements.ts';
 import { layOutGameView, leaveFullScreen } from './game-layout.ts';
 import { DEFAULT_SCREEN, runningPlayer, state } from './game-state.ts';

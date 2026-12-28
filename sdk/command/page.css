@@ -1,0 +1,17 @@
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+html {
+  color-scheme: dark;
+  background: #101010;
+  color: #eee;
+  font:
+    15px/1.4 system-ui,
+    sans-serif;
+}
+body {
+  box-sizing: border-box;
+  padding: 12px;
+}

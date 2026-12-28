@@ -6,8 +6,8 @@ import { $ } from '../../shared/dom.ts';
 import { errorName } from '../../shared/errors.ts';
 import { waitForBrightPicture } from '../games/bright-picture.ts';
 import { settings } from '../settings.ts';
-import { keepDisplayOn } from './display-lock.ts';
-import { updateCapitals } from './form-letters.ts';
+import { keepDisplayOn } from '../../shared/display-lock.ts';
+import { formLetters } from './form-letters.ts';
 import { showFrameRate } from './frame-rate.ts';
 import { announce, root } from './game-elements.ts';
 import { layOutGameView } from './game-layout.ts';
@@ -30,7 +30,7 @@ export function followPlayer(player: Player): void {
   });
   player.on('phoneScreen', () => {
     if (!isCurrent()) return;
-    updateCapitals();
+    formLetters.updateCapitals();
     labelSoftKeys();
   });
   player.on('state', ({ leftSoftKey, rightSoftKey }) => labelSoftKeys([leftSoftKey, rightSoftKey]));

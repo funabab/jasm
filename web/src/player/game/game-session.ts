@@ -1,13 +1,12 @@
-import { screenSizeFor } from '../../emulator/discovery/screen-size-check.ts';
+import { screenSizeFor } from '../../emulator/discovery/stored-screen-size.ts';
 import { fetchGame } from '../../emulator/games/download-cache.ts';
 import type { Game } from '../../emulator/games/game.ts';
 import { readAttributes } from '../../emulator/games/sources.ts';
 import { emulatorReady } from '../../emulator/machine/core-file.ts';
-import { probeJar } from '../../emulator/machine/machine.ts';
+import { programsIn, withProgramFirst } from '../../emulator/machine/programs.ts';
 import type { GameState, Moment } from '../../emulator/messages.ts';
 import { PhoneScreens } from '../../emulator/player/phone-screens.ts';
 import { Player } from '../../emulator/player/player.ts';
-import { setVolume } from '../../emulator/player/speaker.ts';
 import * as store from '../../emulator/storage/database.ts';
 import type { Bytes } from '../../shared/bytes.ts';
 import { errorKind, errorMessage } from '../../shared/errors.ts';
@@ -17,12 +16,12 @@ import { chosenLanguageOf, languagesOf, uprightTurnOf } from '../games/game-copi
 import { adoptEarlierRecords } from '../games/played-games.ts';
 import { loadGameSettings, settings } from '../settings.ts';
 import { updateButtonHints } from './controller-assignments.ts';
-import { keepDisplayOn } from './display-lock.ts';
+import { keepDisplayOn } from '../../shared/display-lock.ts';
 import { showFrameRate } from './frame-rate.ts';
 import { holder, root } from './game-elements.ts';
 import { applyKeypadSetting, layOutGameView } from './game-layout.ts';
 import { currentVisit, phoneScreenSize, pictureTurn, state } from './game-state.ts';
-import type { Program, StillWanted } from './game-state.ts';
+import type { StillWanted } from './game-state.ts';
 import { coverPlayer, isCoverState, showCover, showFailure } from './loading-cover.ts';
 import type { GameFailure } from './loading-cover.ts';
 import { followPlayer, keepSaves } from './player-events.ts';
@@ -114,16 +113,6 @@ async function fetchAndRun(game: Game, isStillWanted: StillWanted) {
   else if (lastPlace) showNotice('Where you left off could not be read, so the game starts from its beginning.');
 }
 
-function programsIn(jar: ArrayBuffer, attributes: string): Program[] {
-  const programByClass = new Map<string, Program>();
-  const lines = `${attributes}\n${probeJar(jar).manifest}`.matchAll(/^MIDlet-(\d+):[ \t]*(.+?)\s*$/gm);
-  for (const [, number = '', description = ''] of lines) {
-    const className = (description.split(',').at(-1) ?? '').trim();
-    if (!programByClass.has(className)) programByClass.set(className, { number: +number, description });
-  }
-  return [...programByClass.values()].sort((a, b) => a.number - b.number);
-}
-
 async function readSave(game: Game | null): Promise<{ save?: Bytes; isStorageReadable: boolean }> {
   if (!game) return { isStorageReadable: true };
   try {
@@ -146,7 +135,7 @@ export async function runGame(moment: Moment | undefined, isStillWanted: StillWa
   const [width, height] = phoneScreenSize();
   const player = new Player(holder, {
     jar,
-    attrs: chosenProgram ? `${attributes}\nMIDlet-1: ${chosenProgram.description}\n` : attributes,
+    attrs: chosenProgram ? withProgramFirst(attributes, chosenProgram) : attributes,
     width,
     height,
     moment,
@@ -157,6 +146,7 @@ export async function runGame(moment: Moment | undefined, isStillWanted: StillWa
     maker: settings.maker,
     frameMs: settings.frameMs,
     upscaler: settings.look,
+    volume: settings.volume,
     turn: pictureTurn(),
     keepsKeysUpright: !settings.bend,
     language: chosenLanguageOf(game),
@@ -165,7 +155,6 @@ export async function runGame(moment: Moment | undefined, isStillWanted: StillWa
   state.phoneScreens = new PhoneScreens(holder, player);
   coverPlayer(player);
   textEntry.reset();
-  setVolume(settings.volume);
   updateSoundButton();
   keepDisplayOn(true);
   player.configure({ speed: settings.speed });

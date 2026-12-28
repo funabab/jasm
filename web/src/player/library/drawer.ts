@@ -1,6 +1,6 @@
 import { $ } from '../../shared/dom.ts';
 import type { Child } from '../../shared/elements.ts';
-import { focus, focusableIn, isControllerInUse } from '../interface/focus-navigation.ts';
+import { focus, focusableIn, isControllerInUse } from '../../shared/focus-navigation.ts';
 import { getSheet, openSheet } from './sheet.ts';
 
 export const drawer = getSheet('#drawer');

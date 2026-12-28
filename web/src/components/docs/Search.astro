@@ -1,0 +1,26 @@
+---
+import Key from '../shared/Key.astro';
+---
+
+<dialog id="search" class="search" aria-label="Search the docs">
+  <div class="search-top">
+    <input
+      type="search"
+      role="combobox"
+      aria-label="Search the docs"
+      aria-expanded="false"
+      aria-controls="found"
+      aria-autocomplete="list"
+      placeholder="Search the docs"
+      autocomplete="off"
+      autocapitalize="off"
+      spellcheck="false"
+      enterkeyhint="go"
+    />
+    <form method="dialog">
+      <Key type="submit">Close</Key>
+    </form>
+  </div>
+  <p class="search-notice" role="status" hidden></p>
+  <ul id="found" role="listbox" aria-label="Found"></ul>
+</dialog>

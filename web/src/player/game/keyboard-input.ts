@@ -1,6 +1,6 @@
 import { $$ } from '../../shared/dom.ts';
 import { targetOf } from '../../shared/elements.ts';
-import type { Direction } from '../interface/focus-navigation.ts';
+import type { Direction } from '../../shared/focus-navigation.ts';
 import { settings } from '../settings.ts';
 import { releaseControllerKeys } from './controller-keys.ts';
 import { toolbar } from './game-elements.ts';

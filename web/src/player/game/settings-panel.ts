@@ -3,7 +3,7 @@ import { $, findElement } from '../../shared/dom.ts';
 import { dissolve } from '../../shared/dither.ts';
 import { h } from '../../shared/elements.ts';
 import type { Child } from '../../shared/elements.ts';
-import { focus } from '../interface/focus-navigation.ts';
+import { focus } from '../../shared/focus-navigation.ts';
 import { releaseControllerKeys } from './controller-keys.ts';
 import { focusGame, settingsPanel } from './game-elements.ts';
 import { layOutGameView } from './game-layout.ts';

@@ -13,7 +13,7 @@ export type ErrorKind =
   | 'game-error'
   | 'game-ended';
 
-export const BROWSER_REQUIREMENTS = 'It needs Safari 16.4, Chrome 91 or Firefox 105, or a later one.';
+export const BROWSER_REQUIREMENTS = 'It needs Safari 16.4, Chrome 91 or Firefox 114, or a later one.';
 
 export class AppError extends Error {
   readonly kind: ErrorKind;

@@ -61,7 +61,7 @@ The names in `web/src/player/settings.ts` are stored in visitors' browsers and c
 
 - A controller button that is down already when the game appears, or when a menu closes, does not count until it is pressed anew (`ignoreHeldButtons`). Otherwise the A that chose Play would also press OK in the game.
 - When the keys turn with the picture, the labels of the soft keys change places (`labelSoftKeys`).
-- A thumb on the arrows may slide from one direction to the next, but not onto OK, and from OK nowhere. A finger on the digits keeps its key while it passes a gap (`touch-keys.ts`).
+- A thumb on the arrows may slide from one direction to the next, but not onto OK, and from OK nowhere. A finger on the digits keeps its key while it passes a gap (`web/src/emulator/controls/touch-keys.ts`).
 - A click on the bar with a mouse gives the keys back to the game. With the keyboard the focus stays where it is.
 - When the browser holds the sound back until the first key or click (`isSilencedByBrowser`), the sound button only lets it start and does not mute it.
 

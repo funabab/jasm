@@ -1,0 +1,20 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "allowImportingTsExtensions": false,
+    "rewriteRelativeImportExtensions": true,
+    "rootDir": "..",
+    "outDir": "dist-types",
+    "typeRoots": ["node_modules/@types", "../node_modules/@types"]
+  },
+  "include": [
+    "../web/src/shared/browser.d.ts",
+    "src/index.ts",
+    "src/element.ts",
+    "src/frameworks/react.ts",
+    "src/frameworks/vue.ts"
+  ]
+}

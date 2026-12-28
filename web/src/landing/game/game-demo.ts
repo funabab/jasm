@@ -1,7 +1,6 @@
 import { Showcase } from '../../emulator/discovery/showcase.ts';
 import type { ShowcaseGame, ShowcasePhase } from '../../emulator/discovery/showcase.ts';
 import { KEY_CODES } from '../../emulator/player/keys.ts';
-import { setVolume } from '../../emulator/player/speaker.ts';
 import { getContext2d } from '../../shared/canvas.ts';
 import { dissolve } from '../../shared/dither.ts';
 import { $, getElementOf } from '../../shared/dom.ts';
@@ -114,7 +113,7 @@ export function startGameDemo(section: HTMLElement): void {
   function leaveFocus() {
     if (!focus.isOpen) return;
     keypad.close();
-    setVolume(0);
+    sound.silence();
     focus.close();
   }
 

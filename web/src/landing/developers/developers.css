@@ -1,0 +1,35 @@
+@import '../../docs/code.css';
+.developers {
+  padding: clamp(100px, 16svh, 180px) 0 clamp(96px, 15svh, 170px);
+}
+.ways {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: 40px clamp(40px, 6vw, 88px);
+  margin: 44px 0 36px;
+}
+.ways .text pre {
+  min-height: 256px;
+}
+.ways ul {
+  display: grid;
+  align-content: start;
+  gap: 28px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ways li p {
+  margin-top: 6px;
+  color: var(--ink-2);
+  max-width: 40ch;
+  text-wrap: pretty;
+}
+@media (max-width: 799px) {
+  .ways {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ways .text pre {
+    min-height: 220px;
+  }
+}

@@ -1,10 +1,18 @@
+import { sticksWithDiagonals } from '../../emulator/controls/controller-mapping.ts';
 import { Gamepads } from '../../emulator/player/gamepads.ts';
 import { setController } from '../../shared/button-marks.ts';
 import { $, findElement } from '../../shared/dom.ts';
 import * as gameView from '../game/game-view.ts';
 import { handleDialogInput } from '../interface/dialog.ts';
-import { directionOf, focus, markControllerInUse, moveFocus, pressFocused } from '../interface/focus-navigation.ts';
-import type { Direction } from '../interface/focus-navigation.ts';
+import {
+  directionOf,
+  focus,
+  followInputDevice,
+  markControllerInUse,
+  moveFocus,
+  pressFocused,
+} from '../../shared/focus-navigation.ts';
+import type { Direction } from '../../shared/focus-navigation.ts';
 import { settings } from '../settings.ts';
 import { playButton, subtitleElement } from './caption.ts';
 import { drawer } from './drawer.ts';
@@ -17,6 +25,8 @@ import { shelf } from './shelf-state.ts';
 
 type Region = 'bar' | 'subtitle' | 'shelf';
 
+followInputDevice((isController) => document.documentElement.classList.toggle('by-pad', isController));
+
 export const gamepads = new Gamepads(handleInput, (gamepad) => {
   if (!setController(gamepad)) return;
   gameView.handleControllerChange();
@@ -25,9 +35,7 @@ export const gamepads = new Gamepads(handleInput, (gamepad) => {
 
 export function applyStickSettings(): void {
   gamepads.deadZone = settings.dead;
-  const needsDiagonals = (stick: 'l' | 'r') =>
-    settings.diagonals !== 'off' || /^\d$/.test(settings.pad[`${stick}-up`] ?? '');
-  gamepads.hasDiagonals = { l: needsDiagonals('l'), r: needsDiagonals('r') };
+  gamepads.hasDiagonals = sticksWithDiagonals(settings);
 }
 
 function handleInput(input: string, isDown: boolean, _gamepad: Gamepad, isRepeat = false) {

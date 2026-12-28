@@ -2,7 +2,7 @@ import { findUpscaler, UPSCALER_OPTIONS } from '../../emulator/picture/upscaler-
 import { createDivider } from '../../shared/comparison.ts';
 import { findElement } from '../../shared/dom.ts';
 import { h } from '../../shared/elements.ts';
-import { boxOnScreen } from '../interface/focus-navigation.ts';
+import { boxOnScreen } from '../../shared/focus-navigation.ts';
 import { settings } from '../settings.ts';
 import { holder, settingsPanel } from './game-elements.ts';
 import { isTabOpen, runningPlayer, state } from './game-state.ts';

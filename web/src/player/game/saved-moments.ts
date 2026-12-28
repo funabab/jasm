@@ -5,7 +5,7 @@ import { buildId } from '../../emulator/machine/core-file.ts';
 import type { Moment, Screenshot } from '../../emulator/messages.ts';
 import { screenshotToCanvas } from '../../emulator/player/player.ts';
 import * as store from '../../emulator/storage/database.ts';
-import type { Bytes } from '../../shared/bytes.ts';
+import { compress, decompress } from '../../shared/compression.ts';
 import { isAnything, isBlob, isBoolean, isNumber, isRecord, isString, recordOf } from '../../shared/guards.ts';
 import { pictureTurn, state } from './game-state.ts';
 
@@ -44,10 +44,6 @@ const isStoredMoment = recordOf<StoredMoment>(
 );
 const isPlayRecord = recordOf<Pick<PlayedGame, 'secs' | 'thumb'>>({}, { secs: isNumber, thumb: isBlob });
 
-const compress = (bytes: Bytes): Promise<Blob> =>
-  new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
-const decompress = async (blob: Blob): Promise<Bytes> =>
-  new Uint8Array(await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
 const toWebp = (screenshot: Screenshot, quality: number): Promise<Blob | null> =>
   new Promise((resolve) => screenshotToCanvas(screenshot).toBlob(resolve, 'image/webp', quality));
 

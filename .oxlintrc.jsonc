@@ -66,14 +66,14 @@
             "name": "sessionStorage",
             "message": "Read and write it with web/src/emulator/storage/web-storage.ts, which checks what comes back.",
           },
-          { "name": "indexedDB", "message": "web/src/emulator/storage/database.ts does it." },
+          { "name": "indexedDB", "message": "web/src/emulator/storage/indexed-database.ts does it." },
         ],
       },
     },
     {
       "files": [
         "web/src/emulator/storage/web-storage.ts",
-        "web/src/emulator/storage/database.ts",
+        "web/src/emulator/storage/indexed-database.ts",
         "web/src/player/early-layout.js",
       ],
       "rules": { "eslint/no-restricted-globals": "off" },
@@ -125,6 +125,7 @@
     },
     { "files": ["web/src/pages/**"], "rules": { "typescript/explicit-module-boundary-types": "off" } },
     { "files": ["**/*.astro"], "globals": { "Astro": "readonly" } },
+    { "files": ["**/*.svelte"], "globals": { "$props": "readonly", "$effect": "readonly" } },
     {
       "files": ["web/src/emulator/audio/audio-worklet.js"],
       "globals": { "AudioWorkletProcessor": "readonly", "registerProcessor": "readonly", "sampleRate": "readonly" },

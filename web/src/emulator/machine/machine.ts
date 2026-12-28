@@ -1,4 +1,5 @@
 import type { Bytes } from '../../shared/bytes.ts';
+import { startSnapshotWorker } from '../files/snapshot-file.ts';
 import type { HostRequest, MachineOptions, SnapshotJob, SnapshotResult } from '../messages.ts';
 import type { PhoneScreenAction } from '../player/phone-screen-state.ts';
 import {
@@ -54,8 +55,13 @@ export async function loadCore(source: Download | Bytes | Promise<Download>): Pr
     const bytes = core instanceof Response ? await core.arrayBuffer() : new Uint8Array(core).buffer;
     compiledModule = await WebAssembly.compile(bytes);
     moduleBytes = bytes;
-  } else
-    compiledModule = await (core instanceof Response ? WebAssembly.compileStreaming(core) : WebAssembly.compile(core));
+  } else compiledModule = await compile(core);
+}
+
+async function compile(core: Response | ArrayBuffer | Bytes): Promise<WebAssembly.Module> {
+  if (!(core instanceof Response)) return WebAssembly.compile(core);
+  const canStream = core.headers.get('content-type')?.startsWith('application/wasm');
+  return canStream ? WebAssembly.compileStreaming(core) : WebAssembly.compile(await core.arrayBuffer());
 }
 
 export const loadedCore = (): CoreSource | undefined => moduleBytes ?? compiledModule;
@@ -84,7 +90,7 @@ function openInWorker(options: MachineOptions): Promise<Snapshot | undefined> {
   return new Promise((resolve) => {
     let worker: Worker;
     try {
-      worker = new Worker(new URL('../workers/snapshot-worker.ts', import.meta.url), { type: 'module' });
+      worker = startSnapshotWorker();
     } catch {
       resolve(undefined);
       return;

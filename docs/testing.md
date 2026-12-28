@@ -12,7 +12,7 @@
 
 | What | Command |
 | --- | --- |
-| Unit tests | `npm test` for the website (`tests/unit/`), `blood test` for the emulator |
+| Unit tests | `npm test` for the website and the package (`tests/unit/`), `blood test` for the emulator |
 | The class library, from a MIDlet run in the emulator. It is played four times: with a test host that has a network, files, a camera and Bluetooth, with a host that has none, and with none in the browser build, interpreted and then with all its code translated | `python3 tests/emulator/class_library.py`; `--browser` plays only the browser build and needs no Blood |
 | A real host: files and the camera in headless Chrome | `python3 tests/emulator/class_library.py --probe .blood/probe.jar`, then `node tests/browser/host-requests.ts .blood/probe.jar` |
 | The phone's own screens, shown by a host and drawn by the core | `python3 tests/emulator/class_library.py --screens .blood/screens.jar`, then `node tests/emulator/phone-screens.ts .blood/screens.jar [OUT.png]` |
@@ -21,6 +21,7 @@
 | Pictures, against Pillow | `python3 tests/emulator/image_decoders.py .blood/jasm` |
 | Damaged games: none may crash the emulator or keep it busy for good | `node tests/emulator/damaged-games.ts [--seconds N] [GAME.jar...]`; `--case NUMBER --keep FILE.jar` makes one of the damaged files again |
 | The built site: every page, links, files of one's own, everything by controller alone, play without a connection, and that games come from nowhere but the list | `node tests/browser/run.ts [--shots DIR] [--only NAME]` with `node tools/website/serve.ts 8123` running and the JARs of screens and letters made as above |
+| The package `jasm-player`, on a small website of its own | `node tests/sdk/run.ts [--in chrome,safari,firefox] [--only NAME] [--shots DIR]` after `npm run build --prefix sdk`, with the JARs of screens and letters made as above |
 | What the browser keeps of downloads | `node tests/browser/download-cache.ts`, with the same server |
 | The upscalers: each against its author's own code, their speed, and what the player does on a device too slow for them | `node tests/browser/upscaler-accuracy.ts [PICTURE.png...]` |
 
@@ -62,6 +63,14 @@ Safari has frozen, crashed and shown an empty page where Chrome was fine; `node 
 - `FakeController.press` waits until the page has read the controller. The page reads it once a frame, so a press that is shorter is lost.
 - A fixed wait is left only where a check says that something does not happen, or where time itself is measured. It has a name that says which.
 - `PATIENCE_MS` is longer on a small computer. Give no shorter time of your own unless the time is what is tested.
+
+## The package's test
+
+- `tests/sdk/site.ts` is three servers: the website, another one, so that a page can take the package from there, and jasmplayer.devfunsho.me with the headers of `sdk/embed/_headers`. `/frame?NAME=VALUE` is a page with an iframe that has these attributes, `/embed?NAME=VALUE` one with `<jasm-player>` from `embed.js`. `/strict` has a policy without inline styles or `blob:` workers. `/closed/` answers without the header that lets another website read it.
+- A part gets `visit()` for a page with the package in `JASM`, and `play()` for a running player in `firstPlayer`.
+- The parts of the command start `sdk/dist/command.js` with a home folder of their own and `pretend-browser.ts` as the browser. It notes the address, and the test opens it in the browser under test.
+- A browser that stops answering ends a part after a minute. Firefox did so once, with its own process at full load.
+- Firefox with more than four parts at once is slow enough to fail. Run its parts in one process.
 
 ## What verify runs
 

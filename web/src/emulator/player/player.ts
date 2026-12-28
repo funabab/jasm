@@ -7,7 +7,7 @@ import type { Opening } from '../discovery/game-opening.ts';
 import { localeOf } from '../machine/locale.ts';
 import { loadedCore } from '../machine/machine.ts';
 import type { Bytes } from '../../shared/bytes.ts';
-import { CORE_URL } from '../machine/core-file.ts';
+import { coreUrl, startPlayerWorker } from '../files/player-files.ts';
 import { CHARACTER_TYPED } from '../messages.ts';
 import type {
   GameEvents,
@@ -30,7 +30,7 @@ import type { PhoneKey } from './keys.ts';
 import type { PhoneScreenAction } from './phone-screen-state.ts';
 import { toPhoneKey, toPhonePosition, turnedSize } from './rotation.ts';
 import type { Pair, Turn } from './rotation.ts';
-import { decodeSound, followSpeaker, openSpeakerPort, resumeSpeaker, wakeIdleSpeaker } from './speaker.ts';
+import { decodeSound, Speaker } from './speaker.ts';
 
 export interface PlayerOptions {
   jar: ArrayBuffer;
@@ -53,6 +53,7 @@ export interface PlayerOptions {
   filesFolder?: string;
   notifiesWhenHidden?: boolean;
   silent?: boolean;
+  volume?: number;
   runsInBackground?: boolean;
   mayUseFullCpu?: boolean;
 }
@@ -121,7 +122,8 @@ export class Player extends Emitter<PlayerEvents> {
   isOver = false;
   private readonly worker: Worker;
   private readonly canvasSize: ResizeObserver;
-  private stopFollowingSpeaker: () => void = () => {};
+  private speaker: Speaker | null = null;
+  private volume: number;
   private readonly tellVisibility = () => this.post('setHidden', { isHidden: document.hidden });
   private readonly pendingRequests: PendingRequests = {
     snapshot: new Map(),
@@ -149,18 +151,19 @@ export class Player extends Emitter<PlayerEvents> {
     this.height = game.height;
     this.turn = game.turn ?? '';
     this.keepsKeysUpright = !!game.keepsKeysUpright;
+    this.volume = game.volume ?? 1;
     this.canvasSize = new ResizeObserver(([entry]) => {
       if (entry) this.resizePicture(entry);
     });
     this.canvas = this.createCanvas();
     holder.replaceChildren(this.canvas);
     this.keyPresser = this.createKeyPresser();
-    this.worker = new Worker(new URL('../workers/player-worker.ts', import.meta.url), { type: 'module' });
+    this.worker = startPlayerWorker();
     this.worker.onmessage = ({ data }: MessageEvent<Message<PageMessages> | WorkerAnswer>) => this.receive(data);
     this.worker.onerror = (e) => {
       e.preventDefault?.();
       const isScriptMissing = !e.message;
-      this.fail(isScriptMissing ? 'site-file-missing' : 'emulator-crash', e.message || 'worker.ts did not come');
+      this.fail(isScriptMissing ? 'site-file-missing' : 'emulator-crash', e.message || 'the worker did not come');
     };
     if (!this.canvas.transferControlToOffscreen) {
       setTimeout(() => this.fail('browser-too-old'));
@@ -168,12 +171,11 @@ export class Player extends Emitter<PlayerEvents> {
     }
     if (isSafari) this.bitmapCanvas = this.canvas.getContext('bitmaprenderer');
     const canvas = this.bitmapCanvas ? null : this.canvas.transferControlToOffscreen();
-    this.post('init', { canvas, core: loadedCore() ?? CORE_URL, upscaler: game.upscaler }, canvas ? [canvas] : []);
+    this.post('init', { canvas, core: loadedCore() ?? coreUrl(), upscaler: game.upscaler }, canvas ? [canvas] : []);
     if (!game.silent) void this.listen();
     this.openGame();
     document.addEventListener('visibilitychange', this.tellVisibility);
     if (document.hidden) this.tellVisibility();
-    this.stopFollowingSpeaker = followSpeaker((state) => this.post('setSpeaker', state));
     this.watchWorker();
   }
 
@@ -211,7 +213,7 @@ export class Player extends Emitter<PlayerEvents> {
     const meaningWhenPressed = new Map<PhoneKey, PhoneKey>();
     return new KeyPresser((name, down) => {
       if (down) {
-        if (!game.silent) resumeSpeaker();
+        this.speaker?.resume();
         meaningWhenPressed.set(name, this.turnsKeys ? toPhoneKey(this.turn, name, this.info.isActive) : name);
       }
       const key = meaningWhenPressed.get(name) ?? name;
@@ -343,7 +345,7 @@ export class Player extends Emitter<PlayerEvents> {
         this.showPicture(message.picture);
         return;
       case 'soundNeeded':
-        wakeIdleSpeaker();
+        this.speaker?.leaveIdle();
         return;
       case 'hostRequest':
         this.serveCameraRequest(message.request);
@@ -431,8 +433,15 @@ export class Player extends Emitter<PlayerEvents> {
   }
 
   async listen(): Promise<void> {
-    const speaker = await openSpeakerPort();
-    if (speaker) this.post('setSpeaker', speaker, [speaker.port]);
+    if (this.speaker || this.isClosed) return;
+    this.speaker = new Speaker(this.volume, (state) => this.post('setSpeaker', state));
+    const output = await this.speaker.open();
+    if (output) this.post('setSpeaker', output, [output.port]);
+  }
+
+  setVolume(volume: number): void {
+    this.volume = volume;
+    this.speaker?.setVolume(volume);
   }
 
   get shownSize(): Pair {
@@ -490,7 +499,7 @@ export class Player extends Emitter<PlayerEvents> {
   }
 
   async close(): Promise<void> {
-    this.stopFollowingSpeaker();
+    this.speaker?.close();
     this.emit('close', undefined);
     document.removeEventListener('visibilitychange', this.tellVisibility);
     this.canvasSize.disconnect();
