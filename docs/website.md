@@ -121,16 +121,20 @@ Build it with its address, `SITE_URL=https://example.org npm --prefix web run bu
 
 ### On Cloudflare
 
-Two Workers without code of their own, only files: `jasm` for jasm.devfunsho.me ([web/wrangler.jsonc](../web/wrangler.jsonc)) and `jasm-player` for jasmplayer.devfunsho.me ([sdk/wrangler.jsonc](../sdk/wrangler.jsonc)). Cloudflare takes a push to `main` and builds both itself; requests for files are free. Each is set up once in the dashboard, under Settings, Build:
+Two Workers without code of their own, only files: `jasm` for jasm.devfunsho.me ([web/wrangler.jsonc](../web/wrangler.jsonc)) and `jasm-player` for jasmplayer.devfunsho.me ([sdk/wrangler.jsonc](../sdk/wrangler.jsonc)). Cloudflare takes a push to `main` and builds both itself; requests for files are free. Each is set up once in the dashboard, under Settings, Builds, Connect:
 
 | | `jasm` | `jasm-player` |
 | --- | --- | --- |
 | Build command | `node tools/website/build-for-cloudflare.ts website` | `node tools/website/build-for-cloudflare.ts player` |
 | Deploy command | `npx wrangler@4.177.0 deploy --config web/wrangler.jsonc` | `npx wrangler@4.177.0 deploy --config sdk/wrangler.jsonc` |
-| Root directory | empty | empty |
+| Production branch | `main` | `main` |
+| Preview builds | off | off |
+| Path | `/` | `/` |
+| Variables | none | none |
 
 - Neither has an address yet, so what is deployed cannot be reached. To publish, add `"routes": [{ "pattern": "jasm.devfunsho.me", "custom_domain": true }]` to one file and the same with `jasmplayer.devfunsho.me` to the other.
-- Turn off builds of other branches there, or each costs minutes.
+- With preview builds on, every push to another branch would cost minutes too.
+- Give them an API token of their own, which that form can make, so that nothing done to another project's token stops these builds.
 - The script stops, and the old version stays, when the emulator is not the released one, the site is larger than agreed, or a page is broken. It does not play: GitHub does that for every pull request.
 - Both build the emulator from its source with [tools of fixed versions](development.md#building), in about a minute and a half, and stop when it is not the released one byte for byte. So the repository may be private.
 - A deployment may have 20,000 files on the free plan. The site has 14,000, and 14,000 more with its share pictures. So these are in the R2 bucket `jasm-assets`, at jasm-assets.devfunsho.me/share-pictures/.

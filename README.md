@@ -10,9 +10,10 @@
 
 <p align="center">
   <a href="https://jasm.devfunsho.me/"><b>Play</b></a> ·
+  <a href="https://jasm.devfunsho.me/docs/"><b>Developer docs</b></a> ·
   <a href="#run-it-yourself">Run it yourself</a> ·
   <a href="#contribute">Contribute</a> ·
-  <a href="docs/README.md">Documentation</a>
+  <a href="docs/README.md">How it is built</a>
 </p>
 
 JASM is a J2ME emulator of less than 1 MB. It is a port of [J2ME-Loader](https://github.com/nikita36078/J2ME-Loader), the Android app, to the programming language [Blood](https://blood-lang.org/), compiled to WebAssembly. There is nothing to install and no server behind it: games run in your browser, and your saves stay there.
@@ -45,13 +46,22 @@ It needs Safari 16.4, Chrome 91 or Firefox 114, or a later version.
 
 ## On your own website
 
-`jasm-player` puts a phone game on any page: as a package with versions for React, Vue, Svelte and Angular, as a script, or as an iframe. [The docs](https://jasm.devfunsho.me/docs/) show how.
+`jasm-player` puts a phone game on any page. You give it a JAR file; it brings the emulator, the phone's keys, sound, controllers and saves.
 
 ```js
 import { createPlayer } from 'jasm-player';
 
 createPlayer('#game', { jar: '/games/my-game.jar' });
 ```
+
+| You have | Start here |
+| --- | --- |
+| A site built with npm | [Quick start](https://jasm.devfunsho.me/docs/quick-start/) |
+| A framework | [React](https://jasm.devfunsho.me/docs/react/), [Vue](https://jasm.devfunsho.me/docs/vue/), [Svelte](https://jasm.devfunsho.me/docs/svelte/), [Angular](https://jasm.devfunsho.me/docs/angular/) |
+| Plain HTML | [One script and a tag](https://jasm.devfunsho.me/docs/installation/#without-npm), or [an iframe](https://jasm.devfunsho.me/docs/iframe/) |
+| Only a JAR file and a terminal | [`npx jasm-player game.jar`](https://jasm.devfunsho.me/docs/command-line/) |
+
+The [developer docs](https://jasm.devfunsho.me/docs/) also cover [saves](https://jasm.devfunsho.me/docs/saving/), [styling](https://jasm.devfunsho.me/docs/styling/) and [every option](https://jasm.devfunsho.me/docs/options/).
 
 ## How it compares
 
