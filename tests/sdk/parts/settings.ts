@@ -1,5 +1,6 @@
 import type { Page } from 'playwright-core';
-import { play, reaches } from '../shopper.ts';
+import { eventually } from '../../lib/eventually.ts';
+import { PATIENCE_MS, play, reaches } from '../shopper.ts';
 import type { Part } from '../shopper.ts';
 
 const setting = (page: Page, name: 'upscaler' | 'size' | 'turn' | 'speed' | 'volume' | 'screen') =>
@@ -43,13 +44,12 @@ export const settings: Part = {
     );
     await page.click('text=Fill');
     await page.click('.jasm-page button:text-is("Left")');
-    await page.waitForTimeout(100);
     const isWide = () =>
       page.evaluate(() => {
         const box = document.querySelector('.jasm-screen')?.getBoundingClientRect();
         return !!box && box.width > box.height;
       });
-    check('turning the picture turns its frame', await isWide());
+    check('turning the picture turns its frame', await eventually(isWide, PATIENCE_MS));
     await page.click('text=Off');
 
     await page.click('role=tab[name=Controls]');

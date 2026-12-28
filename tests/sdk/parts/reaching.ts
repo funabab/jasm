@@ -1,6 +1,7 @@
 import type { Page } from 'playwright-core';
 import { FakeController, BUTTON } from '../../browser/fake-controller.ts';
-import { hasNoWorkers, JAR, open, PHONE, play, reaches } from '../shopper.ts';
+import { eventually } from '../../lib/eventually.ts';
+import { hasNoWorkers, JAR, open, PATIENCE_MS, PHONE, play, reaches } from '../shopper.ts';
 import type { Part } from '../shopper.ts';
 
 const shape = (page: Page) =>
@@ -18,6 +19,17 @@ const shape = (page: Page) =>
       digits: box('.jasm-digits'),
     };
   });
+
+type Shape = Awaited<ReturnType<typeof shape>>;
+
+async function shapeOnce(page: Page, isAsWanted: (shape: Shape) => boolean): Promise<Shape> {
+  let found = await shape(page);
+  await eventually(async () => {
+    found = await shape(page);
+    return isAsWanted(found);
+  }, PATIENCE_MS);
+  return found;
+}
 
 export const touch: Part = {
   name: 'touch',
@@ -49,22 +61,15 @@ export const touch: Part = {
       Object.defineProperty(document, 'fullscreenEnabled', { value: false, configurable: true });
     });
     await page.tap('[title="Full screen"]');
-    await page.waitForTimeout(150);
-    const full = await shape(page);
-    check(
-      'without full screen from the browser it covers the page',
-      full.digits.isShown && full.digits.bottom <= 844 && full.bar.top < 20,
-      full,
-    );
+    const coversPage = ({ digits, bar }: Shape) => digits.isShown && digits.bottom <= 844 && bar.top < 20;
+    const full = await shapeOnce(page, coversPage);
+    check('without full screen from the browser it covers the page', coversPage(full), full);
     await shoot(page, 'touch-full');
     await page.setViewportSize({ width: 844, height: 390 });
-    await page.waitForTimeout(200);
-    const across = await shape(page);
-    check(
-      'sideways the arrows are left and the digits right of the picture',
-      across.arrows.right <= across.picture.left && across.picture.right <= across.digits.left,
-      across,
-    );
+    const isBetweenKeys = ({ arrows, picture, digits }: Shape) =>
+      picture.isShown && arrows.right <= picture.left && picture.right <= digits.left;
+    const across = await shapeOnce(page, isBetweenKeys);
+    check('sideways the arrows are left and the digits right of the picture', isBetweenKeys(across), across);
     check('the soft keys are on the side of the arrows', across.soft.right <= across.picture.left);
     check(
       'everything fits',
@@ -72,13 +77,14 @@ export const touch: Part = {
       across,
     );
     await shoot(page, 'touch-across');
-    await page.waitForTimeout(4200);
-    check('the toolbar goes away', await page.isHidden('.jasm-bar'));
+    check('the toolbar goes away', await eventually(() => page.isHidden('.jasm-bar'), PATIENCE_MS));
     await page.tap('.jasm-screen');
     check('and comes back when the picture is touched', await page.isVisible('.jasm-bar'));
     await page.tap('[title="Leave full screen"]');
-    await page.waitForTimeout(150);
-    check('and leaves it again', await page.evaluate(() => !document.querySelector('.jasm-full')));
+    check(
+      'and leaves it again',
+      await eventually(() => page.evaluate(() => !document.querySelector('.jasm-full')), PATIENCE_MS),
+    );
     check('the console stays quiet', !complaints.length, complaints);
   },
 };
@@ -244,8 +250,10 @@ export const filesFromElsewhere: Part = {
       const element = document.querySelector('jasm-player');
       if (element) document.querySelector('#second')?.append(element);
     });
-    await withElement.waitForTimeout(200);
-    check('and goes on when it is moved', (await withElement.locator('#second canvas').count()) === 1);
+    check(
+      'and goes on when it is moved',
+      await eventually(async () => (await withElement.locator('#second canvas').count()) === 1, PATIENCE_MS),
+    );
     await withElement.evaluate(() => document.querySelector('jasm-player')?.remove());
     check('and stops when it is taken out', await hasNoWorkers(withElement));
     check('its page never asked for anything else', !site.requests.some((path) => path.includes('/raw/')));

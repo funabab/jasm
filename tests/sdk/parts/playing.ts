@@ -1,4 +1,5 @@
-import { hasNoWorkers, JAR, open, play, reaches } from '../shopper.ts';
+import { eventually } from '../../lib/eventually.ts';
+import { hasNoWorkers, JAR, open, PATIENCE_MS, play, reaches } from '../shopper.ts';
 import type { Part } from '../shopper.ts';
 
 export const playing: Part = {
@@ -123,16 +124,13 @@ export const several: Part = {
     await page.evaluate(() => firstPlayer.close());
     await page.waitForTimeout(300);
     check('closing one leaves the other', (await page.evaluate(() => secondPlayer.state)) === 'running');
-    const pictures = await page.evaluate(async () => {
-      const digest = async () => {
+    const digest = () =>
+      page.evaluate(async () => {
         const pixels = await (await secondPlayer.screenshot()).arrayBuffer();
         return new Uint8Array(pixels).reduce((sum, byte) => (sum * 31 + byte) | 0, 7);
-      };
-      const before = await digest();
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      return before !== (await digest());
-    });
-    check('which goes on moving', pictures);
+      });
+    const before = await digest();
+    check('which goes on moving', await eventually(async () => (await digest()) !== before, PATIENCE_MS));
     check('the console stays quiet', !complaints.length, complaints);
   },
 };
