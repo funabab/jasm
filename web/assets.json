@@ -1,12 +1,12 @@
 {
   "repo": "funabab/jasm",
   "core": {
-    "release": "core-5",
-    "source": "9bd05be386a290a0168354a18fee3245ec88d14f91019671a3b54b41517accec",
+    "release": "core-6",
+    "source": "f0dde06948cd589133613318eac543d74095aa64b5c5db7a5efe5c55859ca0c3",
     "files": {
       "jasm.wasm": {
-        "size": 796653,
-        "sum": "5ff59543808bd2dfc0471d2ac73110e749dd7ce1603444189b93e903f4939956"
+        "size": 796695,
+        "sum": "f3759436bbddd106a633f024f47bf0c830509b5084d05b0498ac76e034f1749d"
       }
     }
   },
