@@ -221,3 +221,19 @@
     gap: 14px;
   }
 }
+@media (max-width: 479px) {
+  .bar-in:has(.filter) .brand {
+    margin-right: 0;
+  }
+  .bar-in:has(.filter) .brand > :last-child {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .bar-in:has(.filter) :is(.way, .way.long) {
+    min-width: 52px;
+  }
+  .word.filter {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+}

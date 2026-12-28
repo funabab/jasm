@@ -1,10 +1,27 @@
 import { PHONE } from '../browsers.ts';
 import { watchGameWorkers } from '../game-workers.ts';
 import { part } from '../runner.ts';
+import { RED_ROUTE_JAR } from '../test-files.ts';
 
 const nothingIsWiderThanThePage = () => document.documentElement.scrollWidth <= innerWidth;
 
+const NARROW_PHONE = { ...PHONE, viewport: { width: 360, height: 780 } };
+
+const barPartsAreApart = () => {
+  const boxes = ['.brand', '.word.filter', '.way', '.actions'].map((name) => el(name).getBoundingClientRect());
+  return boxes.every(({ left }, i) => left >= (boxes[i - 1]?.right ?? 0) - 0.5);
+};
+
 export const phoneParts = [
+  part('narrow phone', NARROW_PHONE, async (visitor, check) => {
+    await visitor.openLibrary();
+    await visitor.addFile(RED_ROUTE_JAR);
+    await visitor.confirm();
+    await visitor.confirmScreenSize();
+    await visitor.waitForSelector('.word.filter');
+    check('the name of the shown folder covers nothing in the bar', await visitor.until(barPartsAreApart));
+    await visitor.saveShot('folder');
+  }),
   part('phone', PHONE, async (visitor, check, context) => {
     await watchGameWorkers(context);
     await visitor.openLibrary({ hasLivePreviews: true });
