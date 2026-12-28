@@ -16,7 +16,7 @@ The translator and the emulator's memory are in [translator.md](translator.md). 
 
 Nothing sent before `open` may overtake it. Whether the browser has a camera takes a moment to find out, and the game has to know from its first instruction. Until then messages wait in `messagesBehindOpen`.
 
-The worker (`workers/player-worker.ts`) handles its messages one after the other. `init` fetches the emulator and `open` takes a while, and what comes in between has to wait for both.
+The worker (`workers/player-worker.ts`) handles its messages one after the other. `init` fetches the emulator and `open` takes a while, and what comes in between has to wait for both. A file that cannot start is answered with its fault instead of `opened`, before anything is drawn: the page shows a game 400 ms after `opened`, and drawing can take longer than that.
 
 The page asks the worker for a sign of life every second. It counts the questions without an answer and does not measure time, because a computer that slept proves nothing. After 12 of them a game counts as stuck, while it opens after 40, since a slow phone needs long for that. A worker that is silent for more than two seconds gets half a second for any other request, so that a visitor who leaves is not kept waiting.
 

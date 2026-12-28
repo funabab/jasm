@@ -5,7 +5,7 @@ import { Checklist } from '../lib/checklist.ts';
 import { errorMessage } from '../../web/src/shared/errors.ts';
 import { command, commandInTab, commandWords } from './parts/command.ts';
 import { embedElement, iframe, iframeRefusals } from './parts/embed.ts';
-import { crashes, failures, missingFiles } from './parts/failures.ts';
+import { crashes, damagedWhereDrawingIsSlow, failures, missingFiles } from './parts/failures.ts';
 import { browserStorage, failingStorage, saves } from './parts/keeping.ts';
 import { packageItself } from './parts/package.ts';
 import { playing, programmed, several } from './parts/playing.ts';
@@ -25,6 +25,7 @@ const PARTS: readonly Part[] = [
   several,
   failures,
   missingFiles,
+  damagedWhereDrawingIsSlow,
   crashes,
   saves,
   failingStorage,

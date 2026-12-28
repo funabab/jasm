@@ -2,6 +2,16 @@ import type { Page } from 'playwright-core';
 import { JAR, open, play, reaches } from '../shopper.ts';
 import type { Part } from '../shopper.ts';
 
+const SLOW_DRAWING = `{
+  const { texSubImage2D } = WebGL2RenderingContext.prototype;
+  WebGL2RenderingContext.prototype.texSubImage2D = function (...picture) {
+    const until = performance.now() + 1000;
+    while (performance.now() < until);
+    return texSubImage2D.apply(this, picture);
+  };
+}
+`;
+
 const coverText = (page: Page) => page.innerText('#first .jasm-cover');
 const lastError = (page: Page) => page.evaluate(() => told.findLast(([name]) => name === 'error')?.[1]);
 
@@ -114,5 +124,21 @@ export const crashes: Part = {
     await shoot(page, 'crashed');
     await page.click('#first .jasm-cover button');
     check('Start again does', await reaches(page, 'running'));
+  },
+};
+
+export const damagedWhereDrawingIsSlow: Part = {
+  name: 'damaged file with slow drawing',
+  async run({ visit, check }) {
+    const { page, context } = await visit();
+    await context.route('**/damaged.jar', (route) => route.fulfill({ body: 'PK\u0003\u0004 META-INF/MANIFEST.MF' }));
+    await context.route('**/files/player-worker.js', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, body: SLOW_DRAWING + (await response.text()) });
+    });
+    await open(page, { jar: '/damaged.jar', autoplay: true });
+    check('a damaged file is told', await reaches(page, 'failed'), await lastError(page));
+    const states = await page.evaluate(() => told.filter(([name]) => name === 'state').map(([, state]) => state));
+    check('and never counts as a running game', !states.includes('running'), states);
   },
 };

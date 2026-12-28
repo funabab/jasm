@@ -82,6 +82,10 @@ const handlers: Handlers = {
     mayUseFullCpu = !!options.mayUseFullCpu;
     runsInBackground = !!options.runsInBackground;
     isStoppedByHiding = isPageHidden && !runsInBackground;
+    if (opened.fault) {
+      report(opened, performance.now());
+      return;
+    }
     isPaused = false;
     sendToPage('opened', { width: opened.width, height: opened.height });
     wakeTimer.wakeAfter(0, isPageHidden);
@@ -351,6 +355,11 @@ function runTurn() {
   const until = clock + elapsedMs * speed;
   const turn = pacer.runUntil(game, { from: clock, until, startedAt: now, speed, mayUseFullCpu });
   clock = turn.clock;
+  const hasFailedAtOnce = game.fault && lastFrame < 0;
+  if (hasFailedAtOnce) {
+    report(game, now);
+    return;
+  }
   for (let request; (request = game.nextRequest());) serveHostRequest(game, request);
   sendForeignSounds(game);
   if (game.frame !== lastFrame && !isPageHidden) showFrame(game);
