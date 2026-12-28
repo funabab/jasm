@@ -95,7 +95,7 @@ pub fn Mixer.add(mut m: Mixer, d: [u8]) -> u32 {
     if pcm.len() > 0 {
         m.tracks[i].kind = .Pcm
         m.tracks[i].wave = Wave { data: move pcm, channels: 1, rate }
-    } else if wav(d) is .Some(w) {
+    } else if decode_wav(d) is .Some(w) {
         m.tracks[i].kind = .Pcm
         m.tracks[i].wave = Wave { data: w.data.clone(), channels: w.channels, rate: w.rate }
     } else if d.len() > 0 {
@@ -111,7 +111,7 @@ pub fn Mixer.add_song(mut m: Mixer, s: view jasm.midi.Song) -> u32 {
     t
 }
 
-priv fn blank() -> Track {
+priv fn empty_track() -> Track {
     Track {
         live: false, owner: 0, playing: false, loops: 1, left: 1, level: 100, muted: false, at: 0.0, speed: 1.0, kind: .Empty
         wave: Wave { data: [], channels: 1, rate: 8000 }, events: [], frames: 0, next: 0, synth: jasm.synth.Synth.none(), raw: [], asked: false
@@ -127,7 +127,7 @@ priv fn Mixer.fresh(mut m: Mixer) -> u32 {
             break
         }
     }
-    if k == m.tracks.len() { m.tracks.push(blank()) }
+    if k == m.tracks.len() { m.tracks.push(empty_track()) }
     m.tracks[k].live = true
     k.to_u32() + 1
 }
@@ -157,7 +157,7 @@ pub fn Mixer.fill(mut m: Mixer, track: u32, move data: Vec<i16>, channels: u32, 
 pub fn Mixer.drop(mut m: Mixer, t: u32) {
     if t == 0 || t.to_u64() > m.tracks.len() { return }
     let i = t.to_u64() - 1
-    m.tracks[i] = blank()
+    m.tracks[i] = empty_track()
 }
 
 @overflow(wrap)
@@ -242,7 +242,7 @@ pub fn Mixer.run(mut m: Mixer, clock: i64) {
                 if m.tracks[i].playing || m.tracks[i].synth.busy() { fed = true }
             }
             let end = m.length(i.to_u32() + 1).to_f64()
-            if !block(mut m.tracks[i], mut dry, mut wet, end) { continue }
+            if !mix_track_block(mut m.tracks[i], mut dry, mut wet, end) { continue }
             let again = m.tracks[i].left != 1
             m.ended.push((i.to_u32() + 1, again))
             if again {
@@ -288,7 +288,7 @@ priv fn Mixer.still(m: Mixer) -> bool {
 }
 
 @overflow(wrap)
-priv fn block(mut t: Track, mut given_dry: [f32], mut given_wet: [f32], end: f64) -> bool {
+priv fn mix_track_block(mut t: Track, mut given_dry: [f32], mut given_wet: [f32], end: f64) -> bool {
     let dry = jasm.mem.local(mut given_dry)
     let wet = jasm.mem.local(mut given_wet)
     let n = jasm.synth.BLOCK
@@ -342,7 +342,7 @@ priv const TURNS: [i32; 8] = [-1, -1, -1, -1, 2, 4, 6, 8]
 @overflow(wrap)
 priv fn clip16(v: i32) -> i16 { std.num.clamp(v, -32768, 32767).to_i16() }
 @overflow(wrap)
-priv fn ima(mut last: i32, mut index: i32, code: i32) -> i16 {
+priv fn ima_sample(mut last: i32, mut index: i32, code: i32) -> i16 {
     let s = STEPS[index.to_u64()]
     let d = s >> 3
     if code & 1 != 0 { d += s >> 2 }
@@ -354,7 +354,7 @@ priv fn ima(mut last: i32, mut index: i32, code: i32) -> i16 {
 }
 
 @overflow(wrap)
-pub fn wav(d: [u8]) -> Option<Wave> {
+pub fn decode_wav(d: [u8]) -> Option<Wave> {
     if d.len() < 20 || le32(d, 0) != 0x46464952 || le32(d, 8) != 0x45564157 { return .None }
     let format: i32 = 1
     let channels: u32 = 1
@@ -416,8 +416,8 @@ pub fn wav(d: [u8]) -> Option<Wave> {
                     }
                     if channels == 1 {
                         while i < end {
-                            out.push(ima(mut last[0], mut index[0], s[i].to_i32() & 15))
-                            out.push(ima(mut last[0], mut index[0], s[i].to_i32() >> 4))
+                            out.push(ima_sample(mut last[0], mut index[0], s[i].to_i32() & 15))
+                            out.push(ima_sample(mut last[0], mut index[0], s[i].to_i32() >> 4))
                             i += 1
                         }
                     } else {
@@ -427,7 +427,7 @@ pub fn wav(d: [u8]) -> Option<Wave> {
                             for c in 0u64..2 {
                                 for q in 0u64..8 {
                                     let v = s[i + c * 4 + q / 2].to_i32()
-                                    out[base + q * 2 + c] = ima(mut last[c], mut index[c], if q & 1 == 0 { v & 15 } else { v >> 4 })
+                                    out[base + q * 2 + c] = ima_sample(mut last[c], mut index[c], if q & 1 == 0 { v & 15 } else { v >> 4 })
                                 }
                             }
                             i += 8

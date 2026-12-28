@@ -1,12 +1,12 @@
 namespace jasm.plain
 
 test "small text helpers" {
-    assert find("abcabd", "abd", 0) is .Some(3) && find("abc", "abcd", 0) is .None && !has("", "a") && has("x", "")
-    assert last("a/b/c", '/') is .Some(3) && last("abc", '/') is .None
-    assert swap("aXXbXX", "XX", "-") == "a-b-" && swap("abc", "z", "y") == "abc"
+    assert find("abcabd", "abd", 0) is .Some(3) && find("abc", "abcd", 0) is .None && !contains("", "a") && contains("x", "")
+    assert find_last_byte("a/b/c", '/') is .Some(3) && find_last_byte("abc", '/') is .None
+    assert replace_all("aXXbXX", "XX", "-") == "a-b-" && replace_all("abc", "z", "y") == "abc"
     let p = split(",a,,b", ',')
     assert p.len() == 4 && p[0] == "" && p[1] == "a" && p[2] == "" && p[3] == "b" && split("", ',').len() == 1
-    assert lower("AZaz[@É") == "azaz[@É"
+    assert ascii_lower("AZaz[@É") == "azaz[@É"
 }
 
 test "sorting keeps every number" {

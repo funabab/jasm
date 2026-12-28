@@ -18,13 +18,13 @@ pub fn m3_instance(mut vm: jasm.Vm, a: u32) {
         let o = vm.new_named("${M3}Graphics3D")
         if o == 0 { return }
         vm.three.instance = o
-        put_f(mut vm, o + jasm.at.GRAPHICS3D_FAR, 1.0)
-        vm.set_i(o + jasm.at.GRAPHICS3D_DEPTHON, 1)
+        store_float(mut vm, o + jasm.at.GRAPHICS3D_FAR, 1.0)
+        vm.set_i(o + jasm.at.GRAPHICS3D_DEPTH_ON, 1)
         m3_reset_lights(mut vm, a)
         let ls = vm.new_named("java/util/Vector")
         vm.set_u(o + jasm.at.GRAPHICS3D_LIGHTS, ls)
         let vs = vm.new_named("java/util/Vector")
-        vm.set_u(o + jasm.at.GRAPHICS3D_LIGHTVIEWS, vs)
+        vm.set_u(o + jasm.at.GRAPHICS3D_LIGHT_VIEWS, vs)
     }
     vm.set_u(a, vm.three.instance)
 }
@@ -36,7 +36,7 @@ pub fn m3_properties(mut vm: jasm.Vm, a: u32) {
     let at = vm.new_array(vm.known.ints, 4) + ARR
     for (k, on) in [("supportAntialiasing", false), ("supportTrueColor", true), ("supportDithering", false), ("supportMipmapping", false), ("supportPerspectiveCorrection", true), ("supportLocalCameraLighting", true)] {
         let b = vm.new_named("java/lang/Boolean")
-        vm.set_b(b + HDR, on)
+        vm.set_b(b + jasm.at.BOOLEAN_VALUE, on)
         let s = vm.string(k)
         vm.set_u(at, t)
         vm.set_u(at + 4, s)
@@ -45,7 +45,7 @@ pub fn m3_properties(mut vm: jasm.Vm, a: u32) {
     }
     for (k, v) in [("maxLights", 8i32), ("maxViewportWidth", 1024), ("maxViewportHeight", 1024), ("maxViewportDimension", 1024), ("maxTextureDimension", 1024), ("maxSpriteCropDimension", 1024), ("numTextureUnits", 2), ("maxTransformsPerVertex", 4)] {
         let b = vm.new_named("java/lang/Integer")
-        vm.set_i(b + HDR, v)
+        vm.set_i(b + jasm.at.INTEGER_VALUE, v)
         let s = vm.string(k)
         vm.set_u(at, t)
         vm.set_u(at + 4, s)
@@ -59,15 +59,15 @@ pub fn m3_properties(mut vm: jasm.Vm, a: u32) {
 priv fn bind(mut vm: jasm.Vm, a: u32, depth: bool, hints: i32) {
     let g = vm.u(a)
     let t = vm.u(a + 4)
-    if t == 0 { return vm.npe() }
+    if t == 0 { return vm.throw_null_pointer() }
     if vm.u(g + jasm.at.GRAPHICS3D_TARGET) != 0 { return vm.throw_new(ISE, "already bound") }
     if vm.is_named(t, "javax/microedition/lcdui/Graphics") {
-        let k = vm.u(t + G_ID).to_u64()
+        let k = vm.u(t + jasm.at.GRAPHICS_IMAGE_ID).to_u64()
         vm.three.w = vm.ui.images[k].w
         vm.three.h = vm.ui.images[k].h
         vm.three.clip = clip_of(mut vm, t)
-        vm.three.tx = vm.i(t + G_TX)
-        vm.three.ty = vm.i(t + G_TY)
+        vm.three.tx = vm.i(t + jasm.at.GRAPHICS_TRANSLATE_X)
+        vm.three.ty = vm.i(t + jasm.at.GRAPHICS_TRANSLATE_Y)
     } else if is_3d(mut vm, t, "Image2D") {
         vm.three.w = vm.i(t + jasm.at.IMAGE2D_W)
         vm.three.h = vm.i(t + jasm.at.IMAGE2D_H)
@@ -77,7 +77,7 @@ priv fn bind(mut vm: jasm.Vm, a: u32, depth: bool, hints: i32) {
     } else { return vm.throw_new(IAE, "") }
     vm.set_u(g + jasm.at.GRAPHICS3D_TARGET, t)
     vm.set_i(g + jasm.at.GRAPHICS3D_HINTS, hints)
-    vm.set_b(g + jasm.at.GRAPHICS3D_DEPTHON, depth)
+    vm.set_b(g + jasm.at.GRAPHICS3D_DEPTH_ON, depth)
     let c = vm.three.clip
     vm.set_i(g + jasm.at.GRAPHICS3D_VX, c.x0 - vm.three.tx)
     vm.set_i(g + jasm.at.GRAPHICS3D_VY, c.y0 - vm.three.ty)
@@ -97,7 +97,7 @@ pub fn m3_viewport(mut vm: jasm.Vm, a: u32) {
     copy(mut vm, a + 4, vm.u(a) + jasm.at.GRAPHICS3D_VX, 16)
 }
 @overflow(wrap)
-priv fn take(mut vm: jasm.Vm) -> Option<jasm.raster.Target> {
+priv fn take_target(mut vm: jasm.Vm) -> Option<jasm.raster.Target> {
     let g = vm.three.instance
     let t = vm.u(g + jasm.at.GRAPHICS3D_TARGET)
     if t == 0 {
@@ -109,11 +109,11 @@ priv fn take(mut vm: jasm.Vm) -> Option<jasm.raster.Target> {
         let from = vm.u(t + jasm.at.IMAGE2D_PX)
         for i in 0..vm.len(from) { px.push(vm.u(from + ARR + i * 4)) }
     } else {
-        let k = vm.u(t + G_ID).to_u64()
+        let k = vm.u(t + jasm.at.GRAPHICS_IMAGE_ID).to_u64()
         px = std.mem.replace(mut vm.ui.images[k].px, [])
     }
     if px.len() != (vm.three.w * vm.three.h).to_u64() || px.len() != vm.three.depth.len() {
-        give(mut vm, t, move px)
+        return_pixels(mut vm, t, move px)
         return .None
     }
     let x = vm.i(g + jasm.at.GRAPHICS3D_VX) + vm.three.tx
@@ -125,59 +125,59 @@ priv fn take(mut vm: jasm.Vm) -> Option<jasm.raster.Target> {
     .Some(jasm.raster.Target {
         px: move px, depth: move depth, w: vm.three.w, h: vm.three.h, clip
         vx: x.to_f32(), vy: y.to_f32(), vw: w.to_f32(), vh: h.to_f32()
-        near: fl(vm, g + jasm.at.GRAPHICS3D_NEAR), far: fl(vm, g + jasm.at.GRAPHICS3D_FAR)
+        near: load_float(vm, g + jasm.at.GRAPHICS3D_NEAR), far: load_float(vm, g + jasm.at.GRAPHICS3D_FAR)
     })
 }
 @overflow(wrap)
-priv fn give(mut vm: jasm.Vm, t: u32, move px: Vec<u32>) {
+priv fn return_pixels(mut vm: jasm.Vm, t: u32, move px: Vec<u32>) {
     if is_3d(mut vm, t, "Image2D") {
         let to = vm.u(t + jasm.at.IMAGE2D_PX)
         for i in 0..std.num.min(vm.len(to), px.len().to_u32()) { vm.set_u(to + ARR + i * 4, px[i.to_u64()]) }
     } else {
-        let k = vm.u(t + G_ID).to_u64()
+        let k = vm.u(t + jasm.at.GRAPHICS_IMAGE_ID).to_u64()
         vm.ui.images[k].px = move px
     }
 }
 @overflow(wrap)
-priv fn put_back(mut vm: jasm.Vm, move t: jasm.raster.Target) {
+priv fn return_target(mut vm: jasm.Vm, move t: jasm.raster.Target) {
     let px = std.mem.replace(mut t.px, [])
     vm.three.depth = std.mem.replace(mut t.depth, [])
-    give(mut vm, vm.u(vm.three.instance + jasm.at.GRAPHICS3D_TARGET), move px)
+    return_pixels(mut vm, vm.u(vm.three.instance + jasm.at.GRAPHICS3D_TARGET), move px)
 }
 
 @overflow(wrap)
 pub fn m3_clear(mut vm: jasm.Vm, a: u32) {
     let bg = vm.u(a + 4)
-    if take(mut vm) is .Some(t) {
-        wipe(vm, mut t, bg, 1.0)
-        put_back(mut vm, move t)
+    if take_target(mut vm) is .Some(t) {
+        clear_target(vm, mut t, bg, 1.0)
+        return_target(mut vm, move t)
     }
 }
 @overflow(wrap)
-priv fn wipe(vm: jasm.Vm, mut t: jasm.raster.Target, bg: u32, far: f32) {
+priv fn clear_target(vm: jasm.Vm, mut t: jasm.raster.Target, bg: u32, far: f32) {
     let c = t.clip
-    if bg == 0 || vm.i(bg + jasm.at.BACKGROUND_CLEARDEPTH) != 0 {
+    if bg == 0 || vm.i(bg + jasm.at.BACKGROUND_CLEAR_DEPTH) != 0 {
         for y in c.y0..c.y1 { for i in (y * t.w + c.x0).to_u64()..(y * t.w + c.x1).to_u64() { t.depth[i] = far } }
     }
-    if bg != 0 && vm.i(bg + jasm.at.BACKGROUND_CLEARCOLOR) == 0 { return }
+    if bg != 0 && vm.i(bg + jasm.at.BACKGROUND_CLEAR_COLOR) == 0 { return }
     let color = if bg == 0 { 0xFF000000 } else { vm.u(bg + jasm.at.BACKGROUND_COLOR) | 0xFF000000 }
     for y in c.y0..c.y1 { for i in (y * t.w + c.x0).to_u64()..(y * t.w + c.x1).to_u64() { t.px[i] = color } }
     let im = if bg == 0 { 0 } else { vm.u(bg + jasm.at.BACKGROUND_IMAGE) }
     if im == 0 { return }
-    let cw = vm.i(bg + jasm.at.BACKGROUND_CROPW).to_f32()
-    let ch = vm.i(bg + jasm.at.BACKGROUND_CROPH).to_f32()
+    let cw = vm.i(bg + jasm.at.BACKGROUND_CROP_W).to_f32()
+    let ch = vm.i(bg + jasm.at.BACKGROUND_CROP_H).to_f32()
     if cw <= 0.0 || ch <= 0.0 { return }
     let iw = vm.i(im + jasm.at.IMAGE2D_W)
     let ih = vm.i(im + jasm.at.IMAGE2D_H)
     let px = vm.u(im + jasm.at.IMAGE2D_PX) + ARR
-    let tile_x = vm.i(bg + jasm.at.BACKGROUND_MODEX) == 33
-    let tile_y = vm.i(bg + jasm.at.BACKGROUND_MODEY) == 33
+    let tile_x = vm.i(bg + jasm.at.BACKGROUND_MODE_X) == 33
+    let tile_y = vm.i(bg + jasm.at.BACKGROUND_MODE_Y) == 33
     for y in c.y0..c.y1 {
-        let v = vm.i(bg + jasm.at.BACKGROUND_CROPY) + ((y.to_f32() + 0.5 - t.vy) * ch / t.vh).floor().to_i32()
+        let v = vm.i(bg + jasm.at.BACKGROUND_CROP_Y) + ((y.to_f32() + 0.5 - t.vy) * ch / t.vh).floor().to_i32()
         if tile_y { v = ((v % ih) + ih) % ih }
         if v < 0 || v >= ih { continue }
         for x in c.x0..c.x1 {
-            let u = vm.i(bg + jasm.at.BACKGROUND_CROPX) + ((x.to_f32() + 0.5 - t.vx) * cw / t.vw).floor().to_i32()
+            let u = vm.i(bg + jasm.at.BACKGROUND_CROP_X) + ((x.to_f32() + 0.5 - t.vx) * cw / t.vw).floor().to_i32()
             if tile_x { u = ((u % iw) + iw) % iw }
             if u < 0 || u >= iw { continue }
             t.px[(y * t.w + x).to_u64()] = 0xFF000000 | vm.u(px + (v * iw + u).to_u32() * 4)
@@ -208,10 +208,10 @@ priv fn new_view(mut vm: jasm.Vm, xf: u32) -> u32 {
 @overflow(wrap)
 pub fn m3_add_light(mut vm: jasm.Vm, a: u32) {
     let g = vm.three.instance
-    if vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     let t = new_view(mut vm, vm.u(a + 8))
     vec_push(mut vm, vm.u(g + jasm.at.GRAPHICS3D_LIGHTS), vm.u(a + 4))
-    vec_push(mut vm, vm.u(g + jasm.at.GRAPHICS3D_LIGHTVIEWS), t)
+    vec_push(mut vm, vm.u(g + jasm.at.GRAPHICS3D_LIGHT_VIEWS), t)
     vm.set_u(a, vec_count(vm, vm.u(g + jasm.at.GRAPHICS3D_LIGHTS)) - 1)
 }
 @overflow(wrap)
@@ -221,13 +221,13 @@ pub fn m3_set_light(mut vm: jasm.Vm, a: u32) {
     let ls = vm.u(g + jasm.at.GRAPHICS3D_LIGHTS)
     if i >= vec_count(vm, ls) { return vm.throw_new(IOOB, "") }
     let t = new_view(mut vm, vm.u(a + 12))
-    vm.set_u(vm.u(ls + HDR) + ARR + i * 4, vm.u(a + 8))
-    vm.set_u(vm.u(vm.u(g + jasm.at.GRAPHICS3D_LIGHTVIEWS) + HDR) + ARR + i * 4, t)
+    vm.set_u(vm.u(ls + jasm.at.VECTOR_ELEMENT_DATA) + ARR + i * 4, vm.u(a + 8))
+    vm.set_u(vm.u(vm.u(g + jasm.at.GRAPHICS3D_LIGHT_VIEWS) + jasm.at.VECTOR_ELEMENT_DATA) + ARR + i * 4, t)
 }
 @overflow(wrap)
 pub fn m3_reset_lights(mut vm: jasm.Vm, a: u32) {
     let g = vm.three.instance
-    for at in [jasm.at.GRAPHICS3D_LIGHTS, jasm.at.GRAPHICS3D_LIGHTVIEWS] {
+    for at in [jasm.at.GRAPHICS3D_LIGHTS, jasm.at.GRAPHICS3D_LIGHT_VIEWS] {
         let v = vm.new_named("java/util/Vector")
         vm.set_u(g + at, v)
     }
@@ -239,7 +239,7 @@ pub fn m3_get_light(mut vm: jasm.Vm, a: u32) {
     let g = vm.three.instance
     let i = vm.u(a + 4)
     if i >= vec_count(vm, vm.u(g + jasm.at.GRAPHICS3D_LIGHTS)) { return vm.throw_new(IOOB, "") }
-    if vm.u(a + 8) != 0 { put_matrix(mut vm, vm.u(a + 8) + jasm.at.TRANSFORM_M, transform_of(vm, vec_item(vm, vm.u(g + jasm.at.GRAPHICS3D_LIGHTVIEWS), i))) }
+    if vm.u(a + 8) != 0 { put_matrix(mut vm, vm.u(a + 8) + jasm.at.TRANSFORM_M, transform_of(vm, vec_item(vm, vm.u(g + jasm.at.GRAPHICS3D_LIGHT_VIEWS), i))) }
     vm.set_u(a, vec_item(vm, vm.u(g + jasm.at.GRAPHICS3D_LIGHTS), i))
 }
 
@@ -251,29 +251,29 @@ priv struct Scene { proj: [f32; 16], items: Vec<Item>, lamps: Vec<Lamp>, scope: 
 @overflow(wrap)
 priv fn lamp(vm: jasm.Vm, o: u32, m: [f32; 16]) -> Lamp {
     let c = vm.u(o + jasm.at.LIGHT_COLOR)
-    let k = fl(vm, o + jasm.at.LIGHT_INTENSITY) / 255.0
+    let k = load_float(vm, o + jasm.at.LIGHT_INTENSITY) / 255.0
     Lamp {
         mode: vm.i(o + jasm.at.LIGHT_MODE)
         color: [((c >> 16) & 255).to_f32() * k, ((c >> 8) & 255).to_f32() * k, (c & 255).to_f32() * k]
         fade: three_at(vm, o + jasm.at.LIGHT_FADE0)
         at: [m[3], m[7], m[11]]
-        dir: jasm.m3d.unit(m[2], m[6], m[10])
-        edge: std.f32.cos(fl(vm, o + jasm.at.LIGHT_ANGLE) * 0.017453292)
-        exponent: fl(vm, o + jasm.at.LIGHT_EXPONENT)
+        dir: jasm.m3d.unit_vector(m[2], m[6], m[10])
+        edge: std.f32.cos(load_float(vm, o + jasm.at.LIGHT_ANGLE) * 0.017453292)
+        exponent: load_float(vm, o + jasm.at.LIGHT_EXPONENT)
         scope: vm.i(o + jasm.at.NODE_SCOPE)
     }
 }
 @overflow(wrap)
-priv fn order_of(vm: jasm.Vm, look: u32) -> i32 {
+priv fn drawing_order(vm: jasm.Vm, look: u32) -> i32 {
     if look == 0 { return 0 }
     let mix = vm.u(look + jasm.at.APPEARANCE_MIX)
-    let blended = mix != 0 && vm.i(mix + jasm.at.COMPOSITINGMODE_BLEND) != 68
+    let blended = mix != 0 && vm.i(mix + jasm.at.COMPOSITING_MODE_BLEND) != 68
     vm.i(look + jasm.at.APPEARANCE_LAYER) * 2 + (if blended { 1 } else { 0 })
 }
 @overflow(wrap)
 priv fn collect_scene(mut vm: jasm.Vm, mut s: Scene, o: u32, m: [f32; 16], alpha: f32, lights: bool) {
     if vm.i(o + jasm.at.NODE_SHOWN) == 0 { return }
-    let mine = alpha * fl(vm, o + jasm.at.NODE_ALPHA)
+    let mine = alpha * load_float(vm, o + jasm.at.NODE_ALPHA)
     let name: str = vm.class_name(vm.class_of(o)).to_owned()
     let scope = vm.i(o + jasm.at.NODE_SCOPE)
     let seen = scope & s.scope != 0
@@ -282,13 +282,13 @@ priv fn collect_scene(mut vm: jasm.Vm, mut s: Scene, o: u32, m: [f32; 16], alpha
             let parts = vm.u(o + jasm.at.MESH_PARTS)
             let looks = vm.u(o + jasm.at.MESH_LOOKS)
             for i in 0..vm.len(parts) {
-                let look = slot(vm, looks, i)
+                let look = element_or_0(vm, looks, i)
                 if look == 0 { continue }
-                s.items.push(Item { order: order_of(vm, look), node: o, vb: vm.u(o + jasm.at.MESH_VERTICES), ib: slot(vm, parts, i), look, alpha: mine, scope, m, shape: i.to_i32() })
+                s.items.push(Item { order: drawing_order(vm, look), node: o, vb: vm.u(o + jasm.at.MESH_VERTICES), ib: element_or_0(vm, parts, i), look, alpha: mine, scope, m, shape: i.to_i32() })
             }
         }
         if name.ends_with("SkinnedMesh") {
-            let b = vm.u(o + jasm.at.SKINNEDMESH_SKELETON)
+            let b = vm.u(o + jasm.at.SKINNED_MESH_SKELETON)
             if b != 0 { collect_scene(mut vm, mut s, b, jasm.m3d.mul(m, local_matrix(vm, b)), mine, lights) }
         }
     } else if is_3d(mut vm, o, "Group") {
@@ -301,7 +301,7 @@ priv fn collect_scene(mut vm: jasm.Vm, mut s: Scene, o: u32, m: [f32; 16], alpha
         if lights { s.lamps.push(lamp(vm, o, m)) }
     } else if is_3d(mut vm, o, "Sprite3D") {
         let look = vm.u(o + jasm.at.SPRITE3D_LOOK)
-        if seen && look != 0 { s.items.push(Item { order: order_of(vm, look), node: o, vb: 0, ib: 0, look, alpha: mine, scope, m, shape: -1 }) }
+        if seen && look != 0 { s.items.push(Item { order: drawing_order(vm, look), node: o, vb: 0, ib: 0, look, alpha: mine, scope, m, shape: -1 }) }
     }
 }
 
@@ -311,10 +311,10 @@ priv struct Shape { n: u64, pos: Vec<f32>, normal: Vec<f32>, clip: Vec<[f32; 4]>
 priv fn read_array(vm: jasm.Vm, va: u32, scale: f32, bias: [f32; 3]) -> Vec<f32> {
     let out: Vec<f32> = []
     if va == 0 { return out }
-    let comps = vm.u(va + jasm.at.VERTEXARRAY_COMPS)
-    let n = vm.u(va + jasm.at.VERTEXARRAY_COUNT)
-    let d = vm.u(va + jasm.at.VERTEXARRAY_DATA) + ARR
-    let small = vm.i(va + jasm.at.VERTEXARRAY_SIZE) == 1
+    let comps = vm.u(va + jasm.at.VERTEX_ARRAY_COMPS)
+    let n = vm.u(va + jasm.at.VERTEX_ARRAY_COUNT)
+    let d = vm.u(va + jasm.at.VERTEX_ARRAY_DATA) + ARR
+    let small = vm.i(va + jasm.at.VERTEX_ARRAY_SIZE) == 1
     out.reserve(n.to_u64() * 3)
     for i in 0..n {
         for k in 0u32..3 {
@@ -326,20 +326,20 @@ priv fn read_array(vm: jasm.Vm, va: u32, scale: f32, bias: [f32; 3]) -> Vec<f32>
 }
 @overflow(wrap)
 priv fn morph(mut vm: jasm.Vm, node: u32, field: u32, scale: f32, mut v: Vec<f32>) {
-    let targets = vm.u(node + jasm.at.MORPHINGMESH_TARGETS)
-    let weights = vm.u(node + jasm.at.MORPHINGMESH_WEIGHTS)
+    let targets = vm.u(node + jasm.at.MORPHING_MESH_TARGETS)
+    let weights = vm.u(node + jasm.at.MORPHING_MESH_WEIGHTS)
     let base = v.clone()
     for i in 0..vm.len(targets) {
-        let w = fl(vm, weights + ARR + i * 4)
-        let vb = slot(vm, targets, i)
+        let w = load_float(vm, weights + ARR + i * 4)
+        let vb = element_or_0(vm, targets, i)
         if w == 0.0 || vb == 0 { continue }
-        let bias: [f32; 3] = if field == jasm.at.VERTEXBUFFER_POS { three_at(vm, vm.u(node + jasm.at.MESH_VERTICES) + jasm.at.VERTEXBUFFER_BX) } else { [0.0, 0.0, 0.0] }
+        let bias: [f32; 3] = if field == jasm.at.VERTEX_BUFFER_POS { three_at(vm, vm.u(node + jasm.at.MESH_VERTICES) + jasm.at.VERTEX_BUFFER_BX) } else { [0.0, 0.0, 0.0] }
         let t = read_array(vm, vm.u(vb + field), scale, bias)
         for k in 0..std.num.min(t.len(), v.len()) { v[k] += (t[k] - base[k]) * w }
     }
 }
 @overflow(wrap)
-priv fn up_to(vm: jasm.Vm, node: u32, mesh: u32) -> [f32; 16] {
+priv fn matrix_up_to(vm: jasm.Vm, node: u32, mesh: u32) -> [f32; 16] {
     let m = jasm.m3d.identity()
     let n = node
     for i in 0..1000 {
@@ -350,8 +350,8 @@ priv fn up_to(vm: jasm.Vm, node: u32, mesh: u32) -> [f32; 16] {
     m
 }
 @overflow(wrap)
-priv fn skin(vm: jasm.Vm, node: u32, mut pos: Vec<f32>, mut normal: Vec<f32>) {
-    let v = vm.u(node + jasm.at.SKINNEDMESH_BONES)
+priv fn skin_vertices(vm: jasm.Vm, node: u32, mut pos: Vec<f32>, mut normal: Vec<f32>) {
+    let v = vm.u(node + jasm.at.SKINNED_MESH_BONES)
     if vec_count(vm, v) == 0 { return }
     let n = pos.len() / 3
     let sum: Vec<f32> = std.Vec.filled(n, 0.0)
@@ -363,7 +363,7 @@ priv fn skin(vm: jasm.Vm, node: u32, mut pos: Vec<f32>, mut normal: Vec<f32>) {
         let b = vec_item(vm, v, i)
         let bone = vm.u(b + jasm.at.BONE_NODE)
         if bone != last || i == 0 {
-            world = up_to(vm, bone, node)
+            world = matrix_up_to(vm, bone, node)
             last = bone
         }
         let m = jasm.m3d.mul(world, matrix_at(vm, b + jasm.at.BONE_REST))
@@ -393,22 +393,22 @@ priv fn skin(vm: jasm.Vm, node: u32, mut pos: Vec<f32>, mut normal: Vec<f32>) {
     }
 }
 @overflow(wrap)
-priv fn model(mut vm: jasm.Vm, node: u32, vb: u32, lit: bool) -> (Vec<f32>, Vec<f32>) {
-    let scale = fl(vm, vb + jasm.at.VERTEXBUFFER_SCALE)
-    let pos = read_array(vm, vm.u(vb + jasm.at.VERTEXBUFFER_POS), scale, three_at(vm, vb + jasm.at.VERTEXBUFFER_BX))
-    let normal: Vec<f32> = if lit { read_array(vm, vm.u(vb + jasm.at.VERTEXBUFFER_NORMALS), 1.0, [0.0, 0.0, 0.0]) } else { [] }
+priv fn mesh_vertices(mut vm: jasm.Vm, node: u32, vb: u32, lit: bool) -> (Vec<f32>, Vec<f32>) {
+    let scale = load_float(vm, vb + jasm.at.VERTEX_BUFFER_SCALE)
+    let pos = read_array(vm, vm.u(vb + jasm.at.VERTEX_BUFFER_POS), scale, three_at(vm, vb + jasm.at.VERTEX_BUFFER_BX))
+    let normal: Vec<f32> = if lit { read_array(vm, vm.u(vb + jasm.at.VERTEX_BUFFER_NORMALS), 1.0, [0.0, 0.0, 0.0]) } else { [] }
     if node != 0 {
         if is_3d(mut vm, node, "MorphingMesh") {
-            morph(mut vm, node, jasm.at.VERTEXBUFFER_POS, scale, mut pos)
-            if lit { morph(mut vm, node, jasm.at.VERTEXBUFFER_NORMALS, 1.0, mut normal) }
+            morph(mut vm, node, jasm.at.VERTEX_BUFFER_POS, scale, mut pos)
+            if lit { morph(mut vm, node, jasm.at.VERTEX_BUFFER_NORMALS, 1.0, mut normal) }
         }
-        if is_3d(mut vm, node, "SkinnedMesh") { skin(vm, node, mut pos, mut normal) }
+        if is_3d(mut vm, node, "SkinnedMesh") { skin_vertices(vm, node, mut pos, mut normal) }
     }
     (move pos, move normal)
 }
 @overflow(wrap)
 priv fn shape_of(mut vm: jasm.Vm, node: u32, vb: u32, m: [f32; 16], proj: [f32; 16], lit: bool) -> Shape {
-    let (pos, normal) = model(mut vm, node, vb, lit)
+    let (pos, normal) = mesh_vertices(mut vm, node, vb, lit)
     let n = pos.len() / 3
     let clip: Vec<[f32; 4]> = []
     clip.reserve(n)
@@ -420,13 +420,13 @@ priv fn shape_of(mut vm: jasm.Vm, node: u32, vb: u32, m: [f32; 16], proj: [f32; 
     let r = jasm.m3d.normals(m)
     for i in 0..normal.len() / 3 {
         let (x, y, z) = (normal[i * 3], normal[i * 3 + 1], normal[i * 3 + 2])
-        let u = jasm.m3d.unit(r[0] * x + r[1] * y + r[2] * z, r[3] * x + r[4] * y + r[5] * z, r[6] * x + r[7] * y + r[8] * z)
+        let u = jasm.m3d.unit_vector(r[0] * x + r[1] * y + r[2] * z, r[3] * x + r[4] * y + r[5] * z, r[6] * x + r[7] * y + r[8] * z)
         for k in 0u64..3 { normal[i * 3 + k] = u[k] }
     }
     Shape { n, pos: move pos, normal: move normal, clip: move clip }
 }
 @overflow(wrap)
-priv fn outside(s: Shape) -> bool {
+priv fn is_outside_view(s: Shape) -> bool {
     let all: u32 = 63
     for c in s.clip {
         let code: u32 = 0
@@ -450,7 +450,7 @@ priv struct Stuff { ambient: [f32; 3], diffuse: [f32; 3], emissive: [f32; 3], sp
 @overflow(wrap)
 priv fn power(x: f32, n: f32) -> f32 { if n == 0.0 { 1.0 } else if x <= 0.0 { 0.0 } else { (x.log2() * n).exp2() } }
 @overflow(wrap)
-priv fn light_up(lamps: [Lamp], s: Stuff, scope: i32, tint: [f32; 4], p: [f32; 3], n: [f32; 3]) -> [f32; 4] {
+priv fn lit_color(lamps: [Lamp], s: Stuff, scope: i32, tint: [f32; 4], p: [f32; 3], n: [f32; 3]) -> [f32; 4] {
     let ambient = if s.tracking { [tint[0], tint[1], tint[2]] } else { s.ambient }
     let diffuse = if s.tracking { [tint[0], tint[1], tint[2]] } else { s.diffuse }
     let c = s.emissive
@@ -465,7 +465,7 @@ priv fn light_up(lamps: [Lamp], s: Stuff, scope: i32, tint: [f32; 4], p: [f32; 3
         if l.mode != 129 {
             let (x, y, z) = (l.at[0] - p[0], l.at[1] - p[1], l.at[2] - p[2])
             let r = (x * x + y * y + z * z).sqrt()
-            d = jasm.m3d.unit(x, y, z)
+            d = jasm.m3d.unit_vector(x, y, z)
             let f = l.fade[0] + l.fade[1] * r + l.fade[2] * r * r
             if f > 0.0 { k = 1.0 / f }
             if l.mode == 131 {
@@ -478,8 +478,8 @@ priv fn light_up(lamps: [Lamp], s: Stuff, scope: i32, tint: [f32; 4], p: [f32; 3
         if facing <= 0.0 { continue }
         for j in 0u64..3 { c[j] += l.color[j] * diffuse[j] * facing * k }
         if s.shiny {
-            let e = if s.local { jasm.m3d.unit(0.0 - p[0], 0.0 - p[1], 0.0 - p[2]) } else { [0.0f32, 0.0, 1.0] }
-            let h = jasm.m3d.unit(d[0] + e[0], d[1] + e[1], d[2] + e[2])
+            let e = if s.local { jasm.m3d.unit_vector(0.0 - p[0], 0.0 - p[1], 0.0 - p[2]) } else { [0.0f32, 0.0, 1.0] }
+            let h = jasm.m3d.unit_vector(d[0] + e[0], d[1] + e[1], d[2] + e[2])
             let q = power(std.num.max(n[0] * h[0] + n[1] * h[1] + n[2] * h[2], 0.0), s.shine) * k
             for j in 0u64..3 { c[j] += l.color[j] * s.specular[j] * q }
         }
@@ -497,7 +497,7 @@ priv fn tex_of(vm: jasm.Vm, t: u32) -> jasm.raster.Tex {
     if w & (w - 1) != 0 || h & (h - 1) != 0 { return jasm.raster.no_tex() }
     jasm.raster.Tex {
         base: vm.u(im + jasm.at.IMAGE2D_PX) + ARR, w, h, format: vm.i(im + jasm.at.IMAGE2D_FORMAT), func: vm.i(t + jasm.at.TEXTURE2D_BLEND), color: vm.u(t + jasm.at.TEXTURE2D_COLOR)
-        wrap_s: vm.i(t + jasm.at.TEXTURE2D_WRAPS) == 241, wrap_t: vm.i(t + jasm.at.TEXTURE2D_WRAPT) == 241, smooth: vm.i(t + jasm.at.TEXTURE2D_FILTER) == 209
+        wrap_s: vm.i(t + jasm.at.TEXTURE2D_WRAP_S) == 241, wrap_t: vm.i(t + jasm.at.TEXTURE2D_WRAP_T) == 241, smooth: vm.i(t + jasm.at.TEXTURE2D_FILTER) == 209
     }
 }
 @overflow(wrap)
@@ -508,42 +508,42 @@ priv fn paint_of(vm: jasm.Vm, look: u32) -> jasm.raster.Paint {
     }
     let mix = vm.u(look + jasm.at.APPEARANCE_MIX)
     if mix != 0 {
-        p.blend = vm.i(mix + jasm.at.COMPOSITINGMODE_BLEND)
-        p.threshold = (fl(vm, mix + jasm.at.COMPOSITINGMODE_THRESHOLD) * 255.0 + 0.5).to_i32()
-        p.depth_test = vm.i(mix + jasm.at.COMPOSITINGMODE_TEST) != 0
-        p.write_depth = vm.i(mix + jasm.at.COMPOSITINGMODE_DEPTH) != 0
-        p.write_color = vm.i(mix + jasm.at.COMPOSITINGMODE_COLOR) != 0
-        p.offset_factor = fl(vm, mix + jasm.at.COMPOSITINGMODE_FACTOR)
-        p.offset_units = fl(vm, mix + jasm.at.COMPOSITINGMODE_UNITS)
+        p.blend = vm.i(mix + jasm.at.COMPOSITING_MODE_BLEND)
+        p.threshold = (load_float(vm, mix + jasm.at.COMPOSITING_MODE_THRESHOLD) * 255.0 + 0.5).to_i32()
+        p.depth_test = vm.i(mix + jasm.at.COMPOSITING_MODE_TEST) != 0
+        p.write_depth = vm.i(mix + jasm.at.COMPOSITING_MODE_DEPTH) != 0
+        p.write_color = vm.i(mix + jasm.at.COMPOSITING_MODE_COLOR) != 0
+        p.offset_factor = load_float(vm, mix + jasm.at.COMPOSITING_MODE_FACTOR)
+        p.offset_units = load_float(vm, mix + jasm.at.COMPOSITING_MODE_UNITS)
     }
     let mode = vm.u(look + jasm.at.APPEARANCE_MODE)
     if mode != 0 {
-        p.cull = vm.i(mode + jasm.at.POLYGONMODE_CULL)
-        p.cw = vm.i(mode + jasm.at.POLYGONMODE_WINDING) == 169
+        p.cull = vm.i(mode + jasm.at.POLYGON_MODE_CULL)
+        p.cw = vm.i(mode + jasm.at.POLYGON_MODE_WINDING) == 169
     }
     let fog = vm.u(look + jasm.at.APPEARANCE_FOG)
     if fog != 0 {
         p.foggy = true
         p.fog = vm.u(fog + jasm.at.FOG_COLOR) | 0xFF000000
     }
-    if vm.i(vm.three.instance + jasm.at.GRAPHICS3D_DEPTHON) == 0 {
+    if vm.i(vm.three.instance + jasm.at.GRAPHICS3D_DEPTH_ON) == 0 {
         p.depth_test = false
         p.write_depth = false
     }
     p
 }
 @overflow(wrap)
-priv fn clear_at(vm: jasm.Vm, fog: u32, z: f32) -> f32 {
-    if vm.i(fog + jasm.at.FOG_MODE) == 80 { return (0.0 - fl(vm, fog + jasm.at.FOG_DENSITY) * std.num.max(z, 0.0)).exp() }
-    let near = fl(vm, fog + jasm.at.FOG_NEAR)
-    let far = fl(vm, fog + jasm.at.FOG_FAR)
+priv fn fog_visibility(vm: jasm.Vm, fog: u32, z: f32) -> f32 {
+    if vm.i(fog + jasm.at.FOG_MODE) == 80 { return (0.0 - load_float(vm, fog + jasm.at.FOG_DENSITY) * std.num.max(z, 0.0)).exp() }
+    let near = load_float(vm, fog + jasm.at.FOG_NEAR)
+    let far = load_float(vm, fog + jasm.at.FOG_FAR)
     if far == near { return if z < far { 1.0 } else { 0.0 } }
     std.num.clamp((far - z) / (far - near), 0.0, 1.0)
 }
 @overflow(wrap)
-priv fn texels(vm: jasm.Vm, vb: u32, unit: u32, t: u32, x: jasm.raster.Tex) -> Vec<f32> {
+priv fn texture_coordinates(vm: jasm.Vm, vb: u32, unit: u32, t: u32, x: jasm.raster.Tex) -> Vec<f32> {
     let at = vb + uv_field(unit)
-    let v = read_array(vm, vm.u(at), fl(vm, at + 4), three_at(vm, at + 8))
+    let v = read_array(vm, vm.u(at), load_float(vm, at + 4), three_at(vm, at + 8))
     let m = local_matrix(vm, t)
     let (w, h) = (x.w.to_f32(), x.h.to_f32())
     let out: Vec<f32> = []
@@ -560,30 +560,30 @@ priv fn texels(vm: jasm.Vm, vb: u32, unit: u32, t: u32, x: jasm.raster.Tex) -> V
 priv fn draw_part(vm: jasm.Vm, mut t: jasm.raster.Target, lamps: [Lamp], it: Item, s: Shape) -> u64 {
     let p = paint_of(vm, it.look)
     let (t0, t1) = (vm.u(it.look + jasm.at.APPEARANCE_TEX0), vm.u(it.look + jasm.at.APPEARANCE_TEX1))
-    if vm.u(it.vb + jasm.at.VERTEXBUFFER_UV0) != 0 { p.tex0 = tex_of(vm, t0) }
-    if vm.u(it.vb + jasm.at.VERTEXBUFFER_UV1) != 0 { p.tex1 = tex_of(vm, t1) }
-    let uv0: Vec<f32> = if p.tex0.w > 0 { texels(vm, it.vb, 0, t0, p.tex0) } else { [] }
-    let uv1: Vec<f32> = if p.tex1.w > 0 { texels(vm, it.vb, 1, t1, p.tex1) } else { [] }
+    if vm.u(it.vb + jasm.at.VERTEX_BUFFER_UV0) != 0 { p.tex0 = tex_of(vm, t0) }
+    if vm.u(it.vb + jasm.at.VERTEX_BUFFER_UV1) != 0 { p.tex1 = tex_of(vm, t1) }
+    let uv0: Vec<f32> = if p.tex0.w > 0 { texture_coordinates(vm, it.vb, 0, t0, p.tex0) } else { [] }
+    let uv1: Vec<f32> = if p.tex1.w > 0 { texture_coordinates(vm, it.vb, 1, t1, p.tex1) } else { [] }
     let mode = vm.u(it.look + jasm.at.APPEARANCE_MODE)
     let mat = vm.u(it.look + jasm.at.APPEARANCE_MATERIAL)
     let fog = vm.u(it.look + jasm.at.APPEARANCE_FOG)
-    let flat = mode != 0 && vm.i(mode + jasm.at.POLYGONMODE_SHADE) == 164
-    let both = mode != 0 && vm.i(mode + jasm.at.POLYGONMODE_TWOSIDED) != 0 && p.cull != 160
+    let flat = mode != 0 && vm.i(mode + jasm.at.POLYGON_MODE_SHADE) == 164
+    let both = mode != 0 && vm.i(mode + jasm.at.POLYGON_MODE_TWO_SIDED) != 0 && p.cull != 160
     let lit = mat != 0 && s.normal.len() >= s.n * 3
-    let base = vm.u(it.vb + jasm.at.VERTEXBUFFER_COLOR)
+    let base = vm.u(it.vb + jasm.at.VERTEX_BUFFER_COLOR)
     let stuff = Stuff { ambient: [0.0, 0.0, 0.0], diffuse: [0.0, 0.0, 0.0], emissive: [0.0, 0.0, 0.0], specular: [0.0, 0.0, 0.0], shine: 0.0, alpha: 1.0, tracking: false, local: false, shiny: false }
     if mat != 0 {
         let d = vm.u(mat + jasm.at.MATERIAL_DIFFUSE)
         let sp = vm.u(mat + jasm.at.MATERIAL_SPECULAR) & 0xFFFFFF
         stuff = Stuff {
             ambient: rgb_of(vm.u(mat + jasm.at.MATERIAL_AMBIENT)), diffuse: rgb_of(d), emissive: rgb_of(vm.u(mat + jasm.at.MATERIAL_EMISSIVE)), specular: rgb_of(sp)
-            shine: fl(vm, mat + jasm.at.MATERIAL_SHINE), alpha: (d >> 24).to_f32() / 255.0, tracking: vm.i(mat + jasm.at.MATERIAL_TRACKING) != 0
-            local: mode != 0 && vm.i(mode + jasm.at.POLYGONMODE_LOCAL) != 0, shiny: sp != 0
+            shine: load_float(vm, mat + jasm.at.MATERIAL_SHINE), alpha: (d >> 24).to_f32() / 255.0, tracking: vm.i(mat + jasm.at.MATERIAL_TRACKING) != 0
+            local: mode != 0 && vm.i(mode + jasm.at.POLYGON_MODE_LOCAL) != 0, shiny: sp != 0
         }
     }
-    let colors = vm.u(it.vb + jasm.at.VERTEXBUFFER_COLORS)
+    let colors = vm.u(it.vb + jasm.at.VERTEX_BUFFER_COLORS)
     let paints: Vec<f32> = if colors != 0 && (mat == 0 || stuff.tracking) { read_array(vm, colors, 1.0, [0.0, 0.0, 0.0]) } else { [] }
-    let with_alpha = colors != 0 && vm.u(colors + jasm.at.VERTEXARRAY_COMPS) == 4
+    let with_alpha = colors != 0 && vm.u(colors + jasm.at.VERTEX_ARRAY_COMPS) == 4
     let b = rgb_of(base)
     let base_alpha = (base >> 24).to_f32() / 255.0
     let ix = triangles(vm, it.ib)
@@ -622,9 +622,9 @@ priv fn draw_part(vm: jasm.Vm, mut t: jasm.raster.Target, lamps: [Lamp], it: Ite
                 if mat != 0 {
                     if !stuff.tracking { tint = [1.0, 1.0, 1.0, 1.0] } else { stuff.alpha = 1.0 }
                     let n = if lit { [s.normal[i * 3], s.normal[i * 3 + 1], s.normal[i * 3 + 2]] } else { [0.0f32, 0.0, 0.0] }
-                    r = light_up(lamps, stuff, it.scope, tint, eye, n)
+                    r = lit_color(lamps, stuff, it.scope, tint, eye, n)
                     if both && lit {
-                        backs[i] = light_up(lamps, stuff, it.scope, tint, eye, [0.0 - n[0], 0.0 - n[1], 0.0 - n[2]])
+                        backs[i] = lit_color(lamps, stuff, it.scope, tint, eye, [0.0 - n[0], 0.0 - n[1], 0.0 - n[2]])
                         backs[i][3] *= it.alpha
                     }
                 }
@@ -633,7 +633,7 @@ priv fn draw_part(vm: jasm.Vm, mut t: jasm.raster.Target, lamps: [Lamp], it: Ite
                 at[6] = r[2]
                 at[7] = r[3] * it.alpha
             }
-            if fog != 0 { at[8] = clear_at(vm, fog, 0.0 - eye[2]) }
+            if fog != 0 { at[8] = fog_visibility(vm, fog, 0.0 - eye[2]) }
             vs[i] = jasm.raster.Vert { x: c[0], y: c[1], z: c[2], w: c[3], at }
         }
         let (va, vb, vc) = (vs[i0], vs[i1], vs[i2])
@@ -654,12 +654,12 @@ priv fn draw_part(vm: jasm.Vm, mut t: jasm.raster.Target, lamps: [Lamp], it: Ite
     }
     ix.len() / 3
 }
-priv fn corner(x: f32, y: f32, u: f32, v: f32, z: f32, a: f32, f: f32) -> jasm.raster.Vert { jasm.raster.Vert { x, y, z, w: 1.0, at: [u, v, 0.0, 0.0, 255.0, 255.0, 255.0, a, f] } }
+priv fn sprite_corner(x: f32, y: f32, u: f32, v: f32, z: f32, a: f32, f: f32) -> jasm.raster.Vert { jasm.raster.Vert { x, y, z, w: 1.0, at: [u, v, 0.0, 0.0, 255.0, 255.0, 255.0, a, f] } }
 @overflow(wrap)
 priv fn draw_sprite(vm: jasm.Vm, mut t: jasm.raster.Target, it: Item, proj: [f32; 16]) {
     let o = it.node
     let im = vm.u(o + jasm.at.SPRITE3D_IMAGE)
-    let (cw, ch) = (vm.i(o + jasm.at.SPRITE3D_CROPW), vm.i(o + jasm.at.SPRITE3D_CROPH))
+    let (cw, ch) = (vm.i(o + jasm.at.SPRITE3D_CROP_W), vm.i(o + jasm.at.SPRITE3D_CROP_H))
     if im == 0 || cw == 0 || ch == 0 { return }
     let e = [it.m[3], it.m[7], it.m[11]]
     let c = jasm.m3d.apply(proj, e[0], e[1], e[2], 1.0)
@@ -684,21 +684,21 @@ priv fn draw_sprite(vm: jasm.Vm, mut t: jasm.raster.Target, it: Item, proj: [f32
     let (iw, ih) = (vm.i(im + jasm.at.IMAGE2D_W), vm.i(im + jasm.at.IMAGE2D_H))
     if iw & (iw - 1) != 0 || ih & (ih - 1) != 0 { return }
     p.tex0 = jasm.raster.Tex { base: vm.u(im + jasm.at.IMAGE2D_PX) + ARR, w: iw, h: ih, format: vm.i(im + jasm.at.IMAGE2D_FORMAT), func: 227, color: 0, wrap_s: false, wrap_t: false, smooth: false }
-    let u0 = vm.i(o + jasm.at.SPRITE3D_CROPX).to_f32()
-    let v0 = vm.i(o + jasm.at.SPRITE3D_CROPY).to_f32()
+    let u0 = vm.i(o + jasm.at.SPRITE3D_CROP_X).to_f32()
+    let v0 = vm.i(o + jasm.at.SPRITE3D_CROP_Y).to_f32()
     let (ul, ur) = if cw < 0 { (u0 - cw.to_f32(), u0) } else { (u0, u0 + cw.to_f32()) }
     let (vt, vb) = if ch < 0 { (v0 - ch.to_f32(), v0) } else { (v0, v0 + ch.to_f32()) }
     let fog = vm.u(it.look + jasm.at.APPEARANCE_FOG)
-    let f = if fog != 0 { clear_at(vm, fog, 0.0 - e[2]) } else { 1.0 }
+    let f = if fog != 0 { fog_visibility(vm, fog, 0.0 - e[2]) } else { 1.0 }
     let k = 1.0 / c[3]
     let (x, y, z) = (c[0] * k, c[1] * k, c[2] * k)
     let a = 255.0 * it.alpha
-    let (q0, q1, q2, q3) = (corner(x - hw, y + hh, ul, vt, z, a, f), corner(x - hw, y - hh, ul, vb, z, a, f), corner(x + hw, y - hh, ur, vb, z, a, f), corner(x + hw, y + hh, ur, vt, z, a, f))
+    let (q0, q1, q2, q3) = (sprite_corner(x - hw, y + hh, ul, vt, z, a, f), sprite_corner(x - hw, y - hh, ul, vb, z, a, f), sprite_corner(x + hw, y - hh, ur, vb, z, a, f), sprite_corner(x + hw, y + hh, ur, vt, z, a, f))
     jasm.raster.triangle(mut t, vm.mem, p, q0, q1, q2)
     jasm.raster.triangle(mut t, vm.mem, p, q0, q2, q3)
 }
 @overflow(wrap)
-priv fn show(mut vm: jasm.Vm, mut t: jasm.raster.Target, move s: Scene) {
+priv fn draw_scene(mut vm: jasm.Vm, mut t: jasm.raster.Target, move s: Scene) {
     let keys: Vec<u64> = Vec.with_capacity(s.items.len())
     for i in 0..s.items.len() { keys.push((s.items[i].order.to_u32() ^ 0x80000000).to_u64() << 32 | i) }
     keys = jasm.plain.sort(move keys)
@@ -713,12 +713,12 @@ priv fn show(mut vm: jasm.Vm, mut t: jasm.raster.Target, move s: Scene) {
             draw_sprite(vm, mut t, it, s.proj)
             continue
         }
-        if it.vb == 0 || it.ib == 0 || vm.u(it.vb + jasm.at.VERTEXBUFFER_POS) == 0 { continue }
+        if it.vb == 0 || it.ib == 0 || vm.u(it.vb + jasm.at.VERTEX_BUFFER_POS) == 0 { continue }
         let same = made != 0 && made == it.node && m0 == i - 1
         m0 = i
         if !same {
             shape = shape_of(mut vm, it.node, it.vb, it.m, s.proj, true)
-            skip = outside(shape)
+            skip = is_outside_view(shape)
             made = it.node
         }
         if !skip { vm.three.drawn += draw_part(vm, mut t, s.lamps, it, shape) }
@@ -728,19 +728,19 @@ priv fn show(mut vm: jasm.Vm, mut t: jasm.raster.Target, move s: Scene) {
 @overflow(wrap)
 pub fn m3_render_world(mut vm: jasm.Vm, a: u32) {
     let w = vm.u(a + 4)
-    if w == 0 { return vm.npe() }
+    if w == 0 { return vm.throw_null_pointer() }
     let cam = vm.u(w + jasm.at.WORLD_CAMERA)
     let place: Option<[f32; 16]> = if cam == 0 { .None } else { path_between(vm, w, cam) }
     let .Some(view) = place else { return vm.throw_new(ISE, "no camera") }
-    let .Some(t) = take(mut vm) else { return }
-    wipe(vm, mut t, vm.u(w + jasm.at.WORLD_BACKGROUND), 1.0)
+    let .Some(t) = take_target(mut vm) else { return }
+    clear_target(vm, mut t, vm.u(w + jasm.at.WORLD_BACKGROUND), 1.0)
     let s = Scene { proj: projection(vm, cam), items: [], lamps: [], scope: vm.i(cam + jasm.at.NODE_SCOPE) }
     collect_scene(mut vm, mut s, w, view, 1.0, true)
-    show(mut vm, mut t, move s)
-    put_back(mut vm, move t)
+    draw_scene(mut vm, mut t, move s)
+    return_target(mut vm, move t)
 }
 @overflow(wrap)
-priv fn direct(mut vm: jasm.Vm) -> Option<(Scene, [f32; 16])> {
+priv fn immediate_scene(mut vm: jasm.Vm) -> Option<(Scene, [f32; 16])> {
     let g = vm.three.instance
     let cam = vm.u(g + jasm.at.GRAPHICS3D_CAMERA)
     if cam == 0 {
@@ -753,31 +753,31 @@ priv fn direct(mut vm: jasm.Vm) -> Option<(Scene, [f32; 16])> {
     for i in 0..vec_count(vm, ls) {
         let l = vec_item(vm, ls, i)
         if l == 0 || vm.i(l + jasm.at.NODE_SHOWN) == 0 { continue }
-        s.lamps.push(lamp(vm, l, jasm.m3d.mul(view, transform_of(vm, vec_item(vm, vm.u(g + jasm.at.GRAPHICS3D_LIGHTVIEWS), i)))))
+        s.lamps.push(lamp(vm, l, jasm.m3d.mul(view, transform_of(vm, vec_item(vm, vm.u(g + jasm.at.GRAPHICS3D_LIGHT_VIEWS), i)))))
     }
     .Some((move s, view))
 }
 @overflow(wrap)
 pub fn m3_render_node(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a + 4)
-    if o == 0 { return vm.npe() }
-    let .Some((s, view)) = direct(mut vm) else { return }
-    let .Some(t) = take(mut vm) else { return }
+    if o == 0 { return vm.throw_null_pointer() }
+    let .Some((s, view)) = immediate_scene(mut vm) else { return }
+    let .Some(t) = take_target(mut vm) else { return }
     collect_scene(mut vm, mut s, o, jasm.m3d.mul(view, transform_of(vm, vm.u(a + 8))), 1.0, false)
-    show(mut vm, mut t, move s)
-    put_back(mut vm, move t)
+    draw_scene(mut vm, mut t, move s)
+    return_target(mut vm, move t)
 }
 @overflow(wrap)
 priv fn render_part(mut vm: jasm.Vm, a: u32, scope: i32) {
     let (vb, ib, look) = (vm.u(a + 4), vm.u(a + 8), vm.u(a + 12))
-    if vb == 0 || ib == 0 || look == 0 { return vm.npe() }
-    let .Some((s, view)) = direct(mut vm) else { return }
+    if vb == 0 || ib == 0 || look == 0 { return vm.throw_null_pointer() }
+    let .Some((s, view)) = immediate_scene(mut vm) else { return }
     if scope & s.scope == 0 { return }
-    let .Some(t) = take(mut vm) else { return }
+    let .Some(t) = take_target(mut vm) else { return }
     let m = jasm.m3d.mul(view, transform_of(vm, vm.u(a + 16)))
     s.items.push(Item { order: 0, node: 0, vb, ib, look, alpha: 1.0, scope, m, shape: 0 })
-    show(mut vm, mut t, move s)
-    put_back(mut vm, move t)
+    draw_scene(mut vm, mut t, move s)
+    return_target(mut vm, move t)
 }
 pub fn m3_render_part(mut vm: jasm.Vm, a: u32) { render_part(mut vm, a, -1) }
 @overflow(wrap)
@@ -786,24 +786,24 @@ pub fn m3_render_part_scope(mut vm: jasm.Vm, a: u32) { render_part(mut vm, a, vm
 @derive(Copy)
 priv struct Hit { node: u32, part: u32, far: f32, u: f32, v: f32, ix: [u64; 3], n: [f32; 3] }
 @overflow(wrap)
-priv fn trace(mut vm: jasm.Vm, node: u32, m: [f32; 16], scope: i32, o: [f32; 3], d: [f32; 3], mut best: Option<Hit>) {
+priv fn find_nearest_hit(mut vm: jasm.Vm, node: u32, m: [f32; 16], scope: i32, o: [f32; 3], d: [f32; 3], mut best: Option<Hit>) {
     if vm.i(node + jasm.at.NODE_PICKABLE) == 0 { return }
-    for c in children_of(mut vm, node) { trace(mut vm, c, jasm.m3d.mul(m, local_matrix(vm, c)), scope, o, d, mut best) }
+    for c in children_of(mut vm, node) { find_nearest_hit(mut vm, c, jasm.m3d.mul(m, local_matrix(vm, c)), scope, o, d, mut best) }
     if !is_3d(mut vm, node, "Mesh") || vm.i(node + jasm.at.NODE_SCOPE) & scope == 0 { return }
     let vb = vm.u(node + jasm.at.MESH_VERTICES)
-    let (pos, normal) = model(mut vm, node, vb, false)
+    let (pos, normal) = mesh_vertices(mut vm, node, vb, false)
     for i in 0..pos.len() / 3 {
         let p = jasm.m3d.apply(m, pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2], 1.0)
         for k in 0u64..3 { pos[i * 3 + k] = p[k] }
     }
     let parts = vm.u(node + jasm.at.MESH_PARTS)
     for part in 0..vm.len(parts) {
-        let look = slot(vm, vm.u(node + jasm.at.MESH_LOOKS), part)
+        let look = element_or_0(vm, vm.u(node + jasm.at.MESH_LOOKS), part)
         if look == 0 { continue }
         let mode = vm.u(look + jasm.at.APPEARANCE_MODE)
-        let cull = if mode == 0 { 160 } else { vm.i(mode + jasm.at.POLYGONMODE_CULL) }
-        let cw = mode != 0 && vm.i(mode + jasm.at.POLYGONMODE_WINDING) == 169
-        let ix = triangles(vm, slot(vm, parts, part))
+        let cull = if mode == 0 { 160 } else { vm.i(mode + jasm.at.POLYGON_MODE_CULL) }
+        let cw = mode != 0 && vm.i(mode + jasm.at.POLYGON_MODE_WINDING) == 169
+        let ix = triangles(vm, element_or_0(vm, parts, part))
         for j in 0..ix.len() / 3 {
             let (a, b, c) = (ix[j * 3].to_u64(), ix[j * 3 + 1].to_u64(), ix[j * 3 + 2].to_u64())
             if std.num.max(a, std.num.max(b, c)) * 3 + 2 >= pos.len() { continue }
@@ -822,7 +822,7 @@ priv fn trace(mut vm: jasm.Vm, node: u32, m: [f32; 16], scope: i32, o: [f32; 3],
             if u < 0.0 || v < 0.0 || u + v > 1.0 || far < 0.0 { continue }
             if best is .Some(h) { if h.far <= far { continue } }
             let n = across(e, f)
-            best = .Some(Hit { node, part, far, u, v, ix: [a, b, c], n: jasm.m3d.unit(n[0], n[1], n[2]) })
+            best = .Some(Hit { node, part, far, u, v, ix: [a, b, c], n: jasm.m3d.unit_vector(n[0], n[1], n[2]) })
         }
     }
 }
@@ -831,29 +831,29 @@ priv fn dot3(a: [f32; 3], b: [f32; 3]) -> f32 { a[0] * b[0] + a[1] * b[1] + a[2]
 @overflow(wrap)
 priv fn pick_mesh(mut vm: jasm.Vm, a: u32, scope: i32, o: [f32; 3], d: [f32; 3], ri: u32) {
     let best: Option<Hit> = .None
-    trace(mut vm, vm.u(a), jasm.m3d.identity(), scope, o, d, mut best)
+    find_nearest_hit(mut vm, vm.u(a), jasm.m3d.identity(), scope, o, d, mut best)
     let .Some(h) = best else { return vm.set_i(a, 0) }
     vm.set_i(a, 1)
     if ri == 0 { return }
-    vm.set_u(ri + jasm.at.RAYINTERSECTION_NODE, h.node)
-    vm.set_u(ri + jasm.at.RAYINTERSECTION_PART, h.part)
-    put_f(mut vm, ri + jasm.at.RAYINTERSECTION_DISTANCE, h.far)
+    vm.set_u(ri + jasm.at.RAY_INTERSECTION_NODE, h.node)
+    vm.set_u(ri + jasm.at.RAY_INTERSECTION_PART, h.part)
+    store_float(mut vm, ri + jasm.at.RAY_INTERSECTION_DISTANCE, h.far)
     for k in 0u32..3 {
-        put_f(mut vm, ri + jasm.at.RAYINTERSECTION_NX + k * 4, h.n[k.to_u64()])
-        put_f(mut vm, ri + jasm.at.RAYINTERSECTION_OX + k * 4, o[k.to_u64()])
-        put_f(mut vm, ri + jasm.at.RAYINTERSECTION_DX + k * 4, d[k.to_u64()])
+        store_float(mut vm, ri + jasm.at.RAY_INTERSECTION_NX + k * 4, h.n[k.to_u64()])
+        store_float(mut vm, ri + jasm.at.RAY_INTERSECTION_OX + k * 4, o[k.to_u64()])
+        store_float(mut vm, ri + jasm.at.RAY_INTERSECTION_DX + k * 4, d[k.to_u64()])
     }
     let vb = vm.u(h.node + jasm.at.MESH_VERTICES)
     let looks = vm.u(h.node + jasm.at.MESH_LOOKS)
     for unit in 0u32..2 {
-        let t = vm.u(slot(vm, looks, h.part) + jasm.at.APPEARANCE_TEX0 + unit * 4)
+        let t = vm.u(element_or_0(vm, looks, h.part) + jasm.at.APPEARANCE_TEX0 + unit * 4)
         if t == 0 || vm.u(vb + uv_field(unit)) == 0 { continue }
         let x = tex_of(vm, t)
         if x.w == 0 { continue }
-        let uv = texels(vm, vb, unit, t, x)
+        let uv = texture_coordinates(vm, vb, unit, t, x)
         for k in 0u64..2 {
             let r = uv[h.ix[0] * 2 + k] * (1.0 - h.u - h.v) + uv[h.ix[1] * 2 + k] * h.u + uv[h.ix[2] * 2 + k] * h.v
-            put_f(mut vm, ri + jasm.at.RAYINTERSECTION_U0 + unit * 8 + k.to_u32() * 4, r / (if k == 0 { x.w } else { x.h }).to_f32())
+            store_float(mut vm, ri + jasm.at.RAY_INTERSECTION_U0 + unit * 8 + k.to_u32() * 4, r / (if k == 0 { x.w } else { x.h }).to_f32())
         }
     }
 }
@@ -864,9 +864,9 @@ pub fn m3_pick_ray(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 pub fn m3_pick_camera(mut vm: jasm.Vm, a: u32) {
     let cam = vm.u(a + 16)
-    if cam == 0 { return vm.npe() }
-    let x = fl(vm, a + 8) * 2.0 - 1.0
-    let y = 1.0 - fl(vm, a + 12) * 2.0
+    if cam == 0 { return vm.throw_null_pointer() }
+    let x = load_float(vm, a + 8) * 2.0 - 1.0
+    let y = 1.0 - load_float(vm, a + 12) * 2.0
     let .Some(m) = path_between(vm, cam, vm.u(a)) else { return vm.throw_new(ISE, "") }
     let .Some(back) = jasm.m3d.inverse(projection(vm, cam)) else { return vm.throw_new(ISE, "") }
     let full = jasm.m3d.mul(m, back)

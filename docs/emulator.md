@@ -29,7 +29,7 @@ Everything a Java program can touch lies in one block of 64 MB (`mem.SIZE`, 0x40
 - Only the pages a game touches cost memory. Natively the system sees to that; for the browser see [Memory of a machine](translator.md#memory-of-a-machine).
 - Masks: 0x3FFFFFF for bytes, 0x3FFFFFE for 16 bits, 0x3FFFFFC for 32 bits, 0x3FFFFF8 for the program counter.
 - 64-bit values lie at multiples of 4 only and are read as two words. The last word of memory could not be read that way, so the heap ends 16 bytes early.
-- `perm_alloc` hands out the code area in steps of 8 bytes and never takes any back. When it is full the game ends with "out of code memory".
+- `allocate_code` hands out the code area in steps of 8 bytes and never takes any back. When it is full the game ends with "out of code memory".
 - `jm_set` 5 writes a mark into `R_LEFT`, by which a host finds where guest memory lies inside the module's memory.
 
 ## Objects, classes and methods in memory
@@ -110,7 +110,7 @@ An instruction has 64 bits: the opcode in 16 bits, then three operands `a`, `b`,
 | 121, 122 `EXIT THREAD_END` | end of a call from a native, end of a thread |
 | 123 `HOT` | stands in front of code the host translated. imm is that code, a is 1 for a method and 0 for a loop |
 
-- The conditions pair up as equal and not equal, less and not less, greater and not greater. The opposite of one is its number within the group with the lowest bit changed. `Tr.branch` relies on it.
+- The conditions pair up as equal and not equal, less and not less, greater and not greater. The opposite of one is its number within the group with the lowest bit changed. `Translator.branch` relies on it.
 
 ## Translating Java bytecode
 
@@ -118,20 +118,20 @@ In `core/translate.blood`.
 
 - A method is translated as a whole, the first time it runs.
 - Every slot of the operand stack has a home register. Within a block a slot may stand for a local variable or a constant instead, so most loads, pushes and stores make no code. Every slot is back in its home before control can leave the block.
-- Before a local variable changes, slots that stand for it are written home (`detach`). A copy made by `dup` may go on naming a variable or a constant, never the home of another slot.
-- `Tr.last` is the register the last instruction wrote through its `a`. A store right after it changes that `a` instead of adding a `MOV`. Anything that code can jump to has to clear it.
+- Before a local variable changes, slots that stand for it are written home (`keep_old_value`). A copy made by `dup` may go on naming a variable or a constant, never the home of another slot.
+- `Translator.redirectable` is the register the last instruction wrote through its `a`. A store right after it changes that `a` instead of adding a `MOV`. Anything that code can jump to has to clear it.
 - A backward condition becomes the opposite short jump over a `JBACK`, so that every loop costs budget.
-- `DELTA` holds the change of the stack per opcode as letters, where `e` is none. `NEED` holds the words an opcode takes off. Field access, calls and `multianewarray` are worked out in code.
-- `tr_depths` checks the bytecode before anything is made of it: it must not leave the method, use variables or constants that do not exist, or take more than the stack holds. All later code relies on that. A method that fails becomes one `BAD` instruction, "damaged code in ...". Its synchronized flag is cleared, because it takes no lock and so none may be let go.
+- `STACK_EFFECT` holds the change of the stack per opcode as letters, where `e` is none. `WORDS_TAKEN` holds the words an opcode takes off. Field access, calls and `multianewarray` are worked out in code.
+- `find_stack_depths` checks the bytecode before anything is made of it: it must not leave the method, use variables or constants that do not exist, or take more than the stack holds. All later code relies on that. A method that fails becomes one `BAD` instruction, "damaged code in ...". Its synchronized flag is cleared, because it takes no lock and so none may be let go.
 - A jump into the middle of the last instruction would leave the method, so a `BAD` stands after the end. Offsets that nothing reaches point to whatever comes next.
-- Strings never change size, so the constructor of a string makes the object. `new String` pushes 0. `<init>` gives the object back in the receiver's slot, and the copy left by `dup`, or by `dup_x1` and `swap`, is updated there (`fresh`). Shrinking tools keep the `new` in a variable instead; that variable is updated too.
+- Strings never change size, so the constructor of a string makes the object. `new String` pushes 0. `<init>` gives the object back in the receiver's slot, and the copy left by `dup`, or by `dup_x1` and `swap`, is updated there (`unconstructed`). Shrinking tools keep the `new` in a variable instead; that variable is updated too.
 - Calls to a final class or a final method go straight to it (`CALLN`). `super.m()` finds the nearest method, also when the class was compiled against an older hierarchy.
 - The class word of a `MULTI` sits just past the lengths, in stack slots that are free there.
 - A `catch` of a class that does not exist is left out. The class number `NONE` in a catch means any exception.
 
 ## The interpreter
 
-`run` in `core/exec.blood` touches guest memory and nothing else. For all other work it leaves with a reason, `Vm.drive` in `core/sched.blood` does the work, and it comes back.
+`run` in `core/exec.blood` touches guest memory and nothing else. For all other work it leaves with a reason, `Vm.run_current_thread` in `core/sched.blood` does the work, and it comes back.
 
 A `mut` parameter that is a slice arrives as an address, so its place and length are read again after every write. Where a loop writes much, it takes a copy of the slice first: `let m = jasm.mem.local(mut memory)`. In the interpreter this removed all 294 bounds checks.
 
@@ -176,17 +176,17 @@ In `core/sched.blood`.
 
 - `jm_advance` runs threads for a budget of calls and loops. A thread gets 30000 (`QUANTUM`) before the next one runs. Leaving a turn costs 20 on top, so threads that only yield still use the budget up.
 - A call that ran out of budget starts over and is paid for then.
-- `Vm.charge` makes a native that did heavy work pay like as many calls. Decoding a picture takes a phone milliseconds. At the price of one call, a game that decodes in a loop would do thousands of them in a millisecond.
-- A native that has to wait sets `park` and returns. With `rerun` it runs again from its start when the thread wakes, and gets its first two argument words back from `kept`. It must not have changed anything before that. `Vm.again` and `Vm.answered` in `core/port.blood` do this.
-- `Vm.call` runs a Java method from a native to its end. No other thread runs meanwhile and nothing can sleep, so it is for short callbacks only. It stops at 40 calls inside each other, and at 64 parts of 0x1000000 budget. `Vm.inject` runs a method once the native has returned, and drops its result.
+- `Vm.add_unpaid_work` makes a native that did heavy work pay like as many calls. Decoding a picture takes a phone milliseconds. At the price of one call, a game that decodes in a loop would do thousands of them in a millisecond.
+- A native that has to wait sets `yielding` and returns. With `native_runs_again` it runs again from its start when the thread wakes, and gets its first two argument words back from `native_args`. It must not have changed anything before that. `Vm.run_native_again` and `Vm.answer_or_sleep` in `core/port.blood` do this.
+- `Vm.call` runs a Java method from a native to its end. No other thread runs meanwhile and nothing can sleep, so it is for short callbacks only. It stops at 40 calls inside each other, and at 64 parts of 0x1000000 budget. `Vm.push_call` runs a method once the native has returned, and drops its result.
 - Static initialisers run one per visit, the superclass first. An initialiser returns to the instruction that asked for it, not past it, so that the rest of the chain follows; `unwind` allows for that. `INIT` becomes `NOP` when all are done.
 - A thread's place is stored only after its turn, because `has_new_thread` compares it with the start of the thread.
 - A thread that leaves `Object.wait` takes its monitor back at the depth it had.
 - `serial` tells threads apart that used the same slot.
-- `pump` starts timers and events between turns. A timer runs one task at a time.
-- A thread waits at most 1000 ms before the host is asked to come back (`Vm.due`).
-- If a game ends with an exception before it showed anything, and nothing is left that could, the visitor is told the exception (`stillborn`).
-- Games that wait by reading the clock are slowed down: `Host.spins` counts readings since the host last moved the clock.
+- `start_due_jobs` starts timers and events between turns. A timer runs one task at a time.
+- A thread waits at most 1000 ms before the host is asked to come back (`Vm.ms_until_next_wake`).
+- If a game ends with an exception before it showed anything, and nothing is left that could, the visitor is told the exception (`failed_before_showing`).
+- Games that wait by reading the clock are slowed down: `Host.clock_reads` counts readings since the host last moved the clock.
 
 ## Finding classes and resources
 
@@ -208,11 +208,11 @@ In `core/vm.blood`.
 - `class NAME [SUPER [INTERFACES]]`, `abstractclass`, `interface NAME [PARENTS]` or `throwable NAME SUPER` starts a class. Its members follow, two spaces in. `#` starts a remark on lines that are not members.
 - `[flags] name(arguments)result handler` is a method. The handler is `pub fn` in `core/nat_*.blood` with `(mut vm: jasm.Vm, a: u32)`; `a` is the address of the arguments, and the result goes there too.
 - The handler `.` does nothing. Whatever the first argument was is then the result, so it fits only methods that answer nothing or their own first argument.
-- `f [static] name type [= number]` is a field. Fields start at offset 8. `get:x` and `set:x,y` are handlers that read or write fields without code of their own.
+- `f [static] name type [= number]` is a field. Fields start at offset 8. The core reaches them as `jasm.at.CLASS_FIELD`, such as `jasm.at.VECTOR_ELEMENT_COUNT`: `generate_api.py` writes the address of every field that some file names, so a new one needs a run of it. `MC_` stands before the classes of Micro3D, `SIEMENS_` before those of Siemens. `get:x` and `set:x,y` are handlers that read or write fields without code of their own.
 - `needs http` (`socket`, `file`, `camera`, `bluetooth`) puts what follows behind that capability, up to `needs -` or the end of the file. A build without it has neither the rows nor the handlers.
 - `names bluetooth` keeps the rows in every build and leaves out the handlers, for classes a game must find even where the thing is absent.
 - `!` after a handler means that it is called in every build. It has to refuse by itself (`vm.can`).
-- `generate_api.py` stops when a handler has no definition. It writes only those field addresses into `core/gen_fields.blood` that the core reads.
+- `generate_api.py` stops when a handler has no definition.
 - Classes in `CLASSES_NO_GAME_EXTENDS` cannot be extended by a game, so calls to them need no lookup. A class belongs there only when that is true on phones too.
 - The rows are packed with raw deflate, which makes 118 KB into 24. The handlers are split into functions of 128 cases, so that none grows out of hand.
 - From `setARGBColor` on, the methods of `Graphics` are Nokia's `DirectGraphics`. Both are the same object.
@@ -221,8 +221,8 @@ In `core/vm.blood`.
 
 In `core/display.blood`.
 
-- A `Displayable` keeps in `D_FULL` whether it is full screen (`FULL_SCREEN`) and whether `sizeChanged` was sent (`SIZE_WAS_SENT`). A canvas learns its size once, when it first comes to the screen, as in J2ME-Loader.
-- A game that slept within the last 500 ms paces itself and may show a picture every 16 ms. One that draws as fast as it can was held back by the phone, so it gets one every 33 ms (`Vm.shown`). `jm_set` 0 sets another time.
+- A `Displayable` keeps in `CANVAS_FULL` whether it is full screen (`FULL_SCREEN`) and whether `sizeChanged` was sent (`SIZE_WAS_SENT`). A canvas learns its size once, when it first comes to the screen, as in J2ME-Loader.
+- A game that slept within the last 500 ms paces itself and may show a picture every 16 ms. One that draws as fast as it can was held back by the phone, so it gets one every 33 ms (`Vm.pace_frame`). `jm_set` 0 sets another time.
 - A key held down repeats after 400 ms, then every 100.
 - Events are delivered on one thread of their own. `callSerially` waits for repaints asked for before it. An empty default method is not called, since a change of threads costs more than it does.
 - Painting runs through a method put together from register code at start-up: begin, `Canvas.paint`, end, and a second end for when `paint` throws.
@@ -282,7 +282,7 @@ In `core/gfx.blood` (2D), `core/raster.blood` (triangles) and `core/font.blood`.
 - The numbers of `Paint.blend`, `Paint.cull` and of texture functions and formats are those of JSR 184. 69 (half of each) and 70 (subtract) are added for Micro3D.
 - `Paint.lit` is not 0 when the alpha of a corner is how much light falls there. With bit 30 there are two levels only: light under the threshold in bits 0 to 8 becomes the level in bits 17 to 24, any other the level in bits 9 to 16.
 - Whether a triangle faces the viewer is the sign of the determinant of x, y and w, which also works for corners behind the eye.
-- `pin` does what `std.num.clamp` does. That one is a call with a check of its own, too much for every pixel.
+- `limited` does what `std.num.clamp` does. That one is a call with a check of its own, too much for every pixel.
 - Matrices are stored row by row and multiply column vectors, as in JSR 184. Quaternions are x, y, z, w.
 - Glyphs (`tools/emulator/generate_font.py`): sorted by code point, each `u16 code, u16 advance, u16 length`, then a count of contours and for each a count of points and pairs of dx and dy as zigzag varints. The lowest bit of dx says whether the point is on the curve. One unit is 1/512 em. The font is Roboto at width 92 and weight 450. Bold is the same shape smeared sideways.
 
@@ -295,7 +295,7 @@ In `core/micro.blood`. The commands and the drawing are in [java-classes.md](jav
 - Bit fields in files come lowest bit first. Pattern 0 is always shown, pattern i when bit i of the figure's mask is set.
 - Triangles are sorted by blending, then texture, then whether they have two sides. Equal ones keep their order.
 - In an action a frame is 65536. After the last key its value holds. What one track of bones leaves is where the next one starts, as in J2ME-Loader.
-- The loaders say no where J2ME-Loader throws. `texture` tells the two exceptions apart: 1 for a `RuntimeException`, 2 where it reads outside the file.
+- The loaders say no where J2ME-Loader throws. `decode_texture` tells the two exceptions apart: 1 for a `RuntimeException`, 2 where it reads outside the file.
 - `transform` rounds with 2048, and with 0 for `transPoint` of the older packages.
 
 ## Sound

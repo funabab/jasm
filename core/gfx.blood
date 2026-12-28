@@ -15,7 +15,7 @@ pub fn Clip.empty(c: Clip) -> bool { c.x1 <= c.x0 || c.y1 <= c.y0 }
 
 @inline
 @overflow(wrap)
-pub fn over(d: u32, s: u32) -> u32 {
+pub fn blend_over(d: u32, s: u32) -> u32 {
     let a = s >> 24
     if a == 255 { return s }
     if a == 0 { return d }
@@ -48,12 +48,12 @@ pub fn ink_of(px: [u32]) -> Ink {
 
 @inline(always)
 @overflow(wrap)
-priv fn over4(mut px: [u32], i: u64, s: simd<u32, 4>) {
+priv fn blend_over_4(mut px: [u32], i: u64, s: simd<u32, 4>) {
     let full = std.simd.u32x4.splat(0xFF000000)
     if !std.simd.boolx4.any(s >= std.simd.u32x4.splat(0x1000000)) { return }
     if std.simd.boolx4.all(s >= full) { return std.simd.u32x4.store_slice(s, mut px, i) }
     let d = std.simd.u32x4.load_slice(px, i)
-    if !std.simd.boolx4.all(d >= full) { return one_by_one(mut px, i, s) }
+    if !std.simd.boolx4.all(d >= full) { return blend_each(mut px, i, s) }
     let a = s >> 24
     let t = a + (a >> 7)
     let m = std.simd.u32x4.splat(0xFF00FF)
@@ -64,34 +64,34 @@ priv fn over4(mut px: [u32], i: u64, s: simd<u32, 4>) {
 }
 
 @inline(never)
-priv fn one_by_one(mut px: [u32], i: u64, s: simd<u32, 4>) {
+priv fn blend_each(mut px: [u32], i: u64, s: simd<u32, 4>) {
     let four = std.simd.u32x4.to_array(s)
-    for q in 0u64..4u64 { px[i + q] = over(px[i + q], four[q]) }
+    for q in 0u64..4u64 { px[i + q] = blend_over(px[i + q], four[q]) }
 }
 
 @inline
 @overflow(wrap)
-priv fn at(w: i32, x: i32, y: i32) -> u64 { (y * w + x).to_u64() }
+priv fn pixel_index(w: i32, x: i32, y: i32) -> u64 { (y * w + x).to_u64() }
 
 @overflow(wrap)
-pub fn span(mut given_px: [u32], w: i32, c: Clip, y: i32, x0: i32, x1: i32, color: u32) {
+pub fn fill_span(mut given_px: [u32], w: i32, c: Clip, y: i32, x0: i32, x1: i32, color: u32) {
     let px = jasm.mem.local(mut given_px)
     if y < c.y0 || y >= c.y1 { return }
     let a = std.num.max(x0, c.x0)
     let b = std.num.min(x1, c.x1)
     if a >= b { return }
-    let i = at(w, a, y)
+    let i = pixel_index(w, a, y)
     let end = i + (b - a).to_u64()
     let four = std.simd.u32x4.splat(color)
     if color >> 24 == 255 {
         flood(mut px[i..end], color)
     } else {
         while i + 4 <= end {
-            over4(mut px, i, four)
+            blend_over_4(mut px, i, four)
             i += 4
         }
         while i < end {
-            px[i] = over(px[i], color)
+            px[i] = blend_over(px[i], color)
             i += 1
         }
     }
@@ -121,20 +121,20 @@ priv fn flood(mut given_to: [u32], color: u32) {
 }
 
 @overflow(wrap)
-pub fn dot(mut px: [u32], w: i32, c: Clip, x: i32, y: i32, color: u32) {
-    if x >= c.x0 && x < c.x1 && y >= c.y0 && y < c.y1 { px[at(w, x, y)] = over(px[at(w, x, y)], color) }
+pub fn draw_point(mut px: [u32], w: i32, c: Clip, x: i32, y: i32, color: u32) {
+    if x >= c.x0 && x < c.x1 && y >= c.y0 && y < c.y1 { px[pixel_index(w, x, y)] = blend_over(px[pixel_index(w, x, y)], color) }
 }
 
 @overflow(wrap)
 pub fn fill_rect(mut px: [u32], w: i32, c: Clip, x: i32, y: i32, rw: i32, rh: i32, color: u32) {
     let r = c.cut(x, y, x.wrapping_add(rw), y.wrapping_add(rh))
-    for j in r.y0..r.y1 { span(mut px, w, r, j, r.x0, r.x1, color) }
+    for j in r.y0..r.y1 { fill_span(mut px, w, r, j, r.x0, r.x1, color) }
 }
 
 @overflow(wrap)
 pub fn line(mut given_px: [u32], w: i32, c: Clip, x0: i32, y0: i32, x1: i32, y1: i32, color: u32, dotted: bool) {
     let px = jasm.mem.local(mut given_px)
-    if !dotted && y0 == y1 { return span(mut px, w, c, y0, std.num.min(x0, x1), std.num.max(x0, x1) + 1, color) }
+    if !dotted && y0 == y1 { return fill_span(mut px, w, c, y0, std.num.min(x0, x1), std.num.max(x0, x1) + 1, color) }
     let farthest: i32 = 20000
     let x = std.num.clamp(x0, 0 - farthest, farthest)
     let y = std.num.clamp(y0, 0 - farthest, farthest)
@@ -147,7 +147,7 @@ pub fn line(mut given_px: [u32], w: i32, c: Clip, x0: i32, y0: i32, x1: i32, y1:
     let err = dx + dy
     let n: i32 = 0
     while true {
-        if !dotted || (n >> 2) & 1 == 0 { dot(mut px, w, c, x, y, color) }
+        if !dotted || (n >> 2) & 1 == 0 { draw_point(mut px, w, c, x, y, color) }
         if x == ex && y == ey { break }
         let e2 = err * 2
         if e2 >= dy {
@@ -174,17 +174,17 @@ pub fn draw_rect(mut px: [u32], w: i32, c: Clip, x: i32, y: i32, rw: i32, rh: i3
     }
 }
 
-priv fn half(rx: f32, ry: f32, dy: f32) -> f32 {
+priv fn ellipse_half_width(rx: f32, ry: f32, dy: f32) -> f32 {
     if ry <= 0.0 { return 0.0 }
     let t = 1.0f32 - (dy / ry) * (dy / ry)
     if t <= 0.0 { 0.0 } else { rx * t.sqrt() }
 }
 
 @overflow(wrap)
-priv fn inset(rx: f32, ry: f32, j: i32, h: i32) -> i32 {
+priv fn corner_inset(rx: f32, ry: f32, j: i32, h: i32) -> i32 {
     let edge = std.num.min(j, h - 1 - j).to_f32() + 0.5
     if edge >= ry { return 0 }
-    (rx - half(rx, ry, ry - edge) + 0.5).floor().to_i32()
+    (rx - ellipse_half_width(rx, ry, ry - edge) + 0.5).floor().to_i32()
 }
 
 @overflow(wrap)
@@ -193,8 +193,8 @@ pub fn fill_round(mut px: [u32], w: i32, c: Clip, x: i32, y: i32, rw: i32, rh: i
     let rx = std.num.clamp(aw.abs(), 0, rw).to_f32() / 2.0
     let ry = std.num.clamp(ah.abs(), 0, rh).to_f32() / 2.0
     for j in std.num.max(0i32, c.y0 - y)..std.num.min(rh, c.y1 - y) {
-        let k = inset(rx, ry, j, rh)
-        span(mut px, w, c, y + j, x + k, x + rw - k, color)
+        let k = corner_inset(rx, ry, j, rh)
+        fill_span(mut px, w, c, y + j, x + k, x + rw - k, color)
     }
 }
 
@@ -206,19 +206,19 @@ pub fn draw_round(mut px: [u32], w: i32, c: Clip, x: i32, y: i32, rw: i32, rh: i
     let rx = std.num.clamp(aw.abs() + 1, 0, ow).to_f32() / 2.0
     let ry = std.num.clamp(ah.abs() + 1, 0, oh).to_f32() / 2.0
     for j in std.num.max(0i32, c.y0 - y)..std.num.min(oh, c.y1 - y) {
-        let k = inset(rx, ry, j, oh)
+        let k = corner_inset(rx, ry, j, oh)
         if j == 0 || j == oh - 1 {
-            span(mut px, w, c, y + j, x + k, x + ow - k, color)
+            fill_span(mut px, w, c, y + j, x + k, x + ow - k, color)
             continue
         }
-        let up = inset(rx, ry, j - 1, oh)
-        let down = inset(rx, ry, j + 1, oh)
+        let up = corner_inset(rx, ry, j - 1, oh)
+        let down = corner_inset(rx, ry, j + 1, oh)
         let to = std.num.max(k + 1, std.num.max(up, down))
         if to * 2 >= ow {
-            span(mut px, w, c, y + j, x + k, x + ow - k, color)
+            fill_span(mut px, w, c, y + j, x + k, x + ow - k, color)
         } else {
-            span(mut px, w, c, y + j, x + k, x + to, color)
-            span(mut px, w, c, y + j, x + ow - to, x + ow - k, color)
+            fill_span(mut px, w, c, y + j, x + k, x + to, color)
+            fill_span(mut px, w, c, y + j, x + ow - to, x + ow - k, color)
         }
     }
 }
@@ -268,14 +268,14 @@ pub fn arc(mut px: [u32], w: i32, c: Clip, x: i32, y: i32, aw: i32, ah: i32, sta
     for j in std.num.max(0i32, c.y0 - y)..std.num.min(oh, c.y1 - y) {
         let dy = ry - j.to_f32() - 0.5
         let up = dy / ry
-        let k = inset(rx, ry, j, oh)
+        let k = corner_inset(rx, ry, j, oh)
         let to = ow
         if !fill && j > 0 && j < oh - 1 {
-            to = std.num.max(k + 1, std.num.max(inset(rx, ry, j - 1, oh), inset(rx, ry, j + 1, oh)))
+            to = std.num.max(k + 1, std.num.max(corner_inset(rx, ry, j - 1, oh), corner_inset(rx, ry, j + 1, oh)))
         }
         for i in std.num.max(k, c.x0 - x)..std.num.min(ow - k, c.x1 - x) {
             if !fill && i >= to && i < ow - to { continue }
-            if pie.contains((i.to_f32() + 0.5 - rx) / rx, up) { dot(mut px, w, c, x + i, y + j, color) }
+            if pie.contains((i.to_f32() + 0.5 - rx) / rx, up) { draw_point(mut px, w, c, x + i, y + j, color) }
         }
     }
 }
@@ -300,13 +300,13 @@ pub fn fill_poly(mut px: [u32], w: i32, c: Clip, pts: [i32], color: u32) {
             let x1 = pts[k * 2]
             let y1 = pts[k * 2 + 1]
             if y0 == y1 {
-                if y0 == y { span(mut px, w, c, y, std.num.min(x0, x1), std.num.max(x0, x1) + 1, color) }
+                if y0 == y { fill_span(mut px, w, c, y, std.num.min(x0, x1), std.num.max(x0, x1) + 1, color) }
                 continue
             }
             let lo = std.num.min(y0, y1)
             let hi = std.num.max(y0, y1)
             if y < lo || y > hi || (y == hi && y != bottom) { continue }
-            let x = cross(x0, y0, x1, y1, y)
+            let x = edge_crossing(x0, y0, x1, y1, y)
             xs.push((x, x))
         }
         for i in 1u64..std.num.max(xs.len(), 1) {
@@ -320,7 +320,7 @@ pub fn fill_poly(mut px: [u32], w: i32, c: Clip, pts: [i32], color: u32) {
         }
         let i: u64 = 0
         while i + 1 < xs.len() {
-            span(mut px, w, c, y, xs[i].0, xs[i + 1].0 + 1, color)
+            fill_span(mut px, w, c, y, xs[i].0, xs[i + 1].0 + 1, color)
             i += 2
         }
     }
@@ -328,7 +328,7 @@ pub fn fill_poly(mut px: [u32], w: i32, c: Clip, pts: [i32], color: u32) {
 
 @inline
 @overflow(wrap)
-priv fn cross(x0: i32, y0: i32, x1: i32, y1: i32, y: i32) -> i32 {
+priv fn edge_crossing(x0: i32, y0: i32, x1: i32, y1: i32, y: i32) -> i32 {
     let num = (y - y0).to_i64() * (x1 - x0).to_i64()
     let den = (y1 - y0).to_i64()
     let two = num * 2 + (if den < 0 { 0 - den } else { den }) * (if den < 0 { -1 } else { 1 })
@@ -340,30 +340,30 @@ priv fn cross(x0: i32, y0: i32, x1: i32, y1: i32, y: i32) -> i32 {
 
 @overflow(wrap)
 pub fn fill_tri(mut px: [u32], w: i32, c: Clip, x0: i32, y0: i32, x1: i32, y1: i32, x2: i32, y2: i32, color: u32) {
-    let (ax, ay, bx, by, cx, cy) = sorted(x0, y0, x1, y1, x2, y2)
+    let (ax, ay, bx, by, cx, cy) = sorted_by_height(x0, y0, x1, y1, x2, y2)
     for y in std.num.max(ay, c.y0)..std.num.min(cy + 1, c.y1) {
-        let l = if ay == cy { std.num.min(ax, std.num.min(bx, cx)) } else { cross(ax, ay, cx, cy, y) }
+        let l = if ay == cy { std.num.min(ax, std.num.min(bx, cx)) } else { edge_crossing(ax, ay, cx, cy, y) }
         let r = l
         if ay == cy {
             r = std.num.max(ax, std.num.max(bx, cx))
         } else if y < by || by == cy {
-            r = if ay == by { bx } else { cross(ax, ay, bx, by, y) }
+            r = if ay == by { bx } else { edge_crossing(ax, ay, bx, by, y) }
         } else {
-            r = cross(bx, by, cx, cy, y)
+            r = edge_crossing(bx, by, cx, cy, y)
         }
         if y == by && ay != cy { r = bx }
-        span(mut px, w, c, y, std.num.min(l, r), std.num.max(l, r) + 1, color)
+        fill_span(mut px, w, c, y, std.num.min(l, r), std.num.max(l, r) + 1, color)
     }
 }
 
-priv fn sorted(x0: i32, y0: i32, x1: i32, y1: i32, x2: i32, y2: i32) -> (i32, i32, i32, i32, i32, i32) {
-    if y0 > y1 { return sorted(x1, y1, x0, y0, x2, y2) }
-    if y1 > y2 { return sorted(x0, y0, x2, y2, x1, y1) }
+priv fn sorted_by_height(x0: i32, y0: i32, x1: i32, y1: i32, x2: i32, y2: i32) -> (i32, i32, i32, i32, i32, i32) {
+    if y0 > y1 { return sorted_by_height(x1, y1, x0, y0, x2, y2) }
+    if y1 > y2 { return sorted_by_height(x0, y0, x2, y2, x1, y1) }
     (x0, y0, x1, y1, x2, y2)
 }
 
 @overflow(wrap)
-pub fn blit(mut given_px: [u32], w: i32, c: Clip, src: [u32], stride: i32, sx: i32, sy: i32, sw: i32, sh: i32, turn: u32, x: i32, y: i32, ink: Ink) {
+pub fn draw_pixels(mut given_px: [u32], w: i32, c: Clip, src: [u32], stride: i32, sx: i32, sy: i32, sw: i32, sh: i32, turn: u32, x: i32, y: i32, ink: Ink) {
     let px = jasm.mem.local(mut given_px)
     let dw = if turn >= 4 { sh } else { sw }
     let dh = if turn >= 4 { sw } else { sh }
@@ -390,7 +390,7 @@ pub fn blit(mut given_px: [u32], w: i32, c: Clip, src: [u32], stride: i32, sx: i
     for j in r.y0..r.y1 {
         let k = j - y
         let s = ((oy + k * by + i0 * ay) * stride + ox + k * bx + i0 * ax).to_i64()
-        let d = at(w, r.x0, j)
+        let d = pixel_index(w, r.x0, j)
         if !whole {
             for q in 0..n {
                 let i = i0 + q.to_i32()
@@ -398,22 +398,22 @@ pub fn blit(mut given_px: [u32], w: i32, c: Clip, src: [u32], stride: i32, sx: i
                 let cy = oy + k * by + i * ay
                 if cx < 0 || cy < 0 || cx >= stride || cy >= rows { continue }
                 let v = src[(cy * stride + cx).to_u64()]
-                px[d + q] = if ink is Ink.Solid { v } else { over(px[d + q], v) }
+                px[d + q] = if ink is Ink.Solid { v } else { blend_over(px[d + q], v) }
             }
         } else if across == 1 {
-            row(mut px[d..d + n], src[s.to_u64()..s.to_u64() + n], ink)
+            copy_row(mut px[d..d + n], src[s.to_u64()..s.to_u64() + n], ink)
         } else if across == -1 {
-            row_back(mut px[d..d + n], src[s.to_u64() + 1 - n..s.to_u64() + 1], ink)
+            copy_row_backwards(mut px[d..d + n], src[s.to_u64() + 1 - n..s.to_u64() + 1], ink)
         } else {
             let q: u64 = 0
             while q + 4 <= n {
-                put4(mut px, d + q, std.simd.u32x4.from_array([src[s.to_u64()], src[(s + across).to_u64()], src[(s + across * 2).to_u64()], src[(s + across * 3).to_u64()]]), ink)
+                store_4(mut px, d + q, std.simd.u32x4.from_array([src[s.to_u64()], src[(s + across).to_u64()], src[(s + across * 2).to_u64()], src[(s + across * 3).to_u64()]]), ink)
                 s += across * 4
                 q += 4
             }
             while q < n {
                 let v = src[s.to_u64()]
-                px[d + q] = if ink is Ink.Solid { v } else { over(px[d + q], v) }
+                px[d + q] = if ink is Ink.Solid { v } else { blend_over(px[d + q], v) }
                 s += across
                 q += 1
             }
@@ -423,75 +423,75 @@ pub fn blit(mut given_px: [u32], w: i32, c: Clip, src: [u32], stride: i32, sx: i
 
 @inline(always)
 @overflow(wrap)
-priv fn put4(mut px: [u32], i: u64, v: simd<u32, 4>, ink: Ink) {
+priv fn store_4(mut px: [u32], i: u64, v: simd<u32, 4>, ink: Ink) {
     match ink {
         .Solid => std.simd.u32x4.store_slice(v, mut px, i)
         .Cut => std.simd.u32x4.store_slice(std.simd.u32x4.select(v >= std.simd.u32x4.splat(0x80000000), v, std.simd.u32x4.load_slice(px, i)), mut px, i)
-        .Blend => over4(mut px, i, v)
+        .Blend => blend_over_4(mut px, i, v)
     }
 }
 
 @overflow(wrap)
-priv fn row(mut given_to: [u32], from: [u32], ink: Ink) {
+priv fn copy_row(mut given_to: [u32], from: [u32], ink: Ink) {
     let to = jasm.mem.local(mut given_to)
     let n = std.num.min(to.len(), from.len())
     let q: u64 = 0
     match ink {
         .Solid => while q + 4 <= n {
-            put4(mut to, q, std.simd.u32x4.load_slice(from, q), Ink.Solid)
+            store_4(mut to, q, std.simd.u32x4.load_slice(from, q), Ink.Solid)
             q += 4
         }
         .Cut => while q + 4 <= n {
-            put4(mut to, q, std.simd.u32x4.load_slice(from, q), Ink.Cut)
+            store_4(mut to, q, std.simd.u32x4.load_slice(from, q), Ink.Cut)
             q += 4
         }
         .Blend => while q + 4 <= n {
-            put4(mut to, q, std.simd.u32x4.load_slice(from, q), Ink.Blend)
+            store_4(mut to, q, std.simd.u32x4.load_slice(from, q), Ink.Blend)
             q += 4
         }
     }
     while q < n {
-        to[q] = if ink is Ink.Solid { from[q] } else { over(to[q], from[q]) }
+        to[q] = if ink is Ink.Solid { from[q] } else { blend_over(to[q], from[q]) }
         q += 1
     }
 }
 
 @overflow(wrap)
-priv fn row_back(mut given_to: [u32], from: [u32], ink: Ink) {
+priv fn copy_row_backwards(mut given_to: [u32], from: [u32], ink: Ink) {
     let to = jasm.mem.local(mut given_to)
     let n = std.num.min(to.len(), from.len())
     let q: u64 = 0
     while q + 4 <= n {
         let v = std.simd.u32x4.to_array(std.simd.u32x4.load_slice(from, n - 4 - q))
-        put4(mut to, q, std.simd.u32x4.from_array([v[3], v[2], v[1], v[0]]), ink)
+        store_4(mut to, q, std.simd.u32x4.from_array([v[3], v[2], v[1], v[0]]), ink)
         q += 4
     }
     while q < n {
         let v = from[n - 1 - q]
-        to[q] = if ink is Ink.Solid { v } else { over(to[q], v) }
+        to[q] = if ink is Ink.Solid { v } else { blend_over(to[q], v) }
         q += 1
     }
 }
 
 @overflow(wrap)
-pub fn row_from(mut given_px: [u32], to_index: u64, m: [u8], from_index: u64, pixels: u64, opaque: bool) {
+pub fn load_row(mut given_px: [u32], to_index: u64, m: [u8], from_index: u64, pixels: u64, opaque: bool) {
     let px = jasm.mem.local(mut given_px)
     let full = std.simd.u32x4.splat(0xFF000000)
     let q: u64 = 0
     while q + 4 <= pixels {
         let v = std.simd.u32x4.load(m, from_index + q * 4)
-        if opaque { std.simd.u32x4.store_slice(v | full, mut px, to_index + q) } else { over4(mut px, to_index + q, v) }
+        if opaque { std.simd.u32x4.store_slice(v | full, mut px, to_index + q) } else { blend_over_4(mut px, to_index + q, v) }
         q += 4
     }
     while q < pixels {
         let v = std.bytes.load_u32_le(m, from_index + q * 4)
-        px[to_index + q] = if opaque { v | 0xFF000000 } else { over(px[to_index + q], v) }
+        px[to_index + q] = if opaque { v | 0xFF000000 } else { blend_over(px[to_index + q], v) }
         q += 1
     }
 }
 
 @overflow(wrap)
-pub fn row_to(mut given_m: [u8], to_index: u64, px: [u32], from_index: u64, pixels: u64) {
+pub fn store_row(mut given_m: [u8], to_index: u64, px: [u32], from_index: u64, pixels: u64) {
     let m = jasm.mem.local(mut given_m)
     let q: u64 = 0
     while q + 4 <= pixels {
@@ -512,12 +512,12 @@ pub fn copy_area(mut px: [u32], w: i32, c: Clip, sx: i32, sy: i32, aw: i32, ah: 
     let rows = r.y1 - r.y0
     for q in 0..rows {
         let j = if sy < y { r.y1 - 1 - q } else { r.y0 + q }
-        std.slice.copy_within(mut px, at(w, r.x0, j), at(w, sx + r.x0 - x, sy + j - y), n)
+        std.slice.copy_within(mut px, pixel_index(w, r.x0, j), pixel_index(w, sx + r.x0 - x, sy + j - y), n)
     }
 }
 
 @overflow(wrap)
-pub fn mask(mut given_px: [u32], w: i32, c: Clip, x: i32, y: i32, mw: i32, mh: i32, cov: [u8], color: u32) {
+pub fn draw_mask(mut given_px: [u32], w: i32, c: Clip, x: i32, y: i32, mw: i32, mh: i32, cov: [u8], color: u32) {
     let px = jasm.mem.local(mut given_px)
     let r = c.cut(x, y, x + mw, y + mh)
     let alpha = color >> 24
@@ -525,8 +525,8 @@ pub fn mask(mut given_px: [u32], w: i32, c: Clip, x: i32, y: i32, mw: i32, mh: i
         for i in r.x0..r.x1 {
             let v = cov[((j - y) * mw + i - x).to_u64()].to_u32()
             if v != 0 {
-                let d = at(w, i, j)
-                px[d] = over(px[d], (color & 0xFFFFFF) | ((v * alpha / 255) << 24))
+                let d = pixel_index(w, i, j)
+                px[d] = blend_over(px[d], (color & 0xFFFFFF) | ((v * alpha / 255) << 24))
             }
         }
     }

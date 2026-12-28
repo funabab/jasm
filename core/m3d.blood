@@ -67,28 +67,28 @@ pub fn normals(m: [f32; 16]) -> [f32; 9] {
     ]
 }
 
-pub fn unit(x: f32, y: f32, z: f32) -> [f32; 3] {
+pub fn unit_vector(x: f32, y: f32, z: f32) -> [f32; 3] {
     let n = x * x + y * y + z * z
     if n <= 1.0e-20 { return [0.0, 0.0, 0.0] }
     let k = 1.0 / n.sqrt()
     [x * k, y * k, z * k]
 }
 
-pub fn turn(angle: f32, x: f32, y: f32, z: f32) -> [f32; 4] {
-    let a = unit(x, y, z)
+pub fn axis_angle_quaternion(angle: f32, x: f32, y: f32, z: f32) -> [f32; 4] {
+    let a = unit_vector(x, y, z)
     let h = angle * 0.008726646
     let s = std.f32.sin(h)
     [a[0] * s, a[1] * s, a[2] * s, std.f32.cos(h)]
 }
 
 @overflow(wrap)
-pub fn unturn(q: [f32; 4]) -> [f32; 4] {
+pub fn quaternion_axis_angle(q: [f32; 4]) -> [f32; 4] {
     let n = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2]).sqrt()
     if n < 1.0e-6 { return [0.0, 0.0, 0.0, 1.0] }
     [2.0 * std.f32.atan2(n, q[3]) * 57.29578, q[0] / n, q[1] / n, q[2] / n]
 }
 
-pub fn spin(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+pub fn quaternion_product(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
     [
         a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1]
         a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0]
@@ -97,7 +97,7 @@ pub fn spin(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
     ]
 }
 
-pub fn steady(q: [f32; 4]) -> [f32; 4] {
+pub fn unit_quaternion(q: [f32; 4]) -> [f32; 4] {
     let n = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]
     if n <= 1.0e-20 { return [0.0, 0.0, 0.0, 1.0] }
     let k = 1.0 / n.sqrt()
@@ -105,7 +105,7 @@ pub fn steady(q: [f32; 4]) -> [f32; 4] {
 }
 
 pub fn rotation(q0: [f32; 4]) -> [f32; 16] {
-    let q = steady(q0)
+    let q = unit_quaternion(q0)
     let (x, y, z, w) = (q[0], q[1], q[2], q[3])
     [
         1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - z * w), 2.0 * (x * z + y * w), 0.0
@@ -131,5 +131,5 @@ pub fn slerp(a: [f32; 4], b0: [f32; 4], t: f32) -> [f32; 4] {
         p = std.f32.sin((1.0 - t) * o) * s
         q = std.f32.sin(t * o) * s
     }
-    steady([a[0] * p + b[0] * q, a[1] * p + b[1] * q, a[2] * p + b[2] * q, a[3] * p + b[3] * q])
+    unit_quaternion([a[0] * p + b[0] * q, a[1] * p + b[1] * q, a[2] * p + b[2] * q, a[3] * p + b[3] * q])
 }

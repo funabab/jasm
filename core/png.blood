@@ -3,9 +3,9 @@ namespace jasm.png
 pub struct Picture { w: i32, h: i32, px: Vec<u32>, opaque: bool }
 
 @overflow(wrap)
-priv fn be(d: [u8], i: u64) -> u32 { if i + 4 <= d.len() { std.bytes.load_u32_be(d, i) } else { 0 } }
+priv fn big_endian_at(d: [u8], i: u64) -> u32 { if i + 4 <= d.len() { std.bytes.load_u32_be(d, i) } else { 0 } }
 
-pub fn is_png(d: [u8]) -> bool { d.len() > 24 && be(d, 0) == 0x89504E47 }
+pub fn is_png(d: [u8]) -> bool { d.len() > 24 && big_endian_at(d, 0) == 0x89504E47 }
 
 @overflow(wrap)
 pub fn decode(d: [u8]) -> Option<Picture> {
@@ -21,14 +21,14 @@ pub fn decode(d: [u8]) -> Option<Picture> {
     let z = std.bytes.Bytes.new()
     let trns: Vec<u8> = []
     while at + 8 <= d.len() {
-        let n = be(d, at).to_u64()
-        let tag = be(d, at + 4)
+        let n = big_endian_at(d, at).to_u64()
+        let tag = big_endian_at(d, at + 4)
         let from = at + 8
         let end = std.num.min(from + n, d.len())
         match tag {
             0x49484452 => {
-                w = be(d, from)
-                h = be(d, from + 4)
+                w = big_endian_at(d, from)
+                h = big_endian_at(d, from + 4)
                 depth = d[from + 8].to_u32()
                 kind = d[from + 9].to_u32()
                 laced = from + 12 < d.len() && d[from + 12] == 1
@@ -76,7 +76,7 @@ pub fn decode(d: [u8]) -> Option<Picture> {
             unfilter(mut line, prev, raw[pos], bpp)
             pos += 1 + stride
             for x in 0..pw {
-                let c = sample(line, x, kind, depth, ch, pal, key)
+                let c = pixel_at(line, x, kind, depth, ch, pal, key)
                 out[((y0 + y * dy) * w + x0 + x * dx).to_u64()] = c
             }
             prev = move line
@@ -120,7 +120,7 @@ priv fn unfilter(mut line: Vec<u8>, prev: [u8], kind: u8, bpp: u64) {
 
 @inline
 @overflow(wrap)
-priv fn chan(line: [u8], i: u32, depth: u32) -> u32 {
+priv fn channel_at(line: [u8], i: u32, depth: u32) -> u32 {
     if depth == 8 { return line[i.to_u64()].to_u32() }
     if depth == 16 { return (line[i.to_u64() * 2].to_u32() << 8) | line[i.to_u64() * 2 + 1].to_u32() }
     let bit = i * depth
@@ -128,19 +128,19 @@ priv fn chan(line: [u8], i: u32, depth: u32) -> u32 {
 }
 
 @overflow(wrap)
-priv fn to8(v: u32, depth: u32) -> u32 {
+priv fn to_8_bits(v: u32, depth: u32) -> u32 {
     match depth { 8 => v, 16 => v >> 8, _ => v * 255 / ((1 << depth) - 1) }
 }
 
 @overflow(wrap)
-priv fn sample(line: [u8], x: u32, kind: u32, depth: u32, ch: u32, pal: [u32], key: Option<(u32, u32, u32)>) -> u32 {
-    if kind == 3 { return pal[chan(line, x, depth).to_u64()] }
+priv fn pixel_at(line: [u8], x: u32, kind: u32, depth: u32, ch: u32, pal: [u32], key: Option<(u32, u32, u32)>) -> u32 {
+    if kind == 3 { return pal[channel_at(line, x, depth).to_u64()] }
     let i = x * ch
-    let r = chan(line, i, depth)
-    let g = if ch >= 3 { chan(line, i + 1, depth) } else { r }
-    let b = if ch >= 3 { chan(line, i + 2, depth) } else { r }
+    let r = channel_at(line, i, depth)
+    let g = if ch >= 3 { channel_at(line, i + 1, depth) } else { r }
+    let b = if ch >= 3 { channel_at(line, i + 2, depth) } else { r }
     let a: u32 = 255
-    if ch == 4 || ch == 2 { a = to8(chan(line, i + ch - 1, depth), depth) }
+    if ch == 4 || ch == 2 { a = to_8_bits(channel_at(line, i + ch - 1, depth), depth) }
     if key is .Some(k) && k.0 == r && k.1 == g && k.2 == b { a = 0 }
-    (a << 24) | (to8(r, depth) << 16) | (to8(g, depth) << 8) | to8(b, depth)
+    (a << 24) | (to_8_bits(r, depth) << 16) | (to_8_bits(g, depth) << 8) | to_8_bits(b, depth)
 }

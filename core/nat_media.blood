@@ -1,12 +1,6 @@
 namespace jasm.nat
 
 priv const ISE: str = "java/lang/IllegalStateException"
-priv const P_TRACK: u32 = 8
-priv const P_STATE: u32 = 12
-priv const P_LISTENERS: u32 = 16
-priv const P_KNOBS: u32 = 20
-priv const P_TYPE: u32 = 24
-priv const P_CLOCK: u32 = 28
 
 @overflow(wrap)
 priv fn player_make(mut vm: jasm.Vm, track: u32, kind: u32) -> u32 {
@@ -15,16 +9,16 @@ priv fn player_make(mut vm: jasm.Vm, track: u32, kind: u32) -> u32 {
         vm.audio.drop(track)
         return 0
     }
-    vm.set_u(o + P_TRACK, track)
-    vm.set_i(o + P_STATE, 100)
-    vm.set_u(o + P_TYPE, kind)
+    vm.set_u(o + jasm.at.PLAYER_TRACK, track)
+    vm.set_i(o + jasm.at.PLAYER_STATE, 100)
+    vm.set_u(o + jasm.at.PLAYER_TYPE, kind)
     vm.audio.tracks[track.to_u64() - 1].owner = o
     o
 }
 @overflow(wrap)
 pub fn media_from_stream(mut vm: jasm.Vm, a: u32) {
     if vm.u(a) == 0 { return vm.throw_new(IAE, "") }
-    let d = drain(mut vm, vm.u(a))
+    let d = read_to_end(mut vm, vm.u(a))
     if vm.pending != 0 { return }
     let t = if jasm.midi.sequence(d) is .Some(s) { vm.audio.add_song(s) } else { vm.audio.add(d) }
     vm.set_u(a, player_make(mut vm, t, vm.u(a + 4)))
@@ -40,7 +34,7 @@ pub fn media_from_locator(mut vm: jasm.Vm, a: u32) {
         return vm.set_u(a, player_make(mut vm, t, kind))
     }
     let from: u64 = if name.starts_with("resource:") { 9 } else if name.starts_with("file://") { 7 } else { 0 }
-    if from > 0 || !jasm.plain.has(name, ":") {
+    if from > 0 || !jasm.plain.contains(name, ":") {
         let path: str = name[from..].clone()
         if vm.resource(path) is .Some(d) {
             let t = vm.audio.add(d)
@@ -57,7 +51,7 @@ pub fn media_tone(mut vm: jasm.Vm, a: u32) {
     let key = vm.i(a)
     let ms = vm.i(a + 4)
     if key < 0 || key > 127 || ms <= 0 { return vm.throw_new(IAE, "") }
-    let song = jasm.midi.tone(key, ms, std.num.clamp(vm.i(a + 8), 0, 100))
+    let song = jasm.midi.single_tone(key, ms, std.num.clamp(vm.i(a + 8), 0, 100))
     let t = vm.audio.add_song(song)
     vm.audio.play(t)
 }
@@ -65,10 +59,10 @@ pub fn media_tone(mut vm: jasm.Vm, a: u32) {
 pub fn media_types(mut vm: jasm.Vm, a: u32) {
     let n: u64 = 10
     for e in vm.jar.entries { if e.name.ends_with(".mmf") { n = 12 } }
-    vm.set_u(a, strings(mut vm, ["audio/midi", "audio/x-mid", "audio/x-midi", "audio/sp-midi", "audio/x-wav", "audio/wav", "audio/x-tone-seq", "audio/mpeg", "audio/mp3", "audio/amr", "application/x-smaf", "audio/mmf"][..n]))
+    vm.set_u(a, new_string_array(mut vm, ["audio/midi", "audio/x-mid", "audio/x-midi", "audio/sp-midi", "audio/x-wav", "audio/wav", "audio/x-tone-seq", "audio/mpeg", "audio/mp3", "audio/amr", "application/x-smaf", "audio/mmf"][..n]))
 }
 @overflow(wrap)
-pub fn media_protocols(mut vm: jasm.Vm, a: u32) { vm.set_u(a, strings(mut vm, ["device", "resource", "capture"][..if vm.can(jasm.CAN_CAMERA) { 3u64 } else { 2u64 }])) }
+pub fn media_protocols(mut vm: jasm.Vm, a: u32) { vm.set_u(a, new_string_array(mut vm, ["device", "resource", "capture"][..if vm.can(jasm.CAN_CAMERA) { 3u64 } else { 2u64 }])) }
 pub fn media_clock(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.new_named("jasm/Clock")) }
 @overflow(wrap)
 pub fn clock_time(mut vm: jasm.Vm, a: u32) { vm.set_l(a, vm.clock * 1000) }
@@ -76,22 +70,22 @@ pub fn clock_time(mut vm: jasm.Vm, a: u32) { vm.set_l(a, vm.clock * 1000) }
 @overflow(wrap)
 priv fn open_track(mut vm: jasm.Vm, a: u32) -> u32 {
     let o = vm.u(a)
-    if vm.i(o + P_STATE) == 0 {
+    if vm.i(o + jasm.at.PLAYER_STATE) == 0 {
         vm.throw_new(ISE, "closed")
         return 0
     }
-    vm.u(o + P_TRACK)
+    vm.u(o + jasm.at.PLAYER_TRACK)
 }
 @overflow(wrap)
 priv fn notify(mut vm: jasm.Vm, o: u32, what: i32) {
-    let v = vm.u(o + P_LISTENERS)
-    for i in 0..vec_count(vm, v) { vm.post(jasm.Kind.Media, what, 0, vec_item(vm, v, i), o) }
+    let v = vm.u(o + jasm.at.PLAYER_LISTENERS)
+    for i in 0..vec_count(vm, v) { vm.queue_event(jasm.Kind.Media, what, 0, vec_item(vm, v, i), o) }
 }
 @overflow(wrap)
 priv fn raise(mut vm: jasm.Vm, a: u32, state: i32) {
     if open_track(mut vm, a) == 0 { return }
     let o = vm.u(a)
-    if vm.i(o + P_STATE) < state { vm.set_i(o + P_STATE, state) }
+    if vm.i(o + jasm.at.PLAYER_STATE) < state { vm.set_i(o + jasm.at.PLAYER_STATE, state) }
 }
 pub fn player_realize(mut vm: jasm.Vm, a: u32) { raise(mut vm, a, 200) }
 pub fn player_prefetch(mut vm: jasm.Vm, a: u32) { raise(mut vm, a, 300) }
@@ -99,8 +93,8 @@ pub fn player_prefetch(mut vm: jasm.Vm, a: u32) { raise(mut vm, a, 300) }
 pub fn player_start(mut vm: jasm.Vm, a: u32) {
     let t = open_track(mut vm, a)
     let o = vm.u(a)
-    if t == 0 || vm.i(o + P_STATE) == 400 { return }
-    vm.set_i(o + P_STATE, 400)
+    if t == 0 || vm.i(o + jasm.at.PLAYER_STATE) == 400 { return }
+    vm.set_i(o + jasm.at.PLAYER_STATE, 400)
     vm.audio.play(t)
     notify(mut vm, o, 0)
 }
@@ -108,8 +102,8 @@ pub fn player_start(mut vm: jasm.Vm, a: u32) {
 pub fn player_stop(mut vm: jasm.Vm, a: u32) {
     let t = open_track(mut vm, a)
     let o = vm.u(a)
-    if t == 0 || vm.i(o + P_STATE) != 400 { return }
-    vm.set_i(o + P_STATE, 300)
+    if t == 0 || vm.i(o + jasm.at.PLAYER_STATE) != 400 { return }
+    vm.set_i(o + jasm.at.PLAYER_STATE, 300)
     vm.audio.stop(t)
     notify(mut vm, o, 1)
 }
@@ -118,24 +112,24 @@ pub fn player_deallocate(mut vm: jasm.Vm, a: u32) {
     let t = open_track(mut vm, a)
     let o = vm.u(a)
     if t == 0 { return }
-    if vm.i(o + P_STATE) == 400 { player_stop(mut vm, a) }
-    if vm.i(o + P_STATE) > 200 { vm.set_i(o + P_STATE, 200) }
+    if vm.i(o + jasm.at.PLAYER_STATE) == 400 { player_stop(mut vm, a) }
+    if vm.i(o + jasm.at.PLAYER_STATE) > 200 { vm.set_i(o + jasm.at.PLAYER_STATE, 200) }
 }
 @overflow(wrap)
 pub fn player_close(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    if vm.i(o + P_STATE) == 0 { return }
-    vm.audio.drop(vm.u(o + P_TRACK))
-    vm.set_u(o + P_TRACK, 0)
-    vm.set_i(o + P_STATE, 0)
+    if vm.i(o + jasm.at.PLAYER_STATE) == 0 { return }
+    vm.audio.drop(vm.u(o + jasm.at.PLAYER_TRACK))
+    vm.set_u(o + jasm.at.PLAYER_TRACK, 0)
+    vm.set_i(o + jasm.at.PLAYER_STATE, 0)
     notify(mut vm, o, 3)
 }
 @overflow(wrap)
-pub fn player_state(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + P_STATE)) }
+pub fn player_state(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + jasm.at.PLAYER_STATE)) }
 @overflow(wrap)
 pub fn player_type(mut vm: jasm.Vm, a: u32) {
     if open_track(mut vm, a) == 0 { return }
-    let k = vm.u(vm.u(a) + P_TYPE)
+    let k = vm.u(vm.u(a) + jasm.at.PLAYER_TYPE)
     if k == 0 { k = vm.string("audio/midi") }
     vm.set_u(a, k)
 }
@@ -162,40 +156,40 @@ pub fn player_seek(mut vm: jasm.Vm, a: u32) {
 pub fn player_loops(mut vm: jasm.Vm, a: u32) {
     let t = open_track(mut vm, a)
     if t == 0 { return }
-    if vm.i(vm.u(a) + P_STATE) == 400 { return vm.throw_new(ISE, "started") }
+    if vm.i(vm.u(a) + jasm.at.PLAYER_STATE) == 400 { return vm.throw_new(ISE, "started") }
     if vm.i(a + 4) == 0 { return vm.throw_new(IAE, "") }
     vm.audio.tracks[t.to_u64() - 1].loops = vm.i(a + 4)
 }
 @overflow(wrap)
 pub fn player_clock(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    if vm.u(o + P_CLOCK) == 0 { vm.set_u(o + P_CLOCK, vm.new_named("jasm/Clock")) }
-    vm.set_u(a, vm.u(o + P_CLOCK))
+    if vm.u(o + jasm.at.PLAYER_CLOCK) == 0 { vm.set_u(o + jasm.at.PLAYER_CLOCK, vm.new_named("jasm/Clock")) }
+    vm.set_u(a, vm.u(o + jasm.at.PLAYER_CLOCK))
 }
 @overflow(wrap)
-pub fn player_listen(mut vm: jasm.Vm, a: u32) { if vm.u(a + 4) != 0 { list_add(mut vm, vm.u(a) + P_LISTENERS, vm.u(a + 4)) } }
+pub fn player_listen(mut vm: jasm.Vm, a: u32) { if vm.u(a + 4) != 0 { list_add(mut vm, vm.u(a) + jasm.at.PLAYER_LISTENERS, vm.u(a + 4)) } }
 @overflow(wrap)
 pub fn player_unlisten(mut vm: jasm.Vm, a: u32) {
-    let at = vm.u(a) + P_LISTENERS
-    if list_has(vm, at, vm.u(a + 4)) is .Some(i) { vec_close(mut vm, vm.u(at), i) }
+    let at = vm.u(a) + jasm.at.PLAYER_LISTENERS
+    if list_has(vm, at, vm.u(a + 4)) is .Some(i) { vec_delete_at(mut vm, vm.u(at), i) }
 }
 @overflow(wrap)
 priv fn knobs(mut vm: jasm.Vm, o: u32) -> u32 {
-    if vm.u(o + P_KNOBS) == 0 {
+    if vm.u(o + jasm.at.PLAYER_KNOBS) == 0 {
         let k = vm.new_named("jasm/Knobs")
         if k == 0 { return 0 }
-        vm.set_u(k + HDR, o)
-        vm.set_u(o + P_KNOBS, k)
+        vm.set_u(k + jasm.at.KNOBS_PLAYER, o)
+        vm.set_u(o + jasm.at.PLAYER_KNOBS, k)
     }
-    vm.u(o + P_KNOBS)
+    vm.u(o + jasm.at.PLAYER_KNOBS)
 }
 @overflow(wrap)
 pub fn player_control(mut vm: jasm.Vm, a: u32) {
     if vm.u(a + 4) == 0 { return vm.throw_new(IAE, "") }
     let o = vm.u(a)
-    if vm.i(o + P_STATE) < 200 { return vm.throw_new(ISE, "") }
+    if vm.i(o + jasm.at.PLAYER_STATE) < 200 { return vm.throw_new(ISE, "") }
     let name = vm.text(vm.u(a + 4))
-    let cut = jasm.plain.last(name, '.')
+    let cut = jasm.plain.find_last_byte(name, '.')
     let short: str = if cut is .Some(i) { name[i + 1..].clone() } else { name }
     let k = match short {
         "VolumeControl" | "ToneControl" | "MIDIControl" | "TempoControl" | "RateControl" | "PitchControl" | "StopTimeControl" => knobs(mut vm, o)
@@ -215,37 +209,37 @@ pub fn player_controls(mut vm: jasm.Vm, a: u32) {
 }
 
 @overflow(wrap)
-priv fn knob_track(vm: jasm.Vm, a: u32) -> Option<u64> {
-    let t = vm.u(vm.u(vm.u(a) + HDR) + P_TRACK)
+priv fn control_track(vm: jasm.Vm, a: u32) -> Option<u64> {
+    let t = vm.u(vm.u(vm.u(a) + jasm.at.KNOBS_PLAYER) + jasm.at.PLAYER_TRACK)
     if t == 0 { .None } else { .Some(t.to_u64() - 1) }
 }
 @overflow(wrap)
-pub fn knob_level(mut vm: jasm.Vm, a: u32) { vm.set_i(a, if knob_track(vm, a) is .Some(t) { vm.audio.tracks[t].level } else { 100 }) }
+pub fn knob_level(mut vm: jasm.Vm, a: u32) { vm.set_i(a, if control_track(vm, a) is .Some(t) { vm.audio.tracks[t].level } else { 100 }) }
 @overflow(wrap)
 pub fn knob_set_level(mut vm: jasm.Vm, a: u32) {
     let v = std.num.clamp(vm.i(a + 4), 0, 100)
-    if knob_track(vm, a) is .Some(t) { vm.audio.tracks[t].level = v }
+    if control_track(vm, a) is .Some(t) { vm.audio.tracks[t].level = v }
     vm.set_i(a, v)
 }
 @overflow(wrap)
-pub fn knob_muted(mut vm: jasm.Vm, a: u32) { vm.set_i(a, if knob_track(vm, a) is .Some(t) { if vm.audio.tracks[t].muted { 1 } else { 0 } } else { 0 }) }
+pub fn knob_muted(mut vm: jasm.Vm, a: u32) { vm.set_i(a, if control_track(vm, a) is .Some(t) { if vm.audio.tracks[t].muted { 1 } else { 0 } } else { 0 }) }
 @overflow(wrap)
 pub fn knob_mute(mut vm: jasm.Vm, a: u32) {
     let on = vm.i(a + 4) != 0
-    if knob_track(vm, a) is .Some(t) { vm.audio.tracks[t].muted = on }
+    if control_track(vm, a) is .Some(t) { vm.audio.tracks[t].muted = on }
 }
 @overflow(wrap)
 pub fn knob_sequence(mut vm: jasm.Vm, a: u32) {
     let d = bytes_of(vm, vm.u(a + 4))
     let .Some(s) = jasm.midi.sequence(d) else { return vm.throw_new(IAE, "bad tone sequence") }
-    if knob_track(vm, a) is .Some(t) { vm.audio.set_song(t.to_u32() + 1, s) }
+    if control_track(vm, a) is .Some(t) { vm.audio.set_song(t.to_u32() + 1, s) }
 }
 @overflow(wrap)
-pub fn knob_rate(mut vm: jasm.Vm, a: u32) { vm.set_i(a, if knob_track(vm, a) is .Some(t) { (vm.audio.tracks[t].speed * 100000.0 + 0.5).to_i32() } else { 100000 }) }
+pub fn knob_rate(mut vm: jasm.Vm, a: u32) { vm.set_i(a, if control_track(vm, a) is .Some(t) { (vm.audio.tracks[t].speed * 100000.0 + 0.5).to_i32() } else { 100000 }) }
 @overflow(wrap)
 pub fn knob_set_rate(mut vm: jasm.Vm, a: u32) {
     let v = std.num.clamp(vm.i(a + 4), 10000, 400000)
-    if knob_track(vm, a) is .Some(t) { vm.audio.tracks[t].speed = v.to_f64() / 100000.0 }
+    if control_track(vm, a) is .Some(t) { vm.audio.tracks[t].speed = v.to_f64() / 100000.0 }
     vm.set_i(a, v)
 }
 @overflow(wrap)
@@ -264,25 +258,25 @@ pub fn knob_max_pitch(mut vm: jasm.Vm, a: u32) { vm.set_i(a, 0) }
 pub fn knob_min_pitch(mut vm: jasm.Vm, a: u32) { vm.set_i(a, 0) }
 @overflow(wrap)
 pub fn knob_stop(mut vm: jasm.Vm, a: u32) { vm.set_l(a, 0x7FFFFFFFFFFFFFFF) }
-priv fn knob_send(mut vm: jasm.Vm, a: u32, status: u32, x: u32, y: u32) {
-    let .Some(t) = knob_track(vm, a) else { return }
+priv fn control_send(mut vm: jasm.Vm, a: u32, status: u32, x: u32, y: u32) {
+    let .Some(t) = control_track(vm, a) else { return }
     if vm.audio.tracks[t].kind == jasm.audio.Kind.Notes { vm.audio.tracks[t].synth.send(status.to_u8(), (x & 127).to_u8(), (y & 127).to_u8()) }
 }
 @overflow(wrap)
-pub fn knob_midi(mut vm: jasm.Vm, a: u32) { knob_send(mut vm, a, vm.u(a + 4) & 255, vm.u(a + 8), vm.u(a + 12)) }
+pub fn knob_midi(mut vm: jasm.Vm, a: u32) { control_send(mut vm, a, vm.u(a + 4) & 255, vm.u(a + 8), vm.u(a + 12)) }
 @overflow(wrap)
-pub fn knob_program(mut vm: jasm.Vm, a: u32) { knob_send(mut vm, a, 0xC0 | (vm.u(a + 4) & 15), vm.u(a + 12), 0) }
+pub fn knob_program(mut vm: jasm.Vm, a: u32) { control_send(mut vm, a, 0xC0 | (vm.u(a + 4) & 15), vm.u(a + 12), 0) }
 @overflow(wrap)
-pub fn knob_set_channel(mut vm: jasm.Vm, a: u32) { knob_send(mut vm, a, 0xB0 | (vm.u(a + 4) & 15), 7, vm.u(a + 8)) }
+pub fn knob_set_channel(mut vm: jasm.Vm, a: u32) { control_send(mut vm, a, 0xB0 | (vm.u(a + 4) & 15), 7, vm.u(a + 8)) }
 @overflow(wrap)
 pub fn knob_channel(mut vm: jasm.Vm, a: u32) {
     let v: i32 = -1
-    if knob_track(vm, a) is .Some(t) { if vm.audio.tracks[t].kind == jasm.audio.Kind.Notes { v = vm.audio.tracks[t].synth.volume(vm.u(a + 4)) } }
+    if control_track(vm, a) is .Some(t) { if vm.audio.tracks[t].kind == jasm.audio.Kind.Notes { v = vm.audio.tracks[t].synth.volume(vm.u(a + 4)) } }
     vm.set_i(a, v)
 }
 
 @overflow(wrap)
-pub fn hear_ends(mut vm: jasm.Vm) {
+pub fn notify_ended_tracks(mut vm: jasm.Vm) {
     if vm.audio.ended.len() == 0 { return }
     let ended = std.mem.take(mut vm.audio.ended)
     for (t, again) in ended {
@@ -292,94 +286,94 @@ pub fn hear_ends(mut vm: jasm.Vm) {
             continue
         }
         if vm.is_named(o, "com/nokia/mid/sound/Sound") {
-            if !again { nsound_tell(mut vm, o, 1) }
+            if !again { nokia_sound_notify(mut vm, o, 1) }
             continue
         }
         if !vm.is_named(o, "jasm/Player") { continue }
-        if !again { vm.set_i(o + P_STATE, 300) }
+        if !again { vm.set_i(o + jasm.at.PLAYER_STATE, 300) }
         notify(mut vm, o, 2)
         if again { notify(mut vm, o, 0) }
     }
 }
 
 @overflow(wrap)
-priv fn nsound_tell(mut vm: jasm.Vm, o: u32, state: i32) {
-    let l = vm.u(o + HDR + 4)
-    if l != 0 { vm.post(jasm.Kind.Sound, state, 0, l, o) }
+priv fn nokia_sound_notify(mut vm: jasm.Vm, o: u32, state: i32) {
+    let l = vm.u(o + jasm.at.SOUND_LISTENER)
+    if l != 0 { vm.queue_event(jasm.Kind.Sound, state, 0, l, o) }
 }
 @overflow(wrap)
-priv fn nsound_put(mut vm: jasm.Vm, o: u32, t: u32) {
-    vm.audio.drop(vm.u(o + HDR))
-    vm.set_u(o + HDR, t)
+priv fn nokia_sound_replace(mut vm: jasm.Vm, o: u32, t: u32) {
+    vm.audio.drop(vm.u(o + jasm.at.SOUND_TRACK))
+    vm.set_u(o + jasm.at.SOUND_TRACK, t)
     vm.audio.tracks[t.to_u64() - 1].owner = o
 }
 @overflow(wrap)
 pub fn nsound_new(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     let d = bytes_of(vm, vm.u(a + 4))
     let t = if jasm.midi.ringtone(d) is .Some(s) { vm.audio.add_song(s) } else { vm.audio.add(d) }
-    nsound_put(mut vm, vm.u(a), t)
+    nokia_sound_replace(mut vm, vm.u(a), t)
 }
 @overflow(wrap)
 pub fn nsound_new_tone(mut vm: jasm.Vm, a: u32) {
     let hz = std.num.max(vm.i(a + 4), 20).to_f32()
     let ms = std.num.clamp(vm.l(a + 8), 1, 60000).to_i32()
     let key = ((hz / 440.0).log2() * 12.0 + 69.5).to_i32()
-    let song = jasm.midi.tone(std.num.clamp(key, 0, 127), ms, 100)
+    let song = jasm.midi.single_tone(std.num.clamp(key, 0, 127), ms, 100)
     let t = vm.audio.add_song(song)
-    nsound_put(mut vm, vm.u(a), t)
+    nokia_sound_replace(mut vm, vm.u(a), t)
 }
 @overflow(wrap)
 pub fn nsound_play(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    let t = vm.u(o + HDR)
+    let t = vm.u(o + jasm.at.SOUND_TRACK)
     if t == 0 { return }
     let n = vm.i(a + 4)
     vm.audio.stop(t)
     vm.audio.seek(t, 0)
     vm.audio.tracks[t.to_u64() - 1].loops = if n <= 0 || n == 255 { -1 } else { n }
     vm.audio.play(t)
-    nsound_tell(mut vm, o, 0)
+    nokia_sound_notify(mut vm, o, 0)
 }
 @overflow(wrap)
 pub fn nsound_resume(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    if vm.u(o + HDR) == 0 { return }
-    vm.audio.play(vm.u(o + HDR))
-    nsound_tell(mut vm, o, 0)
+    if vm.u(o + jasm.at.SOUND_TRACK) == 0 { return }
+    vm.audio.play(vm.u(o + jasm.at.SOUND_TRACK))
+    nokia_sound_notify(mut vm, o, 0)
 }
 @overflow(wrap)
 pub fn nsound_stop(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    let t = vm.u(o + HDR)
+    let t = vm.u(o + jasm.at.SOUND_TRACK)
     if t == 0 || !vm.audio.tracks[t.to_u64() - 1].playing { return }
     vm.audio.stop(t)
-    nsound_tell(mut vm, o, 1)
+    nokia_sound_notify(mut vm, o, 1)
 }
 @overflow(wrap)
 pub fn nsound_release(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    vm.audio.drop(vm.u(o + HDR))
-    vm.set_u(o + HDR, 0)
-    nsound_tell(mut vm, o, 3)
+    vm.audio.drop(vm.u(o + jasm.at.SOUND_TRACK))
+    vm.set_u(o + jasm.at.SOUND_TRACK, 0)
+    nokia_sound_notify(mut vm, o, 3)
 }
 @overflow(wrap)
 pub fn nsound_state(mut vm: jasm.Vm, a: u32) {
-    let t = vm.u(vm.u(a) + HDR)
+    let t = vm.u(vm.u(a) + jasm.at.SOUND_TRACK)
     vm.set_i(a, if t == 0 { 3 } else if vm.audio.tracks[t.to_u64() - 1].playing { 0 } else { 1 })
 }
 @overflow(wrap)
 pub fn nsound_set_gain(mut vm: jasm.Vm, a: u32) {
-    let t = vm.u(vm.u(a) + HDR)
+    let t = vm.u(vm.u(a) + jasm.at.SOUND_TRACK)
     if t != 0 { vm.audio.tracks[t.to_u64() - 1].level = std.num.clamp(vm.i(a + 4), 0, 255) * 100 / 255 }
 }
 @overflow(wrap)
 pub fn nsound_gain(mut vm: jasm.Vm, a: u32) {
-    let t = vm.u(vm.u(a) + HDR)
+    let t = vm.u(vm.u(a) + jasm.at.SOUND_TRACK)
     vm.set_i(a, if t == 0 { 0 } else { vm.audio.tracks[t.to_u64() - 1].level * 255 / 100 })
 }
 @overflow(wrap)
-pub fn nsound_listen(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + HDR + 4, vm.u(a + 4)) }
+pub fn nsound_listen(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + jasm.at.SOUND_LISTENER, vm.u(a + 4)) }
 @overflow(wrap)
 pub fn nsound_formats(mut vm: jasm.Vm, a: u32) {
     let k = vm.known.ints

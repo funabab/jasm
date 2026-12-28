@@ -33,33 +33,33 @@ pub fn Vm.throw_new(mut vm: Vm, name: str, message: str) {
     let o = vm.new_named(name)
     if o == 0 { return }
     let m: u32 = if message.len() > 0 { vm.string(message) } else { 0 }
-    vm.set_u(o + HDR, m)
+    vm.set_u(o + jasm.at.THROWABLE_MESSAGE, m)
     vm.pending = o
     vm.fill_trace(o)
 }
 
-pub fn Vm.npe(mut vm: Vm) { vm.throw_new("java/lang/NullPointerException", "") }
+pub fn Vm.throw_null_pointer(mut vm: Vm) { vm.throw_new("java/lang/NullPointerException", "") }
 
 @overflow(wrap)
-pub fn Vm.dump(mut vm: Vm) {
-    vm.say("keys ${vm.keys_of()}")
+pub fn Vm.log_threads(mut vm: Vm) {
+    vm.write_log("keys ${vm.keys_of()}")
     for i in 0..vm.threads.len() {
         let t = vm.threads[i]
         if t.state == Run.Dead { continue }
         let how: str = match t.state { .Ready => "ready", .Sleeping => "sleeping", .Blocked => "blocked", .Waiting => "waiting", .Parked => "parked", .Dead => "dead" }
-        let on = if t.on == 0 || t.state == Run.Ready || t.state == Run.Sleeping { "" } else { vm.describe(t.on) }
+        let on = if t.waits_on == 0 || t.state == Run.Ready || t.state == Run.Sleeping { "" } else { vm.describe(t.waits_on) }
         let line: str = "thread ${i} ${how} ${on}"
         let pc = t.pc
         let fp = t.fp
         for k in 0..12 {
             let .Some(m) = vm.method_at(pc - 8) else { break }
             let me: view Method = vm.methods[m.to_u64()]
-            line.push(" at ${vm.class_name(me.cls)}.${vm.name(me.name)}")
+            line.push(" at ${vm.class_name(me.cls)}.${vm.symbol_text(me.name)}")
             let sv = fp + vm.u(me.ptr + M_LOCALS)
             pc = vm.u(sv)
             fp = vm.u(sv + 4)
         }
-        vm.say(move line)
+        vm.write_log(move line)
     }
 }
 
@@ -73,14 +73,14 @@ pub fn Vm.fill_trace(mut vm: Vm, o: u32) {
         let at = vm.method_at(pc - 8)
         let .Some(m) = at else { break }
         let me: view Method = vm.methods[m.to_u64()]
-        out.push(" at ${vm.class_name(me.cls)}.${vm.name(me.name)}")
+        out.push(" at ${vm.class_name(me.cls)}.${vm.symbol_text(me.name)}")
         let sv = fp + vm.u(me.ptr + M_LOCALS)
         pc = vm.u(sv)
         fp = vm.u(sv + 4)
         n += 1
     }
     let kept = vm.pending
-    vm.set_u(o + HDR + 4, vm.string(out))
+    vm.set_u(o + jasm.at.THROWABLE_TRACE, vm.string(out))
     vm.pending = kept
 }
 
@@ -89,7 +89,7 @@ pub fn Vm.describe(vm: Vm, o: u32) -> str {
     if o == 0 { return "null" }
     let raw: str = vm.class_name(vm.class_of(o)).to_owned()
     let name = std.text.replace_ascii_byte(raw, '/', '.')
-    let m = vm.u(o + HDR)
+    let m = vm.u(o + jasm.at.THROWABLE_MESSAGE)
     if m == 0 { name } else { "${name}: ${vm.text(m)}" }
 }
 
@@ -123,8 +123,8 @@ priv fn Vm.unwind(mut vm: Vm, exc: u32) -> bool {
         let k = m.to_u64()
         let locals = vm.u(vm.methods[k].ptr + M_LOCALS)
         let here = pc - 8
-        for i in 0..vm.methods[k].traps.len() {
-            let t = vm.methods[k].traps[i]
+        for i in 0..vm.methods[k].guest_catches.len() {
+            let t = vm.methods[k].guest_catches[i]
             if here >= t.from && here < t.to && (t.kind == NONE || vm.is_a(exception_class, t.kind)) {
                 vm.set_u(jasm.mem.R_PC, t.target)
                 vm.set_u(jasm.mem.R_FP, fp)
@@ -161,7 +161,7 @@ pub fn Vm.frame(mut vm: Vm, method: u32, at: u32, return_pc: u32, caller_fp: u32
 }
 
 @overflow(wrap)
-pub fn Vm.above(vm: Vm) -> u32 {
+pub fn Vm.free_above_frame(vm: Vm) -> u32 {
     let fp = vm.u(jasm.mem.R_FP)
     if vm.method_at(vm.u(jasm.mem.R_PC) - 8) is .Some(m) {
         fp + vm.u(vm.methods[m.to_u64()].ptr + M_FRAME)
@@ -171,8 +171,8 @@ pub fn Vm.above(vm: Vm) -> u32 {
 }
 
 @overflow(wrap)
-pub fn Vm.inject(mut vm: Vm, method: u32, args: [u32]) {
-    let at = vm.above()
+pub fn Vm.push_call(mut vm: Vm, method: u32, args: [u32]) {
+    let at = vm.free_above_frame()
     for i in 0..args.len() { vm.set_u(at + i.to_u32() * 4, args[i]) }
     let return_pc = vm.u(jasm.mem.R_PC)
     let caller_fp = vm.u(jasm.mem.R_FP)
@@ -181,7 +181,7 @@ pub fn Vm.inject(mut vm: Vm, method: u32, args: [u32]) {
 
 @overflow(wrap)
 pub fn Vm.call(mut vm: Vm, method: u32, args: [u32]) -> u32 {
-    let at = vm.above()
+    let at = vm.free_above_frame()
     let pc = vm.u(jasm.mem.R_PC)
     let fp = vm.u(jasm.mem.R_FP)
     if at + 4096 > vm.u(jasm.mem.R_LIMIT) || vm.nested > 40 {
@@ -195,9 +195,9 @@ pub fn Vm.call(mut vm: Vm, method: u32, args: [u32]) -> u32 {
     let tries: u32 = 0
     while true {
         let left: u32 = 0x1000000
-        let r = vm.drive(mut left)
+        let r = vm.run_current_thread(mut left)
         if r == Stop.Exit || r == Stop.Ended { break }
-        vm.park = false
+        vm.yielding = false
         tries += 1
         if tries > 64 {
             vm.fault = "a callback did not finish"
@@ -233,7 +233,7 @@ pub fn Vm.ensure_init(mut vm: Vm, c: u32) {
 pub fn Vm.construct(mut vm: Vm, c: u32) -> u32 {
     vm.ensure_init(c)
     if vm.pending != 0 { return 0 }
-    let sel = vm.sel_named("<init>", "()V")
+    let sel = vm.selector_named("<init>", "()V")
     let init = vm.find_method(c, sel)
     let flags = vm.classes[c.to_u64()].flags
     if flags & (ACC_INTERFACE | ACC_ABSTRACT) != 0 || init is .None {
@@ -251,8 +251,8 @@ pub fn Vm.construct(mut vm: Vm, c: u32) -> u32 {
 @overflow(wrap)
 pub fn Vm.call_virtual(mut vm: Vm, o: u32, sel: u32, args: [u32]) -> u32 {
     if vm.find_virtual(vm.class_of(o), sel) is .Some(m) { return vm.call(m, args) }
-    vm.say("no method for a callback on ${vm.class_name(vm.class_of(o))}")
-    let at = vm.above()
+    vm.write_log("no method for a callback on ${vm.class_name(vm.class_of(o))}")
+    let at = vm.free_above_frame()
     vm.set_l(at, 0)
     at
 }
@@ -265,23 +265,23 @@ priv fn Vm.missing_type(vm: Vm, what: str) -> str {
 }
 
 @overflow(wrap)
-priv fn Vm.parked(mut vm: Vm) -> bool {
-    vm.park = false
-    if vm.rerun {
-        vm.rerun = false
+priv fn Vm.yield_thread(mut vm: Vm) -> bool {
+    vm.yielding = false
+    if vm.native_runs_again {
+        vm.native_runs_again = false
         let fp = vm.u(jasm.mem.R_FP)
-        vm.set_u(fp, vm.kept.0)
-        vm.set_u(fp + 4, vm.kept.1)
+        vm.set_u(fp, vm.native_args.0)
+        vm.set_u(fp + 4, vm.native_args.1)
     }
     vm.nested == 0
 }
 
-priv const PART: u32 = 1500
-priv const WARM: u32 = 6
-priv const KEEN: u32 = 2
-priv const HEAT: u32 = 256
+priv const PROBE_BUDGET: u32 = 1500
+priv const SEEN_OFTEN: u32 = 6
+priv const EAGER_PROBE_BUDGET: u32 = 2
+priv const SEEN_SLOTS: u32 = 256
 @overflow(wrap)
-priv fn Vm.running(vm: Vm) -> (u32, u32) {
+priv fn Vm.about_to_call(vm: Vm) -> (u32, u32) {
     let pc = vm.u(jasm.mem.R_PC)
     let w = vm.l(pc).to_u64()
     let operand = (w >> 32).to_u32()
@@ -299,35 +299,35 @@ priv fn Vm.running(vm: Vm) -> (u32, u32) {
 }
 
 @overflow(wrap)
-priv fn Vm.warm(mut vm: Vm, code_at: u32, record: u32) -> bool {
-    if vm.heat.len() == 0 { vm.heat = std.Vec.filled(HEAT.to_u64(), (0, 0)) }
+priv fn Vm.note_running(mut vm: Vm, code_at: u32, record: u32) -> bool {
+    if vm.seen_running.len() == 0 { vm.seen_running = std.Vec.filled(SEEN_SLOTS.to_u64(), (0, 0)) }
     if code_at == NONE || record != 0 && vm.l(vm.u(record + M_CODE)).to_u32() & 0xFFFF == jasm.op.HOT { return false }
     let key = code_at | (if record != 0 { 1 } else { 0 })
-    let slot = ((code_at >> 3) & (HEAT - 1)).to_u64()
-    let (seen, times) = vm.heat[slot]
+    let slot = ((code_at >> 3) & (SEEN_SLOTS - 1)).to_u64()
+    let (seen, times) = vm.seen_running[slot]
     if seen != key {
-        if times > 1 && times < WARM && vm.hot > KEEN { vm.heat[slot] = (seen, times - 1) } else { vm.heat[slot] = (key, 1) }
+        if times > 1 && times < SEEN_OFTEN && vm.probe_every > EAGER_PROBE_BUDGET { vm.seen_running[slot] = (seen, times - 1) } else { vm.seen_running[slot] = (key, 1) }
         times = 0
-        if vm.hot > KEEN { return false }
+        if vm.probe_every > EAGER_PROBE_BUDGET { return false }
     }
-    vm.heat[slot] = (seen, times + 1)
-    if times + 1 != (if vm.hot > KEEN { WARM } else { 1 }) { return false }
+    vm.seen_running[slot] = (seen, times + 1)
+    if times + 1 != (if vm.probe_every > EAGER_PROBE_BUDGET { SEEN_OFTEN } else { 1 }) { return false }
     vm.set_u(jasm.mem.R_A, code_at)
     vm.set_u(jasm.mem.R_B, record)
     true
 }
 
 @overflow(wrap)
-pub fn Vm.hook(mut vm: Vm, code_at: u32, record: u32) {
+pub fn Vm.install_host_code(mut vm: Vm, code_at: u32, record: u32) {
     if record != 0 {
         if vm.l(vm.u(record + M_CODE)).to_u32() & 0xFFFF == jasm.op.HOT { return }
-        let door = vm.perm_alloc(8)
+        let door = vm.allocate_code(8)
         vm.put_code(door, jasm.op.imm(jasm.op.HOT, 1, code_at))
         vm.set_u(record + M_CODE, door)
         return
     }
     let .Some(m) = vm.method_at(code_at) else { return }
-    let door = vm.perm_alloc(8)
+    let door = vm.allocate_code(8)
     vm.put_code(door, jasm.op.imm(jasm.op.HOT, 0, code_at))
     let i = vm.methods[m.to_u64()].from
     while i < vm.methods[m.to_u64()].to {
@@ -338,10 +338,10 @@ pub fn Vm.hook(mut vm: Vm, code_at: u32, record: u32) {
 }
 
 @overflow(wrap)
-pub fn Vm.set_hot(mut vm: Vm, mode: i32) {
-    vm.hot = match mode { 0 => 0, 2 => KEEN, _ => PART }
-    vm.part = std.num.max(vm.hot, 1)
-    vm.heat.clear()
+pub fn Vm.set_probing(mut vm: Vm, mode: i32) {
+    vm.probe_every = match mode { 0 => 0, 2 => EAGER_PROBE_BUDGET, _ => PROBE_BUDGET }
+    vm.probe_left = std.num.max(vm.probe_every, 1)
+    vm.seen_running.clear()
     for i in 0..vm.methods.len() {
         let record = vm.methods[i].ptr
         if record != 0 { vm.set_u(record + M_HOT, 0) }
@@ -352,14 +352,14 @@ pub fn Vm.quick_native(mut vm: Vm, id: u32) -> u32 {
     let pc = vm.u(jasm.mem.R_PC)
     let fp = vm.u(jasm.mem.R_FP)
     vm.native_at(id, fp)
-    if vm.pending == 0 && !vm.park && !vm.want_gc && vm.debt == 0 && vm.u(jasm.mem.R_PC) == pc && vm.u(jasm.mem.R_FP) == fp { 0 } else { 1 }
+    if vm.pending == 0 && !vm.yielding && !vm.wants_collection && vm.unpaid_work == 0 && vm.u(jasm.mem.R_PC) == pc && vm.u(jasm.mem.R_FP) == fp { 0 } else { 1 }
 }
 
 @overflow(wrap)
-pub fn Vm.about(vm: Vm, what: u32, x: u32, y: u32) -> u32 {
+pub fn Vm.describe_for_host(vm: Vm, what: u32, x: u32, y: u32) -> u32 {
     match what {
         0 => {
-            let d = vm.name(vm.sels[x.to_u64()].1)
+            let d = vm.symbol_text(vm.selectors[x.to_u64()].1)
             (arg_words(d) + 1) | (ret_words(d) << 8)
         }
         1 => if vm.method_at(x) is .Some(m) { vm.methods[m.to_u64()].ptr } else { 0 }
@@ -370,40 +370,40 @@ pub fn Vm.about(vm: Vm, what: u32, x: u32, y: u32) -> u32 {
 }
 
 @overflow(wrap)
-pub fn Vm.drive(mut vm: Vm, mut left: u32) -> Stop {
+pub fn Vm.run_current_thread(mut vm: Vm, mut left: u32) -> Stop {
     while true {
         if vm.pending != 0 {
             let e = vm.pending
             vm.pending = 0
-            vm.park = false
-            vm.rerun = false
+            vm.yielding = false
+            vm.native_runs_again = false
             if !vm.unwind(e) {
                 return if vm.u(jasm.mem.R_PC) == vm.stub_exit { Stop.Exit } else { Stop.Ended }
             }
         }
         if left == 0 { return Stop.Budget }
-        if vm.want_gc && vm.nested == 0 { vm.collect() }
-        let part = if vm.hot > 0 && vm.nested == 0 { std.num.min(left, vm.part) } else { left }
+        if vm.wants_collection && vm.nested == 0 { vm.collect() }
+        let part = if vm.probe_every > 0 && vm.nested == 0 { std.num.min(left, vm.probe_left) } else { left }
         let rest = part
         let reason = jasm.exec.run(mut vm.mem, mut rest)
         left -= part - rest
-        vm.part -= std.num.min(part - rest, vm.part)
-        if vm.part == 0 { vm.part = std.num.max(vm.hot, 1) }
+        vm.probe_left -= std.num.min(part - rest, vm.probe_left)
+        if vm.probe_left == 0 { vm.probe_left = std.num.max(vm.probe_every, 1) }
         let a = vm.u(jasm.mem.R_A)
         let b = vm.u(jasm.mem.R_B)
         let pc = vm.u(jasm.mem.R_PC)
         match reason {
             .Budget => {
                 if left == 0 { return Stop.Budget }
-                let (at, record): (u32, u32) = if a == 1 { vm.running() } else if vm.u(pc) & 0xFFFF == jasm.op.HOT { (NONE, 0) } else { (pc, 0) }
+                let (at, record): (u32, u32) = if a == 1 { vm.about_to_call() } else if vm.u(pc) & 0xFFFF == jasm.op.HOT { (NONE, 0) } else { (pc, 0) }
                 left += a
-                if vm.warm(at, record) { return Stop.Hot }
+                if vm.note_running(at, record) { return Stop.Hot }
             }
-            .Hot => if vm.hot > 0 && vm.nested == 0 { return Stop.Hot }
+            .Hot => if vm.probe_every > 0 && vm.nested == 0 { return Stop.Hot }
             .Native => {
                 vm.native_at(a, vm.u(jasm.mem.R_FP))
-                if vm.pending == 0 && vm.park && vm.parked() { return Stop.Parked }
-                if vm.owes() { return Stop.Budget }
+                if vm.pending == 0 && vm.yielding && vm.yield_thread() { return Stop.Parked }
+                if vm.owes_work() { return Stop.Budget }
             }
             .Compile => {
                 let m = vm.u(a + M_INDEX)
@@ -416,20 +416,20 @@ pub fn Vm.drive(mut vm: Vm, mut left: u32) -> Stop {
             }
             .Alloc => {
                 vm.set_u(jasm.mem.R_PC, pc - 8)
-                if vm.used > vm.limit && vm.nested == 0 { vm.collect() }
+                if vm.allocated > vm.collect_at && vm.nested == 0 { vm.collect() }
                 if b > LARGEST_OBJECT || !vm.next_chunk(b) {
                     if vm.nested == 0 { vm.collect() }
                     if b > LARGEST_OBJECT || !vm.next_chunk(b) {
                         vm.set_u(jasm.mem.R_PC, pc)
-                        vm.pending = vm.host.oom
+                        vm.pending = vm.host.spare_oom
                     }
                 }
-                vm.want_gc = false
+                vm.wants_collection = false
             }
             .Lookup => vm.lookup_line(a, b, pc)
-            .Init => vm.init_class(a, pc)
+            .Init => vm.run_next_initializer(a, pc)
             .Throw => vm.pending = a
-            .NullPointer => vm.npe()
+            .NullPointer => vm.throw_null_pointer()
             .Bounds => vm.throw_new("java/lang/ArrayIndexOutOfBoundsException", "${a.to_i32()}")
             .NegativeSize => vm.throw_new("java/lang/NegativeArraySizeException", "")
             .Arithmetic => vm.throw_new("java/lang/ArithmeticException", "/ by zero")
@@ -458,7 +458,7 @@ pub fn Vm.drive(mut vm: Vm, mut left: u32) -> Stop {
                 let w = vm.l(pc - 8).to_u64()
                 let fp = vm.u(jasm.mem.R_FP)
                 let ptr = vm.u(fp + (w >> 48).to_u32() * 4)
-                let o = vm.multi(vm.u(ptr), a, b)
+                let o = vm.new_multi_array(vm.u(ptr), a, b)
                 vm.set_u(a, o)
             }
             .Enter => {
@@ -466,16 +466,16 @@ pub fn Vm.drive(mut vm: Vm, mut left: u32) -> Stop {
                 if vm.nested > 0 {
                     vm.set_u(a + 4, 0)
                 } else {
-                    let t = vm.cur.to_u64()
+                    let t = vm.current_thread.to_u64()
                     vm.threads[t].state = Run.Blocked
-                    vm.threads[t].on = a
+                    vm.threads[t].waits_on = a
                     return Stop.Parked
                 }
             }
             .Leave => {}
             .Link => {
-                let what: str = if a.to_u64() < vm.syms.len() { vm.name(a).to_owned() } else { "bad code" }
-                vm.say(if what.starts_with("damaged") { what.clone() } else { "missing ${what}" })
+                let what: str = if a.to_u64() < vm.syms.len() { vm.symbol_text(a).to_owned() } else { "bad code" }
+                vm.write_log(if what.starts_with("damaged") { what.clone() } else { "missing ${what}" })
                 vm.throw_new(vm.missing_type(what), what)
             }
             .Exit => return Stop.Exit
@@ -486,7 +486,7 @@ pub fn Vm.drive(mut vm: Vm, mut left: u32) -> Stop {
 }
 
 @overflow(wrap)
-priv fn Vm.multi(mut vm: Vm, c: u32, at: u32, dims: u32) -> u32 {
+priv fn Vm.new_multi_array(mut vm: Vm, c: u32, at: u32, dims: u32) -> u32 {
     for i in 0..dims {
         if vm.i(at + i * 4) < 0 {
             vm.throw_new("java/lang/NegativeArraySizeException", "")
@@ -522,15 +522,15 @@ priv fn Vm.lookup_line(mut vm: Vm, k: u32, sel: u32, pc: u32) {
         vm.set_u(line + 8, vm.methods[m.to_u64()].ptr)
         vm.set_u(jasm.mem.R_PC, pc - 8)
     } else {
-        let (n, d) = vm.sels[sel.to_u64()]
-        let what = "${vm.class_name(vm.u(k))}.${vm.name(n)}${vm.name(d)}"
-        vm.say("missing method ${what}")
+        let (n, d) = vm.selectors[sel.to_u64()]
+        let what = "${vm.class_name(vm.u(k))}.${vm.symbol_text(n)}${vm.symbol_text(d)}"
+        vm.write_log("missing method ${what}")
         vm.throw_new("java/lang/AbstractMethodError", what)
     }
 }
 
 @overflow(wrap)
-priv fn Vm.init_class(mut vm: Vm, c: u32, pc: u32) {
+priv fn Vm.run_next_initializer(mut vm: Vm, c: u32, pc: u32) {
     let k = c
     let next = NONE
     while k != NONE {
@@ -585,9 +585,9 @@ pub fn Vm.spawn(mut vm: Vm, obj: u32, m: u32, args: [u32]) -> Option<u32> {
             break
         }
     }
-    if (try vm.stacks.pop()).ok() is .Some(s) { stack = s } else { return .None }
-    vm.serial += 1
-    let t = Thread { obj, state: Run.Ready, pc: 0, fp: stack, stack, wake: 0, on: 0, depth: 0, interrupted: false, serial: vm.serial, ask: 0 }
+    if (try vm.free_stacks.pop()).ok() is .Some(s) { stack = s } else { return .None }
+    vm.last_serial += 1
+    let t = Thread { obj, state: Run.Ready, pc: 0, fp: stack, stack, wake_at: 0, waits_on: 0, monitor_depth: 0, interrupted: false, serial: vm.last_serial, awaited_ask: 0 }
     if slot == vm.threads.len() { vm.threads.push(move t) } else { vm.threads[slot] = move t }
     vm.enter_thread(slot, m, args)
     .Some(slot.to_u32())
@@ -618,43 +618,43 @@ pub fn Vm.enter_thread(mut vm: Vm, slot: u64, m: u32, args: [u32]) {
 }
 
 @overflow(wrap)
-priv fn Vm.ready(mut vm: Vm, i: u64) -> bool {
+priv fn Vm.is_ready(mut vm: Vm, i: u64) -> bool {
     match vm.threads[i].state {
         .Ready => true
         .Sleeping => {
-            if vm.threads[i].wake > vm.clock { return false }
+            if vm.threads[i].wake_at > vm.clock { return false }
             vm.threads[i].state = Run.Ready
             true
         }
         .Blocked => {
-            let l = vm.u(vm.threads[i].on + 4)
+            let l = vm.u(vm.threads[i].waits_on + 4)
             if l != 0 && l & 0xFF != i.to_u32() + 1 { return false }
-            if vm.threads[i].depth > 0 {
-                vm.set_u(vm.threads[i].on + 4, (i.to_u32() + 1) | (vm.threads[i].depth << 8))
-                vm.threads[i].depth = 0
+            if vm.threads[i].monitor_depth > 0 {
+                vm.set_u(vm.threads[i].waits_on + 4, (i.to_u32() + 1) | (vm.threads[i].monitor_depth << 8))
+                vm.threads[i].monitor_depth = 0
             }
-            vm.threads[i].on = 0
+            vm.threads[i].waits_on = 0
             vm.threads[i].state = Run.Ready
             true
         }
         .Waiting => {
-            if vm.threads[i].wake == 0 || vm.threads[i].wake > vm.clock { return false }
+            if vm.threads[i].wake_at == 0 || vm.threads[i].wake_at > vm.clock { return false }
             vm.threads[i].state = Run.Blocked
-            vm.ready(i)
+            vm.is_ready(i)
         }
         .Parked | .Dead => false
     }
 }
 
 @overflow(wrap)
-pub fn Vm.report(mut vm: Vm, e: u32) {
+pub fn Vm.report_uncaught(mut vm: Vm, e: u32) {
     let what = vm.describe(e)
-    vm.say("uncaught ${what}${vm.text(vm.u(e + HDR + 4))}")
-    if vm.fault.len() == 0 && jasm.plain.has(what, "damaged code") { vm.fault = "part of its code is damaged" }
+    vm.write_log("uncaught ${what}${vm.text(vm.u(e + jasm.at.THROWABLE_TRACE))}")
+    if vm.fault.len() == 0 && jasm.plain.contains(what, "damaged code") { vm.fault = "part of its code is damaged" }
 }
 
 @overflow(wrap)
-priv fn Vm.stillborn(vm: Vm) -> bool {
+priv fn Vm.failed_before_showing(vm: Vm) -> bool {
     if vm.fault.len() > 0 || vm.ui.current != 0 || vm.ui.queue.len() > 0 { return false }
     for t in vm.threads { if t.state != Run.Dead && t.state != Run.Parked { return false } }
     true
@@ -663,64 +663,64 @@ priv fn Vm.stillborn(vm: Vm) -> bool {
 priv fn Vm.finish_thread(mut vm: Vm, i: u64) {
     let e = vm.pending
     vm.pending = 0
-    if e != 0 { vm.report(e) }
+    if e != 0 { vm.report_uncaught(e) }
     let o = vm.threads[i].obj
     if vm.host.is_ui(i.to_u32()) {
         vm.threads[i].state = Run.Parked
     } else {
         vm.threads[i].state = Run.Dead
-        vm.stacks.push(vm.threads[i].stack)
+        vm.free_stacks.push(vm.threads[i].stack)
         if o != 0 { vm.wake_all(o) }
     }
-    if e != 0 && vm.stillborn() { vm.fault = vm.describe(e) }
+    if e != 0 && vm.failed_before_showing() { vm.fault = vm.describe(e) }
 }
 
 @overflow(wrap)
 pub fn Vm.wake_all(mut vm: Vm, o: u32) {
     for i in 0..vm.threads.len() {
-        if vm.threads[i].state == Run.Waiting && vm.threads[i].on == o { vm.threads[i].state = Run.Blocked }
+        if vm.threads[i].state == Run.Waiting && vm.threads[i].waits_on == o { vm.threads[i].state = Run.Blocked }
     }
 }
 
 pub fn Vm.advance(mut vm: Vm, now: i64, budget: u32) -> i32 {
-    vm.left = budget
-    vm.pay()
+    vm.visit_budget = budget
+    vm.pay_for_work()
     if now > vm.clock { vm.clock = now }
     let clock = vm.clock
     vm.audio.run(clock)
-    jasm.nat.hear_ends(mut vm)
-    if BUILT & CAN_CAMERA != 0 && vm.port.cam.o != 0 { jasm.nat.cam_look(mut vm) }
-    vm.turns(false)
+    jasm.nat.notify_ended_tracks(mut vm)
+    if BUILT & CAN_CAMERA != 0 && vm.port.cam.player != 0 { jasm.nat.cam_request_picture(mut vm) }
+    vm.run_threads(false)
 }
 
 pub const HOT: i32 = -1
-pub fn Vm.go_on(mut vm: Vm) -> i32 { vm.turns(true) }
+pub fn Vm.continue_turn(mut vm: Vm) -> i32 { vm.run_threads(true) }
 
 @overflow(wrap)
-pub fn Vm.charge(mut vm: Vm, calls: u32) { vm.debt += calls }
-priv fn Vm.owes(vm: Vm) -> bool { vm.debt > 0 && vm.pending == 0 && !vm.park && vm.nested == 0 }
+pub fn Vm.add_unpaid_work(mut vm: Vm, calls: u32) { vm.unpaid_work += calls }
+priv fn Vm.owes_work(vm: Vm) -> bool { vm.unpaid_work > 0 && vm.pending == 0 && !vm.yielding && vm.nested == 0 }
 @overflow(wrap)
-priv fn Vm.pay(mut vm: Vm) {
-    let n = std.num.min(vm.debt, vm.left)
-    vm.debt -= n
-    vm.left -= n
+priv fn Vm.pay_for_work(mut vm: Vm) {
+    let n = std.num.min(vm.unpaid_work, vm.visit_budget)
+    vm.unpaid_work -= n
+    vm.visit_budget -= n
 }
 
 @overflow(wrap)
-priv fn Vm.turns(mut vm: Vm, more: bool) -> i32 {
+priv fn Vm.run_threads(mut vm: Vm, more: bool) -> i32 {
     let same = more
     let idle: u64 = 0
-    while vm.left > 0 {
-        let i = vm.cur.to_u64()
+    while vm.visit_budget > 0 {
+        let i = vm.current_thread.to_u64()
         if same {
-            vm.rest = vm.u(jasm.mem.R_LEFT)
+            vm.turn_left = vm.u(jasm.mem.R_LEFT)
         } else {
-            vm.pump()
+            vm.start_due_jobs()
             let n = vm.threads.len()
             if n == 0 { return 1000 }
             i = (i + 1) % n
-            vm.cur = i.to_u32()
-            if !vm.ready(i) {
+            vm.current_thread = i.to_u32()
+            if !vm.is_ready(i) {
                 idle += 1
                 if idle > n { break }
                 continue
@@ -732,14 +732,14 @@ priv fn Vm.turns(mut vm: Vm, more: bool) -> i32 {
             vm.set_u(jasm.mem.R_LIMIT, vm.threads[i].stack + jasm.mem.STACK_SIZE - 8192)
             if vm.threads[i].interrupted {
                 vm.threads[i].interrupted = false
-                vm.threads[i].ask = 0
+                vm.threads[i].awaited_ask = 0
                 vm.throw_new("java/lang/InterruptedException", "")
             }
-            vm.slice = std.num.min(vm.left, QUANTUM)
-            vm.rest = vm.slice
+            vm.turn_budget = std.num.min(vm.visit_budget, QUANTUM)
+            vm.turn_left = vm.turn_budget
         }
-        let rest = vm.rest
-        let why = if same && vm.pending == 0 && vm.park && vm.parked() { Stop.Parked } else if same && vm.owes() { Stop.Budget } else { vm.drive(mut rest) }
+        let rest = vm.turn_left
+        let why = if same && vm.pending == 0 && vm.yielding && vm.yield_thread() { Stop.Parked } else if same && vm.owes_work() { Stop.Budget } else { vm.run_current_thread(mut rest) }
         same = false
         if why == Stop.Hot {
             vm.set_u(jasm.mem.R_LEFT, rest)
@@ -747,27 +747,27 @@ priv fn Vm.turns(mut vm: Vm, more: bool) -> i32 {
         }
         vm.threads[i].pc = vm.u(jasm.mem.R_PC)
         vm.threads[i].fp = vm.u(jasm.mem.R_FP)
-        let spent = vm.slice - rest + 20
-        vm.left = if spent >= vm.left { 0 } else { vm.left - spent }
-        vm.pay()
+        let spent = vm.turn_budget - rest + 20
+        vm.visit_budget = if spent >= vm.visit_budget { 0 } else { vm.visit_budget - spent }
+        vm.pay_for_work()
         if why == Stop.Ended { vm.finish_thread(i) }
         if vm.host.yielded {
             vm.host.yielded = false
             break
         }
     }
-    if vm.left == 0 { return 0 }
-    vm.due()
+    if vm.visit_budget == 0 { return 0 }
+    vm.ms_until_next_wake()
 }
 
 @overflow(wrap)
-priv fn Vm.due(vm: Vm) -> i32 {
+priv fn Vm.ms_until_next_wake(vm: Vm) -> i32 {
     let best: i64 = 1000
     for i in 0..vm.threads.len() {
         match vm.threads[i].state {
             .Ready => return 0
-            .Sleeping => best = std.num.min(best, vm.threads[i].wake - vm.clock)
-            .Waiting => if vm.threads[i].wake > 0 { best = std.num.min(best, vm.threads[i].wake - vm.clock) }
+            .Sleeping => best = std.num.min(best, vm.threads[i].wake_at - vm.clock)
+            .Waiting => if vm.threads[i].wake_at > 0 { best = std.num.min(best, vm.threads[i].wake_at - vm.clock) }
             _ => {}
         }
     }

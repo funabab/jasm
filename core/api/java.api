@@ -516,7 +516,7 @@ class java/io/Reader
   close()V .
 class java/io/InputStreamReader java/io/Reader
   f in Ljava/io/InputStream;
-  f utf I
+  f encoding I
   <init>(Ljava/io/InputStream;)V isr_new
   <init>(Ljava/io/InputStream;Ljava/lang/String;)V isr_new_enc
   read()I isr_read
@@ -591,7 +591,7 @@ class java/util/Hashtable
   f values [Ljava/lang/Object;
   f count I
   f used I
-  f free I
+  f nextFree I
   <init>()V map_new
   <init>(I)V map_new_cap
   size()I map_size

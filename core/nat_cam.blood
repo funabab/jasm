@@ -6,50 +6,50 @@ priv const MEDIA: str = "javax/microedition/media/MediaException"
 pub fn cam_new(mut vm: jasm.Vm, name: u32) -> u32 {
     let o = vm.new_named("jasm/Cam")
     if o != 0 {
-        vm.set_i(o + P_STATE, 100)
-        vm.set_u(o + P_TYPE, name)
+        vm.set_i(o + jasm.at.PLAYER_STATE, 100)
+        vm.set_u(o + jasm.at.PLAYER_TYPE, name)
     }
     o
 }
 @inline(always)
-priv fn cam_item(vm: jasm.Vm, o: u32) -> bool {
+priv fn cam_in_form(vm: jasm.Vm, o: u32) -> bool {
     let s = vm.u(o + jasm.at.CAM_SHOWS)
     s != 0 && !vm.is_a(vm.class_of(s), vm.known.canvas)
 }
 @overflow(wrap)
-priv fn cam_shape(vm: jasm.Vm, o: u32) -> (i32, i32) {
-    if !cam_item(vm, o) && (vm.i(o + jasm.at.CAM_FULL) != 0 || vm.i(o + jasm.at.CAM_SIZED) == 0) { return (vm.ui.w, vm.ui.h) }
-    (vm.i(o + jasm.at.CAM_W), vm.i(o + jasm.at.CAM_H))
+priv fn cam_shown_size(vm: jasm.Vm, o: u32) -> (i32, i32) {
+    if !cam_in_form(vm, o) && (vm.i(o + jasm.at.CAM_FULL) != 0 || vm.i(o + jasm.at.CAM_SIZED) == 0) { return (vm.ui.w, vm.ui.h) }
+    (vm.i(o + jasm.at.CAM_WIDTH), vm.i(o + jasm.at.CAM_HEIGHT))
 }
 @overflow(wrap)
-priv fn cam_on_show(vm: jasm.Vm, o: u32) -> bool {
+priv fn cam_is_visible(vm: jasm.Vm, o: u32) -> bool {
     let s = vm.u(o + jasm.at.CAM_SHOWS)
-    s != 0 && vm.i(o + jasm.at.CAM_HIDDEN) == 0 && (s == vm.ui.current || cam_item(vm, o))
+    s != 0 && vm.i(o + jasm.at.CAM_HIDDEN) == 0 && (s == vm.ui.current || cam_in_form(vm, o))
 }
 
-pub fn cam_look(mut vm: jasm.Vm) {
-    let o = vm.port.cam.o
-    if vm.port.cam.ask != 0 || vm.clock < vm.port.cam.next || !cam_on_show(vm, o) { return }
-    let (w, h) = cam_shape(vm, o)
+pub fn cam_request_picture(mut vm: jasm.Vm) {
+    let o = vm.port.cam.player
+    if vm.port.cam.see_ask != 0 || vm.clock < vm.port.cam.next_see_at || !cam_is_visible(vm, o) { return }
+    let (w, h) = cam_shown_size(vm, o)
     if w <= 0 || h <= 0 || w > 4096 || h > 4096 { return }
     vm.port.cam.w = w
     vm.port.cam.h = h
-    vm.port.cam.ask = vm.poll(jasm.ASK_CAM_SEE, w, h, "", [])
+    vm.port.cam.see_ask = vm.ask_for_later(jasm.ASK_CAM_SEE, w, h, "", [])
 }
 @overflow(wrap)
-pub fn cam_seen(mut vm: jasm.Vm, status: i32, data: [u8]) {
-    let o = vm.port.cam.o
+pub fn cam_picture_arrived(mut vm: jasm.Vm, status: i32, data: [u8]) {
+    let o = vm.port.cam.player
     if o == 0 { return }
     let n = (vm.port.cam.w * vm.port.cam.h).to_u64()
     if status < 0 || data.len() != n * 4 {
-        vm.port.cam.next = vm.clock + 500
+        vm.port.cam.next_see_at = vm.clock + 500
         return
     }
     let px: Vec<u32> = Vec.with_capacity(n)
     for i in 0..n { px.push(std.bytes.load_u32_le(data, i * 4) | 0xFF000000) }
     let s = vm.u(o + jasm.at.CAM_SHOWS)
-    if cam_item(vm, o) {
-        let im = vm.u(vm.u(s + I_OWN) + HDR).to_u64()
+    if cam_in_form(vm, o) {
+        let im = vm.u(vm.u(s + I_OWN) + jasm.at.IMAGE_ID).to_u64()
         if im != 0 && vm.ui.images[im].px.len() == n {
             vm.ui.images[im].px = move px
             if vm.ui.current != 0 && !vm.is_canvas(vm.ui.current) { vm.repaint(0, 0, vm.ui.w, vm.ui.h) }
@@ -57,110 +57,110 @@ pub fn cam_seen(mut vm: jasm.Vm, status: i32, data: [u8]) {
         return
     }
     vm.port.cam.px = move px
-    if cam_on_show(vm, o) {
-        cam_show(mut vm)
+    if cam_is_visible(vm, o) {
+        cam_draw_over_canvas(mut vm)
         vm.ui.frame += 1
     }
 }
 @overflow(wrap)
-pub fn cam_show(mut vm: jasm.Vm) {
-    let o = vm.port.cam.o
-    if vm.port.cam.px.len() == 0 || cam_item(vm, o) || !cam_on_show(vm, o) { return }
+pub fn cam_draw_over_canvas(mut vm: jasm.Vm) {
+    let o = vm.port.cam.player
+    if vm.port.cam.px.len() == 0 || cam_in_form(vm, o) || !cam_is_visible(vm, o) { return }
     let full = vm.i(o + jasm.at.CAM_FULL) != 0 || vm.i(o + jasm.at.CAM_SIZED) == 0
     let x = if full { 0 } else { vm.i(o + jasm.at.CAM_X) }
     let y = if full { 0 } else { vm.i(o + jasm.at.CAM_Y) }
     let w = vm.port.cam.w
     let h = vm.port.cam.h
     let c = jasm.gfx.Clip { x0: 0, y0: 0, x1: vm.ui.w, y1: vm.ui.h }
-    jasm.gfx.blit(mut vm.ui.front, vm.ui.w, c, vm.port.cam.px, w, 0, 0, w, h, 0, x, y, jasm.gfx.Ink.Solid)
+    jasm.gfx.draw_pixels(mut vm.ui.front, vm.ui.w, c, vm.port.cam.px, w, 0, 0, w, h, 0, x, y, jasm.gfx.Ink.Solid)
 }
-priv fn cam_wipe(mut vm: jasm.Vm) {
+priv fn cam_remove_picture(mut vm: jasm.Vm) {
     vm.port.cam.px = []
     vm.repaint(0, 0, vm.ui.w, vm.ui.h)
 }
 
 @overflow(wrap)
-priv fn cam_ready(mut vm: jasm.Vm, a: u32, state: i32) -> bool {
+priv fn cam_reach_state(mut vm: jasm.Vm, a: u32, state: i32) -> bool {
     let o = vm.u(a)
-    if vm.i(o + P_STATE) == 0 {
+    if vm.i(o + jasm.at.PLAYER_STATE) == 0 {
         vm.throw_new(ISE, "closed")
         return false
     }
-    if vm.i(o + P_STATE) < 200 {
-        if !vm.asking() { vm.request(jasm.ASK_CAM_ON, 0, 0, vm.text(vm.u(o + P_TYPE)), []) }
-        let .Some(r) = vm.answered() else { return false }
+    if vm.i(o + jasm.at.PLAYER_STATE) < 200 {
+        if !vm.has_open_ask() { vm.request(jasm.ASK_CAM_ON, 0, 0, vm.text(vm.u(o + jasm.at.PLAYER_TYPE)), []) }
+        let .Some(r) = vm.answer_or_sleep() else { return false }
         if r.status < 0 {
             vm.throw_new(if r.status == jasm.DENIED { "java/lang/SecurityException" } else { MEDIA }, "No camera")
             return false
         }
         if r.data.len() >= 8 {
-            vm.set_u(o + jasm.at.CAM_SW, std.bytes.load_u32_le(r.data, 0))
-            vm.set_u(o + jasm.at.CAM_SH, std.bytes.load_u32_le(r.data, 4))
+            vm.set_u(o + jasm.at.CAM_SHOWN_WIDTH, std.bytes.load_u32_le(r.data, 0))
+            vm.set_u(o + jasm.at.CAM_SHOWN_HEIGHT, std.bytes.load_u32_le(r.data, 4))
         }
-        vm.set_i(o + P_STATE, 200)
+        vm.set_i(o + jasm.at.PLAYER_STATE, 200)
     }
-    if vm.i(o + P_STATE) < state { vm.set_i(o + P_STATE, state) }
+    if vm.i(o + jasm.at.PLAYER_STATE) < state { vm.set_i(o + jasm.at.PLAYER_STATE, state) }
     true
 }
-pub fn cam_realize(mut vm: jasm.Vm, a: u32) { let _ = cam_ready(mut vm, a, 200) }
-pub fn cam_prefetch(mut vm: jasm.Vm, a: u32) { let _ = cam_ready(mut vm, a, 300) }
+pub fn cam_realize(mut vm: jasm.Vm, a: u32) { let _ = cam_reach_state(mut vm, a, 200) }
+pub fn cam_prefetch(mut vm: jasm.Vm, a: u32) { let _ = cam_reach_state(mut vm, a, 300) }
 @overflow(wrap)
 pub fn cam_start(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    if !cam_ready(mut vm, a, 300) || vm.i(o + P_STATE) == 400 { return }
-    vm.set_i(o + P_STATE, 400)
-    vm.port.cam.o = o
+    if !cam_reach_state(mut vm, a, 300) || vm.i(o + jasm.at.PLAYER_STATE) == 400 { return }
+    vm.set_i(o + jasm.at.PLAYER_STATE, 400)
+    vm.port.cam.player = o
     vm.port.cam.px = []
-    vm.port.cam.next = 0
+    vm.port.cam.next_see_at = 0
     notify(mut vm, o, 0)
 }
 @overflow(wrap)
-priv fn cam_halt(mut vm: jasm.Vm, o: u32) {
-    if vm.i(o + P_STATE) != 400 { return }
-    vm.set_i(o + P_STATE, 300)
-    if vm.port.cam.o == o {
-        vm.port.cam.o = 0
-        vm.port.cam.ask = 0
-        cam_wipe(mut vm)
+priv fn cam_stop_showing(mut vm: jasm.Vm, o: u32) {
+    if vm.i(o + jasm.at.PLAYER_STATE) != 400 { return }
+    vm.set_i(o + jasm.at.PLAYER_STATE, 300)
+    if vm.port.cam.player == o {
+        vm.port.cam.player = 0
+        vm.port.cam.see_ask = 0
+        cam_remove_picture(mut vm)
     }
     notify(mut vm, o, 1)
 }
 @overflow(wrap)
 pub fn cam_stop(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    if vm.i(o + P_STATE) == 0 { return vm.throw_new(ISE, "closed") }
-    cam_halt(mut vm, o)
+    if vm.i(o + jasm.at.PLAYER_STATE) == 0 { return vm.throw_new(ISE, "closed") }
+    cam_stop_showing(mut vm, o)
 }
 @overflow(wrap)
 pub fn cam_deallocate(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    if vm.i(o + P_STATE) == 0 { return vm.throw_new(ISE, "closed") }
-    cam_halt(mut vm, o)
-    if vm.i(o + P_STATE) > 200 { vm.set_i(o + P_STATE, 200) }
+    if vm.i(o + jasm.at.PLAYER_STATE) == 0 { return vm.throw_new(ISE, "closed") }
+    cam_stop_showing(mut vm, o)
+    if vm.i(o + jasm.at.PLAYER_STATE) > 200 { vm.set_i(o + jasm.at.PLAYER_STATE, 200) }
 }
 @overflow(wrap)
 pub fn cam_close(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    if vm.i(o + P_STATE) == 0 { return }
-    cam_halt(mut vm, o)
-    if vm.i(o + P_STATE) >= 200 { vm.tell(jasm.ASK_CAM_OFF, 0, 0, "", []) }
-    vm.set_i(o + P_STATE, 0)
+    if vm.i(o + jasm.at.PLAYER_STATE) == 0 { return }
+    cam_stop_showing(mut vm, o)
+    if vm.i(o + jasm.at.PLAYER_STATE) >= 200 { vm.tell_host(jasm.ASK_CAM_OFF, 0, 0, "", []) }
+    vm.set_i(o + jasm.at.PLAYER_STATE, 0)
     notify(mut vm, o, 3)
 }
 @overflow(wrap)
 pub fn cam_type(mut vm: jasm.Vm, a: u32) {
-    if vm.i(vm.u(a) + P_STATE) == 0 { return vm.throw_new(ISE, "closed") }
+    if vm.i(vm.u(a) + jasm.at.PLAYER_STATE) == 0 { return vm.throw_new(ISE, "closed") }
     vm.set_u(a, vm.string("video/x-raw"))
 }
 @overflow(wrap)
 pub fn cam_time(mut vm: jasm.Vm, a: u32) {
-    if vm.i(vm.u(a) + P_STATE) == 0 { return vm.throw_new(ISE, "closed") }
+    if vm.i(vm.u(a) + jasm.at.PLAYER_STATE) == 0 { return vm.throw_new(ISE, "closed") }
     vm.set_l(a, -1)
 }
 @overflow(wrap)
 pub fn cam_control(mut vm: jasm.Vm, a: u32) {
     if vm.u(a + 4) == 0 { return vm.throw_new(IAE, "") }
-    if vm.i(vm.u(a) + P_STATE) < 200 { return vm.throw_new(ISE, "") }
+    if vm.i(vm.u(a) + jasm.at.PLAYER_STATE) < 200 { return vm.throw_new(ISE, "") }
     let name = vm.text(vm.u(a + 4))
     if !name.ends_with("VideoControl") && !name.ends_with("GUIControl") { vm.set_u(a, 0) }
 }
@@ -174,13 +174,13 @@ pub fn cam_controls(mut vm: jasm.Vm, a: u32) {
 }
 
 @overflow(wrap)
-priv fn cam_frame(mut vm: jasm.Vm, o: u32, w: i32, h: i32) {
+priv fn cam_make_form_item(mut vm: jasm.Vm, o: u32, w: i32, h: i32) {
     let im = blank_image(mut vm, w, h)
     let it = vm.u(o + jasm.at.CAM_SHOWS)
     if im == 0 || it == 0 { return }
     vm.set_u(it + I_OWN, im)
-    vm.set_i(o + jasm.at.CAM_W, w)
-    vm.set_i(o + jasm.at.CAM_H, h)
+    vm.set_i(o + jasm.at.CAM_WIDTH, w)
+    vm.set_i(o + jasm.at.CAM_HEIGHT, h)
 }
 @overflow(wrap)
 pub fn cam_mode(mut vm: jasm.Vm, a: u32) {
@@ -192,7 +192,7 @@ pub fn cam_mode(mut vm: jasm.Vm, a: u32) {
         let it = vm.new_named("javax/microedition/lcdui/ImageItem")
         if it == 0 { return }
         vm.set_u(o + jasm.at.CAM_SHOWS, it)
-        cam_frame(mut vm, o, vm.ui.w, vm.ui.w * 3 / 4)
+        cam_make_form_item(mut vm, o, vm.ui.w, vm.ui.w * 3 / 4)
         vm.set_u(a, vm.u(o + jasm.at.CAM_SHOWS))
     } else if mode == 1 && vm.is_canvas(on) {
         vm.set_u(o + jasm.at.CAM_SHOWS, on)
@@ -207,9 +207,9 @@ pub fn cam_size(mut vm: jasm.Vm, a: u32) {
     let w = vm.i(a + 4)
     let h = vm.i(a + 8)
     if w <= 0 || h <= 0 || w > 4096 || h > 4096 { return vm.throw_new(IAE, "width and height must be > 0") }
-    if cam_item(vm, o) { return cam_frame(mut vm, o, w, h) }
-    vm.set_i(o + jasm.at.CAM_W, w)
-    vm.set_i(o + jasm.at.CAM_H, h)
+    if cam_in_form(vm, o) { return cam_make_form_item(mut vm, o, w, h) }
+    vm.set_i(o + jasm.at.CAM_WIDTH, w)
+    vm.set_i(o + jasm.at.CAM_HEIGHT, h)
     vm.set_i(o + jasm.at.CAM_SIZED, 1)
 }
 @overflow(wrap)
@@ -218,7 +218,7 @@ pub fn cam_full(mut vm: jasm.Vm, a: u32) { vm.set_i(vm.u(a) + jasm.at.CAM_FULL, 
 pub fn cam_visible(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let hide = vm.i(a + 4) == 0
-    if hide && vm.i(o + jasm.at.CAM_HIDDEN) == 0 && vm.port.cam.o == o { cam_wipe(mut vm) }
+    if hide && vm.i(o + jasm.at.CAM_HIDDEN) == 0 && vm.port.cam.player == o { cam_remove_picture(mut vm) }
     vm.set_i(o + jasm.at.CAM_HIDDEN, if hide { 1 } else { 0 })
 }
 @overflow(wrap)
@@ -226,17 +226,17 @@ pub fn cam_x(mut vm: jasm.Vm, a: u32) { let o = vm.u(a); vm.set_i(a, if vm.i(o +
 @overflow(wrap)
 pub fn cam_y(mut vm: jasm.Vm, a: u32) { let o = vm.u(a); vm.set_i(a, if vm.i(o + jasm.at.CAM_FULL) != 0 { 0 } else { vm.i(o + jasm.at.CAM_Y) }) }
 @overflow(wrap)
-pub fn cam_w(mut vm: jasm.Vm, a: u32) { let (w, _) = cam_shape(vm, vm.u(a)); vm.set_i(a, w) }
+pub fn cam_w(mut vm: jasm.Vm, a: u32) { let (w, _) = cam_shown_size(vm, vm.u(a)); vm.set_i(a, w) }
 @overflow(wrap)
-pub fn cam_h(mut vm: jasm.Vm, a: u32) { let (_, h) = cam_shape(vm, vm.u(a)); vm.set_i(a, h) }
+pub fn cam_h(mut vm: jasm.Vm, a: u32) { let (_, h) = cam_shown_size(vm, vm.u(a)); vm.set_i(a, h) }
 @overflow(wrap)
 pub fn cam_shot(mut vm: jasm.Vm, a: u32) {
-    if !cam_ready(mut vm, a, 200) { return }
-    if !vm.asking() {
+    if !cam_reach_state(mut vm, a, 200) { return }
+    if !vm.has_open_ask() {
         let want = if vm.u(a + 4) == 0 { "" } else { vm.text(vm.u(a + 4)) }
         vm.request(jasm.ASK_CAM_SHOT, 0, 0, want, [])
     }
-    let .Some(r) = vm.answered() else { return }
+    let .Some(r) = vm.answer_or_sleep() else { return }
     if r.status < 0 || r.data.len() == 0 {
         return vm.throw_new(if r.status == jasm.DENIED { "java/lang/SecurityException" } else { MEDIA }, "No picture")
     }

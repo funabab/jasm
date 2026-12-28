@@ -142,13 +142,13 @@ class jasm/Cam jasm/Player javax/microedition/media/control/VideoControl
   f shows Ljava/lang/Object;
   f x I
   f y I
-  f w I
-  f h I
+  f width I
+  f height I
   f sized I
   f hidden I
   f full I
-  f sw I
-  f sh I
+  f shownWidth I
+  f shownHeight I
   realize()V cam_realize
   prefetch()V cam_prefetch
   start()V cam_start
@@ -167,8 +167,8 @@ class jasm/Cam jasm/Player javax/microedition/media/control/VideoControl
   setDisplaySize(II)V cam_size
   setDisplayFullScreen(Z)V cam_full
   setVisible(Z)V cam_visible
-  getSourceWidth()I get:sw
-  getSourceHeight()I get:sh
+  getSourceWidth()I get:shownWidth
+  getSourceHeight()I get:shownHeight
   getDisplayX()I cam_x
   getDisplayY()I cam_y
   getDisplayWidth()I cam_w

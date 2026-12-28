@@ -5,7 +5,7 @@ priv const IAE: str = "java/lang/IllegalArgumentException"
 pub fn host_boot(mut vm: jasm.Vm, a: u32) { vm.ui.midlet = vm.u(a) }
 @overflow(wrap)
 pub fn midlet_property(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     let key = vm.text(vm.u(a + 4))
     let v = vm.manifest.lookup_str(key)
     vm.set_u(a, if v is .Some(s) { vm.string(s) } else { 0 })
@@ -22,28 +22,28 @@ pub fn paint_begin(mut vm: jasm.Vm, a: u32) {
     let g = vm.ui.pen
     vm.set_u(a + 4, g)
     if g == 0 { return }
-    let c = vm.ui.area
+    let c = vm.ui.dirty_area
     vm.ui.dirty = false
     vm.ui.painting = true
-    vm.ui.late = false
+    vm.ui.undelivered_drawing = false
     vm.ui.flushed = false
-    pen_reset(mut vm, g, vm.ui.back)
-    vm.set_i(g + G_X0, c.x0)
-    vm.set_i(g + G_X0 + 4, c.y0)
-    vm.set_i(g + G_X0 + 8, c.x1)
-    vm.set_i(g + G_X0 + 12, c.y1)
+    pen_reset(mut vm, g, vm.ui.back_image)
+    vm.set_i(g + jasm.at.GRAPHICS_CLIP_LEFT, c.x0)
+    vm.set_i(g + jasm.at.GRAPHICS_CLIP_LEFT + 4, c.y0)
+    vm.set_i(g + jasm.at.GRAPHICS_CLIP_LEFT + 8, c.x1)
+    vm.set_i(g + jasm.at.GRAPHICS_CLIP_LEFT + 12, c.y1)
 }
 pub fn paint_end(mut vm: jasm.Vm, a: u32) {
     vm.ui.painting = false
     if vm.u(a) != vm.ui.current { return }
-    if vm.ui.flushed && !vm.ui.late { return }
-    let back = vm.ui.back
+    if vm.ui.flushed && !vm.ui.undelivered_drawing { return }
+    let back = vm.ui.back_image
     let c = screen_clip(vm)
     vm.present(back, c)
 }
 @overflow(wrap)
 pub fn paint_failed(mut vm: jasm.Vm, a: u32) {
-    vm.report(vm.u(a + 20))
+    vm.report_uncaught(vm.u(a + 20))
     paint_end(mut vm, a)
 }
 priv fn screen_clip(vm: jasm.Vm) -> jasm.gfx.Clip { jasm.gfx.Clip { x0: 0, y0: 0, x1: vm.ui.w, y1: vm.ui.h } }
@@ -61,29 +61,29 @@ pub fn display_set(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 priv fn show_alert(mut vm: jasm.Vm, d: u32, next: u32) {
-    vm.set_u(d + A_NEXT, next)
-    let t = vm.i(d + A_TIMEOUT)
-    vm.set_l(d + A_DUE, if t > 0 { vm.clock + t.to_i64() } else { 0 })
+    vm.set_u(d + jasm.at.ALERT_NEXT, next)
+    let t = vm.i(d + jasm.at.ALERT_TIMEOUT)
+    vm.set_l(d + jasm.at.ALERT_DUE, if t > 0 { vm.clock + t.to_i64() } else { 0 })
 }
 @overflow(wrap)
 pub fn display_set_alert(mut vm: jasm.Vm, a: u32) {
     let d = vm.u(a + 4)
-    if d == 0 || vm.u(a + 8) == 0 { return vm.npe() }
+    if d == 0 || vm.u(a + 8) == 0 { return vm.throw_null_pointer() }
     show_alert(mut vm, d, vm.u(a + 8))
     vm.set_current(d)
 }
 @overflow(wrap)
 pub fn display_set_item(mut vm: jasm.Vm, a: u32) {
     let it = vm.u(a + 4)
-    if it == 0 { return vm.npe() }
+    if it == 0 { return vm.throw_null_pointer() }
     let form = vm.u(it + 12)
     if form == 0 { return vm.throw_new("java/lang/IllegalStateException", "") }
     vm.set_current(form)
 }
 @overflow(wrap)
 pub fn display_call(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
-    vm.post(jasm.Kind.Call, 0, 0, vm.u(a + 4), 0)
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
+    vm.queue_event(jasm.Kind.Call, 0, 0, vm.u(a + 4), 0)
 }
 @overflow(wrap)
 pub fn display_colors(mut vm: jasm.Vm, a: u32) {
@@ -106,10 +106,10 @@ pub fn display_best(mut vm: jasm.Vm, a: u32) { vm.set_i(a, if vm.i(a + 4) == 2 {
 
 @overflow(wrap)
 pub fn disp_set_title(mut vm: jasm.Vm, a: u32) {
-    vm.set_u(vm.u(a) + jasm.D_TITLE, vm.u(a + 4))
-    touch(mut vm, vm.u(a))
+    vm.set_u(vm.u(a) + jasm.at.DISPLAYABLE_TITLE, vm.u(a + 4))
+    repaint_if_shown(mut vm, vm.u(a))
 }
-pub fn touch(mut vm: jasm.Vm, d: u32) {
+pub fn repaint_if_shown(mut vm: jasm.Vm, d: u32) {
     if d == vm.ui.current && vm.kind_of_screen() == jasm.Screen.Form {
         let w = vm.ui.w
         let h = vm.ui.h
@@ -117,11 +117,11 @@ pub fn touch(mut vm: jasm.Vm, d: u32) {
     }
 }
 @overflow(wrap)
-pub fn disp_ticker(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + jasm.D_TICKER)) }
+pub fn disp_ticker(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + jasm.at.DISPLAYABLE_TICKER)) }
 @overflow(wrap)
 pub fn disp_set_ticker(mut vm: jasm.Vm, a: u32) {
-    vm.set_u(vm.u(a) + jasm.D_TICKER, vm.u(a + 4))
-    touch(mut vm, vm.u(a))
+    vm.set_u(vm.u(a) + jasm.at.DISPLAYABLE_TICKER, vm.u(a + 4))
+    repaint_if_shown(mut vm, vm.u(a))
 }
 pub fn list_add(mut vm: jasm.Vm, at: u32, x: u32) {
     if vm.u(at) == 0 {
@@ -135,25 +135,25 @@ pub fn list_add(mut vm: jasm.Vm, at: u32, x: u32) {
 pub fn list_has(vm: jasm.Vm, at: u32, x: u32) -> Option<u32> {
     let v = vm.u(at)
     if v == 0 { return .None }
-    for i in 0..vm.u(v + HDR + 4) { if vm.u(vm.u(v + HDR) + ARR + i * 4) == x { return .Some(i) } }
+    for i in 0..vm.u(v + jasm.at.VECTOR_ELEMENT_COUNT) { if vm.u(vm.u(v + jasm.at.VECTOR_ELEMENT_DATA) + ARR + i * 4) == x { return .Some(i) } }
     .None
 }
 @overflow(wrap)
 pub fn disp_add_command(mut vm: jasm.Vm, a: u32) {
     let d = vm.u(a)
     let c = vm.u(a + 4)
-    if c == 0 { return vm.npe() }
-    if list_has(vm, d + jasm.D_COMMANDS, c) is .None { list_add(mut vm, d + jasm.D_COMMANDS, c) }
-    touch(mut vm, d)
+    if c == 0 { return vm.throw_null_pointer() }
+    if list_has(vm, d + jasm.at.DISPLAYABLE_COMMANDS, c) is .None { list_add(mut vm, d + jasm.at.DISPLAYABLE_COMMANDS, c) }
+    repaint_if_shown(mut vm, d)
 }
 @overflow(wrap)
 pub fn disp_remove_command(mut vm: jasm.Vm, a: u32) {
     let d = vm.u(a)
-    if list_has(vm, d + jasm.D_COMMANDS, vm.u(a + 4)) is .Some(i) { vec_close(mut vm, vm.u(d + jasm.D_COMMANDS), i) }
-    touch(mut vm, d)
+    if list_has(vm, d + jasm.at.DISPLAYABLE_COMMANDS, vm.u(a + 4)) is .Some(i) { vec_delete_at(mut vm, vm.u(d + jasm.at.DISPLAYABLE_COMMANDS), i) }
+    repaint_if_shown(mut vm, d)
 }
 @overflow(wrap)
-pub fn disp_set_listener(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + jasm.D_LISTENER, vm.u(a + 4)) }
+pub fn disp_set_listener(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + jasm.at.DISPLAYABLE_LISTENER, vm.u(a + 4)) }
 @overflow(wrap)
 pub fn disp_shown(mut vm: jasm.Vm, a: u32) { vm.set_b(a, vm.u(a) == vm.ui.current) }
 @overflow(wrap)
@@ -163,24 +163,24 @@ pub fn disp_height(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.ui.h) }
 @overflow(wrap)
 pub fn command_new(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    vm.set_u(o + HDR, vm.u(a + 4))
-    vm.set_u(o + HDR + 4, vm.u(a + 8))
-    vm.set_u(o + HDR + 8, vm.u(a + 12))
+    vm.set_u(o + jasm.at.COMMAND_LABEL, vm.u(a + 4))
+    vm.set_u(o + jasm.at.COMMAND_TYPE, vm.u(a + 8))
+    vm.set_u(o + jasm.at.COMMAND_PRIORITY, vm.u(a + 12))
 }
 @overflow(wrap)
 pub fn command_new_long(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    vm.set_u(o + HDR, vm.u(a + 4))
-    vm.set_u(o + HDR + 12, vm.u(a + 8))
-    vm.set_u(o + HDR + 4, vm.u(a + 12))
-    vm.set_u(o + HDR + 8, vm.u(a + 16))
+    vm.set_u(o + jasm.at.COMMAND_LABEL, vm.u(a + 4))
+    vm.set_u(o + jasm.at.COMMAND_LONG, vm.u(a + 8))
+    vm.set_u(o + jasm.at.COMMAND_TYPE, vm.u(a + 12))
+    vm.set_u(o + jasm.at.COMMAND_PRIORITY, vm.u(a + 16))
 }
 @overflow(wrap)
-pub fn command_long(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + HDR + 12)) }
+pub fn command_long(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + jasm.at.COMMAND_LONG)) }
 @overflow(wrap)
-pub fn command_type(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + HDR + 4)) }
+pub fn command_type(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + jasm.at.COMMAND_TYPE)) }
 @overflow(wrap)
-pub fn command_priority(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + HDR + 8)) }
+pub fn command_priority(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + jasm.at.COMMAND_PRIORITY)) }
 
 pub fn canvas_repaint(mut vm: jasm.Vm, a: u32) {
     if vm.u(a) != vm.ui.current { return }
@@ -201,15 +201,15 @@ pub fn canvas_service(mut vm: jasm.Vm, a: u32) {
     let d = vm.u(a)
     if !vm.ui.dirty || d != vm.ui.current || vm.ui.painting { return }
     let m = vm.ui.paint
-    if vm.nested > 0 { let _ = vm.call(m, [d]) } else { vm.inject(m, [d]) }
+    if vm.nested > 0 { let _ = vm.call(m, [d]) } else { vm.push_call(m, [d]) }
 }
 @overflow(wrap)
 pub fn canvas_full(mut vm: jasm.Vm, a: u32) {
     let d = vm.u(a)
-    let was = vm.u(d + jasm.D_FULL)
+    let was = vm.u(d + jasm.at.CANVAS_FULL)
     let now = vm.u(a + 4) & jasm.FULL_SCREEN
-    vm.set_u(d + jasm.D_FULL, (was & jasm.SIZE_WAS_SENT) | now)
-    if was & jasm.FULL_SCREEN != now && d == vm.ui.current { vm.post(jasm.Kind.Size, vm.ui.w, vm.ui.h, d, 0) }
+    vm.set_u(d + jasm.at.CANVAS_FULL, (was & jasm.SIZE_WAS_SENT) | now)
+    if was & jasm.FULL_SCREEN != now && d == vm.ui.current { vm.queue_event(jasm.Kind.Size, vm.ui.w, vm.ui.h, d, 0) }
     canvas_repaint(mut vm, a)
 }
 @overflow(wrap)
@@ -235,35 +235,35 @@ pub fn canvas_key_name(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 pub fn game_new(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    vm.set_u(o + jasm.G_SUPPRESS, vm.u(a + 4))
+    vm.set_u(o + jasm.at.GAME_CANVAS_SUPPRESS, vm.u(a + 4))
     let w = vm.ui.w
     let h = vm.ui.h
-    vm.set_u(o + jasm.G_BUFFER, blank_image(mut vm, w, h))
+    vm.set_u(o + jasm.at.GAME_CANVAS_BUFFER, blank_image(mut vm, w, h))
 }
 @overflow(wrap)
-pub fn game_graphics(mut vm: jasm.Vm, a: u32) { vm.set_u(a, pen_on(mut vm, vm.u(vm.u(a) + jasm.G_BUFFER))) }
+pub fn game_graphics(mut vm: jasm.Vm, a: u32) { vm.set_u(a, pen_on(mut vm, vm.u(vm.u(a) + jasm.at.GAME_CANVAS_BUFFER))) }
 @overflow(wrap)
 priv fn flush(mut vm: jasm.Vm, o: u32, c: jasm.gfx.Clip) {
     if o != vm.ui.current || c.empty() { return }
-    let b = vm.u(o + jasm.G_BUFFER)
-    if b != 0 { vm.present(vm.u(b + HDR), c) }
+    let b = vm.u(o + jasm.at.GAME_CANVAS_BUFFER)
+    if b != 0 { vm.present(vm.u(b + jasm.at.IMAGE_ID), c) }
     vm.ui.flushed = true
 }
 pub fn game_flush(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a) == vm.ui.current && paints_itself(mut vm, vm.u(a)) {
+    if vm.u(a) == vm.ui.current && paints_in_own_method(mut vm, vm.u(a)) {
         canvas_repaint_any(mut vm, a)
         return canvas_service(mut vm, a)
     }
     flush(mut vm, vm.u(a), screen_clip(vm))
 }
 @overflow(wrap)
-priv fn paints_itself(mut vm: jasm.Vm, o: u32) -> bool {
+priv fn paints_in_own_method(mut vm: jasm.Vm, o: u32) -> bool {
     let base = vm.class_named("javax/microedition/lcdui/game/GameCanvas") ?? 0
     let k = vm.class_of(o)
     let own = vm.slot_of(k, "paint", "(Ljavax/microedition/lcdui/Graphics;)V").to_u64()
-    if vm.classes[k.to_u64()].vmeth[own] == vm.classes[base.to_u64()].vmeth[own] { return false }
+    if vm.classes[k.to_u64()].vtable_methods[own] == vm.classes[base.to_u64()].vtable_methods[own] { return false }
     while k != base && k != jasm.NONE {
-        if vm.mentions(k, "com/siemens/mp/color_game/GameCanvas") { return true }
+        if vm.has_constant_text(k, "com/siemens/mp/color_game/GameCanvas") { return true }
         k = vm.classes[k.to_u64()].sup
     }
     false
@@ -279,63 +279,63 @@ pub fn game_keys(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 pub fn game_paint(mut vm: jasm.Vm, a: u32) {
-    let b = vm.u(vm.u(a) + jasm.G_BUFFER)
+    let b = vm.u(vm.u(a) + jasm.at.GAME_CANVAS_BUFFER)
     let g = vm.u(a + 4)
-    if b != 0 && g != 0 { stamp(mut vm, g, vm.u(b + HDR), 0, 0, WHOLE, WHOLE, 0, 0, 0) }
+    if b != 0 && g != 0 { draw_image_part(mut vm, g, vm.u(b + jasm.at.IMAGE_ID), 0, 0, WHOLE_SIZE, WHOLE_SIZE, 0, 0, 0) }
 }
 
 @overflow(wrap)
 pub fn font_make(mut vm: jasm.Vm, face: i32, style: i32, size: i32) -> u32 {
     let o = vm.new_named("javax/microedition/lcdui/Font")
-    vm.set_i(o + HDR, face)
-    vm.set_i(o + HDR + 4, style)
-    vm.set_i(o + HDR + 8, size)
+    vm.set_i(o + jasm.at.FONT_FACE, face)
+    vm.set_i(o + jasm.at.FONT_STYLE, style)
+    vm.set_i(o + jasm.at.FONT_SIZE, size)
     o
 }
 pub fn font_default(mut vm: jasm.Vm, a: u32) { vm.set_u(a, font_make(mut vm, 0, 0, 0)) }
 @overflow(wrap)
 pub fn font_get(mut vm: jasm.Vm, a: u32) { vm.set_u(a, font_make(mut vm, vm.i(a), vm.i(a + 4), vm.i(a + 8))) }
 @overflow(wrap)
-pub fn font_px(vm: jasm.Vm, f: u32) -> (i32, u32) {
-    if f == 0 { return (vm.ui.sizes[1], 0) }
-    let s = vm.i(f + HDR + 8)
-    (vm.ui.sizes[if s == 8 { 0u64 } else if s == 16 { 2u64 } else { 1u64 }], vm.u(f + HDR + 4))
+pub fn font_size_and_style(vm: jasm.Vm, f: u32) -> (i32, u32) {
+    if f == 0 { return (vm.ui.font_sizes[1], 0) }
+    let s = vm.i(f + jasm.at.FONT_SIZE)
+    (vm.ui.font_sizes[if s == 8 { 0u64 } else if s == 16 { 2u64 } else { 1u64 }], vm.u(f + jasm.at.FONT_STYLE))
 }
 @overflow(wrap)
-pub fn font_style(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + HDR + 4)) }
+pub fn font_style(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + jasm.at.FONT_STYLE)) }
 @overflow(wrap)
-pub fn font_size(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + HDR + 8)) }
+pub fn font_size(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + jasm.at.FONT_SIZE)) }
 @overflow(wrap)
-pub fn font_is_plain(mut vm: jasm.Vm, a: u32) { vm.set_b(a, vm.u(vm.u(a) + HDR + 4) == 0) }
+pub fn font_is_plain(mut vm: jasm.Vm, a: u32) { vm.set_b(a, vm.u(vm.u(a) + jasm.at.FONT_STYLE) == 0) }
 @overflow(wrap)
-pub fn font_is_bold(mut vm: jasm.Vm, a: u32) { vm.set_b(a, vm.u(vm.u(a) + HDR + 4) & 1 != 0) }
+pub fn font_is_bold(mut vm: jasm.Vm, a: u32) { vm.set_b(a, vm.u(vm.u(a) + jasm.at.FONT_STYLE) & 1 != 0) }
 @overflow(wrap)
-pub fn font_is_italic(mut vm: jasm.Vm, a: u32) { vm.set_b(a, vm.u(vm.u(a) + HDR + 4) & 2 != 0) }
+pub fn font_is_italic(mut vm: jasm.Vm, a: u32) { vm.set_b(a, vm.u(vm.u(a) + jasm.at.FONT_STYLE) & 2 != 0) }
 @overflow(wrap)
-pub fn font_is_underlined(mut vm: jasm.Vm, a: u32) { vm.set_b(a, vm.u(vm.u(a) + HDR + 4) & 4 != 0) }
+pub fn font_is_underlined(mut vm: jasm.Vm, a: u32) { vm.set_b(a, vm.u(vm.u(a) + jasm.at.FONT_STYLE) & 4 != 0) }
 @overflow(wrap)
-pub fn font_height(mut vm: jasm.Vm, a: u32) { vm.set_i(a, jasm.font.height(font_px(vm, vm.u(a)).0)) }
+pub fn font_height(mut vm: jasm.Vm, a: u32) { vm.set_i(a, jasm.font.height(font_size_and_style(vm, vm.u(a)).0)) }
 @overflow(wrap)
-pub fn font_baseline(mut vm: jasm.Vm, a: u32) { vm.set_i(a, jasm.font.ascent(font_px(vm, vm.u(a)).0)) }
+pub fn font_baseline(mut vm: jasm.Vm, a: u32) { vm.set_i(a, jasm.font.ascent(font_size_and_style(vm, vm.u(a)).0)) }
 @overflow(wrap)
 pub fn font_char_width(mut vm: jasm.Vm, a: u32) {
-    let (px, st) = font_px(vm, vm.u(a))
+    let (px, st) = font_size_and_style(vm, vm.u(a))
     let c = vm.i(a + 4).to_u16()
     vm.set_i(a, vm.ui.fonts.width([c], px, st))
 }
 @overflow(wrap)
 pub fn font_width(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
-    let (px, st) = font_px(vm, vm.u(a))
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
+    let (px, st) = font_size_and_style(vm, vm.u(a))
     let u = vm.units(vm.u(a + 4))
     vm.set_i(a, vm.ui.fonts.width(u, px, st))
 }
 @overflow(wrap)
 pub fn font_part_width(mut vm: jasm.Vm, a: u32) {
     let s = vm.u(a + 4)
-    if s == 0 { return vm.npe() }
-    if !span(mut vm, vm.len(s), vm.i(a + 8), vm.i(a + 12), SIOOB) { return }
-    let (px, st) = font_px(vm, vm.u(a))
+    if s == 0 { return vm.throw_null_pointer() }
+    if !check_range(mut vm, vm.len(s), vm.i(a + 8), vm.i(a + 12), SIOOB) { return }
+    let (px, st) = font_size_and_style(vm, vm.u(a))
     let u = part(vm, s, vm.u(a + 8), vm.u(a + 12))
     vm.set_i(a, vm.ui.fonts.width(u, px, st))
 }
@@ -350,9 +350,9 @@ priv fn part(vm: jasm.Vm, s: u32, from: u32, n: u32) -> Vec<u16> {
 pub fn wrap_image(mut vm: jasm.Vm, id: u32, mutable: bool) -> u32 {
     let o = vm.new_named("javax/microedition/lcdui/Image")
     if o != 0 {
-        vm.set_u(o + HDR, id)
-        vm.set_b(o + HDR + 4, mutable)
-        vm.pictures.push(o)
+        vm.set_u(o + jasm.at.IMAGE_ID, id)
+        vm.set_b(o + jasm.at.IMAGE_MUTABLE, mutable)
+        vm.image_objects.push(o)
     }
     o
 }
@@ -369,69 +369,69 @@ pub fn image_new(mut vm: jasm.Vm, a: u32) {
     if w <= 0 || h <= 0 { return vm.throw_new(IAE, "") }
     if w.to_i64() * h.to_i64() > 0x1000000 { return vm.throw_new("java/lang/OutOfMemoryError", "") }
     let o = blank_image(mut vm, w, h)
-    note(mut vm, 4, w, h, 0, 0, vm.u(o + HDR).to_u64())
+    count_large_draw(mut vm, 4, w, h, 0, 0, vm.u(o + jasm.at.IMAGE_ID).to_u64())
     vm.set_u(a, o)
 }
 @overflow(wrap)
-pub fn image_from(mut vm: jasm.Vm, d: [u8]) -> u32 {
+pub fn image_from_bytes(mut vm: jasm.Vm, d: [u8]) -> u32 {
     let .Some(p) = jasm.decode_image(d) else { return 0 }
-    if !vm.ui.painting && vm.has_new_thread() { vm.park = true }
+    if !vm.ui.painting && vm.has_new_thread() { vm.yielding = true }
     let w = p.w
     let h = p.h
     let opaque = p.opaque
-    vm.charge(2000 + (w * h).to_u32() * 4)
+    vm.add_unpaid_work(2000 + (w * h).to_u32() * 4)
     let id = vm.add_image(w, h, p.px.clone(), opaque)
     wrap_image(mut vm, id, false)
 }
 pub fn image_load(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a) == 0 { return vm.npe() }
+    if vm.u(a) == 0 { return vm.throw_null_pointer() }
     let name = vm.text(vm.u(a))
     let d = vm.resource(name)
-    let o = if d is .Some(b) { image_from(mut vm, b) } else { 0 }
+    let o = if d is .Some(b) { image_from_bytes(mut vm, b) } else { 0 }
     if o == 0 && vm.pending == 0 { return vm.throw_new("java/io/IOException", name) }
     vm.set_u(a, o)
 }
 @overflow(wrap)
 pub fn image_bytes(mut vm: jasm.Vm, a: u32) {
     let arr = vm.u(a)
-    if arr == 0 { return vm.npe() }
-    if !span(mut vm, vm.len(arr), vm.i(a + 4), vm.i(a + 8), AIOOB) { return }
-    let o = image_from(mut vm, slice_of(vm, arr, vm.u(a + 4), vm.u(a + 8)))
+    if arr == 0 { return vm.throw_null_pointer() }
+    if !check_range(mut vm, vm.len(arr), vm.i(a + 4), vm.i(a + 8), AIOOB) { return }
+    let o = image_from_bytes(mut vm, slice_of(vm, arr, vm.u(a + 4), vm.u(a + 8)))
     if o == 0 && vm.pending == 0 { return vm.throw_new(IAE, "not an image") }
     vm.set_u(a, o)
 }
 @overflow(wrap)
-pub fn drain(mut vm: jasm.Vm, s: u32) -> Vec<u8> {
+pub fn read_to_end(mut vm: jasm.Vm, s: u32) -> Vec<u8> {
     let out: Vec<u8> = []
-    let o = source(vm, s)
+    let o = innermost_stream(vm, s)
     if o != 0 && is_plain(vm, o) {
-        let i = vm.u(o + HDR + 4)
-        let end = vm.u(o + HDR + 8)
-        vm.set_u(o + HDR + 4, end)
-        return slice_of(vm, vm.u(o + HDR), i, end - i)
+        let i = vm.u(o + jasm.at.BYTE_ARRAY_INPUT_STREAM_POS)
+        let end = vm.u(o + jasm.at.BYTE_ARRAY_INPUT_STREAM_COUNT)
+        vm.set_u(o + jasm.at.BYTE_ARRAY_INPUT_STREAM_POS, end)
+        return slice_of(vm, vm.u(o + jasm.at.BYTE_ARRAY_INPUT_STREAM_BUF), i, end - i)
     }
     while out.len() < 0x1000000 {
-        let c = pull(mut vm, s)
+        let c = read_byte(mut vm, s)
         if c < 0 || vm.pending != 0 { break }
         out.push(c.to_u8())
     }
     out
 }
 pub fn image_stream(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a) == 0 { return vm.npe() }
-    let d = drain(mut vm, vm.u(a))
+    if vm.u(a) == 0 { return vm.throw_null_pointer() }
+    let d = read_to_end(mut vm, vm.u(a))
     if vm.pending != 0 { return }
-    let o = image_from(mut vm, d)
+    let o = image_from_bytes(mut vm, d)
     if o == 0 && vm.pending == 0 { return vm.throw_new("java/io/IOException", "not an image") }
     vm.set_u(a, o)
 }
 @overflow(wrap)
-pub fn image_id(vm: jasm.Vm, o: u32) -> u64 { vm.u(o + HDR).to_u64() }
+pub fn image_id(vm: jasm.Vm, o: u32) -> u64 { vm.u(o + jasm.at.IMAGE_ID).to_u64() }
 @overflow(wrap)
 pub fn image_copy(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    if o == 0 { return vm.npe() }
-    if vm.u(o + HDR + 4) == 0 { return }
+    if o == 0 { return vm.throw_null_pointer() }
+    if vm.u(o + jasm.at.IMAGE_MUTABLE) == 0 { return }
     let k = image_id(vm, o)
     let w = vm.ui.images[k].w
     let h = vm.ui.images[k].h
@@ -443,7 +443,7 @@ pub fn image_copy(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 pub fn image_part(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    if o == 0 { return vm.npe() }
+    if o == 0 { return vm.throw_null_pointer() }
     let x = vm.i(a + 4)
     let y = vm.i(a + 8)
     let w = vm.i(a + 12)
@@ -457,7 +457,7 @@ pub fn image_part(mut vm: jasm.Vm, a: u32) {
     let dh = if turn >= 4 { w } else { h }
     let px: Vec<u32> = std.Vec.filled((w * h).to_u64(), 0)
     let all = jasm.gfx.Clip { x0: 0, y0: 0, x1: dw, y1: dh }
-    jasm.gfx.blit(mut px, dw, all, vm.ui.images[k].px, iw, x, y, w, h, turn, 0, 0, jasm.gfx.Ink.Solid)
+    jasm.gfx.draw_pixels(mut px, dw, all, vm.ui.images[k].px, iw, x, y, w, h, turn, 0, 0, jasm.gfx.Ink.Solid)
     let opaque = vm.ui.images[k].ink is jasm.gfx.Ink.Solid
     let id = vm.add_image(dw, dh, move px, opaque)
     vm.set_u(a, wrap_image(mut vm, id, false))
@@ -467,7 +467,7 @@ pub fn image_rgb(mut vm: jasm.Vm, a: u32) {
     let arr = vm.u(a)
     let w = vm.i(a + 4)
     let h = vm.i(a + 8)
-    if arr == 0 { return vm.npe() }
+    if arr == 0 { return vm.throw_null_pointer() }
     if w <= 0 || h <= 0 { return vm.throw_new(IAE, "") }
     let n = w.to_i64() * h.to_i64()
     if n > vm.len(arr).to_i64() { return vm.throw_new(AIOOB, "") }
@@ -487,7 +487,7 @@ pub fn image_width(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.ui.images[image_id(
 @overflow(wrap)
 pub fn image_height(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.ui.images[image_id(vm, vm.u(a))].h) }
 @overflow(wrap)
-pub fn image_mutable(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + HDR + 4)) }
+pub fn image_mutable(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + jasm.at.IMAGE_MUTABLE)) }
 pub fn image_graphics(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     vm.set_u(a, pen_on(mut vm, o))
@@ -495,7 +495,7 @@ pub fn image_graphics(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 pub fn image_get_rgb(mut vm: jasm.Vm, a: u32) {
     let arr = vm.u(a + 4)
-    if arr == 0 { return vm.npe() }
+    if arr == 0 { return vm.throw_null_pointer() }
     let off = vm.i(a + 8).to_i64()
     let scan = vm.i(a + 12).to_i64()
     let x = vm.i(a + 16)
@@ -512,58 +512,51 @@ pub fn image_get_rgb(mut vm: jasm.Vm, a: u32) {
     for j in 0..h {
         let d = arr + ARR + (off + scan * j.to_i64()).to_u32() * 4
         let s = ((y + j) * iw + x).to_u64()
-        jasm.gfx.row_to(mut vm.mem, d.to_u64(), vm.ui.images[k].px, s, w.to_u64())
+        jasm.gfx.store_row(mut vm.mem, d.to_u64(), vm.ui.images[k].px, s, w.to_u64())
     }
 }
 
-pub const G_ID: u32 = 12
-pub const G_TX: u32 = 16
-pub const G_TY: u32 = 20
-pub const G_X0: u32 = 24
-pub const G_COLOR: u32 = 40
-pub const G_FONT: u32 = 44
-pub const G_STROKE: u32 = 48
-pub const WHOLE: i32 = 0x7FFFFFFF
+pub const WHOLE_SIZE: i32 = 0x7FFFFFFF
 
 @overflow(wrap)
 pub fn pen_reset(mut vm: jasm.Vm, g: u32, id: u32) {
     let w = vm.ui.images[id.to_u64()].w
     let h = vm.ui.images[id.to_u64()].h
-    vm.set_u(g + G_ID, id)
+    vm.set_u(g + jasm.at.GRAPHICS_IMAGE_ID, id)
     if vm.ui.images[id.to_u64()].ink is jasm.gfx.Ink.Cut { vm.ui.images[id.to_u64()].ink = jasm.gfx.Ink.Blend }
-    vm.set_u(g + G_TX, 0)
-    vm.set_u(g + G_TY, 0)
-    vm.set_u(g + G_X0, 0)
-    vm.set_u(g + G_X0 + 4, 0)
-    vm.set_i(g + G_X0 + 8, w)
-    vm.set_i(g + G_X0 + 12, h)
-    vm.set_u(g + G_COLOR, 0xFF000000)
-    vm.set_u(g + G_FONT, 0)
-    vm.set_u(g + G_STROKE, 0)
+    vm.set_u(g + jasm.at.GRAPHICS_TRANSLATE_X, 0)
+    vm.set_u(g + jasm.at.GRAPHICS_TRANSLATE_Y, 0)
+    vm.set_u(g + jasm.at.GRAPHICS_CLIP_LEFT, 0)
+    vm.set_u(g + jasm.at.GRAPHICS_CLIP_LEFT + 4, 0)
+    vm.set_i(g + jasm.at.GRAPHICS_CLIP_LEFT + 8, w)
+    vm.set_i(g + jasm.at.GRAPHICS_CLIP_LEFT + 12, h)
+    vm.set_u(g + jasm.at.GRAPHICS_COLOR, 0xFF000000)
+    vm.set_u(g + jasm.at.GRAPHICS_FONT, 0)
+    vm.set_u(g + jasm.at.GRAPHICS_STROKE, 0)
 }
 @overflow(wrap)
 pub fn pen_on(mut vm: jasm.Vm, im: u32) -> u32 {
     let g = vm.new_named("javax/microedition/lcdui/Graphics")
     if g == 0 || im == 0 { return g }
-    vm.set_u(g + HDR, im)
-    pen_reset(mut vm, g, vm.u(im + HDR))
+    vm.set_u(g + jasm.at.GRAPHICS_IMAGE, im)
+    pen_reset(mut vm, g, vm.u(im + jasm.at.IMAGE_ID))
     g
 }
 @overflow(wrap)
 priv fn clip_of(mut vm: jasm.Vm, g: u32) -> jasm.gfx.Clip {
-    if g == vm.ui.pen { vm.ui.late = true }
-    jasm.gfx.Clip { x0: vm.i(g + G_X0), y0: vm.i(g + G_X0 + 4), x1: vm.i(g + G_X0 + 8), y1: vm.i(g + G_X0 + 12) }
+    if g == vm.ui.pen { vm.ui.undelivered_drawing = true }
+    jasm.gfx.Clip { x0: vm.i(g + jasm.at.GRAPHICS_CLIP_LEFT), y0: vm.i(g + jasm.at.GRAPHICS_CLIP_LEFT + 4), x1: vm.i(g + jasm.at.GRAPHICS_CLIP_LEFT + 8), y1: vm.i(g + jasm.at.GRAPHICS_CLIP_LEFT + 12) }
 }
 @overflow(wrap)
 priv fn set_clip(mut vm: jasm.Vm, g: u32, c: jasm.gfx.Clip) {
-    vm.set_i(g + G_X0, c.x0)
-    vm.set_i(g + G_X0 + 4, c.y0)
-    vm.set_i(g + G_X0 + 8, c.x1)
-    vm.set_i(g + G_X0 + 12, c.y1)
+    vm.set_i(g + jasm.at.GRAPHICS_CLIP_LEFT, c.x0)
+    vm.set_i(g + jasm.at.GRAPHICS_CLIP_LEFT + 4, c.y0)
+    vm.set_i(g + jasm.at.GRAPHICS_CLIP_LEFT + 8, c.x1)
+    vm.set_i(g + jasm.at.GRAPHICS_CLIP_LEFT + 12, c.y1)
 }
 @overflow(wrap)
-priv fn note(mut vm: jasm.Vm, what: i32, w: i32, h: i32, x: i32, y: i32, on: u64) {
-    if !vm.ui.watch || w < 64 || h < 48 { return }
+priv fn count_large_draw(mut vm: jasm.Vm, what: i32, w: i32, h: i32, x: i32, y: i32, on: u64) {
+    if !vm.ui.gathers_sizes || w < 64 || h < 48 { return }
     let tw = vm.ui.images[on].w
     let th = vm.ui.images[on].h
     let mid = (x * 2 + w - tw + 1).to_u32() <= 2 && (y * 2 + h - th + 1).to_u32() <= 2
@@ -585,91 +578,91 @@ priv fn note(mut vm: jasm.Vm, what: i32, w: i32, h: i32, x: i32, y: i32, on: u64
     }
 }
 @overflow(wrap)
-priv fn note_box(mut vm: jasm.Vm, a: u32, what: i32) {
-    if !vm.ui.watch { return }
-    let on = vm.u(vm.u(a) + G_ID).to_u64()
-    note(mut vm, what, vm.i(a + 12), vm.i(a + 16), dx(vm, a, 1), dy(vm, a, 2), on)
+priv fn count_large_box(mut vm: jasm.Vm, a: u32, what: i32) {
+    if !vm.ui.gathers_sizes { return }
+    let on = vm.u(vm.u(a) + jasm.at.GRAPHICS_IMAGE_ID).to_u64()
+    count_large_draw(mut vm, what, vm.i(a + 12), vm.i(a + 16), device_x(vm, a, 1), device_y(vm, a, 2), on)
 }
 @inline
 @overflow(wrap)
-priv fn dx(vm: jasm.Vm, a: u32, i: u32) -> i32 { vm.i(a + i * 4).wrapping_add(vm.i(vm.u(a) + G_TX)) }
+priv fn device_x(vm: jasm.Vm, a: u32, i: u32) -> i32 { vm.i(a + i * 4).wrapping_add(vm.i(vm.u(a) + jasm.at.GRAPHICS_TRANSLATE_X)) }
 @inline
 @overflow(wrap)
-priv fn dy(vm: jasm.Vm, a: u32, i: u32) -> i32 { vm.i(a + i * 4).wrapping_add(vm.i(vm.u(a) + G_TY)) }
+priv fn device_y(vm: jasm.Vm, a: u32, i: u32) -> i32 { vm.i(a + i * 4).wrapping_add(vm.i(vm.u(a) + jasm.at.GRAPHICS_TRANSLATE_Y)) }
 
 @overflow(wrap)
 pub fn g_translate(mut vm: jasm.Vm, a: u32) {
     let g = vm.u(a)
-    vm.set_i(g + G_TX, dx(vm, a, 1))
-    vm.set_i(g + G_TY, dy(vm, a, 2))
+    vm.set_i(g + jasm.at.GRAPHICS_TRANSLATE_X, device_x(vm, a, 1))
+    vm.set_i(g + jasm.at.GRAPHICS_TRANSLATE_Y, device_y(vm, a, 2))
 }
 @overflow(wrap)
-pub fn g_tx(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + G_TX)) }
+pub fn g_tx(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + jasm.at.GRAPHICS_TRANSLATE_X)) }
 @overflow(wrap)
-pub fn g_ty(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + G_TY)) }
+pub fn g_ty(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + jasm.at.GRAPHICS_TRANSLATE_Y)) }
 @overflow(wrap)
-pub fn g_color(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + G_COLOR) & 0xFFFFFF) }
+pub fn g_color(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + jasm.at.GRAPHICS_COLOR) & 0xFFFFFF) }
 @overflow(wrap)
-pub fn g_red(mut vm: jasm.Vm, a: u32) { vm.set_u(a, (vm.u(vm.u(a) + G_COLOR) >> 16) & 255) }
+pub fn g_red(mut vm: jasm.Vm, a: u32) { vm.set_u(a, (vm.u(vm.u(a) + jasm.at.GRAPHICS_COLOR) >> 16) & 255) }
 @overflow(wrap)
-pub fn g_green(mut vm: jasm.Vm, a: u32) { vm.set_u(a, (vm.u(vm.u(a) + G_COLOR) >> 8) & 255) }
+pub fn g_green(mut vm: jasm.Vm, a: u32) { vm.set_u(a, (vm.u(vm.u(a) + jasm.at.GRAPHICS_COLOR) >> 8) & 255) }
 @overflow(wrap)
-pub fn g_blue(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + G_COLOR) & 255) }
+pub fn g_blue(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + jasm.at.GRAPHICS_COLOR) & 255) }
 @overflow(wrap)
 pub fn g_gray(mut vm: jasm.Vm, a: u32) {
-    let c = vm.u(vm.u(a) + G_COLOR)
+    let c = vm.u(vm.u(a) + jasm.at.GRAPHICS_COLOR)
     vm.set_u(a, (0x4CB2 * ((c >> 16) & 255) + 0x9691 * ((c >> 8) & 255) + 0x1D3E * (c & 255)) >> 16)
 }
 @overflow(wrap)
-pub fn g_set_color(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + G_COLOR, vm.u(a + 4) | 0xFF000000) }
+pub fn g_set_color(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + jasm.at.GRAPHICS_COLOR, vm.u(a + 4) | 0xFF000000) }
 @overflow(wrap)
 pub fn g_set_rgb(mut vm: jasm.Vm, a: u32) {
-    vm.set_u(vm.u(a) + G_COLOR, 0xFF000000 | ((vm.u(a + 4) & 255) << 16) | ((vm.u(a + 8) & 255) << 8) | (vm.u(a + 12) & 255))
+    vm.set_u(vm.u(a) + jasm.at.GRAPHICS_COLOR, 0xFF000000 | ((vm.u(a + 4) & 255) << 16) | ((vm.u(a + 8) & 255) << 8) | (vm.u(a + 12) & 255))
 }
 @overflow(wrap)
-pub fn g_set_gray(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + G_COLOR, 0xFF000000 | ((vm.u(a + 4) & 255) * 0x10101)) }
+pub fn g_set_gray(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + jasm.at.GRAPHICS_COLOR, 0xFF000000 | ((vm.u(a + 4) & 255) * 0x10101)) }
 @overflow(wrap)
 pub fn g_display_color(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(a + 4)) }
 @overflow(wrap)
 pub fn g_font(mut vm: jasm.Vm, a: u32) {
     let g = vm.u(a)
-    if vm.u(g + G_FONT) == 0 { vm.set_u(g + G_FONT, font_make(mut vm, 0, 0, 0)) }
-    vm.set_u(a, vm.u(g + G_FONT))
+    if vm.u(g + jasm.at.GRAPHICS_FONT) == 0 { vm.set_u(g + jasm.at.GRAPHICS_FONT, font_make(mut vm, 0, 0, 0)) }
+    vm.set_u(a, vm.u(g + jasm.at.GRAPHICS_FONT))
 }
 @overflow(wrap)
-pub fn g_set_font(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + G_FONT, vm.u(a + 4)) }
+pub fn g_set_font(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + jasm.at.GRAPHICS_FONT, vm.u(a + 4)) }
 @overflow(wrap)
 pub fn g_set_stroke(mut vm: jasm.Vm, a: u32) {
     if vm.u(a + 4) > 1 { return vm.throw_new(IAE, "") }
-    vm.set_u(vm.u(a) + G_STROKE, vm.u(a + 4))
+    vm.set_u(vm.u(a) + jasm.at.GRAPHICS_STROKE, vm.u(a + 4))
 }
 @overflow(wrap)
-pub fn g_stroke(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + G_STROKE)) }
+pub fn g_stroke(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + jasm.at.GRAPHICS_STROKE)) }
 @overflow(wrap)
-pub fn g_clip_x(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.i(vm.u(a) + G_X0) - vm.i(vm.u(a) + G_TX)) }
+pub fn g_clip_x(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.i(vm.u(a) + jasm.at.GRAPHICS_CLIP_LEFT) - vm.i(vm.u(a) + jasm.at.GRAPHICS_TRANSLATE_X)) }
 @overflow(wrap)
-pub fn g_clip_y(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.i(vm.u(a) + G_X0 + 4) - vm.i(vm.u(a) + G_TY)) }
+pub fn g_clip_y(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.i(vm.u(a) + jasm.at.GRAPHICS_CLIP_LEFT + 4) - vm.i(vm.u(a) + jasm.at.GRAPHICS_TRANSLATE_Y)) }
 @overflow(wrap)
-pub fn g_clip_w(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.i(vm.u(a) + G_X0 + 8) - vm.i(vm.u(a) + G_X0)) }
+pub fn g_clip_w(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.i(vm.u(a) + jasm.at.GRAPHICS_CLIP_LEFT + 8) - vm.i(vm.u(a) + jasm.at.GRAPHICS_CLIP_LEFT)) }
 @overflow(wrap)
-pub fn g_clip_h(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.i(vm.u(a) + G_X0 + 12) - vm.i(vm.u(a) + G_X0 + 4)) }
+pub fn g_clip_h(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.i(vm.u(a) + jasm.at.GRAPHICS_CLIP_LEFT + 12) - vm.i(vm.u(a) + jasm.at.GRAPHICS_CLIP_LEFT + 4)) }
 @overflow(wrap)
 priv fn clip_to(mut vm: jasm.Vm, a: u32, base: jasm.gfx.Clip) {
-    let x = dx(vm, a, 1)
-    let y = dy(vm, a, 2)
+    let x = device_x(vm, a, 1)
+    let y = device_y(vm, a, 2)
     let c = base.cut(x, y, x.wrapping_add(std.num.max(vm.i(a + 12), 0)), y.wrapping_add(std.num.max(vm.i(a + 16), 0)))
     set_clip(mut vm, vm.u(a), c)
 }
 pub fn g_clip_rect(mut vm: jasm.Vm, a: u32) {
-    note_box(mut vm, a, 1)
+    count_large_box(mut vm, a, 1)
     let g = vm.u(a)
     let c = clip_of(mut vm, g)
     clip_to(mut vm, a, c)
 }
 @overflow(wrap)
 pub fn g_set_clip(mut vm: jasm.Vm, a: u32) {
-    note_box(mut vm, a, 1)
-    let im: view jasm.Image = vm.ui.images[vm.u(vm.u(a) + G_ID).to_u64()]
+    count_large_box(mut vm, a, 1)
+    let im: view jasm.Image = vm.ui.images[vm.u(vm.u(a) + jasm.at.GRAPHICS_IMAGE_ID).to_u64()]
     let all = jasm.gfx.Clip { x0: 0, y0: 0, x1: im.w, y1: im.h }
     clip_to(mut vm, a, all)
 }
@@ -677,90 +670,90 @@ pub fn g_set_clip(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 pub fn g_line(mut vm: jasm.Vm, a: u32) {
     let g = vm.u(a)
-    let i = vm.u(g + G_ID).to_u64()
+    let i = vm.u(g + jasm.at.GRAPHICS_IMAGE_ID).to_u64()
     let w = vm.ui.images[i].w
     let a1 = clip_of(mut vm, g)
-    let a2 = dx(vm, a, 1)
-    let a3 = dy(vm, a, 2)
-    let a4 = dx(vm, a, 3)
-    let a5 = dy(vm, a, 4)
-    let a6 = vm.u(g + G_COLOR)
-    let a7 = vm.u(g + G_STROKE) != 0
+    let a2 = device_x(vm, a, 1)
+    let a3 = device_y(vm, a, 2)
+    let a4 = device_x(vm, a, 3)
+    let a5 = device_y(vm, a, 4)
+    let a6 = vm.u(g + jasm.at.GRAPHICS_COLOR)
+    let a7 = vm.u(g + jasm.at.GRAPHICS_STROKE) != 0
     jasm.gfx.line(mut vm.ui.images[i].px, w, a1, a2, a3, a4, a5, a6, a7)
 }
 @overflow(wrap)
 pub fn g_fill_rect(mut vm: jasm.Vm, a: u32) {
-    note_box(mut vm, a, 2)
+    count_large_box(mut vm, a, 2)
     let g = vm.u(a)
-    let i = vm.u(g + G_ID).to_u64()
+    let i = vm.u(g + jasm.at.GRAPHICS_IMAGE_ID).to_u64()
     let w = vm.ui.images[i].w
     let a1 = clip_of(mut vm, g)
-    let a2 = dx(vm, a, 1)
-    let a3 = dy(vm, a, 2)
+    let a2 = device_x(vm, a, 1)
+    let a3 = device_y(vm, a, 2)
     let a4 = vm.i(a + 12)
     let a5 = vm.i(a + 16)
-    let a6 = vm.u(g + G_COLOR)
+    let a6 = vm.u(g + jasm.at.GRAPHICS_COLOR)
     jasm.gfx.fill_rect(mut vm.ui.images[i].px, w, a1, a2, a3, a4, a5, a6)
 }
 @overflow(wrap)
 pub fn g_rect(mut vm: jasm.Vm, a: u32) {
-    note_box(mut vm, a, 6)
+    count_large_box(mut vm, a, 6)
     let g = vm.u(a)
-    let i = vm.u(g + G_ID).to_u64()
+    let i = vm.u(g + jasm.at.GRAPHICS_IMAGE_ID).to_u64()
     let w = vm.ui.images[i].w
     let a1 = clip_of(mut vm, g)
-    let a2 = dx(vm, a, 1)
-    let a3 = dy(vm, a, 2)
+    let a2 = device_x(vm, a, 1)
+    let a3 = device_y(vm, a, 2)
     let a4 = vm.i(a + 12)
     let a5 = vm.i(a + 16)
-    let a6 = vm.u(g + G_COLOR)
-    let a7 = vm.u(g + G_STROKE) != 0
+    let a6 = vm.u(g + jasm.at.GRAPHICS_COLOR)
+    let a7 = vm.u(g + jasm.at.GRAPHICS_STROKE) != 0
     jasm.gfx.draw_rect(mut vm.ui.images[i].px, w, a1, a2, a3, a4, a5, a6, a7)
 }
 @overflow(wrap)
 pub fn g_round(mut vm: jasm.Vm, a: u32) {
     let g = vm.u(a)
-    let i = vm.u(g + G_ID).to_u64()
+    let i = vm.u(g + jasm.at.GRAPHICS_IMAGE_ID).to_u64()
     let w = vm.ui.images[i].w
     let a1 = clip_of(mut vm, g)
-    let a2 = dx(vm, a, 1)
-    let a3 = dy(vm, a, 2)
+    let a2 = device_x(vm, a, 1)
+    let a3 = device_y(vm, a, 2)
     let a4 = vm.i(a + 12)
     let a5 = vm.i(a + 16)
     let a6 = vm.i(a + 20)
     let a7 = vm.i(a + 24)
-    let a8 = vm.u(g + G_COLOR)
+    let a8 = vm.u(g + jasm.at.GRAPHICS_COLOR)
     jasm.gfx.draw_round(mut vm.ui.images[i].px, w, a1, a2, a3, a4, a5, a6, a7, a8)
 }
 @overflow(wrap)
 pub fn g_fill_round(mut vm: jasm.Vm, a: u32) {
     let g = vm.u(a)
-    let i = vm.u(g + G_ID).to_u64()
+    let i = vm.u(g + jasm.at.GRAPHICS_IMAGE_ID).to_u64()
     let w = vm.ui.images[i].w
     let a1 = clip_of(mut vm, g)
-    let a2 = dx(vm, a, 1)
-    let a3 = dy(vm, a, 2)
+    let a2 = device_x(vm, a, 1)
+    let a3 = device_y(vm, a, 2)
     let a4 = vm.i(a + 12)
     let a5 = vm.i(a + 16)
     let a6 = vm.i(a + 20)
     let a7 = vm.i(a + 24)
-    let a8 = vm.u(g + G_COLOR)
+    let a8 = vm.u(g + jasm.at.GRAPHICS_COLOR)
     jasm.gfx.fill_round(mut vm.ui.images[i].px, w, a1, a2, a3, a4, a5, a6, a7, a8)
 }
 @overflow(wrap)
 priv fn draw_arc(mut vm: jasm.Vm, a: u32, fill: bool) {
     let g = vm.u(a)
-    let i = vm.u(g + G_ID).to_u64()
+    let i = vm.u(g + jasm.at.GRAPHICS_IMAGE_ID).to_u64()
     let w = vm.ui.images[i].w
     if vm.i(a + 12) < 0 || vm.i(a + 16) < 0 { return }
     let a1 = clip_of(mut vm, g)
-    let a2 = dx(vm, a, 1)
-    let a3 = dy(vm, a, 2)
+    let a2 = device_x(vm, a, 1)
+    let a3 = device_y(vm, a, 2)
     let a4 = vm.i(a + 12)
     let a5 = vm.i(a + 16)
     let a6 = vm.i(a + 20)
     let a7 = vm.i(a + 24)
-    let a8 = vm.u(g + G_COLOR)
+    let a8 = vm.u(g + jasm.at.GRAPHICS_COLOR)
     jasm.gfx.arc(mut vm.ui.images[i].px, w, a1, a2, a3, a4, a5, a6, a7, a8, fill)
 }
 pub fn g_arc(mut vm: jasm.Vm, a: u32) { draw_arc(mut vm, a, false) }
@@ -768,76 +761,76 @@ pub fn g_fill_arc(mut vm: jasm.Vm, a: u32) { draw_arc(mut vm, a, true) }
 @overflow(wrap)
 pub fn g_fill_tri(mut vm: jasm.Vm, a: u32) {
     let g = vm.u(a)
-    let i = vm.u(g + G_ID).to_u64()
+    let i = vm.u(g + jasm.at.GRAPHICS_IMAGE_ID).to_u64()
     let w = vm.ui.images[i].w
     let a1 = clip_of(mut vm, g)
-    let a2 = dx(vm, a, 1)
-    let a3 = dy(vm, a, 2)
-    let a4 = dx(vm, a, 3)
-    let a5 = dy(vm, a, 4)
-    let a6 = dx(vm, a, 5)
-    let a7 = dy(vm, a, 6)
-    let a8 = vm.u(g + G_COLOR)
+    let a2 = device_x(vm, a, 1)
+    let a3 = device_y(vm, a, 2)
+    let a4 = device_x(vm, a, 3)
+    let a5 = device_y(vm, a, 4)
+    let a6 = device_x(vm, a, 5)
+    let a7 = device_y(vm, a, 6)
+    let a8 = vm.u(g + jasm.at.GRAPHICS_COLOR)
     jasm.gfx.fill_tri(mut vm.ui.images[i].px, w, a1, a2, a3, a4, a5, a6, a7, a8)
 }
 @overflow(wrap)
-pub fn write_text(mut vm: jasm.Vm, g: u32, u: [u16], x: i32, y: i32, anchor: i32) {
-    let (px, st) = font_px(vm, vm.u(g + G_FONT))
+pub fn draw_text_at(mut vm: jasm.Vm, g: u32, u: [u16], x: i32, y: i32, anchor: i32) {
+    let (px, st) = font_size_and_style(vm, vm.u(g + jasm.at.GRAPHICS_FONT))
     let wide = vm.ui.fonts.width(u, px, st)
     let left = x + (if anchor & 8 != 0 { 0 - wide } else if anchor & 1 != 0 { 0 - wide / 2 } else { 0 })
     let up = jasm.font.ascent(px)
     let base = y + (if anchor & 32 != 0 { 0 - jasm.font.descent(px) } else if anchor & 64 != 0 { 0 } else if anchor & 2 != 0 { up - jasm.font.height(px) / 2 } else { up })
-    let i = vm.u(g + G_ID).to_u64()
+    let i = vm.u(g + jasm.at.GRAPHICS_IMAGE_ID).to_u64()
     let w = vm.ui.images[i].w
     let clip = clip_of(mut vm, g)
-    let color = vm.u(g + G_COLOR)
+    let color = vm.u(g + jasm.at.GRAPHICS_COLOR)
     let to = std.mem.replace(mut vm.ui.images[i].px, [])
     vm.ui.fonts.draw(mut to, w, clip, u, left, base, px, st, color)
-    if st & 4 != 0 { jasm.gfx.span(mut to, w, clip, base + 1, left, left + wide, color) }
+    if st & 4 != 0 { jasm.gfx.fill_span(mut to, w, clip, base + 1, left, left + wide, color) }
     vm.ui.images[i].px = move to
 }
 @overflow(wrap)
 pub fn g_string(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     let u = vm.units(vm.u(a + 4))
-    write_text(mut vm, vm.u(a), u, dx(vm, a, 2), dy(vm, a, 3), vm.i(a + 16))
+    draw_text_at(mut vm, vm.u(a), u, device_x(vm, a, 2), device_y(vm, a, 3), vm.i(a + 16))
 }
 @overflow(wrap)
 pub fn g_substring(mut vm: jasm.Vm, a: u32) {
     let s = vm.u(a + 4)
-    if s == 0 { return vm.npe() }
-    if !span(mut vm, vm.len(s), vm.i(a + 8), vm.i(a + 12), SIOOB) { return }
+    if s == 0 { return vm.throw_null_pointer() }
+    if !check_range(mut vm, vm.len(s), vm.i(a + 8), vm.i(a + 12), SIOOB) { return }
     let u = part(vm, s, vm.u(a + 8), vm.u(a + 12))
-    write_text(mut vm, vm.u(a), u, dx(vm, a, 4), dy(vm, a, 5), vm.i(a + 24))
+    draw_text_at(mut vm, vm.u(a), u, device_x(vm, a, 4), device_y(vm, a, 5), vm.i(a + 24))
 }
 @overflow(wrap)
 pub fn g_char(mut vm: jasm.Vm, a: u32) {
     let c = vm.i(a + 4).to_u16()
-    write_text(mut vm, vm.u(a), [c], dx(vm, a, 2), dy(vm, a, 3), vm.i(a + 16))
+    draw_text_at(mut vm, vm.u(a), [c], device_x(vm, a, 2), device_y(vm, a, 3), vm.i(a + 16))
 }
 
 @overflow(wrap)
-pub fn stamp(mut vm: jasm.Vm, g: u32, from: u32, sx: i32, sy: i32, sw: i32, sh: i32, turn: u32, x: i32, y: i32) {
-    let i = vm.u(g + G_ID).to_u64()
+pub fn draw_image_part(mut vm: jasm.Vm, g: u32, from: u32, sx: i32, sy: i32, sw: i32, sh: i32, turn: u32, x: i32, y: i32) {
+    let i = vm.u(g + jasm.at.GRAPHICS_IMAGE_ID).to_u64()
     let k = from.to_u64()
-    let sw2 = if sw == WHOLE { vm.ui.images[k].w } else { sw }
-    let sh2 = if sh == WHOLE { vm.ui.images[k].h } else { sh }
+    let sw2 = if sw == WHOLE_SIZE { vm.ui.images[k].w } else { sw }
+    let sh2 = if sh == WHOLE_SIZE { vm.ui.images[k].h } else { sh }
     let stride = vm.ui.images[k].w
     let ink = vm.ui.images[k].ink
     let w = vm.ui.images[i].w
     let clip = clip_of(mut vm, g)
-    if turn < 4 { note(mut vm, 3, sw2, sh2, x, y, i) } else { note(mut vm, 3, sh2, sw2, x, y, i) }
+    if turn < 4 { count_large_draw(mut vm, 3, sw2, sh2, x, y, i) } else { count_large_draw(mut vm, 3, sh2, sw2, x, y, i) }
     if i == k {
         let src = vm.ui.images[k].px.clone()
-        jasm.gfx.blit(mut vm.ui.images[i].px, w, clip, src, stride, sx, sy, sw2, sh2, turn, x, y, ink)
+        jasm.gfx.draw_pixels(mut vm.ui.images[i].px, w, clip, src, stride, sx, sy, sw2, sh2, turn, x, y, ink)
         return
     }
     let to = std.mem.replace(mut vm.ui.images[i].px, [])
-    jasm.gfx.blit(mut to, w, clip, vm.ui.images[k].px, stride, sx, sy, sw2, sh2, turn, x, y, ink)
+    jasm.gfx.draw_pixels(mut to, w, clip, vm.ui.images[k].px, stride, sx, sy, sw2, sh2, turn, x, y, ink)
     vm.ui.images[i].px = move to
 }
 @overflow(wrap)
-priv fn hang(x: i32, y: i32, w: i32, h: i32, anchor: i32) -> (i32, i32) {
+priv fn anchored(x: i32, y: i32, w: i32, h: i32, anchor: i32) -> (i32, i32) {
     let left = if anchor & 8 != 0 { x - w } else if anchor & 1 != 0 { x - w / 2 } else { x }
     let top = if anchor & 32 != 0 { y - h } else if anchor & 2 != 0 { y - h / 2 } else { y }
     (left, top)
@@ -845,15 +838,15 @@ priv fn hang(x: i32, y: i32, w: i32, h: i32, anchor: i32) -> (i32, i32) {
 @overflow(wrap)
 pub fn g_image(mut vm: jasm.Vm, a: u32) {
     let im = vm.u(a + 4)
-    if im == 0 { return vm.npe() }
+    if im == 0 { return vm.throw_null_pointer() }
     let k = image_id(vm, im)
-    let (x, y) = hang(dx(vm, a, 2), dy(vm, a, 3), vm.ui.images[k].w, vm.ui.images[k].h, vm.i(a + 16))
-    stamp(mut vm, vm.u(a), k.to_u32(), 0, 0, WHOLE, WHOLE, 0, x, y)
+    let (x, y) = anchored(device_x(vm, a, 2), device_y(vm, a, 3), vm.ui.images[k].w, vm.ui.images[k].h, vm.i(a + 16))
+    draw_image_part(mut vm, vm.u(a), k.to_u32(), 0, 0, WHOLE_SIZE, WHOLE_SIZE, 0, x, y)
 }
 @overflow(wrap)
 pub fn g_region(mut vm: jasm.Vm, a: u32) {
     let im = vm.u(a + 4)
-    if im == 0 { return vm.npe() }
+    if im == 0 { return vm.throw_null_pointer() }
     let k = image_id(vm, im)
     let sx = vm.i(a + 8)
     let sy = vm.i(a + 12)
@@ -862,25 +855,25 @@ pub fn g_region(mut vm: jasm.Vm, a: u32) {
     let turn = vm.u(a + 24)
     if w <= 0 || h <= 0 { return }
     if turn > 7 { return vm.throw_new(IAE, "region") }
-    let (x, y) = hang(dx(vm, a, 7), dy(vm, a, 8), if turn >= 4 { h } else { w }, if turn >= 4 { w } else { h }, vm.i(a + 36))
-    stamp(mut vm, vm.u(a), k.to_u32(), sx, sy, w, h, turn, x, y)
+    let (x, y) = anchored(device_x(vm, a, 7), device_y(vm, a, 8), if turn >= 4 { h } else { w }, if turn >= 4 { w } else { h }, vm.i(a + 36))
+    draw_image_part(mut vm, vm.u(a), k.to_u32(), sx, sy, w, h, turn, x, y)
 }
 @overflow(wrap)
 pub fn g_rgb(mut vm: jasm.Vm, a: u32) {
     let g = vm.u(a)
     let arr = vm.u(a + 4)
-    if arr == 0 { return vm.npe() }
+    if arr == 0 { return vm.throw_null_pointer() }
     let off = vm.i(a + 8).to_i64()
     let scan = vm.i(a + 12).to_i64()
-    let x = dx(vm, a, 4)
-    let y = dy(vm, a, 5)
+    let x = device_x(vm, a, 4)
+    let y = device_y(vm, a, 5)
     let w = vm.i(a + 24)
     let h = vm.i(a + 28)
     if w <= 0 || h <= 0 { return }
     let last = off + scan * (h - 1).to_i64()
     if off < 0 || last < 0 || std.num.max(off, last) + w.to_i64() > vm.len(arr).to_i64() { return vm.throw_new(AIOOB, "") }
-    let i = vm.u(g + G_ID).to_u64()
-    note(mut vm, 5, w, h, x, y, i)
+    let i = vm.u(g + jasm.at.GRAPHICS_IMAGE_ID).to_u64()
+    count_large_draw(mut vm, 5, w, h, x, y, i)
     let c = clip_of(mut vm, g).cut(x, y, x.wrapping_add(w), y.wrapping_add(h))
     if c.empty() { return }
     let stride = vm.ui.images[i].w
@@ -894,21 +887,21 @@ priv fn rows(mut given_px: [u32], stride: i32, c: jasm.gfx.Clip, m: [u8], base: 
     for j in c.y0..c.y1 {
         let s = base + (off + scan * (j - y).to_i64() + (c.x0 - x).to_i64()).to_u32() * 4
         let d = (j * stride + c.x0).to_u64()
-        jasm.gfx.row_from(mut px, d, m, s.to_u64(), n, !alpha)
+        jasm.gfx.load_row(mut px, d, m, s.to_u64(), n, !alpha)
     }
 }
 @overflow(wrap)
 pub fn g_copy(mut vm: jasm.Vm, a: u32) {
     let g = vm.u(a)
-    let sx = dx(vm, a, 1)
-    let sy = dy(vm, a, 2)
+    let sx = device_x(vm, a, 1)
+    let sy = device_y(vm, a, 2)
     let w = vm.i(a + 12)
     let h = vm.i(a + 16)
-    let i = vm.u(g + G_ID).to_u64()
+    let i = vm.u(g + jasm.at.GRAPHICS_IMAGE_ID).to_u64()
     let iw = vm.ui.images[i].w
     if w <= 0 || h <= 0 { return }
     if sx < 0 || sy < 0 || sx + w > iw || sy + h > vm.ui.images[i].h { return vm.throw_new(IAE, "") }
-    let (x, y) = hang(dx(vm, a, 5), dy(vm, a, 6), w, h, vm.i(a + 28))
+    let (x, y) = anchored(device_x(vm, a, 5), device_y(vm, a, 6), w, h, vm.i(a + 28))
     let a1 = clip_of(mut vm, g)
     jasm.gfx.copy_area(mut vm.ui.images[i].px, iw, a1, sx, sy, w, h, x, y)
 }

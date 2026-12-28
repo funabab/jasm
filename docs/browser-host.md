@@ -197,7 +197,7 @@ How the search decides:
 
 - The game runs on two screens no phone had (251 x 337 and 197 x 229). A size it draws on both is its own. Both numbers of both screens have to stay away from every real width and height.
 - `certainty`: `own` the game draws at this size whatever the screen; `any` it fits itself to the screen, and the size is the one its pictures are for; `unsure` the first size is a guess. The likeliest size is first.
-- The core writes down large drawings while `vm.ui.watch` is on: [six numbers for each](java-classes.md#pictures-and-screens). `DrawKind` has the same numbers as the core.
+- The core writes down large drawings while `vm.ui.gathers_sizes` is on: [six numbers for each](java-classes.md#pictures-and-screens). `DrawKind` has the same numbers as the core.
 - A buffer that never reaches the screen in one piece proves nothing about a game that fills any screen, so buffers alone are left out there.
 - Two sizes with equal evidence: the larger wins, unless the game leaves the rest of it in one colour (`chooseLeastBare`). A smaller size also wins when the larger was only painted over.
 - Games often draw a row or two more or less than the screen has. `nearestPhoneScreen` allows 3 pixels: 176x205 is a phone of 176x204.

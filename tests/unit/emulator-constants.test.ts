@@ -70,7 +70,7 @@ test('other places and limits in guest memory are those of the core', () => {
   assert.equal(guestLayout.INTERFACE_CACHE_LINES, lines);
   assert.equal(guestLayout.INTERFACE_CACHE, heapBase - must(lines, 'LINES in core/exec.blood') * lineBytes);
   assert.equal(guestLayout.MOST_ELEMENTS, mostElements);
-  assert.equal(guestLayout.GRAPHICS_COLOR, bloodNumbers('core/nat_lcdui.blood').G_COLOR);
+  assert.equal(guestLayout.GRAPHICS_COLOR, bloodNumbers('core/gen_fields.blood').GRAPHICS_COLOR);
 });
 
 test('the emulator knows every number that jm_state, jm_set and jm_text are given', () => {

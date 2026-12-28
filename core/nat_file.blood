@@ -4,9 +4,9 @@ priv const CLOSED: str = "javax/microedition/io/file/ConnectionClosedException"
 priv const DRIVES: [str; 6] = ["c:/", "e:/", "sys/", "0:/", "1:/", "fs/MyStuff/"]
 
 @inline(always)
-priv fn low(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+priv fn lower_ascii(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
 @overflow(wrap)
-priv fn last_part(b: [u8]) -> u64 {
+priv fn last_part_start(b: [u8]) -> u64 {
     let i = b.len()
     while i > 1 {
         i -= 1
@@ -15,13 +15,13 @@ priv fn last_part(b: [u8]) -> u64 {
     0
 }
 @overflow(wrap)
-priv fn drive(full: [u8]) -> u64 {
+priv fn drive_length(full: [u8]) -> u64 {
     for d in DRIVES {
         let k: [u8] = d
         let same = full.len() >= k.len()
         let i: u64 = 0
         while same && i < k.len() {
-            same = low(full[i]) == low(k[i])
+            same = lower_ascii(full[i]) == lower_ascii(k[i])
             i += 1
         }
         if same { return k.len() }
@@ -30,7 +30,7 @@ priv fn drive(full: [u8]) -> u64 {
     0
 }
 @overflow(wrap)
-priv fn climbs(b: [u8]) -> bool {
+priv fn has_dot_parts(b: [u8]) -> bool {
     let from: u64 = 0
     for i in 0..b.len() + 1 {
         if i == b.len() || b[i] == '/' {
@@ -41,7 +41,7 @@ priv fn climbs(b: [u8]) -> bool {
     false
 }
 @overflow(wrap)
-priv fn fc_new(mut vm: jasm.Vm, url: str) -> u32 {
+priv fn open_file(mut vm: jasm.Vm, url: str) -> u32 {
     if !vm.can(jasm.CAN_FILE) {
         vm.throw_new("javax/microedition/io/ConnectionNotFoundException", url)
         return 0
@@ -54,12 +54,12 @@ priv fn fc_new(mut vm: jasm.Vm, url: str) -> u32 {
         return 0
     }
     let full: [u8] = all[slash + 1..]
-    let root = drive(full)
-    if root == 0 || climbs(full[root..]) {
+    let root = drive_length(full)
+    if root == 0 || has_dot_parts(full[root..]) {
         vm.throw_new(IAE, "Root is not specified")
         return 0
     }
-    let cut = root + last_part(full[root..])
+    let cut = root + last_part_start(full[root..])
     let o = vm.new_named("jasm/File")
     if o == 0 { return 0 }
     vm.pins.push(o)
@@ -75,21 +75,21 @@ priv fn fc_new(mut vm: jasm.Vm, url: str) -> u32 {
     o
 }
 @overflow(wrap)
-priv fn fc_dir(vm: jasm.Vm, o: u32) -> str { "${vm.text(vm.u(o + jasm.at.FILE_ROOT))}${vm.text(vm.u(o + jasm.at.FILE_PATH))}" }
+priv fn file_folder(vm: jasm.Vm, o: u32) -> str { "${vm.text(vm.u(o + jasm.at.FILE_ROOT))}${vm.text(vm.u(o + jasm.at.FILE_PATH))}" }
 @overflow(wrap)
-priv fn fc_name(vm: jasm.Vm, o: u32) -> str { "${fc_dir(vm, o)}${vm.text(vm.u(o + jasm.at.FILE_NAME))}" }
+priv fn file_full_name(vm: jasm.Vm, o: u32) -> str { "${file_folder(vm, o)}${vm.text(vm.u(o + jasm.at.FILE_NAME))}" }
 
 @overflow(wrap)
-priv fn fc_ask(mut vm: jasm.Vm, o: u32, what: u32, a: i32, name: str, move data: Vec<u8>) -> Option<jasm.Reply> {
+priv fn file_ask(mut vm: jasm.Vm, o: u32, what: u32, a: i32, name: str, move data: Vec<u8>) -> Option<jasm.Reply> {
     if vm.u(o + jasm.at.FILE_SHUT) != 0 {
         vm.throw_new(CLOSED, "Connection already closed")
         return .None
     }
-    if !vm.asking() { vm.request(what, a, 0, name, move data) }
-    vm.answered()
+    if !vm.has_open_ask() { vm.request(what, a, 0, name, move data) }
+    vm.answer_or_sleep()
 }
-priv fn fc_done(mut vm: jasm.Vm, o: u32, what: u32, a: i32, move data: Vec<u8>) -> Option<jasm.Reply> {
-    let r = fc_ask(mut vm, o, what, a, fc_name(vm, o), move data)?
+priv fn file_ask_or_throw(mut vm: jasm.Vm, o: u32, what: u32, a: i32, move data: Vec<u8>) -> Option<jasm.Reply> {
+    let r = file_ask(mut vm, o, what, a, file_full_name(vm, o), move data)?
     if r.status < 0 {
         let why: str = if r.data.len() > 0 { std.text.from_utf8_lossy(r.data) } else { "the file cannot be reached" }
         vm.throw_new(IOE, why)
@@ -98,120 +98,120 @@ priv fn fc_done(mut vm: jasm.Vm, o: u32, what: u32, a: i32, move data: Vec<u8>) 
     .Some(move r)
 }
 priv struct Stat { bits: u32, size: i64, modified: i64 }
-priv fn fc_stat(mut vm: jasm.Vm, o: u32) -> Option<Stat> {
-    let r = fc_ask(mut vm, o, jasm.ASK_FILE_STAT, 0, fc_name(vm, o), [])?
+priv fn file_status(mut vm: jasm.Vm, o: u32) -> Option<Stat> {
+    let r = file_ask(mut vm, o, jasm.ASK_FILE_STAT, 0, file_full_name(vm, o), [])?
     let full = r.status > 0 && r.data.len() >= 16
     .Some(Stat { bits: if r.status < 0 { 0 } else { r.status.to_u32() }, size: if full { std.bytes.load_u64_le(r.data, 0).to_i64() } else { 0 }, modified: if full { std.bytes.load_u64_le(r.data, 8).to_i64() } else { 0 } })
 }
 @overflow(wrap)
-priv fn fc_bit(mut vm: jasm.Vm, a: u32, bit: u32) {
-    if fc_stat(mut vm, vm.u(a)) is .Some(s) { vm.set_b(a, s.bits & bit != 0) }
+priv fn file_status_bit(mut vm: jasm.Vm, a: u32, bit: u32) {
+    if file_status(mut vm, vm.u(a)) is .Some(s) { vm.set_b(a, s.bits & bit != 0) }
 }
-pub fn fc_exists(mut vm: jasm.Vm, a: u32) { fc_bit(mut vm, a, 1) }
-pub fn fc_is_folder(mut vm: jasm.Vm, a: u32) { fc_bit(mut vm, a, 2) }
-pub fn fc_can_read(mut vm: jasm.Vm, a: u32) { fc_bit(mut vm, a, 4) }
-pub fn fc_can_write(mut vm: jasm.Vm, a: u32) { fc_bit(mut vm, a, 8) }
-pub fn fc_hidden(mut vm: jasm.Vm, a: u32) { fc_bit(mut vm, a, 16) }
+pub fn fc_exists(mut vm: jasm.Vm, a: u32) { file_status_bit(mut vm, a, 1) }
+pub fn fc_is_folder(mut vm: jasm.Vm, a: u32) { file_status_bit(mut vm, a, 2) }
+pub fn fc_can_read(mut vm: jasm.Vm, a: u32) { file_status_bit(mut vm, a, 4) }
+pub fn fc_can_write(mut vm: jasm.Vm, a: u32) { file_status_bit(mut vm, a, 8) }
+pub fn fc_hidden(mut vm: jasm.Vm, a: u32) { file_status_bit(mut vm, a, 16) }
 @overflow(wrap)
 pub fn fc_size(mut vm: jasm.Vm, a: u32) {
-    let .Some(s) = fc_stat(mut vm, vm.u(a)) else { return }
+    let .Some(s) = file_status(mut vm, vm.u(a)) else { return }
     if s.bits & 3 != 1 { return vm.throw_new(IOE, "not a file") }
     vm.set_l(a, s.size)
 }
 @overflow(wrap)
 pub fn fc_used(mut vm: jasm.Vm, a: u32) {
-    if fc_stat(mut vm, vm.u(a)) is .Some(s) { vm.set_l(a, if s.bits & 3 == 1 { s.size } else { -1 }) }
+    if file_status(mut vm, vm.u(a)) is .Some(s) { vm.set_l(a, if s.bits & 3 == 1 { s.size } else { -1 }) }
 }
 @overflow(wrap)
 pub fn fc_modified(mut vm: jasm.Vm, a: u32) {
-    if fc_stat(mut vm, vm.u(a)) is .Some(s) { vm.set_l(a, s.modified) }
+    if file_status(mut vm, vm.u(a)) is .Some(s) { vm.set_l(a, s.modified) }
 }
 @overflow(wrap)
-priv fn fc_room(mut vm: jasm.Vm, a: u32, which: i32) {
-    let .Some(r) = fc_done(mut vm, vm.u(a), jasm.ASK_FILE_ROOM, which, []) else { return }
+priv fn file_room(mut vm: jasm.Vm, a: u32, which: i32) {
+    let .Some(r) = file_ask_or_throw(mut vm, vm.u(a), jasm.ASK_FILE_ROOM, which, []) else { return }
     vm.set_l(a, if r.data.len() >= 8 { std.bytes.load_u64_le(r.data, 0).to_i64() } else { 0 })
 }
-pub fn fc_free(mut vm: jasm.Vm, a: u32) { fc_room(mut vm, a, 0) }
-pub fn fc_total(mut vm: jasm.Vm, a: u32) { fc_room(mut vm, a, 1) }
+pub fn fc_free(mut vm: jasm.Vm, a: u32) { file_room(mut vm, a, 0) }
+pub fn fc_total(mut vm: jasm.Vm, a: u32) { file_room(mut vm, a, 1) }
 @overflow(wrap)
-pub fn fc_folder_size(mut vm: jasm.Vm, a: u32) { fc_room(mut vm, a, if vm.i(a + 4) != 0 { 3 } else { 2 }) }
+pub fn fc_folder_size(mut vm: jasm.Vm, a: u32) { file_room(mut vm, a, if vm.i(a + 4) != 0 { 3 } else { 2 }) }
 
 @overflow(wrap)
-priv fn fc_named(vm: jasm.Vm, o: u32) -> str { vm.text(vm.u(o + jasm.at.FILE_NAME)) }
+priv fn file_named_or_throw(vm: jasm.Vm, o: u32) -> str { vm.text(vm.u(o + jasm.at.FILE_NAME)) }
 pub fn fc_create(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    if fc_named(vm, o).ends_with("/") { return vm.throw_new(IOE, "This method can't create directories") }
-    let _ = fc_done(mut vm, o, jasm.ASK_FILE_MAKE, 0, [])
+    if file_named_or_throw(vm, o).ends_with("/") { return vm.throw_new(IOE, "This method can't create directories") }
+    let _ = file_ask_or_throw(mut vm, o, jasm.ASK_FILE_MAKE, 0, [])
 }
 @overflow(wrap)
 pub fn fc_mkdir(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    if fc_done(mut vm, o, jasm.ASK_FILE_MAKE, 1, []) is .None { return }
-    let name = fc_named(vm, o)
+    if file_ask_or_throw(mut vm, o, jasm.ASK_FILE_MAKE, 1, []) is .None { return }
+    let name = file_named_or_throw(vm, o)
     if !name.ends_with("/") {
         let s = vm.string("${name}/")
         vm.set_u(vm.u(a) + jasm.at.FILE_NAME, s)
     }
 }
-pub fn fc_delete(mut vm: jasm.Vm, a: u32) { let _ = fc_done(mut vm, vm.u(a), jasm.ASK_FILE_DROP, 0, []) }
+pub fn fc_delete(mut vm: jasm.Vm, a: u32) { let _ = file_ask_or_throw(mut vm, vm.u(a), jasm.ASK_FILE_DROP, 0, []) }
 @overflow(wrap)
 pub fn fc_truncate(mut vm: jasm.Vm, a: u32) {
     if vm.l(a + 4) < 0 { return vm.throw_new(IAE, "") }
-    let _ = fc_done(mut vm, vm.u(a), jasm.ASK_FILE_CUT, vm.l(a + 4).to_i32(), [])
+    let _ = file_ask_or_throw(mut vm, vm.u(a), jasm.ASK_FILE_CUT, vm.l(a + 4).to_i32(), [])
 }
 @overflow(wrap)
 pub fn fc_rename(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     let to = vm.text(vm.u(a + 4))
     let b: [u8] = to
-    if last_part(b) != 0 || to.ends_with("/") { return vm.throw_new(IAE, "Name contains path specification") }
-    if fc_done(mut vm, vm.u(a), jasm.ASK_FILE_MOVE, 0, b.to_vec()) is .Some(_) { vm.set_u(vm.u(a) + jasm.at.FILE_NAME, vm.u(a + 4)) }
+    if last_part_start(b) != 0 || to.ends_with("/") { return vm.throw_new(IAE, "Name contains path specification") }
+    if file_ask_or_throw(mut vm, vm.u(a), jasm.ASK_FILE_MOVE, 0, b.to_vec()) is .Some(_) { vm.set_u(vm.u(a) + jasm.at.FILE_NAME, vm.u(a + 4)) }
 }
 @overflow(wrap)
-priv fn fc_mode(mut vm: jasm.Vm, a: u32, which: i32) {
+priv fn file_set_mode(mut vm: jasm.Vm, a: u32, which: i32) {
     let o = vm.u(a)
     if vm.u(o + jasm.at.FILE_SHUT) != 0 { return vm.throw_new(CLOSED, "Connection already closed") }
-    vm.tell(jasm.ASK_FILE_MODE, which, vm.i(a + 4), fc_name(vm, o), [])
+    vm.tell_host(jasm.ASK_FILE_MODE, which, vm.i(a + 4), file_full_name(vm, o), [])
 }
-pub fn fc_set_readable(mut vm: jasm.Vm, a: u32) { fc_mode(mut vm, a, 0) }
-pub fn fc_set_writable(mut vm: jasm.Vm, a: u32) { fc_mode(mut vm, a, 1) }
-pub fn fc_set_hidden(mut vm: jasm.Vm, a: u32) { fc_mode(mut vm, a, 2) }
+pub fn fc_set_readable(mut vm: jasm.Vm, a: u32) { file_set_mode(mut vm, a, 0) }
+pub fn fc_set_writable(mut vm: jasm.Vm, a: u32) { file_set_mode(mut vm, a, 1) }
+pub fn fc_set_hidden(mut vm: jasm.Vm, a: u32) { file_set_mode(mut vm, a, 2) }
 
 @overflow(wrap)
-priv fn fits(name: [u8], filter: [u8]) -> bool {
+priv fn matches_filter(name: [u8], filter: [u8]) -> bool {
     if filter.len() == 0 { return name.len() == 0 }
     if filter[0] == '*' {
-        for skip in 0..name.len() + 1 { if fits(name[skip..], filter[1..]) { return true } }
+        for skip in 0..name.len() + 1 { if matches_filter(name[skip..], filter[1..]) { return true } }
         return false
     }
-    name.len() > 0 && name[0] == filter[0] && fits(name[1..], filter[1..])
+    name.len() > 0 && name[0] == filter[0] && matches_filter(name[1..], filter[1..])
 }
 @overflow(wrap)
-priv fn earlier(x: [u8], y: [u8]) -> bool {
+priv fn sorts_before(x: [u8], y: [u8]) -> bool {
     let fx = x[x.len() - 1] == '/'
     if fx != (y[y.len() - 1] == '/') { return fx }
     for i in 0..std.num.min(x.len(), y.len()) {
-        if low(x[i]) != low(y[i]) { return low(x[i]) < low(y[i]) }
+        if lower_ascii(x[i]) != lower_ascii(y[i]) { return lower_ascii(x[i]) < lower_ascii(y[i]) }
     }
     x.len() < y.len()
 }
 @overflow(wrap)
-priv fn fc_names(mut vm: jasm.Vm, a: u32, filter: [u8], hidden: bool) {
-    let .Some(r) = fc_done(mut vm, vm.u(a), jasm.ASK_FILE_LIST, if hidden { 1 } else { 0 }, []) else { return }
+priv fn file_list_names(mut vm: jasm.Vm, a: u32, filter: [u8], hidden: bool) {
+    let .Some(r) = file_ask_or_throw(mut vm, vm.u(a), jasm.ASK_FILE_LIST, if hidden { 1 } else { 0 }, []) else { return }
     let d: [u8] = r.data
     let found: Vec<(u64, u64)> = []
     let from: u64 = 0
     for i in 0..d.len() + 1 {
         if i < d.len() && d[i] != 10 { continue }
         let plain = if i > from && d[i - 1] == '/' { i - 1 } else { i }
-        if i > from && fits(d[from..plain], filter) {
+        if i > from && matches_filter(d[from..plain], filter) {
             let at = found.len()
-            while at > 0 && earlier(d[from..i], d[found[at - 1].0..found[at - 1].1]) { at -= 1 }
+            while at > 0 && sorts_before(d[from..i], d[found[at - 1].0..found[at - 1].1]) { at -= 1 }
             let .Ok(_) = try found.insert(at, (from, i)) else { return }
         }
         from = i + 1
     }
-    let arr = objects(mut vm, found.len().to_u32())
+    let arr = new_object_array(mut vm, found.len().to_u32())
     if arr == 0 { return }
     vm.pins.push(arr)
     for i in 0..found.len() {
@@ -222,29 +222,29 @@ priv fn fc_names(mut vm: jasm.Vm, a: u32, filter: [u8], hidden: bool) {
     vm.unpin()
     vm.set_u(a, e)
 }
-pub fn fc_list(mut vm: jasm.Vm, a: u32) { fc_names(mut vm, a, "*", false) }
+pub fn fc_list(mut vm: jasm.Vm, a: u32) { file_list_names(mut vm, a, "*", false) }
 @overflow(wrap)
 pub fn fc_list_some(mut vm: jasm.Vm, a: u32) {
     let filter: str = if vm.u(a + 4) == 0 { "*" } else { vm.text(vm.u(a + 4)) }
-    fc_names(mut vm, a, filter, vm.i(a + 8) != 0)
+    file_list_names(mut vm, a, filter, vm.i(a + 8) != 0)
 }
 @overflow(wrap)
 pub fn fc_move_to(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    if vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     let to = vm.text(vm.u(a + 4))
     let path = vm.text(vm.u(o + jasm.at.FILE_PATH))
-    let here: str = "${path}${fc_named(vm, o)}"
+    let here: str = "${path}${file_named_or_throw(vm, o)}"
     let cut = here.len()
     if to == ".." {
         if cut == 0 { return vm.throw_new(IOE, "Cannot set FileConnection to '..' from a file system root") }
         here = path.clone()
-        cut = last_part(path)
+        cut = last_part_start(path)
         to = path[cut..].clone()
     } else {
         let b: [u8] = to
-        if climbs(b) || last_part(b) != 0 { return vm.throw_new(IAE, "") }
-        let .Some(r) = fc_ask(mut vm, o, jasm.ASK_FILE_STAT, 0, "${vm.text(vm.u(o + jasm.at.FILE_ROOT))}${here}${to}", []) else { return }
+        if has_dot_parts(b) || last_part_start(b) != 0 { return vm.throw_new(IAE, "") }
+        let .Some(r) = file_ask(mut vm, o, jasm.ASK_FILE_STAT, 0, "${vm.text(vm.u(o + jasm.at.FILE_ROOT))}${here}${to}", []) else { return }
         if r.status <= 0 { return vm.throw_new(IAE, "") }
     }
     let p = vm.string(here[..cut])
@@ -255,11 +255,11 @@ pub fn fc_move_to(mut vm: jasm.Vm, a: u32) {
     vm.set_u(vm.u(a) + jasm.at.FILE_NAME, n)
 }
 @overflow(wrap)
-pub fn fc_path(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.string("/${fc_dir(vm, vm.u(a))}")) }
+pub fn fc_path(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.string("/${file_folder(vm, vm.u(a))}")) }
 @overflow(wrap)
 pub fn fc_url(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    vm.set_u(a, vm.string("file://${vm.text(vm.u(o + jasm.at.FILE_HOST))}/${fc_name(vm, o)}"))
+    vm.set_u(a, vm.string("file://${vm.text(vm.u(o + jasm.at.FILE_HOST))}/${file_full_name(vm, o)}"))
 }
 @overflow(wrap)
 pub fn fc_is_open(mut vm: jasm.Vm, a: u32) { vm.set_b(a, vm.u(vm.u(a) + jasm.at.FILE_SHUT) == 0) }
@@ -267,28 +267,28 @@ pub fn fc_is_open(mut vm: jasm.Vm, a: u32) { vm.set_b(a, vm.u(vm.u(a) + jasm.at.
 pub fn fc_close(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + jasm.at.FILE_SHUT, 1) }
 
 @overflow(wrap)
-priv fn fc_stream(mut vm: jasm.Vm, o: u32) -> u32 {
-    let .Some(r) = fc_done(mut vm, o, jasm.ASK_FILE_LOAD, 0, []) else { return 0 }
+priv fn file_input_stream(mut vm: jasm.Vm, o: u32) -> u32 {
+    let .Some(r) = file_ask_or_throw(mut vm, o, jasm.ASK_FILE_LOAD, 0, []) else { return 0 }
     let arr = vm.new_bytes(r.data)
     if arr == 0 { return 0 }
     vm.pins.push(arr)
     let s = vm.new_named("java/io/ByteArrayInputStream")
     vm.unpin()
     if s == 0 { return 0 }
-    vm.set_u(s + HDR, arr)
-    vm.set_u(s + HDR + 8, vm.len(arr))
+    vm.set_u(s + jasm.at.BYTE_ARRAY_INPUT_STREAM_BUF, arr)
+    vm.set_u(s + jasm.at.BYTE_ARRAY_INPUT_STREAM_COUNT, vm.len(arr))
     s
 }
 pub fn fc_in(mut vm: jasm.Vm, a: u32) {
-    let s = fc_stream(mut vm, vm.u(a))
+    let s = file_input_stream(mut vm, vm.u(a))
     if s != 0 { vm.set_u(a, s) }
 }
 pub fn fc_data_in(mut vm: jasm.Vm, a: u32) {
-    let s = fc_stream(mut vm, vm.u(a))
+    let s = file_input_stream(mut vm, vm.u(a))
     if s != 0 { vm.set_u(a, wrap_stream(mut vm, s, "java/io/DataInputStream")) }
 }
 @overflow(wrap)
-priv fn fc_sink(mut vm: jasm.Vm, o: u32, from: i64, fresh: bool) -> u32 {
+priv fn file_output_stream(mut vm: jasm.Vm, o: u32, from: i64, fresh: bool) -> u32 {
     if vm.u(o + jasm.at.FILE_SHUT) != 0 {
         vm.throw_new(CLOSED, "Connection already closed")
         return 0
@@ -300,49 +300,49 @@ priv fn fc_sink(mut vm: jasm.Vm, o: u32, from: i64, fresh: bool) -> u32 {
     let s = vm.new_named("jasm/FileOut")
     if s == 0 { return 0 }
     vm.set_u(o + jasm.at.FILE_OUT, s)
-    let name = fc_name(vm, o)
+    let name = file_full_name(vm, o)
     let text = vm.string(name)
     let s = vm.u(o + jasm.at.FILE_OUT)
-    vm.set_u(s + jasm.at.FILEOUT_FILE, text)
-    vm.set_u(s + jasm.at.FILEOUT_OWNER, o)
-    vm.set_l(s + jasm.at.FILEOUT_AT, from)
-    if fresh { vm.tell(jasm.ASK_FILE_SAVE, 0, 1, name, []) }
+    vm.set_u(s + jasm.at.FILE_OUT_FILE, text)
+    vm.set_u(s + jasm.at.FILE_OUT_OWNER, o)
+    vm.set_l(s + jasm.at.FILE_OUT_AT, from)
+    if fresh { vm.tell_host(jasm.ASK_FILE_SAVE, 0, 1, name, []) }
     s
 }
 pub fn fc_out(mut vm: jasm.Vm, a: u32) {
-    let s = fc_sink(mut vm, vm.u(a), 0, true)
+    let s = file_output_stream(mut vm, vm.u(a), 0, true)
     if s != 0 { vm.set_u(a, s) }
 }
 @overflow(wrap)
 pub fn fc_out_at(mut vm: jasm.Vm, a: u32) {
-    let s = fc_sink(mut vm, vm.u(a), vm.l(a + 4), false)
+    let s = file_output_stream(mut vm, vm.u(a), vm.l(a + 4), false)
     if s != 0 { vm.set_u(a, s) }
 }
 pub fn fc_data_out(mut vm: jasm.Vm, a: u32) {
-    let s = fc_sink(mut vm, vm.u(a), 0, true)
+    let s = file_output_stream(mut vm, vm.u(a), 0, true)
     if s != 0 { vm.set_u(a, wrap_stream(mut vm, s, "java/io/DataOutputStream")) }
 }
 @overflow(wrap)
 pub fn fcout_flush(mut vm: jasm.Vm, a: u32) {
     let s = vm.u(a)
-    let n = vm.u(s + HDR + 4)
+    let n = vm.u(s + jasm.at.BYTE_ARRAY_OUTPUT_STREAM_COUNT)
     if n == 0 { return }
-    let at = vm.l(s + jasm.at.FILEOUT_AT)
-    vm.tell(jasm.ASK_FILE_SAVE, at.to_i32(), 0, vm.text(vm.u(s + jasm.at.FILEOUT_FILE)), slice_of(vm, vm.u(s + HDR), 0, n))
-    vm.set_l(s + jasm.at.FILEOUT_AT, at + n.to_i64())
-    vm.set_u(s + HDR + 4, 0)
+    let at = vm.l(s + jasm.at.FILE_OUT_AT)
+    vm.tell_host(jasm.ASK_FILE_SAVE, at.to_i32(), 0, vm.text(vm.u(s + jasm.at.FILE_OUT_FILE)), slice_of(vm, vm.u(s + jasm.at.BYTE_ARRAY_OUTPUT_STREAM_BUF), 0, n))
+    vm.set_l(s + jasm.at.FILE_OUT_AT, at + n.to_i64())
+    vm.set_u(s + jasm.at.BYTE_ARRAY_OUTPUT_STREAM_COUNT, 0)
 }
 @overflow(wrap)
 pub fn fcout_close(mut vm: jasm.Vm, a: u32) {
     fcout_flush(mut vm, a)
     let s = vm.u(a)
-    let o = vm.u(s + jasm.at.FILEOUT_OWNER)
+    let o = vm.u(s + jasm.at.FILE_OUT_OWNER)
     if o != 0 && vm.u(o + jasm.at.FILE_OUT) == s { vm.set_u(o + jasm.at.FILE_OUT, 0) }
 }
 @overflow(wrap)
 pub fn fc_roots(mut vm: jasm.Vm, a: u32) {
     let names: Vec<str> = if vm.can(jasm.CAN_FILE) { ["c:/", "e:/"] } else { [] }
-    let arr = strings(mut vm, names)
+    let arr = new_string_array(mut vm, names)
     vm.pins.push(arr)
     let e = enumerate(mut vm, arr, names.len().to_u32())
     vm.unpin()

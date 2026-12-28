@@ -30,10 +30,10 @@ interface javax/microedition/rms/RecordEnumeration
 class jasm/Records java/lang/Object javax/microedition/rms/RecordEnumeration
   f store Ljavax/microedition/rms/RecordStore;
   f ids [I
-  f at I
+  f position I
   f filter Ljava/lang/Object;
-  f order Ljava/lang/Object;
-  f keep I
+  f comparator Ljava/lang/Object;
+  f keptUpdated I
   numRecords()I records_count
   nextRecord()[B records_next
   nextRecordId()I records_next_id

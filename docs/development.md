@@ -92,7 +92,7 @@ Rules in `.oxlintrc.jsonc` that are off, and why:
 - The same test reads `state_of`, `set_of` and `text_of` in `wasm/abi.blood`. Their cases have to stay plain numbers (`5 =>`, `what == 5`), and `@export("jm_...")` has to stand right before its function.
 - `DONE_BY_THE_BROWSER` in `tools/emulator/generate_api.py` numbers the natives that the translator does by itself. `built-in-methods.ts` has the same numbers. The same test compares the two.
 - The first colour in `core/screen.blood` (`PAPER`, 0xFF0C0C0C) is how the preview finder knows a menu of the phone (`PHONE_UI_BACKGROUND` in `web/src/emulator/discovery/picture-score.ts`). `display_color` in `core/nat_lcdui.blood` tells the same colours to games.
-- The [six numbers for each drawing](java-classes.md#pictures-and-screens) are written by `note` in `core/nat_lcdui.blood` and read as `DrawKind` by the search for screen sizes.
+- The [six numbers for each drawing](java-classes.md#pictures-and-screens) are written by `count_large_draw` in `core/nat_lcdui.blood` and read as `DrawKind` by the search for screen sizes.
 
 ## What changes the bytes of the module
 

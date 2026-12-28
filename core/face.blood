@@ -10,23 +10,23 @@ priv const ACT_CLOSE: u32 = 7
 
 @overflow(wrap)
 pub fn Vm.face_now(mut vm: Vm) -> u32 {
-    if vm.port.can & CAN_SCREENS == 0 || vm.ui.current == 0 { return 0 }
-    if vm.kind_of_screen() == Screen.Canvas { return if vm.ui.menu { vm.ui.rev } else { 0 } }
-    if BUILT & CAN_CAMERA != 0 && vm.port.cam.o != 0 { return 0 }
+    if vm.port.host_can & CAN_SCREENS == 0 || vm.ui.current == 0 { return 0 }
+    if vm.kind_of_screen() == Screen.Canvas { return if vm.ui.menu_open { vm.ui.screen_revision } else { 0 } }
+    if BUILT & CAN_CAMERA != 0 && vm.port.cam.player != 0 { return 0 }
     let d = vm.ui.current
     if vm.is_named(d, "javax/microedition/lcdui/Form") {
-        let v = vm.u(d + jasm.nat.F_ITEMS)
+        let v = vm.u(d + jasm.at.FORM_ITEMS)
         for i in 0..jasm.nat.vec_count(vm, v) {
             if vm.is_named(jasm.nat.vec_item(vm, v, i), "javax/microedition/lcdui/CustomItem") { return 0 }
         }
     }
-    vm.ui.rev
+    vm.ui.screen_revision
 }
 
 @overflow(wrap)
-priv fn put(mut out: str, name: str, v: i64) { out.push(",\"${name}\":${v}") }
+priv fn push_number(mut out: str, name: str, v: i64) { out.push(",\"${name}\":${v}") }
 @overflow(wrap)
-priv fn quote(vm: Vm, mut out: str, s: u32) {
+priv fn push_quoted(vm: Vm, mut out: str, s: u32) {
     let u: Vec<u16> = []
     u.push('"')
     for c in vm.units(s) {
@@ -41,10 +41,10 @@ priv fn quote(vm: Vm, mut out: str, s: u32) {
 }
 
 @overflow(wrap)
-priv fn words(vm: Vm, mut out: str, name: str, s: u32) {
+priv fn push_text(vm: Vm, mut out: str, name: str, s: u32) {
     if s == 0 { return }
     out.push(",\"${name}\":")
-    quote(vm, mut out, s)
+    push_quoted(vm, mut out, s)
 }
 
 @overflow(wrap)
@@ -62,23 +62,23 @@ priv fn face_commands(vm: Vm, mut out: str, all: [u32]) {
     out.push(",\"commands\":[")
     for i in 0..all.len() {
         if i > 0 { out.push(",") }
-        quote(vm, mut out, vm.u(all[i] + HDR))
+        push_quoted(vm, mut out, vm.u(all[i] + jasm.at.COMMAND_LABEL))
     }
     out.push("]")
 }
 
 @overflow(wrap)
 priv fn face_choice(vm: Vm, mut out: str, c: u32) {
-    let kind = vm.i(c + jasm.nat.C_TYPE)
-    put(mut out, "type", kind.to_i64())
-    put(mut out, "row", vm.i(c + jasm.nat.C_FOCUS).to_i64())
+    let kind = vm.i(c + jasm.at.CHOICES_TYPE)
+    push_number(mut out, "type", kind.to_i64())
+    push_number(mut out, "row", vm.i(c + jasm.at.CHOICES_FOCUS).to_i64())
     out.push(",\"rows\":[")
-    for i in 0..jasm.nat.vec_count(vm, vm.u(c + jasm.nat.C_ITEMS)) {
+    for i in 0..jasm.nat.vec_count(vm, vm.u(c + jasm.at.CHOICES_ITEMS)) {
         out.push(if i > 0 { ",{" } else { "{" })
-        let on = if kind == 3 { vm.u(c + jasm.nat.C_FOCUS) == i } else { jasm.nat.vec_item(vm, vm.u(c + jasm.nat.C_PICKED), i) != 0 }
+        let on = if kind == 3 { vm.u(c + jasm.at.CHOICES_FOCUS) == i } else { jasm.nat.vec_item(vm, vm.u(c + jasm.at.CHOICES_PICKED), i) != 0 }
         out.push(if on { "\"on\":1" } else { "\"on\":0" })
-        words(vm, mut out, "text", jasm.nat.vec_item(vm, vm.u(c + jasm.nat.C_ITEMS), i))
-        face_image(vm, mut out, jasm.nat.vec_item(vm, vm.u(c + jasm.nat.C_IMAGES), i))
+        push_text(vm, mut out, "text", jasm.nat.vec_item(vm, vm.u(c + jasm.at.CHOICES_ITEMS), i))
+        face_image(vm, mut out, jasm.nat.vec_item(vm, vm.u(c + jasm.at.CHOICES_IMAGES), i))
         out.push("}")
     }
     out.push("]")
@@ -86,28 +86,28 @@ priv fn face_choice(vm: Vm, mut out: str, c: u32) {
 
 @overflow(wrap)
 priv fn face_field(vm: Vm, mut out: str, at: u32) {
-    words(vm, mut out, "text", vm.u(at))
-    put(mut out, "max", vm.i(at + 4).to_i64())
-    put(mut out, "rule", vm.u(at + 8).to_i64())
+    push_text(vm, mut out, "text", vm.u(at))
+    push_number(mut out, "max", vm.i(at + 4).to_i64())
+    push_number(mut out, "rule", vm.u(at + 8).to_i64())
 }
 
 @overflow(wrap)
 priv fn face_gauge(vm: Vm, mut out: str, it: u32) {
     let own = it + jasm.nat.I_OWN
-    put(mut out, "live", if vm.u(own) != 0 { 1 } else { 0 })
-    put(mut out, "max", vm.i(own + 4).to_i64())
-    put(mut out, "value", vm.i(own + 8).to_i64())
+    push_number(mut out, "live", if vm.u(own) != 0 { 1 } else { 0 })
+    push_number(mut out, "max", vm.i(own + 4).to_i64())
+    push_number(mut out, "value", vm.i(own + 8).to_i64())
 }
 
 @overflow(wrap)
 priv fn face_item(mut vm: Vm, mut out: str, it: u32) {
     let own = it + jasm.nat.I_OWN
     let commands: Vec<u32> = []
-    let v = vm.u(it + jasm.nat.I_COMMANDS)
+    let v = vm.u(it + jasm.at.ITEM_COMMANDS)
     for i in 0..jasm.nat.vec_count(vm, v) { commands.push(jasm.nat.vec_item(vm, v, i)) }
     if vm.is_named(it, "javax/microedition/lcdui/StringItem") {
         out.push("{\"kind\":\"text\"")
-        words(vm, mut out, "text", vm.u(own))
+        push_text(vm, mut out, "text", vm.u(own))
     } else if vm.is_named(it, "javax/microedition/lcdui/ImageItem") {
         out.push("{\"kind\":\"image\"")
         face_image(vm, mut out, vm.u(own))
@@ -122,27 +122,27 @@ priv fn face_item(mut vm: Vm, mut out: str, it: u32) {
         face_gauge(vm, mut out, it)
     } else if vm.is_named(it, "javax/microedition/lcdui/DateField") {
         out.push("{\"kind\":\"date\"")
-        put(mut out, "mode", vm.i(own + 4).to_i64())
-        if vm.u(own) != 0 { put(mut out, "time", vm.l(vm.u(own) + HDR)) }
+        push_number(mut out, "mode", vm.i(own + 4).to_i64())
+        if vm.u(own) != 0 { push_number(mut out, "time", vm.l(vm.u(own) + jasm.at.DATE_TIME)) }
     } else {
         out.push("{\"kind\":\"space\"")
-        put(mut out, "height", vm.i(it + jasm.nat.I_PW + 4).to_i64())
+        push_number(mut out, "height", vm.i(it + jasm.at.ITEM_PREFERRED_WIDTH + 4).to_i64())
     }
-    words(vm, mut out, "label", vm.u(it + HDR))
-    let place = vm.u(it + jasm.nat.I_LAYOUT) & 3
-    if place != 0 { put(mut out, "place", place.to_i64()) }
+    push_text(vm, mut out, "label", vm.u(it + jasm.at.ITEM_LABEL))
+    let place = vm.u(it + jasm.at.ITEM_LAYOUT) & 3
+    if place != 0 { push_number(mut out, "place", place.to_i64()) }
     face_commands(vm, mut out, commands)
     out.push("}")
 }
 
 @overflow(wrap)
-pub fn Vm.face(mut vm: Vm) -> str {
+pub fn Vm.describe_screen(mut vm: Vm) -> str {
     if vm.face_now() == 0 { return "" }
     let d = vm.ui.current
-    let out: str = "{\"id\":${vm.ui.turn}"
+    let out: str = "{\"id\":${vm.ui.screen_id}"
     let (right, left) = vm.soft_keys(d)
-    if vm.ui.menu {
-        put(mut out, "menu", vm.ui.menu_at.to_i64())
+    if vm.ui.menu_open {
+        push_number(mut out, "menu", vm.ui.menu_row.to_i64())
     }
     let all = left.clone()
     if right != 0 { all.push(right) }
@@ -152,13 +152,13 @@ pub fn Vm.face(mut vm: Vm) -> str {
         out.push(",\"kind\":\"canvas\"}")
         return out
     }
-    words(vm, mut out, "title", vm.u(d + D_TITLE))
-    if vm.u(d + D_TICKER) != 0 { words(vm, mut out, "ticker", vm.u(vm.u(d + D_TICKER) + HDR)) }
+    push_text(vm, mut out, "title", vm.u(d + jasm.at.DISPLAYABLE_TITLE))
+    if vm.u(d + jasm.at.DISPLAYABLE_TICKER) != 0 { push_text(vm, mut out, "ticker", vm.u(vm.u(d + jasm.at.DISPLAYABLE_TICKER) + jasm.at.TICKER_TEXT)) }
     if vm.is_named(d, "javax/microedition/lcdui/Alert") {
         out.push(",\"kind\":\"alert\"")
-        words(vm, mut out, "text", vm.u(d + jasm.nat.A_TEXT))
-        face_image(vm, mut out, vm.u(d + jasm.nat.A_IMAGE))
-        let g = vm.u(d + jasm.nat.A_GAUGE)
+        push_text(vm, mut out, "text", vm.u(d + jasm.at.ALERT_TEXT))
+        face_image(vm, mut out, vm.u(d + jasm.at.ALERT_IMAGE))
+        let g = vm.u(d + jasm.at.ALERT_GAUGE)
         out.push(",\"items\":[")
         if g != 0 { face_item(mut vm, mut out, g) }
         out.push("]}")
@@ -177,9 +177,9 @@ pub fn Vm.face(mut vm: Vm) -> str {
         return out
     }
     out.push(",\"kind\":\"form\"")
-    put(mut out, "focus", vm.i(d + jasm.nat.F_FOCUS).to_i64())
+    push_number(mut out, "focus", vm.i(d + jasm.at.FORM_FOCUS).to_i64())
     out.push(",\"items\":[")
-    let v = vm.u(d + jasm.nat.F_ITEMS)
+    let v = vm.u(d + jasm.at.FORM_ITEMS)
     for i in 0..jasm.nat.vec_count(vm, v) {
         if i > 0 { out.push(",") }
         face_item(mut vm, mut out, jasm.nat.vec_item(vm, v, i))
@@ -189,56 +189,56 @@ pub fn Vm.face(mut vm: Vm) -> str {
 }
 
 @overflow(wrap)
-pub fn Vm.act(mut vm: Vm, screen_id: u32, what: u32, item: i32, value: f64, data: [u8]) {
+pub fn Vm.apply_host_action(mut vm: Vm, screen_id: u32, what: u32, item: i32, value: f64, data: [u8]) {
     let d = vm.ui.current
-    if d == 0 || screen_id != vm.ui.turn { return }
+    if d == 0 || screen_id != vm.ui.screen_id { return }
     let n = value.to_i32()
     if what == ACT_CLOSE {
-        if vm.ui.menu { vm.ui.menu = false } else if vm.is_named(d, "javax/microedition/lcdui/Alert") { return vm.dismiss(d) }
+        if vm.ui.menu_open { vm.ui.menu_open = false } else if vm.is_named(d, "javax/microedition/lcdui/Alert") { return vm.dismiss_alert(d) }
         return vm.redraw()
     }
     if what == ACT_COMMAND && item < 0 {
         let (right, left) = vm.soft_keys(d)
         if right != 0 { left.push(right) }
-        vm.ui.menu = false
+        vm.ui.menu_open = false
         if n >= 0 && n.to_u64() < left.len() { vm.fire_command(left[n.to_u64()]) }
         return vm.redraw()
     }
     if vm.kind_of_screen() == Screen.Canvas { return }
     if vm.is_named(d, "javax/microedition/lcdui/List") {
         let c = vm.u(d + 24)
-        if (what != ACT_PICK && what != ACT_DROP) || n < 0 || n.to_u32() >= jasm.nat.vec_count(vm, vm.u(c + jasm.nat.C_ITEMS)) { return }
-        vm.set_i(c + jasm.nat.C_FOCUS, n)
-        if vm.i(c + jasm.nat.C_TYPE) == 3 { return vm.screen_key(-5, false) }
+        if (what != ACT_PICK && what != ACT_DROP) || n < 0 || n.to_u32() >= jasm.nat.vec_count(vm, vm.u(c + jasm.at.CHOICES_ITEMS)) { return }
+        vm.set_i(c + jasm.at.CHOICES_FOCUS, n)
+        if vm.i(c + jasm.at.CHOICES_TYPE) == 3 { return vm.screen_key(-5, false) }
         jasm.nat.pick(mut vm, c, n.to_u32(), what == ACT_PICK)
         return vm.redraw()
     }
     if vm.is_named(d, "javax/microedition/lcdui/TextBox") {
-        if what == ACT_TEXT { jasm.nat.text_enter(mut vm, d, units_of(std.text.from_utf8_lossy(data))) }
+        if what == ACT_TEXT { jasm.nat.text_replace_by_player(mut vm, d, units_of(std.text.from_utf8_lossy(data))) }
         return vm.redraw()
     }
     if !vm.is_named(d, "javax/microedition/lcdui/Form") || item < 0 { return }
-    let it = jasm.nat.vec_item(vm, vm.u(d + jasm.nat.F_ITEMS), item.to_u32())
+    let it = jasm.nat.vec_item(vm, vm.u(d + jasm.at.FORM_ITEMS), item.to_u32())
     if it == 0 || !takes_focus(mut vm, it) { return }
-    vm.set_i(d + jasm.nat.F_FOCUS, item)
+    vm.set_i(d + jasm.at.FORM_FOCUS, item)
     let own = it + jasm.nat.I_OWN
     match what {
         ACT_COMMAND => {
-            let c = jasm.nat.vec_item(vm, vm.u(it + jasm.nat.I_COMMANDS), n.to_u32())
-            if c != 0 { vm.post(Kind.ItemCommand, 0, 0, c, it) }
+            let c = jasm.nat.vec_item(vm, vm.u(it + jasm.at.ITEM_COMMANDS), n.to_u32())
+            if c != 0 { vm.queue_event(Kind.ItemCommand, 0, 0, c, it) }
         }
         ACT_TEXT => {
             if !vm.is_named(it, "javax/microedition/lcdui/TextField") { return }
-            jasm.nat.text_enter(mut vm, it, units_of(std.text.from_utf8_lossy(data)))
-            vm.post(Kind.ItemState, 0, 0, it, 0)
+            jasm.nat.text_replace_by_player(mut vm, it, units_of(std.text.from_utf8_lossy(data)))
+            vm.queue_event(Kind.ItemState, 0, 0, it, 0)
         }
         ACT_PICK | ACT_DROP => {
             if !vm.is_named(it, "javax/microedition/lcdui/ChoiceGroup") { return }
             let c = vm.u(own)
-            if n < 0 || n.to_u32() >= jasm.nat.vec_count(vm, vm.u(c + jasm.nat.C_ITEMS)) { return }
-            vm.set_i(c + jasm.nat.C_FOCUS, n)
+            if n < 0 || n.to_u32() >= jasm.nat.vec_count(vm, vm.u(c + jasm.at.CHOICES_ITEMS)) { return }
+            vm.set_i(c + jasm.at.CHOICES_FOCUS, n)
             jasm.nat.pick(mut vm, c, n.to_u32(), what == ACT_PICK)
-            vm.post(Kind.ItemState, 0, 0, it, 0)
+            vm.queue_event(Kind.ItemState, 0, 0, it, 0)
         }
         ACT_GAUGE => if vm.is_named(it, "javax/microedition/lcdui/Gauge") { vm.gauge_to(it, n) }
         ACT_DATE => if vm.is_named(it, "javax/microedition/lcdui/DateField") { vm.date_to(it, value.to_i64()) }

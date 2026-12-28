@@ -16,9 +16,9 @@ pub fn find(s: [u8], what: [u8], from: u64) -> Option<u64> {
     .None
 }
 
-pub fn has(s: str, what: str) -> bool { find(s, what, 0) is .Some(_) }
+pub fn contains(s: str, what: str) -> bool { find(s, what, 0) is .Some(_) }
 @overflow(wrap)
-pub fn last(s: [u8], b: u8) -> Option<u64> {
+pub fn find_last_byte(s: [u8], b: u8) -> Option<u64> {
     let i = s.len()
     while i > 0 {
         i -= 1
@@ -28,7 +28,7 @@ pub fn last(s: [u8], b: u8) -> Option<u64> {
 }
 
 @overflow(wrap)
-pub fn swap(s: str, from: str, to: str) -> str {
+pub fn replace_all(s: str, from: str, to: str) -> str {
     let out: str = ""
     let at: u64 = 0
     while find(s, from, at) is .Some(i) {
@@ -56,7 +56,7 @@ pub fn split(s: str, b: u8) -> Vec<str> {
 }
 
 @overflow(wrap)
-pub fn lower(s: str) -> str {
+pub fn ascii_lower(s: str) -> str {
     let d: [u8] = s
     let out: Vec<u8> = Vec.with_capacity(d.len())
     for c in d { out.push(if c >= 'A' && c <= 'Z' { c + 32 } else { c }) }

@@ -43,7 +43,7 @@ pub fn Vm.units(vm: Vm, s: u32) -> Vec<u16> {
 }
 
 @overflow(wrap)
-pub fn push_unit(mut out: std.bytes.Bytes, c: u32) {
+pub fn push_utf8(mut out: std.bytes.Bytes, c: u32) {
     if c < 0x80 {
         out.push_byte(c.to_u8())
     } else if c < 0x800 {
@@ -74,7 +74,7 @@ pub fn text_of(units: [u16]) -> str {
         } else if c >= 0xD800 && c < 0xE000 {
             c = 0xFFFD
         }
-        push_unit(mut out, c)
+        push_utf8(mut out, c)
     }
     std.text.from_utf8_lossy(out)
 }
@@ -136,12 +136,12 @@ pub fn Vm.intern(mut vm: Vm, s: u32) -> u32 {
 }
 
 @overflow(wrap)
-pub fn Vm.mirror(mut vm: Vm, c: u32) -> u32 {
+pub fn Vm.class_object(mut vm: Vm, c: u32) -> u32 {
     let had = vm.classes[c.to_u64()].mirror
     if had != 0 { return had }
     let k = vm.known.class
     let o = vm.new_object(k)
-    vm.set_u(o + HDR, c)
+    vm.set_u(o + jasm.at.CLASS_INDEX, c)
     vm.classes[c.to_u64()].mirror = o
     vm.roots.push(o)
     o

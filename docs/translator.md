@@ -9,12 +9,12 @@ Opcodes, addresses and record offsets are repeated here from the core: see [Numb
 ## What the core does for it
 
 - `jm_set` 4 chooses how eagerly: 0 not at all, 1 what runs often, 2 all that has a loop or is called, as soon as it runs. A change forgets everything translated.
-- With 1 the interpreter stops every 1500 budget (`PART`) and looks at what is running. A place seen 6 times (`WARM`) is worth translating. The table has 256 places (`HEAT`); a place that keeps coming up pushes out one that no longer does.
-- With 2 it stops every 2 budget (`KEEN`), the shortest part in which a call still gets done. This is for tests.
+- With 1 the interpreter stops every 1500 budget (`PROBE_BUDGET`) and looks at what is running. A place seen 6 times (`SEEN_OFTEN`) is worth translating. The table has 256 places (`SEEN_SLOTS`); a place that keeps coming up pushes out one that no longer does.
+- With 2 it stops every 2 budget (`EAGER_PROBE_BUDGET`), the shortest part in which a call still gets done. This is for tests.
 - `jm_advance` then answers -1: `R_A` has the address, `R_B` the method record or 0 for a loop. The host runs the code and comes back through `jm_go`, with `R_PC`, `R_FP` and `R_LEFT` set.
-- `Vm.hook` puts an 8-byte `HOT` instruction in front of a method (`M_CODE` points to it), or points every `JBACK` of the method that leads to a loop at it.
+- `Vm.install_host_code` puts an 8-byte `HOT` instruction in front of a method (`M_CODE` points to it), or points every `JBACK` of the method that leads to a loop at it.
 - `Vm.quick_native` runs a native for translated code. It answers 0 only when the code may go straight on: no exception, no wait, no collection due, no work to pay for, and `R_PC` and `R_FP` as they were.
-- `Vm.about` answers what the host asks while it translates: 0 the shape of what a selector calls, 1 the method record around an address, 2 whether an object belongs to a class record, 3 which shortcut stands for a native.
+- `Vm.describe_for_host` answers what the host asks while it translates: 0 the shape of what a selector calls, 1 the method record around an address, 2 whether an object belongs to a class record, 3 which shortcut stands for a native.
 
 ## What a translated function is
 

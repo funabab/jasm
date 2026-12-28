@@ -92,9 +92,9 @@ pub fn main() -> u8 needs { std.sys.Host } {
     }
     let vm = jasm.Vm.new(move jar)
     if o.attrs.len() > 0 { if (try std.sys.Fs.read(o.attrs)).ok() is .Some(d) { vm.read_attributes(d) } }
-    vm.ui.maker = o.phone
+    vm.ui.host_key_family = o.phone
     if o.check { check(mut vm) } else { play(mut vm, o) }
-    if o.dump { vm.dump() }
+    if o.dump { vm.log_threads() }
     for l in vm.log { std.sys.Stdio.eprintln(l) }
     if vm.fault.len() > 0 { std.sys.Stdio.eprintln("fault: ${vm.fault}") }
     0
@@ -147,7 +147,7 @@ priv fn play(mut vm: jasm.Vm, o: view Options) needs { std.sys.Host } {
     let began = std.sys.Clock.now().to_i64()
     while now <= o.end && !vm.host.done && vm.fault.len() == 0 {
         while k < keys.len() && keys[k].at <= now {
-            if keys[k].code == ASIDE || keys[k].code == BACK { vm.set_aside(keys[k].code == ASIDE) } else { vm.key(keys[k].code, keys[k].down) }
+            if keys[k].code == ASIDE || keys[k].code == BACK { vm.set_aside(keys[k].code == ASIDE) } else { vm.queue_key(keys[k].code, keys[k].down) }
             k += 1
         }
         mock.serve(mut vm)
@@ -171,7 +171,7 @@ priv fn play(mut vm: jasm.Vm, o: view Options) needs { std.sys.Host } {
         if !o.live { now += 5 }
     }
     let spent = (std.sys.Clock.now().to_i64() - began) / 1000000
-    std.sys.Stdio.eprintln("${o.w}x${o.h} ${now} ms played in ${spent} ms, ${vm.ui.frame} frames, ${ops} slices, ${vm.collections} collections, ${vm.live / 1024} KB live, code ${vm.perm / 1024} KB")
+    std.sys.Stdio.eprintln("${o.w}x${o.h} ${now} ms played in ${spent} ms, ${vm.ui.frame} frames, ${ops} slices, ${vm.collections} collections, ${vm.live_bytes / 1024} KB live, code ${vm.code_next / 1024} KB")
     if o.frames.len() > 0 { keep(o.frames, frames) }
     if o.sound.len() > 0 { keep(o.sound, wav(sound)) }
     if o.save.len() > 0 { keep(o.save, vm.rms.save()) }
@@ -201,10 +201,10 @@ priv fn check(mut vm: jasm.Vm) needs { std.sys.Host } {
     for name in names { let _ = vm.class_named(name) }
     for m in 0..vm.methods.len().to_u32() {
         if vm.methods[m.to_u64()].code_len == 0 { continue }
-        let before = vm.perm
+        let before = vm.code_next
         vm.compile(m)
         n += 1
-        words += vm.perm - before
+        words += vm.code_next - before
     }
     std.sys.Stdio.eprintln("${names.len()} classes, ${n} methods, ${words / 1024} KB of code, ${vm.fault}")
 }

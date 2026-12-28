@@ -68,7 +68,7 @@ pub fn Fonts.draw(mut f: Fonts, mut px: [u32], w: i32, clip: jasm.gfx.Clip, text
     for c in text {
         let i = f.glyph(c.to_u32(), size, style)
         let g: view Glyph = f.glyphs[i]
-        jasm.gfx.mask(mut px, w, clip, pen + g.x, base - g.y, g.w, g.h, g.cov, color)
+        jasm.gfx.draw_mask(mut px, w, clip, pen + g.x, base - g.y, g.w, g.h, g.cov, color)
         pen += g.advance
     }
 }

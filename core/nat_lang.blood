@@ -9,7 +9,7 @@ pub fn yes(mut vm: jasm.Vm, a: u32) { vm.set_i(a, 1) }
 @overflow(wrap)
 pub fn obj_class(mut vm: jasm.Vm, a: u32) {
     let c = vm.class_of(vm.u(a))
-    vm.set_u(a, vm.mirror(c))
+    vm.set_u(a, vm.class_object(c))
 }
 @overflow(wrap)
 pub fn obj_hash(mut vm: jasm.Vm, a: u32) {
@@ -39,7 +39,7 @@ priv fn owns(mut vm: jasm.Vm, o: u32) -> bool {
 pub fn obj_notify(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     for i in 0..vm.threads.len() {
-        if vm.threads[i].state == jasm.Run.Waiting && vm.threads[i].on == o {
+        if vm.threads[i].state == jasm.Run.Waiting && vm.threads[i].waits_on == o {
             vm.threads[i].state = jasm.Run.Blocked
             return
         }
@@ -52,20 +52,20 @@ pub fn obj_notify_all(mut vm: jasm.Vm, a: u32) {
 priv fn wait_for(mut vm: jasm.Vm, o: u32, ms: i64) {
     if !owns(mut vm, o) { return }
     if vm.nested > 0 { return }
-    let t = vm.cur.to_u64()
-    vm.threads[t].depth = vm.u(o + 4) >> 8
+    let t = vm.current_thread.to_u64()
+    vm.threads[t].monitor_depth = vm.u(o + 4) >> 8
     vm.set_u(o + 4, 0)
-    vm.threads[t].on = o
-    vm.threads[t].wake = if ms > 0 { vm.clock + ms } else { 0 }
+    vm.threads[t].waits_on = o
+    vm.threads[t].wake_at = if ms > 0 { vm.clock + ms } else { 0 }
     vm.threads[t].state = jasm.Run.Waiting
-    vm.park = true
+    vm.yielding = true
 }
 pub fn obj_wait(mut vm: jasm.Vm, a: u32) { wait_for(mut vm, vm.u(a), 0) }
 @overflow(wrap)
 pub fn obj_wait_ms(mut vm: jasm.Vm, a: u32) { wait_for(mut vm, vm.u(a), vm.l(a + 4)) }
 
 @overflow(wrap)
-priv fn mirrored(vm: jasm.Vm, a: u32) -> u32 { vm.u(vm.u(a) + HDR) }
+priv fn mirrored(vm: jasm.Vm, a: u32) -> u32 { vm.u(vm.u(a) + jasm.at.CLASS_INDEX) }
 pub fn class_name(mut vm: jasm.Vm, a: u32) {
     let s = dotted(vm, mirrored(vm, a))
     vm.set_u(a, vm.string(s))
@@ -94,7 +94,7 @@ pub fn class_is_instance(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 pub fn class_assignable(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     vm.set_b(a, vm.is_a(mirrored(vm, a + 4), mirrored(vm, a)))
 }
 pub fn class_new(mut vm: jasm.Vm, a: u32) {
@@ -102,35 +102,35 @@ pub fn class_new(mut vm: jasm.Vm, a: u32) {
     vm.set_u(a, vm.construct(c))
 }
 pub fn class_for_name(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a) == 0 { return vm.npe() }
+    if vm.u(a) == 0 { return vm.throw_null_pointer() }
     let name = vm.text(vm.u(a))
     let raw = std.text.replace_ascii_byte(name, '.', '/')
     if vm.class_named(raw) is .Some(c) {
         vm.ensure_init(c)
-        vm.set_u(a, vm.mirror(c))
+        vm.set_u(a, vm.class_object(c))
     } else {
         vm.throw_new("java/lang/ClassNotFoundException", name)
     }
 }
 @overflow(wrap)
 pub fn class_resource(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     let name = vm.text(vm.u(a + 4))
     if !name.starts_with("/") && !name.starts_with("\\") {
         let cls: str = vm.class_name(mirrored(vm, a)).to_owned()
-        if jasm.plain.last(cls, '/') is .Some(i) { name = "${cls[0..i]}/${name}" }
+        if jasm.plain.find_last_byte(cls, '/') is .Some(i) { name = "${cls[0..i]}/${name}" }
     }
     vm.set_u(a, open_resource(mut vm, name))
 }
 @overflow(wrap)
 pub fn open_resource(mut vm: jasm.Vm, name: str) -> u32 {
     let .Some(d) = vm.resource(name) else { return 0 }
-    vm.charge(2000 + d.len().to_u32())
+    vm.add_unpaid_work(2000 + d.len().to_u32())
     let arr = vm.new_bytes(d)
     let o = vm.new_named("java/io/ByteArrayInputStream")
     if o == 0 || arr == 0 { return 0 }
-    vm.set_u(o + HDR, arr)
-    vm.set_u(o + HDR + 8, d.len().to_u32())
+    vm.set_u(o + jasm.at.BYTE_ARRAY_INPUT_STREAM_BUF, arr)
+    vm.set_u(o + jasm.at.BYTE_ARRAY_INPUT_STREAM_COUNT, d.len().to_u32())
     o
 }
 
@@ -138,11 +138,11 @@ pub fn str_new(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.new_string([])) }
 @overflow(wrap)
 pub fn str_new_copy(mut vm: jasm.Vm, a: u32) {
     let s = vm.u(a + 4)
-    if s == 0 { return vm.npe() }
-    vm.set_u(a, sub(mut vm, s, 0, vm.len(s)))
+    if s == 0 { return vm.throw_null_pointer() }
+    vm.set_u(a, substring(mut vm, s, 0, vm.len(s)))
 }
 @overflow(wrap)
-priv fn span(mut vm: jasm.Vm, len: u32, from: i32, n: i32, what: str) -> bool {
+priv fn check_range(mut vm: jasm.Vm, len: u32, from: i32, n: i32, what: str) -> bool {
     if from >= 0 && n >= 0 && from.to_i64() + n.to_i64() <= len.to_i64() { return true }
     vm.throw_new(what, "")
     false
@@ -152,14 +152,14 @@ priv const AIOOB: str = "java/lang/ArrayIndexOutOfBoundsException"
 priv const IOOB: str = "java/lang/IndexOutOfBoundsException"
 
 @overflow(wrap)
-pub fn sub(mut vm: jasm.Vm, s: u32, from: u32, n: u32) -> u32 {
+pub fn substring(mut vm: jasm.Vm, s: u32, from: u32, n: u32) -> u32 {
     let c = vm.known.string
     let o = vm.new_array(c, n)
     if o != 0 { copy(mut vm, s + ARR + from * 2, o + ARR, n * 2) }
     o
 }
 @overflow(wrap)
-priv fn shift(mut given_m: [u8], from: u64, to: u64, n: u64) {
+priv fn move_bytes(mut given_m: [u8], from: u64, to: u64, n: u64) {
     let m = jasm.mem.local(mut given_m)
     if to <= from || to >= from + n {
         let i: u64 = 0
@@ -184,23 +184,23 @@ priv fn shift(mut given_m: [u8], from: u64, to: u64, n: u64) {
     }
 }
 pub fn copy(mut vm: jasm.Vm, from: u32, to: u32, bytes: u32) {
-    shift(mut vm.mem, from.to_u64(), to.to_u64(), bytes.to_u64())
+    move_bytes(mut vm.mem, from.to_u64(), to.to_u64(), bytes.to_u64())
 }
 pub fn str_new_chars(mut vm: jasm.Vm, a: u32) { str_new_copy(mut vm, a) }
 @overflow(wrap)
 pub fn str_new_chars_part(mut vm: jasm.Vm, a: u32) {
     let s = vm.u(a + 4)
-    if s == 0 { return vm.npe() }
-    if span(mut vm, vm.len(s), vm.i(a + 8), vm.i(a + 12), SIOOB) {
-        vm.set_u(a, sub(mut vm, s, vm.u(a + 8), vm.u(a + 12)))
+    if s == 0 { return vm.throw_null_pointer() }
+    if check_range(mut vm, vm.len(s), vm.i(a + 8), vm.i(a + 12), SIOOB) {
+        vm.set_u(a, substring(mut vm, s, vm.u(a + 8), vm.u(a + 12)))
     }
 }
 @overflow(wrap)
 pub fn decode(mut vm: jasm.Vm, arr: u32, from: u32, n: u32, enc: str) -> u32 {
     let at = (arr + ARR + from).to_u64()
     let d = vm.mem.view_of()[at..at + n.to_u64()].to_vec()
-    let e = jasm.plain.lower(enc)
-    if jasm.plain.has(e, "utf-16") || jasm.plain.has(e, "utf16") || jasm.plain.has(e, "ucs") || jasm.plain.has(e, "iso-10646") {
+    let e = jasm.plain.ascii_lower(enc)
+    if jasm.plain.contains(e, "utf-16") || jasm.plain.contains(e, "utf16") || jasm.plain.contains(e, "ucs") || jasm.plain.contains(e, "iso-10646") {
         let u: Vec<u16> = []
         let little = e.ends_with("le")
         let i: u64 = 0
@@ -216,9 +216,9 @@ pub fn decode(mut vm: jasm.Vm, arr: u32, from: u32, n: u32, enc: str) -> u32 {
         }
         return vm.new_string(u)
     }
-    if jasm.plain.has(e, "utf") { return vm.string(std.text.from_utf8_lossy(d)) }
+    if jasm.plain.contains(e, "utf") { return vm.string(std.text.from_utf8_lossy(d)) }
     let u: Vec<u16> = Vec.with_capacity(d.len())
-    let cyr = jasm.plain.has(e, "1251")
+    let cyr = jasm.plain.contains(e, "1251")
     for b in d {
         let c = b.to_u32()
         u.push((if cyr && c >= 0xC0 { c - 0xC0 + 0x410 } else if cyr && c == 0xA8 { 0x401 } else if cyr && c == 0xB8 { 0x451 } else { c }).to_u16())
@@ -226,7 +226,7 @@ pub fn decode(mut vm: jasm.Vm, arr: u32, from: u32, n: u32, enc: str) -> u32 {
     vm.new_string(u)
 }
 @overflow(wrap)
-priv fn default_enc(vm: jasm.Vm, arr: u32, from: u32, n: u32) -> str {
+priv fn guess_encoding(vm: jasm.Vm, arr: u32, from: u32, n: u32) -> str {
     let at = (arr + ARR + from).to_u64()
     let d: [u8] = vm.mem.view_of()[at..at + n.to_u64()]
     if (try std.text.from_utf8_slice(d)).ok() is .Some(_) { "utf-8" } else { "iso-8859-1" }
@@ -234,9 +234,9 @@ priv fn default_enc(vm: jasm.Vm, arr: u32, from: u32, n: u32) -> str {
 @overflow(wrap)
 priv fn bytes_to_string(mut vm: jasm.Vm, a: u32, from: i32, n: i32, enc: u32) {
     let arr = vm.u(a + 4)
-    if arr == 0 { return vm.npe() }
-    if !span(mut vm, vm.len(arr), from, n, SIOOB) { return }
-    let e = if enc != 0 { vm.text(enc) } else { default_enc(vm, arr, from.to_u32(), n.to_u32()) }
+    if arr == 0 { return vm.throw_null_pointer() }
+    if !check_range(mut vm, vm.len(arr), from, n, SIOOB) { return }
+    let e = if enc != 0 { vm.text(enc) } else { guess_encoding(vm, arr, from.to_u32(), n.to_u32()) }
     vm.set_u(a, decode(mut vm, arr, from.to_u32(), n.to_u32(), e))
 }
 @overflow(wrap)
@@ -257,7 +257,7 @@ pub fn str_new_bytes_part_enc(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 pub fn str_new_buffer(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     vm.set_u(a, sb_text(mut vm, vm.u(a + 4)))
 }
 
@@ -313,7 +313,7 @@ pub fn str_equals_ci(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 pub fn str_region(mut vm: jasm.Vm, a: u32) {
     let t = vm.u(a + 12)
-    if t == 0 { return vm.npe() }
+    if t == 0 { return vm.throw_null_pointer() }
     vm.set_b(a, matches(vm, vm.u(a), vm.i(a + 8), t, vm.i(a + 16), vm.i(a + 20), vm.i(a + 4) != 0))
 }
 @overflow(wrap)
@@ -334,7 +334,7 @@ pub fn str_hash(mut vm: jasm.Vm, a: u32) { vm.set_i(a, hash_of(vm, vm.u(a))) }
 pub fn str_compare(mut vm: jasm.Vm, a: u32) {
     let s = vm.u(a)
     let t = vm.u(a + 4)
-    if t == 0 { return vm.npe() }
+    if t == 0 { return vm.throw_null_pointer() }
     let n = std.num.min(vm.len(s), vm.len(t))
     for i in 0..n {
         let d = vm.unit(s, i).to_i32() - vm.unit(t, i).to_i32()
@@ -345,7 +345,7 @@ pub fn str_compare(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 priv fn has_at(mut vm: jasm.Vm, a: u32, at: i32) {
     let t = vm.u(a + 4)
-    if t == 0 { return vm.npe() }
+    if t == 0 { return vm.throw_null_pointer() }
     vm.set_b(a, matches(vm, vm.u(a), at, t, 0, vm.len(t).to_i32(), false))
 }
 pub fn str_starts(mut vm: jasm.Vm, a: u32) { has_at(mut vm, a, 0) }
@@ -353,7 +353,7 @@ pub fn str_starts(mut vm: jasm.Vm, a: u32) { has_at(mut vm, a, 0) }
 pub fn str_starts_at(mut vm: jasm.Vm, a: u32) { has_at(mut vm, a, vm.i(a + 8)) }
 @overflow(wrap)
 pub fn str_ends(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     has_at(mut vm, a, vm.len(vm.u(a)).to_i32() - vm.len(vm.u(a + 4)).to_i32())
 }
 @overflow(wrap)
@@ -372,7 +372,7 @@ pub fn str_index_from(mut vm: jasm.Vm, a: u32) { vm.set_i(a, index_char(vm, vm.u
 @overflow(wrap)
 priv fn find(mut vm: jasm.Vm, a: u32, from: i32) {
     let t = vm.u(a + 4)
-    if t == 0 { return vm.npe() }
+    if t == 0 { return vm.throw_null_pointer() }
     let s = vm.u(a)
     let n = vm.len(t).to_i32()
     let i = std.num.max(from, 0)
@@ -403,7 +403,7 @@ priv fn cut(mut vm: jasm.Vm, a: u32, from: i32, to: i32) {
     let s = vm.u(a)
     if from < 0 || to > vm.len(s).to_i32() || from > to { return vm.throw_new(SIOOB, "${from}..${to}") }
     if from == 0 && to == vm.len(s).to_i32() { return }
-    vm.set_u(a, sub(mut vm, s, from.to_u32(), (to - from).to_u32()))
+    vm.set_u(a, substring(mut vm, s, from.to_u32(), (to - from).to_u32()))
 }
 @overflow(wrap)
 pub fn str_sub(mut vm: jasm.Vm, a: u32) { cut(mut vm, a, vm.i(a + 4), vm.len(vm.u(a)).to_i32()) }
@@ -413,7 +413,7 @@ pub fn str_sub2(mut vm: jasm.Vm, a: u32) { cut(mut vm, a, vm.i(a + 4), vm.i(a + 
 pub fn str_concat(mut vm: jasm.Vm, a: u32) {
     let s = vm.u(a)
     let t = vm.u(a + 4)
-    if t == 0 { return vm.npe() }
+    if t == 0 { return vm.throw_null_pointer() }
     let n = vm.len(s)
     let c = vm.known.string
     let o = vm.new_array(c, n + vm.len(t))
@@ -423,9 +423,9 @@ pub fn str_concat(mut vm: jasm.Vm, a: u32) {
     vm.set_u(a, o)
 }
 @overflow(wrap)
-priv fn mapped(mut vm: jasm.Vm, a: u32, f: |u16| -> u16) {
+priv fn map_units(mut vm: jasm.Vm, a: u32, f: |u16| -> u16) {
     let s = vm.u(a)
-    let o = sub(mut vm, s, 0, vm.len(s))
+    let o = substring(mut vm, s, 0, vm.len(s))
     if o == 0 { return }
     for i in 0..vm.len(o) {
         let c = f(vm.unit(o, i))
@@ -437,14 +437,14 @@ priv fn mapped(mut vm: jasm.Vm, a: u32, f: |u16| -> u16) {
 pub fn str_replace(mut vm: jasm.Vm, a: u32) {
     let from = vm.i(a + 4).to_u16()
     let to = vm.i(a + 8).to_u16()
-    mapped(mut vm, a, { c => if c == from { to } else { c } })
+    map_units(mut vm, a, { c => if c == from { to } else { c } })
 }
 @overflow(wrap)
-pub fn str_lower(mut vm: jasm.Vm, a: u32) { mapped(mut vm, a, { c => lower(c) }) }
+pub fn str_lower(mut vm: jasm.Vm, a: u32) { map_units(mut vm, a, { c => lower(c) }) }
 @overflow(wrap)
 pub fn str_upper(mut vm: jasm.Vm, a: u32) {
     let last: u16 = if vm.keys_of() == jasm.SIEMENS { 127 } else { 0xFFFF }
-    mapped(mut vm, a, { c => if c > last { c } else { upper(c) } })
+    map_units(mut vm, a, { c => if c > last { c } else { upper(c) } })
 }
 @overflow(wrap)
 pub fn str_trim(mut vm: jasm.Vm, a: u32) {
@@ -471,9 +471,9 @@ priv fn get_chars(mut vm: jasm.Vm, a: u32, src: u32, n: u32) {
     let to = vm.i(a + 8)
     let dst = vm.u(a + 12)
     let at = vm.i(a + 16)
-    if dst == 0 { return vm.npe() }
+    if dst == 0 { return vm.throw_null_pointer() }
     if from < 0 || to > n.to_i32() || from > to { return vm.throw_new(SIOOB, "") }
-    if !span(mut vm, vm.len(dst), at, to - from, AIOOB) { return }
+    if !check_range(mut vm, vm.len(dst), at, to - from, AIOOB) { return }
     copy(mut vm, src + from.to_u32() * 2, dst + ARR + at.to_u32() * 2, (to - from).to_u32() * 2)
 }
 @overflow(wrap)
@@ -484,16 +484,16 @@ pub fn str_get_chars(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 priv fn encode(mut vm: jasm.Vm, a: u32, enc: str) {
     let u = vm.units(vm.u(a))
-    let e = jasm.plain.lower(enc)
+    let e = jasm.plain.ascii_lower(enc)
     let out = std.bytes.Bytes.with_capacity(u.len())
-    if jasm.plain.has(e, "utf-16") || jasm.plain.has(e, "ucs") {
+    if jasm.plain.contains(e, "utf-16") || jasm.plain.contains(e, "ucs") {
         let little = e.ends_with("le")
         if !little && !e.ends_with("be") {
             out.push_byte(0xFE)
             out.push_byte(0xFF)
         }
         for c in u { if little { out.push_u16_le(c) } else { out.push_u16_be(c) } }
-    } else if jasm.plain.has(e, "utf") {
+    } else if jasm.plain.contains(e, "utf") {
         out.push_str(jasm.text_of(u))
     } else if e.len() == 0 && u.view_of().any({ c => c > 255 }) {
         out.push_str(jasm.text_of(u))
@@ -505,7 +505,7 @@ priv fn encode(mut vm: jasm.Vm, a: u32, enc: str) {
 pub fn str_bytes(mut vm: jasm.Vm, a: u32) { encode(mut vm, a, "") }
 @overflow(wrap)
 pub fn str_bytes_enc(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     encode(mut vm, a, vm.text(vm.u(a + 4)))
 }
 
@@ -513,7 +513,7 @@ pub fn str_bytes_enc(mut vm: jasm.Vm, a: u32) {
 pub fn string_of(mut vm: jasm.Vm, o: u32) -> u32 {
     if o == 0 { return vm.string("null") }
     if vm.class_of(o) == vm.known.string { return o }
-    let sel = vm.sel_named("toString", "()Ljava/lang/String;")
+    let sel = vm.selector_named("toString", "()Ljava/lang/String;")
     let at = vm.call_virtual(o, sel, [o])
     if vm.pending != 0 { return 0 }
     let s = vm.u(at)
@@ -539,7 +539,7 @@ priv fn java_float(s: str) -> str {
     let d: [u8] = s
     if s == "NaN" || s == "nan" { return "NaN" }
     let neg = d.len() > 0 && d[0] == '-'
-    if jasm.plain.has(s, "inf") || jasm.plain.has(s, "Inf") { return if neg { "-Infinity" } else { "Infinity" } }
+    if jasm.plain.contains(s, "inf") || jasm.plain.contains(s, "Inf") { return if neg { "-Infinity" } else { "Infinity" } }
     let digits: Vec<u8> = []
     let exp: i64 = 0
     let seen = false
@@ -602,14 +602,14 @@ pub fn str_of_obj(mut vm: jasm.Vm, a: u32) { vm.set_u(a, string_of(mut vm, vm.u(
 @overflow(wrap)
 pub fn str_of_chars(mut vm: jasm.Vm, a: u32) {
     let s = vm.u(a)
-    if s == 0 { return vm.npe() }
-    vm.set_u(a, sub(mut vm, s, 0, vm.len(s)))
+    if s == 0 { return vm.throw_null_pointer() }
+    vm.set_u(a, substring(mut vm, s, 0, vm.len(s)))
 }
 @overflow(wrap)
 pub fn str_of_chars_part(mut vm: jasm.Vm, a: u32) {
     let s = vm.u(a)
-    if s == 0 { return vm.npe() }
-    if span(mut vm, vm.len(s), vm.i(a + 4), vm.i(a + 8), SIOOB) { vm.set_u(a, sub(mut vm, s, vm.u(a + 4), vm.u(a + 8))) }
+    if s == 0 { return vm.throw_null_pointer() }
+    if check_range(mut vm, vm.len(s), vm.i(a + 4), vm.i(a + 8), SIOOB) { vm.set_u(a, substring(mut vm, s, vm.u(a + 4), vm.u(a + 8))) }
 }
 @overflow(wrap)
 pub fn str_of_bool(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.string(if vm.i(a) != 0 { "true" } else { "false" })) }
@@ -627,7 +627,7 @@ pub fn str_of_double(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.string(text_d(vm.
 @overflow(wrap)
 priv fn sb_make(mut vm: jasm.Vm, o: u32, cap: u32) {
     let c = vm.known.chars
-    vm.set_u(o + HDR, vm.new_array(c, cap))
+    vm.set_u(o + jasm.at.STRING_BUFFER_VALUE, vm.new_array(c, cap))
 }
 pub fn sb_new(mut vm: jasm.Vm, a: u32) { sb_make(mut vm, vm.u(a), 16) }
 @overflow(wrap)
@@ -638,81 +638,81 @@ pub fn sb_new_cap(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 pub fn sb_new_str(mut vm: jasm.Vm, a: u32) {
     let s = vm.u(a + 4)
-    if s == 0 { return vm.npe() }
+    if s == 0 { return vm.throw_null_pointer() }
     let o = vm.u(a)
     sb_make(mut vm, o, vm.len(s) + 16)
     sb_push(mut vm, o, s + ARR, vm.len(s))
 }
 @overflow(wrap)
-priv fn sb_text(mut vm: jasm.Vm, o: u32) -> u32 { sub(mut vm, vm.u(o + HDR), 0, vm.u(o + HDR + 4)) }
+priv fn sb_text(mut vm: jasm.Vm, o: u32) -> u32 { substring(mut vm, vm.u(o + jasm.at.STRING_BUFFER_VALUE), 0, vm.u(o + jasm.at.STRING_BUFFER_COUNT)) }
 @overflow(wrap)
-priv fn sb_room(mut vm: jasm.Vm, o: u32, n: u32) -> bool {
-    let v = vm.u(o + HDR)
-    let used = vm.u(o + HDR + 4)
+priv fn sb_reserve(mut vm: jasm.Vm, o: u32, n: u32) -> bool {
+    let v = vm.u(o + jasm.at.STRING_BUFFER_VALUE)
+    let used = vm.u(o + jasm.at.STRING_BUFFER_COUNT)
     if v != 0 && used + n <= vm.len(v) { return true }
     let c = vm.known.chars
     let w = vm.new_array(c, (used + n) * 2 + 2)
     if w == 0 { return false }
     if v != 0 { copy(mut vm, v + ARR, w + ARR, used * 2) }
-    vm.set_u(o + HDR, w)
+    vm.set_u(o + jasm.at.STRING_BUFFER_VALUE, w)
     true
 }
 @overflow(wrap)
 priv fn sb_push(mut vm: jasm.Vm, o: u32, from: u32, n: u32) {
-    if !sb_room(mut vm, o, n) { return }
-    let used = vm.u(o + HDR + 4)
-    copy(mut vm, from, vm.u(o + HDR) + ARR + used * 2, n * 2)
-    vm.set_u(o + HDR + 4, used + n)
+    if !sb_reserve(mut vm, o, n) { return }
+    let used = vm.u(o + jasm.at.STRING_BUFFER_COUNT)
+    copy(mut vm, from, vm.u(o + jasm.at.STRING_BUFFER_VALUE) + ARR + used * 2, n * 2)
+    vm.set_u(o + jasm.at.STRING_BUFFER_COUNT, used + n)
 }
 @overflow(wrap)
 priv fn sb_unit(mut vm: jasm.Vm, o: u32, c: i32) {
-    if !sb_room(mut vm, o, 1) { return }
-    let used = vm.u(o + HDR + 4)
-    let at = vm.u(o + HDR) + ARR + used * 2
+    if !sb_reserve(mut vm, o, 1) { return }
+    let used = vm.u(o + jasm.at.STRING_BUFFER_COUNT)
+    let at = vm.u(o + jasm.at.STRING_BUFFER_VALUE) + ARR + used * 2
     jasm.mem.w16(mut vm.mem, at, c)
-    vm.set_u(o + HDR + 4, used + 1)
+    vm.set_u(o + jasm.at.STRING_BUFFER_COUNT, used + 1)
 }
 @overflow(wrap)
-priv fn sb_ascii(mut vm: jasm.Vm, o: u32, s: str) {
+priv fn sb_push_ascii(mut vm: jasm.Vm, o: u32, s: str) {
     let d: [u8] = s
-    if !sb_room(mut vm, o, d.len().to_u32()) { return }
-    let at = vm.u(o + HDR) + ARR + vm.u(o + HDR + 4) * 2
+    if !sb_reserve(mut vm, o, d.len().to_u32()) { return }
+    let at = vm.u(o + jasm.at.STRING_BUFFER_VALUE) + ARR + vm.u(o + jasm.at.STRING_BUFFER_COUNT) * 2
     for b in d {
         jasm.mem.w16(mut vm.mem, at, b.to_i32())
         at += 2
     }
-    vm.set_u(o + HDR + 4, vm.u(o + HDR + 4) + d.len().to_u32())
+    vm.set_u(o + jasm.at.STRING_BUFFER_COUNT, vm.u(o + jasm.at.STRING_BUFFER_COUNT) + d.len().to_u32())
 }
 @overflow(wrap)
 priv fn sb_str(mut vm: jasm.Vm, o: u32, s: u32) {
-    if s == 0 { sb_ascii(mut vm, o, "null") } else { sb_push(mut vm, o, s + ARR, vm.len(s)) }
+    if s == 0 { sb_push_ascii(mut vm, o, "null") } else { sb_push(mut vm, o, s + ARR, vm.len(s)) }
 }
 @overflow(wrap)
-pub fn sb_length(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + HDR + 4)) }
+pub fn sb_length(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + jasm.at.STRING_BUFFER_COUNT)) }
 @overflow(wrap)
-pub fn sb_capacity(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.len(vm.u(vm.u(a) + HDR))) }
+pub fn sb_capacity(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.len(vm.u(vm.u(a) + jasm.at.STRING_BUFFER_VALUE))) }
 @overflow(wrap)
 pub fn sb_set_length(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let n = vm.i(a + 4)
     if n < 0 { return vm.throw_new(SIOOB, "") }
-    let used = vm.u(o + HDR + 4)
+    let used = vm.u(o + jasm.at.STRING_BUFFER_COUNT)
     if n.to_u32() > used {
-        if !sb_room(mut vm, o, n.to_u32() - used) { return }
-        let base = vm.u(o + HDR) + ARR
+        if !sb_reserve(mut vm, o, n.to_u32() - used) { return }
+        let base = vm.u(o + jasm.at.STRING_BUFFER_VALUE) + ARR
         for i in used..n.to_u32() { jasm.mem.w16(mut vm.mem, base + i * 2, 0) }
     }
-    vm.set_i(o + HDR + 4, n)
+    vm.set_i(o + jasm.at.STRING_BUFFER_COUNT, n)
 }
 @overflow(wrap)
 priv fn sb_index(mut vm: jasm.Vm, a: u32) -> Option<u32> {
     let o = vm.u(a)
     let i = vm.u(a + 4)
-    if i >= vm.u(o + HDR + 4) {
+    if i >= vm.u(o + jasm.at.STRING_BUFFER_COUNT) {
         vm.throw_new(SIOOB, "${i.to_i32()}")
         return .None
     }
-    .Some(vm.u(o + HDR) + ARR + i * 2)
+    .Some(vm.u(o + jasm.at.STRING_BUFFER_VALUE) + ARR + i * 2)
 }
 @overflow(wrap)
 pub fn sb_char_at(mut vm: jasm.Vm, a: u32) {
@@ -726,7 +726,7 @@ pub fn sb_set_char(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 pub fn sb_get_chars(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    get_chars(mut vm, a, vm.u(o + HDR) + ARR, vm.u(o + HDR + 4))
+    get_chars(mut vm, a, vm.u(o + jasm.at.STRING_BUFFER_VALUE) + ARR, vm.u(o + jasm.at.STRING_BUFFER_COUNT))
 }
 @overflow(wrap)
 pub fn sb_add_obj(mut vm: jasm.Vm, a: u32) {
@@ -738,49 +738,49 @@ pub fn sb_add_str(mut vm: jasm.Vm, a: u32) { sb_str(mut vm, vm.u(a), vm.u(a + 4)
 @overflow(wrap)
 pub fn sb_add_chars(mut vm: jasm.Vm, a: u32) {
     let s = vm.u(a + 4)
-    if s == 0 { return vm.npe() }
+    if s == 0 { return vm.throw_null_pointer() }
     sb_push(mut vm, vm.u(a), s + ARR, vm.len(s))
 }
 @overflow(wrap)
 pub fn sb_add_chars_part(mut vm: jasm.Vm, a: u32) {
     let s = vm.u(a + 4)
-    if s == 0 { return vm.npe() }
-    if span(mut vm, vm.len(s), vm.i(a + 8), vm.i(a + 12), AIOOB) { sb_push(mut vm, vm.u(a), s + ARR + vm.u(a + 8) * 2, vm.u(a + 12)) }
+    if s == 0 { return vm.throw_null_pointer() }
+    if check_range(mut vm, vm.len(s), vm.i(a + 8), vm.i(a + 12), AIOOB) { sb_push(mut vm, vm.u(a), s + ARR + vm.u(a + 8) * 2, vm.u(a + 12)) }
 }
 @overflow(wrap)
-pub fn sb_add_bool(mut vm: jasm.Vm, a: u32) { sb_ascii(mut vm, vm.u(a), if vm.i(a + 4) != 0 { "true" } else { "false" }) }
+pub fn sb_add_bool(mut vm: jasm.Vm, a: u32) { sb_push_ascii(mut vm, vm.u(a), if vm.i(a + 4) != 0 { "true" } else { "false" }) }
 @overflow(wrap)
 pub fn sb_add_char(mut vm: jasm.Vm, a: u32) { sb_unit(mut vm, vm.u(a), vm.i(a + 4)) }
 @overflow(wrap)
-pub fn sb_add_int(mut vm: jasm.Vm, a: u32) { sb_ascii(mut vm, vm.u(a), "${vm.i(a + 4)}") }
+pub fn sb_add_int(mut vm: jasm.Vm, a: u32) { sb_push_ascii(mut vm, vm.u(a), "${vm.i(a + 4)}") }
 @overflow(wrap)
-pub fn sb_add_long(mut vm: jasm.Vm, a: u32) { sb_ascii(mut vm, vm.u(a), "${vm.l(a + 4)}") }
+pub fn sb_add_long(mut vm: jasm.Vm, a: u32) { sb_push_ascii(mut vm, vm.u(a), "${vm.l(a + 4)}") }
 @overflow(wrap)
-pub fn sb_add_float(mut vm: jasm.Vm, a: u32) { sb_ascii(mut vm, vm.u(a), text_f(vm.f(a + 4))) }
+pub fn sb_add_float(mut vm: jasm.Vm, a: u32) { sb_push_ascii(mut vm, vm.u(a), text_f(vm.f(a + 4))) }
 @overflow(wrap)
-pub fn sb_add_double(mut vm: jasm.Vm, a: u32) { sb_ascii(mut vm, vm.u(a), text_d(vm.d(a + 4))) }
+pub fn sb_add_double(mut vm: jasm.Vm, a: u32) { sb_push_ascii(mut vm, vm.u(a), text_d(vm.d(a + 4))) }
 
 @overflow(wrap)
 priv fn sb_insert(mut vm: jasm.Vm, a: u32, s: u32) {
     if vm.pending != 0 || s == 0 { return }
     let o = vm.u(a)
     let at = vm.u(a + 4)
-    let used = vm.u(o + HDR + 4)
+    let used = vm.u(o + jasm.at.STRING_BUFFER_COUNT)
     if at > used { return vm.throw_new(SIOOB, "${at.to_i32()}") }
     let n = vm.len(s)
-    if !sb_room(mut vm, o, n) { return }
-    let p = vm.u(o + HDR) + ARR + at * 2
+    if !sb_reserve(mut vm, o, n) { return }
+    let p = vm.u(o + jasm.at.STRING_BUFFER_VALUE) + ARR + at * 2
     copy(mut vm, p, p + n * 2, (used - at) * 2)
     copy(mut vm, s + ARR, p, n * 2)
-    vm.set_u(o + HDR + 4, used + n)
+    vm.set_u(o + jasm.at.STRING_BUFFER_COUNT, used + n)
 }
 @overflow(wrap)
 pub fn sb_ins_obj(mut vm: jasm.Vm, a: u32) { sb_insert(mut vm, a, string_of(mut vm, vm.u(a + 8))) }
 pub fn sb_ins_str(mut vm: jasm.Vm, a: u32) { sb_ins_obj(mut vm, a) }
 @overflow(wrap)
 pub fn sb_ins_chars(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 8) == 0 { return vm.npe() }
-    sb_insert(mut vm, a, sub(mut vm, vm.u(a + 8), 0, vm.len(vm.u(a + 8))))
+    if vm.u(a + 8) == 0 { return vm.throw_null_pointer() }
+    sb_insert(mut vm, a, substring(mut vm, vm.u(a + 8), 0, vm.len(vm.u(a + 8))))
 }
 @overflow(wrap)
 pub fn sb_ins_bool(mut vm: jasm.Vm, a: u32) { sb_insert(mut vm, a, vm.string(if vm.i(a + 8) != 0 { "true" } else { "false" })) }
@@ -793,27 +793,27 @@ pub fn sb_ins_long(mut vm: jasm.Vm, a: u32) { sb_insert(mut vm, a, vm.string("${
 @overflow(wrap)
 priv fn sb_cut(mut vm: jasm.Vm, a: u32, from: i32, to: i32) {
     let o = vm.u(a)
-    let used = vm.i(o + HDR + 4)
+    let used = vm.i(o + jasm.at.STRING_BUFFER_COUNT)
     let end = std.num.min(to, used)
     if from < 0 || from > end { return vm.throw_new(SIOOB, "") }
-    let base = vm.u(o + HDR) + ARR
+    let base = vm.u(o + jasm.at.STRING_BUFFER_VALUE) + ARR
     copy(mut vm, base + end.to_u32() * 2, base + from.to_u32() * 2, (used - end).to_u32() * 2)
-    vm.set_i(o + HDR + 4, used - (end - from))
+    vm.set_i(o + jasm.at.STRING_BUFFER_COUNT, used - (end - from))
 }
 @overflow(wrap)
 pub fn sb_delete(mut vm: jasm.Vm, a: u32) { sb_cut(mut vm, a, vm.i(a + 4), vm.i(a + 8)) }
 @overflow(wrap)
 pub fn sb_delete_at(mut vm: jasm.Vm, a: u32) {
     let i = vm.i(a + 4)
-    if i < 0 || i >= vm.i(vm.u(a) + HDR + 4) { return vm.throw_new(SIOOB, "${i}") }
+    if i < 0 || i >= vm.i(vm.u(a) + jasm.at.STRING_BUFFER_COUNT) { return vm.throw_new(SIOOB, "${i}") }
     sb_cut(mut vm, a, i, i + 1)
 }
 @overflow(wrap)
 pub fn sb_reverse(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    let base = vm.u(o + HDR) + ARR
+    let base = vm.u(o + jasm.at.STRING_BUFFER_VALUE) + ARR
     let i: u32 = 0
-    let j = vm.u(o + HDR + 4)
+    let j = vm.u(o + jasm.at.STRING_BUFFER_COUNT)
     while i + 1 < j {
         j -= 1
         let x = jasm.mem.ru16(vm.mem, base + i * 2)
@@ -866,82 +866,82 @@ pub fn m_degrees(mut vm: jasm.Vm, a: u32) { vm.set_d(a, vm.d(a) * 180.0 / 3.1415
 pub fn m_radians(mut vm: jasm.Vm, a: u32) { vm.set_d(a, vm.d(a) / 180.0 * 3.141592653589793) }
 
 @overflow(wrap)
-pub fn box_i_new(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + HDR, vm.u(a + 4)) }
+pub fn box_i_new(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + jasm.at.INTEGER_VALUE, vm.u(a + 4)) }
 @overflow(wrap)
-pub fn box_i_clear(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + HDR, 0) }
+pub fn box_i_clear(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + jasm.at.INTEGER_VALUE, 0) }
 @overflow(wrap)
-pub fn box_i(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + HDR)) }
+pub fn box_i(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + jasm.at.INTEGER_VALUE)) }
 @overflow(wrap)
-pub fn box_i_byte(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.i(vm.u(a) + HDR).to_i8().to_i32()) }
+pub fn box_i_byte(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.i(vm.u(a) + jasm.at.INTEGER_VALUE).to_i8().to_i32()) }
 @overflow(wrap)
-pub fn box_i_short(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.i(vm.u(a) + HDR).to_i16().to_i32()) }
+pub fn box_i_short(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.i(vm.u(a) + jasm.at.INTEGER_VALUE).to_i16().to_i32()) }
 @overflow(wrap)
-pub fn box_i_long(mut vm: jasm.Vm, a: u32) { vm.set_l(a, vm.i(vm.u(a) + HDR).to_i64()) }
+pub fn box_i_long(mut vm: jasm.Vm, a: u32) { vm.set_l(a, vm.i(vm.u(a) + jasm.at.INTEGER_VALUE).to_i64()) }
 @overflow(wrap)
-pub fn box_i_float(mut vm: jasm.Vm, a: u32) { vm.set_f(a, vm.i(vm.u(a) + HDR).to_f32()) }
+pub fn box_i_float(mut vm: jasm.Vm, a: u32) { vm.set_f(a, vm.i(vm.u(a) + jasm.at.INTEGER_VALUE).to_f32()) }
 @overflow(wrap)
-pub fn box_i_double(mut vm: jasm.Vm, a: u32) { vm.set_d(a, vm.i(vm.u(a) + HDR).to_f64()) }
+pub fn box_i_double(mut vm: jasm.Vm, a: u32) { vm.set_d(a, vm.i(vm.u(a) + jasm.at.INTEGER_VALUE).to_f64()) }
 @overflow(wrap)
 pub fn box_i_equals(mut vm: jasm.Vm, a: u32) {
     let x = vm.u(a)
     let y = vm.u(a + 4)
-    vm.set_b(a, y != 0 && vm.u(x) == vm.u(y) && vm.u(x + HDR) == vm.u(y + HDR))
+    vm.set_b(a, y != 0 && vm.u(x) == vm.u(y) && vm.u(x + jasm.at.INTEGER_VALUE) == vm.u(y + jasm.at.INTEGER_VALUE))
 }
 @overflow(wrap)
-pub fn box_i_string(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.string("${vm.i(vm.u(a) + HDR)}")) }
+pub fn box_i_string(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.string("${vm.i(vm.u(a) + jasm.at.INTEGER_VALUE)}")) }
 @overflow(wrap)
-pub fn box_c_string(mut vm: jasm.Vm, a: u32) { vm.set_u(a, of_unit(mut vm, vm.i(vm.u(a) + HDR))) }
+pub fn box_c_string(mut vm: jasm.Vm, a: u32) { vm.set_u(a, of_unit(mut vm, vm.i(vm.u(a) + jasm.at.CHARACTER_VALUE))) }
 @overflow(wrap)
-pub fn box_z_string(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.string(if vm.i(vm.u(a) + HDR) != 0 { "true" } else { "false" })) }
+pub fn box_z_string(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.string(if vm.i(vm.u(a) + jasm.at.BOOLEAN_VALUE) != 0 { "true" } else { "false" })) }
 @overflow(wrap)
-pub fn box_z_hash(mut vm: jasm.Vm, a: u32) { vm.set_i(a, if vm.i(vm.u(a) + HDR) != 0 { 1231 } else { 1237 }) }
+pub fn box_z_hash(mut vm: jasm.Vm, a: u32) { vm.set_i(a, if vm.i(vm.u(a) + jasm.at.BOOLEAN_VALUE) != 0 { 1231 } else { 1237 }) }
 @overflow(wrap)
-pub fn box_l_new(mut vm: jasm.Vm, a: u32) { vm.set_l(vm.u(a) + HDR, vm.l(a + 4)) }
+pub fn box_l_new(mut vm: jasm.Vm, a: u32) { vm.set_l(vm.u(a) + jasm.at.LONG_VALUE, vm.l(a + 4)) }
 @overflow(wrap)
-pub fn box_l(mut vm: jasm.Vm, a: u32) { vm.set_l(a, vm.l(vm.u(a) + HDR)) }
+pub fn box_l(mut vm: jasm.Vm, a: u32) { vm.set_l(a, vm.l(vm.u(a) + jasm.at.LONG_VALUE)) }
 @overflow(wrap)
-pub fn box_l_float(mut vm: jasm.Vm, a: u32) { vm.set_f(a, vm.l(vm.u(a) + HDR).to_f32()) }
+pub fn box_l_float(mut vm: jasm.Vm, a: u32) { vm.set_f(a, vm.l(vm.u(a) + jasm.at.LONG_VALUE).to_f32()) }
 @overflow(wrap)
-pub fn box_l_double(mut vm: jasm.Vm, a: u32) { vm.set_d(a, vm.l(vm.u(a) + HDR).to_f64()) }
+pub fn box_l_double(mut vm: jasm.Vm, a: u32) { vm.set_d(a, vm.l(vm.u(a) + jasm.at.LONG_VALUE).to_f64()) }
 @overflow(wrap)
 pub fn box_l_hash(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    vm.set_u(a, vm.u(o + HDR) ^ vm.u(o + HDR + 4))
+    vm.set_u(a, vm.u(o + jasm.at.LONG_VALUE) ^ vm.u(o + jasm.at.LONG_VALUE + 4))
 }
 @overflow(wrap)
 pub fn box_l_equals(mut vm: jasm.Vm, a: u32) {
     let x = vm.u(a)
     let y = vm.u(a + 4)
-    vm.set_b(a, y != 0 && vm.u(x) == vm.u(y) && vm.l(x + HDR) == vm.l(y + HDR))
+    vm.set_b(a, y != 0 && vm.u(x) == vm.u(y) && vm.l(x + jasm.at.LONG_VALUE) == vm.l(y + jasm.at.LONG_VALUE))
 }
 @overflow(wrap)
-pub fn box_l_string(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.string("${vm.l(vm.u(a) + HDR)}")) }
+pub fn box_l_string(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.string("${vm.l(vm.u(a) + jasm.at.LONG_VALUE)}")) }
 @overflow(wrap)
-pub fn box_f_new_d(mut vm: jasm.Vm, a: u32) { vm.set_f(vm.u(a) + HDR, vm.d(a + 4).to_f32()) }
+pub fn box_f_new_d(mut vm: jasm.Vm, a: u32) { vm.set_f(vm.u(a) + jasm.at.FLOAT_VALUE, vm.d(a + 4).to_f32()) }
 @overflow(wrap)
-pub fn box_f_int(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.f(vm.u(a) + HDR).to_i32()) }
+pub fn box_f_int(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.f(vm.u(a) + jasm.at.FLOAT_VALUE).to_i32()) }
 @overflow(wrap)
-pub fn box_f_long(mut vm: jasm.Vm, a: u32) { vm.set_l(a, vm.f(vm.u(a) + HDR).to_i64()) }
+pub fn box_f_long(mut vm: jasm.Vm, a: u32) { vm.set_l(a, vm.f(vm.u(a) + jasm.at.FLOAT_VALUE).to_i64()) }
 @overflow(wrap)
-pub fn box_f_double(mut vm: jasm.Vm, a: u32) { vm.set_d(a, vm.f(vm.u(a) + HDR).to_f64()) }
+pub fn box_f_double(mut vm: jasm.Vm, a: u32) { vm.set_d(a, vm.f(vm.u(a) + jasm.at.FLOAT_VALUE).to_f64()) }
 @overflow(wrap)
-pub fn box_f_nan(mut vm: jasm.Vm, a: u32) { vm.set_b(a, std.f32.is_nan(vm.f(vm.u(a) + HDR))) }
+pub fn box_f_nan(mut vm: jasm.Vm, a: u32) { vm.set_b(a, std.f32.is_nan(vm.f(vm.u(a) + jasm.at.FLOAT_VALUE))) }
 @overflow(wrap)
-pub fn box_f_inf(mut vm: jasm.Vm, a: u32) { vm.set_b(a, std.f32.is_infinite(vm.f(vm.u(a) + HDR))) }
+pub fn box_f_inf(mut vm: jasm.Vm, a: u32) { vm.set_b(a, std.f32.is_infinite(vm.f(vm.u(a) + jasm.at.FLOAT_VALUE))) }
 @overflow(wrap)
-pub fn box_f_string(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.string(text_f(vm.f(vm.u(a) + HDR)))) }
+pub fn box_f_string(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.string(text_f(vm.f(vm.u(a) + jasm.at.FLOAT_VALUE)))) }
 @overflow(wrap)
-pub fn box_d_float(mut vm: jasm.Vm, a: u32) { vm.set_f(a, vm.d(vm.u(a) + HDR).to_f32()) }
+pub fn box_d_float(mut vm: jasm.Vm, a: u32) { vm.set_f(a, vm.d(vm.u(a) + jasm.at.DOUBLE_VALUE).to_f32()) }
 @overflow(wrap)
-pub fn box_d_int(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.d(vm.u(a) + HDR).to_i32()) }
+pub fn box_d_int(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.d(vm.u(a) + jasm.at.DOUBLE_VALUE).to_i32()) }
 @overflow(wrap)
-pub fn box_d_long(mut vm: jasm.Vm, a: u32) { vm.set_l(a, vm.d(vm.u(a) + HDR).to_i64()) }
+pub fn box_d_long(mut vm: jasm.Vm, a: u32) { vm.set_l(a, vm.d(vm.u(a) + jasm.at.DOUBLE_VALUE).to_i64()) }
 @overflow(wrap)
-pub fn box_d_nan(mut vm: jasm.Vm, a: u32) { vm.set_b(a, std.f64.is_nan(vm.d(vm.u(a) + HDR))) }
+pub fn box_d_nan(mut vm: jasm.Vm, a: u32) { vm.set_b(a, std.f64.is_nan(vm.d(vm.u(a) + jasm.at.DOUBLE_VALUE))) }
 @overflow(wrap)
-pub fn box_d_inf(mut vm: jasm.Vm, a: u32) { vm.set_b(a, std.f64.is_infinite(vm.d(vm.u(a) + HDR))) }
+pub fn box_d_inf(mut vm: jasm.Vm, a: u32) { vm.set_b(a, std.f64.is_infinite(vm.d(vm.u(a) + jasm.at.DOUBLE_VALUE))) }
 @overflow(wrap)
-pub fn box_d_string(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.string(text_d(vm.d(vm.u(a) + HDR)))) }
+pub fn box_d_string(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.string(text_d(vm.d(vm.u(a) + jasm.at.DOUBLE_VALUE)))) }
 @overflow(wrap)
 pub fn float_nan(mut vm: jasm.Vm, a: u32) { vm.set_b(a, std.f32.is_nan(vm.f(a))) }
 @overflow(wrap)
@@ -955,7 +955,7 @@ pub fn bool_init(mut vm: jasm.Vm, a: u32) {
     let c = vm.class_named("java/lang/Boolean") ?? 0
     for v in 0u64..2u64 {
         let o = vm.new_object(c)
-        vm.set_i(o + HDR, 1 - v.to_i32())
+        vm.set_i(o + jasm.at.BOOLEAN_VALUE, 1 - v.to_i32())
         let at = vm.classes[c.to_u64()].fields[v + 1].off
         vm.set_u(at, o)
     }
@@ -1008,7 +1008,7 @@ pub fn int_parse_radix(mut vm: jasm.Vm, a: u32) { vm.set_i(a, parse_i(mut vm, a,
 @overflow(wrap)
 pub fn boxed_int(mut vm: jasm.Vm, v: i32) -> u32 {
     let o = vm.new_named("java/lang/Integer")
-    vm.set_i(o + HDR, v)
+    vm.set_i(o + jasm.at.INTEGER_VALUE, v)
     o
 }
 pub fn int_value_of(mut vm: jasm.Vm, a: u32) {
@@ -1027,7 +1027,7 @@ pub fn long_parse_radix(mut vm: jasm.Vm, a: u32) { vm.set_l(a, parse(mut vm, vm.
 @overflow(wrap)
 priv fn parse_d(mut vm: jasm.Vm, s: u32) -> f64 {
     if s == 0 {
-        vm.npe()
+        vm.throw_null_pointer()
         return 0.0
     }
     let t = std.text.trim(vm.text(s))
@@ -1044,14 +1044,14 @@ pub fn double_parse(mut vm: jasm.Vm, a: u32) { vm.set_d(a, parse_d(mut vm, vm.u(
 pub fn float_value_of(mut vm: jasm.Vm, a: u32) {
     let v = parse_d(mut vm, vm.u(a))
     let o = vm.new_named("java/lang/Float")
-    vm.set_f(o + HDR, v.to_f32())
+    vm.set_f(o + jasm.at.FLOAT_VALUE, v.to_f32())
     vm.set_u(a, o)
 }
 @overflow(wrap)
 pub fn double_value_of(mut vm: jasm.Vm, a: u32) {
     let v = parse_d(mut vm, vm.u(a))
     let o = vm.new_named("java/lang/Double")
-    vm.set_d(o + HDR, v)
+    vm.set_d(o + jasm.at.DOUBLE_VALUE, v)
     vm.set_u(a, o)
 }
 @overflow(wrap)
@@ -1079,32 +1079,32 @@ pub fn sys_init(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 pub fn sys_time(mut vm: jasm.Vm, a: u32) {
     vm.set_l(a, vm.clock)
-    spin(mut vm, 1)
+    count_busy_wait(mut vm, 1)
 }
 pub fn sys_gc(mut vm: jasm.Vm, a: u32) {}
 pub fn sys_exit(mut vm: jasm.Vm, a: u32) { vm.quit() }
 pub fn runtime_exit(mut vm: jasm.Vm, a: u32) { vm.quit() }
 @overflow(wrap)
-priv fn asker_mentions(vm: jasm.Vm, a: u32, t: str) -> bool {
+priv fn caller_mentions(vm: jasm.Vm, a: u32, t: str) -> bool {
     let .Some(m) = vm.method_at(vm.u(a + 4) - 8) else { return false }
-    vm.mentions(vm.methods[m.to_u64()].cls, t)
+    vm.has_constant_text(vm.methods[m.to_u64()].cls, t)
 }
 @overflow(wrap)
-priv fn known_locale(vm: jasm.Vm, a: u32, l: str) -> Option<str> {
+priv fn locale_the_caller_knows(vm: jasm.Vm, a: u32, l: str) -> Option<str> {
     let short: str = if l.len() > 2 { l[0..2].clone() } else { l.clone() }
     let under: str = std.text.replace_ascii_byte(l, '-', '_')
-    for t in [l.clone(), under, short, "en-US", "en"] { if asker_mentions(vm, a, t) { return .Some(t.clone()) } }
+    for t in [l.clone(), under, short, "en-US", "en"] { if caller_mentions(vm, a, t) { return .Some(t.clone()) } }
     .Some(l.clone())
 }
 @overflow(wrap)
 pub fn sys_property(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a) == 0 { return vm.npe() }
+    if vm.u(a) == 0 { return vm.throw_null_pointer() }
     let name = vm.text(vm.u(a))
     let v = vm.system_property(name)
-    if name == "microedition.locale" { v = known_locale(vm, a, v ?? "") }
+    if name == "microedition.locale" { v = locale_the_caller_knows(vm, a, v ?? "") }
     if name == "microedition.platform" && !vm.props.contains("microedition.platform") {
-        if asker_mentions(vm, a, "SL4") || asker_mentions(vm, a, "SL45") { v = .Some("SL45i") }
-        if asker_mentions(vm, a, "Nokia7210") { v = .Some("Nokia7210/1.0") }
+        if caller_mentions(vm, a, "SL4") || caller_mentions(vm, a, "SL45") { v = .Some("SL45i") }
+        if caller_mentions(vm, a, "Nokia7210") { v = .Some("Nokia7210/1.0") }
     }
     vm.set_u(a, if v is .Some(s) { vm.string(s) } else { 0 })
 }
@@ -1116,14 +1116,14 @@ pub fn sys_copy(mut vm: jasm.Vm, a: u32) {
     let from = vm.i(a + 4)
     let to = vm.i(a + 12)
     let n = vm.i(a + 16)
-    if src == 0 || dst == 0 { return vm.npe() }
+    if src == 0 || dst == 0 { return vm.throw_null_pointer() }
     let sc = vm.class_of(src).to_u64()
     let dc = vm.class_of(dst).to_u64()
     let refs = vm.classes[sc].elem != jasm.NONE && vm.classes[dc].elem != jasm.NONE
     if !refs && (vm.classes[sc].kind == 0 || vm.classes[sc].kind != vm.classes[dc].kind) {
         return vm.throw_new("java/lang/ArrayStoreException", "")
     }
-    if !span(mut vm, vm.len(src), from, n, AIOOB) || !span(mut vm, vm.len(dst), to, n, AIOOB) { return }
+    if !check_range(mut vm, vm.len(src), from, n, AIOOB) || !check_range(mut vm, vm.len(dst), to, n, AIOOB) { return }
     if refs && sc != dc {
         let e = vm.classes[dc].elem
         for i in 0..n.to_u32() {
@@ -1141,16 +1141,16 @@ pub fn runtime_get(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.new_named("java/lan
 pub fn runtime_total(mut vm: jasm.Vm, a: u32) { vm.set_l(a, 0x1000000) }
 @overflow(wrap)
 pub fn runtime_free(mut vm: jasm.Vm, a: u32) {
-    let used = (vm.live + vm.used).to_i64()
+    let used = (vm.live_bytes + vm.allocated).to_i64()
     vm.set_l(a, std.num.max(0x400000, 0x1000000 - used))
 }
 
 @overflow(wrap)
 priv fn thread_make(mut vm: jasm.Vm, o: u32, target: u32, name: u32) {
-    vm.set_u(o + HDR + 4, target)
+    vm.set_u(o + jasm.at.THREAD_TARGET, target)
     vm.host.thread_no += 1
-    vm.set_u(o + HDR + 8, if name != 0 { name } else { vm.string("Thread-${vm.host.thread_no}") })
-    vm.set_i(o + HDR + 12, 5)
+    vm.set_u(o + jasm.at.THREAD_NAME, if name != 0 { name } else { vm.string("Thread-${vm.host.thread_no}") })
+    vm.set_i(o + jasm.at.THREAD_PRIORITY, 5)
 }
 pub fn thread_new(mut vm: jasm.Vm, a: u32) { thread_make(mut vm, vm.u(a), 0, 0) }
 @overflow(wrap)
@@ -1161,62 +1161,62 @@ pub fn thread_new_run(mut vm: jasm.Vm, a: u32) { thread_make(mut vm, vm.u(a), vm
 pub fn thread_new_run_name(mut vm: jasm.Vm, a: u32) { thread_make(mut vm, vm.u(a), vm.u(a + 4), vm.u(a + 8)) }
 @overflow(wrap)
 pub fn run_method(mut vm: jasm.Vm, o: u32) -> Option<u32> {
-    let sel = vm.sel_named("run", "()V")
+    let sel = vm.selector_named("run", "()V")
     vm.find_virtual(vm.class_of(o), sel)
 }
 @overflow(wrap)
 pub fn thread_run(mut vm: jasm.Vm, a: u32) {
-    let target = vm.u(vm.u(a) + HDR + 4)
+    let target = vm.u(vm.u(a) + jasm.at.THREAD_TARGET)
     if target == 0 { return }
-    if run_method(mut vm, target) is .Some(m) { vm.inject(m, [target]) }
+    if run_method(mut vm, target) is .Some(m) { vm.push_call(m, [target]) }
 }
 @overflow(wrap)
 pub fn thread_start(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    if running(vm, o) { return }
+    if is_running(vm, o) { return }
     let .Some(m) = run_method(mut vm, o) else { return }
-    if vm.spawn(o, m, [o]) is .Some(slot) { vm.set_u(o + HDR, slot + 1) } else { vm.throw_new("java/lang/OutOfMemoryError", "too many threads") }
+    if vm.spawn(o, m, [o]) is .Some(slot) { vm.set_u(o + jasm.at.THREAD_SLOT, slot + 1) } else { vm.throw_new("java/lang/OutOfMemoryError", "too many threads") }
 }
 @overflow(wrap)
-priv fn running(vm: jasm.Vm, o: u32) -> bool {
-    let s = vm.u(o + HDR)
+priv fn is_running(vm: jasm.Vm, o: u32) -> bool {
+    let s = vm.u(o + jasm.at.THREAD_SLOT)
     if s == 0 { return false }
     let t: view jasm.Thread = vm.threads[(s - 1).to_u64()]
     t.obj == o && t.state != jasm.Run.Dead
 }
 @overflow(wrap)
-pub fn thread_alive(mut vm: jasm.Vm, a: u32) { vm.set_b(a, running(vm, vm.u(a))) }
+pub fn thread_alive(mut vm: jasm.Vm, a: u32) { vm.set_b(a, is_running(vm, vm.u(a))) }
 pub fn thread_join(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    if !running(vm, o) || vm.nested > 0 { return }
-    let t = vm.cur.to_u64()
-    vm.threads[t].on = o
-    vm.threads[t].wake = 0
-    vm.threads[t].depth = 0
+    if !is_running(vm, o) || vm.nested > 0 { return }
+    let t = vm.current_thread.to_u64()
+    vm.threads[t].waits_on = o
+    vm.threads[t].wake_at = 0
+    vm.threads[t].monitor_depth = 0
     vm.threads[t].state = jasm.Run.Waiting
-    vm.park = true
+    vm.yielding = true
 }
 @overflow(wrap)
 pub fn thread_interrupt(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    if !running(vm, o) { return }
-    let i = (vm.u(o + HDR) - 1).to_u64()
+    if !is_running(vm, o) { return }
+    let i = (vm.u(o + jasm.at.THREAD_SLOT) - 1).to_u64()
     let s = vm.threads[i].state
     if s == jasm.Run.Sleeping || s == jasm.Run.Waiting {
         vm.threads[i].state = if s == jasm.Run.Sleeping { jasm.Run.Ready } else { jasm.Run.Blocked }
         vm.threads[i].interrupted = true
     } else {
-        vm.set_i(o + HDR + 16, 1)
+        vm.set_i(o + jasm.at.THREAD_INTERRUPTED, 1)
     }
 }
 @overflow(wrap)
-pub fn thread_interrupted(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + HDR + 16)) }
+pub fn thread_interrupted(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + jasm.at.THREAD_INTERRUPTED)) }
 @overflow(wrap)
-pub fn thread_set_priority(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + HDR + 12, vm.u(a + 4)) }
+pub fn thread_set_priority(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + jasm.at.THREAD_PRIORITY, vm.u(a + 4)) }
 @overflow(wrap)
-pub fn thread_priority(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + HDR + 12)) }
+pub fn thread_priority(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + jasm.at.THREAD_PRIORITY)) }
 @overflow(wrap)
-pub fn thread_name(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + HDR + 8)) }
+pub fn thread_name(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + jasm.at.THREAD_NAME)) }
 @overflow(wrap)
 pub fn thread_count(mut vm: jasm.Vm, a: u32) {
     let n: i32 = 0
@@ -1225,12 +1225,12 @@ pub fn thread_count(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 pub fn thread_current(mut vm: jasm.Vm, a: u32) {
-    let t = vm.cur.to_u64()
+    let t = vm.current_thread.to_u64()
     if vm.threads[t].obj == 0 {
         let c = vm.known.thread
         let o = vm.new_object(c)
         thread_make(mut vm, o, 0, vm.string("main"))
-        vm.set_u(o + HDR, vm.cur + 1)
+        vm.set_u(o + jasm.at.THREAD_SLOT, vm.current_thread + 1)
         vm.threads[t].obj = o
     }
     vm.set_u(a, vm.threads[t].obj)
@@ -1241,31 +1241,31 @@ pub fn thread_sleep(mut vm: jasm.Vm, a: u32) {
     if ms < 0 { return vm.throw_new("java/lang/IllegalArgumentException", "") }
     if vm.nested > 0 { return }
     if ms == 0 { return thread_yield(mut vm, a) }
-    vm.host.slept = vm.clock
-    let t = vm.cur.to_u64()
-    vm.threads[t].wake = vm.clock + ms
+    vm.host.slept_at = vm.clock
+    let t = vm.current_thread.to_u64()
+    vm.threads[t].wake_at = vm.clock + ms
     vm.threads[t].state = .Sleeping
-    vm.park = true
+    vm.yielding = true
 }
 pub fn thread_yield(mut vm: jasm.Vm, a: u32) {
-    vm.park = true
-    spin(mut vm, 8)
+    vm.yielding = true
+    count_busy_wait(mut vm, 8)
 }
 @overflow(wrap)
-priv fn spin(mut vm: jasm.Vm, weight: u32) {
-    vm.host.spins += weight
-    if vm.host.spins < 200 || vm.nested > 0 { return }
-    vm.host.spins = 0
-    let t = vm.cur.to_u64()
-    vm.threads[t].wake = vm.clock + 1
+priv fn count_busy_wait(mut vm: jasm.Vm, weight: u32) {
+    vm.host.clock_reads += weight
+    if vm.host.clock_reads < 200 || vm.nested > 0 { return }
+    vm.host.clock_reads = 0
+    let t = vm.current_thread.to_u64()
+    vm.threads[t].wake_at = vm.clock + 1
     vm.threads[t].state = .Sleeping
-    vm.park = true
+    vm.yielding = true
 }
 
 pub fn throw_init(mut vm: jasm.Vm, a: u32) { vm.fill_trace(vm.u(a)) }
 @overflow(wrap)
 pub fn throw_init_msg(mut vm: jasm.Vm, a: u32) {
-    vm.set_u(vm.u(a) + HDR, vm.u(a + 4))
+    vm.set_u(vm.u(a) + jasm.at.THROWABLE_MESSAGE, vm.u(a + 4))
     vm.fill_trace(vm.u(a))
 }
 @overflow(wrap)
@@ -1274,7 +1274,7 @@ pub fn throw_init_index(mut vm: jasm.Vm, a: u32) {
     vm.pins.push(o)
     let s = vm.string("${vm.i(a + 4)}")
     vm.unpin()
-    vm.set_u(o + HDR, s)
+    vm.set_u(o + jasm.at.THROWABLE_MESSAGE, s)
     vm.fill_trace(o)
 }
 pub fn throw_message(mut vm: jasm.Vm, a: u32) { box_i(mut vm, a) }
@@ -1282,5 +1282,5 @@ pub fn throw_string(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.string(vm.describe
 @overflow(wrap)
 pub fn throw_print(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    vm.say("${vm.describe(o)}${vm.text(vm.u(o + HDR + 4))}")
+    vm.write_log("${vm.describe(o)}${vm.text(vm.u(o + jasm.at.THROWABLE_TRACE))}")
 }

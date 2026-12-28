@@ -2,11 +2,11 @@ namespace jasm.nat
 
 priv const BSE: str = "javax/bluetooth/BluetoothStateException"
 priv const CCE: str = "java/lang/ClassCastException"
-priv const BASE: str = "00001000800000805F9B34FB"
-priv const DE: str = "javax/bluetooth/DataElement"
+priv const UUID_TAIL_AFTER_32_BITS: str = "00001000800000805F9B34FB"
+priv const DATA_ELEMENT: str = "javax/bluetooth/DataElement"
 
 @overflow(wrap)
-priv fn hex_fill(digits: [u8], n: u64) -> Option<str> {
+priv fn hex_padded(digits: [u8], n: u64) -> Option<str> {
     let out: Vec<u8> = []
     for _ in digits.len()..n { out.push('0') }
     for c in digits {
@@ -48,12 +48,12 @@ priv fn uuid_make(mut vm: jasm.Vm, hex: str) -> u32 {
 }
 @overflow(wrap)
 pub fn uuid_new(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     let short = vm.i(a + 8) != 0
     let d: [u8] = vm.text(vm.u(a + 4))
     if d.len() == 0 || d.len() > (if short { 8u64 } else { 32u64 }) { return vm.throw_new(IAE, "UUID value has a wrong length") }
-    let .Some(h) = hex_fill(d, if short { 8 } else { 32 }) else { return vm.throw_new("java/lang/NumberFormatException", "") }
-    let s = vm.string(if short { "${h}${BASE}" } else { h })
+    let .Some(h) = hex_padded(d, if short { 8 } else { 32 }) else { return vm.throw_new("java/lang/NumberFormatException", "") }
+    let s = vm.string(if short { "${h}${UUID_TAIL_AFTER_32_BITS}" } else { h })
     vm.set_u(vm.u(a) + jasm.at.UUID_HEX, s)
 }
 @overflow(wrap)
@@ -63,7 +63,7 @@ pub fn uuid_new_long(mut vm: jasm.Vm, a: u32) {
     let d: Vec<u8> = []
     for k in 0i64..4 { hex_push(mut d, (v >> (24 - k * 8)).to_u8()) }
     let h = std.text.from_utf8_lossy(d)
-    let s = vm.string("${h}${BASE}")
+    let s = vm.string("${h}${UUID_TAIL_AFTER_32_BITS}")
     vm.set_u(vm.u(a) + jasm.at.UUID_HEX, s)
 }
 @overflow(wrap)
@@ -74,7 +74,7 @@ pub fn uuid_string(mut vm: jasm.Vm, a: u32) {
     vm.set_u(a, vm.string(std.text.from_utf8_lossy(d[from..])))
 }
 @overflow(wrap)
-priv fn same_text(vm: jasm.Vm, x: u32, y: u32, field: u32) -> bool {
+priv fn same_class_and_text(vm: jasm.Vm, x: u32, y: u32, field: u32) -> bool {
     y != 0 && vm.class_of(x) == vm.class_of(y) && vm.text(vm.u(x + field)) == vm.text(vm.u(y + field))
 }
 @overflow(wrap)
@@ -85,28 +85,28 @@ priv fn text_hash(vm: jasm.Vm, s: u32) -> i32 {
     h
 }
 @overflow(wrap)
-pub fn uuid_equals(mut vm: jasm.Vm, a: u32) { vm.set_i(a, if same_text(vm, vm.u(a), vm.u(a + 4), jasm.at.UUID_HEX) { 1 } else { 0 }) }
+pub fn uuid_equals(mut vm: jasm.Vm, a: u32) { vm.set_i(a, if same_class_and_text(vm, vm.u(a), vm.u(a + 4), jasm.at.UUID_HEX) { 1 } else { 0 }) }
 @overflow(wrap)
 pub fn uuid_hash(mut vm: jasm.Vm, a: u32) { vm.set_i(a, text_hash(vm, vm.u(vm.u(a) + jasm.at.UUID_HEX))) }
 
 @inline(always)
-priv fn de_type(vm: jasm.Vm, o: u32) -> i32 { vm.i(o + jasm.at.DATAELEMENT_TYPE) }
+priv fn element_type(vm: jasm.Vm, o: u32) -> i32 { vm.i(o + jasm.at.DATA_ELEMENT_TYPE) }
 @inline(always)
-priv fn de_list(vm: jasm.Vm, o: u32) -> bool { de_type(vm, o) == 48 || de_type(vm, o) == 56 }
+priv fn is_list(vm: jasm.Vm, o: u32) -> bool { element_type(vm, o) == 48 || element_type(vm, o) == 56 }
 @overflow(wrap)
 pub fn de_new(mut vm: jasm.Vm, a: u32) {
     let t = vm.i(a + 4)
     if t != 0 && t != 48 && t != 56 { return vm.throw_new(IAE, "") }
-    vm.set_i(vm.u(a) + jasm.at.DATAELEMENT_TYPE, t)
+    vm.set_i(vm.u(a) + jasm.at.DATA_ELEMENT_TYPE, t)
     if t != 0 {
         let v = vm.new_named("java/util/Vector")
-        vm.set_u(vm.u(a) + jasm.at.DATAELEMENT_VALUE, v)
+        vm.set_u(vm.u(a) + jasm.at.DATA_ELEMENT_VALUE, v)
     }
 }
 @overflow(wrap)
 pub fn de_new_bool(mut vm: jasm.Vm, a: u32) {
-    vm.set_i(vm.u(a) + jasm.at.DATAELEMENT_TYPE, 40)
-    vm.set_l(vm.u(a) + jasm.at.DATAELEMENT_NUMBER, if vm.i(a + 4) != 0 { 1 } else { 0 })
+    vm.set_i(vm.u(a) + jasm.at.DATA_ELEMENT_TYPE, 40)
+    vm.set_l(vm.u(a) + jasm.at.DATA_ELEMENT_NUMBER, if vm.i(a + 4) != 0 { 1 } else { 0 })
 }
 @overflow(wrap)
 pub fn de_new_long(mut vm: jasm.Vm, a: u32) {
@@ -123,8 +123,8 @@ pub fn de_new_long(mut vm: jasm.Vm, a: u32) {
         _ => false
     }
     if !good { return vm.throw_new(IAE, "") }
-    vm.set_i(vm.u(a) + jasm.at.DATAELEMENT_TYPE, t)
-    vm.set_l(vm.u(a) + jasm.at.DATAELEMENT_NUMBER, v)
+    vm.set_i(vm.u(a) + jasm.at.DATA_ELEMENT_TYPE, t)
+    vm.set_l(vm.u(a) + jasm.at.DATA_ELEMENT_NUMBER, v)
 }
 @overflow(wrap)
 pub fn de_new_object(mut vm: jasm.Vm, a: u32) {
@@ -139,44 +139,44 @@ pub fn de_new_object(mut vm: jasm.Vm, a: u32) {
         _ => false
     }
     if !good { return vm.throw_new(IAE, "") }
-    vm.set_i(vm.u(a) + jasm.at.DATAELEMENT_TYPE, t)
-    vm.set_u(vm.u(a) + jasm.at.DATAELEMENT_VALUE, v)
+    vm.set_i(vm.u(a) + jasm.at.DATA_ELEMENT_TYPE, t)
+    vm.set_u(vm.u(a) + jasm.at.DATA_ELEMENT_VALUE, v)
 }
 @overflow(wrap)
-priv fn de_items(mut vm: jasm.Vm, a: u32) -> u32 {
-    if !de_list(vm, vm.u(a)) {
+priv fn list_items(mut vm: jasm.Vm, a: u32) -> u32 {
+    if !is_list(vm, vm.u(a)) {
         vm.throw_new(CCE, "")
         return 0
     }
-    vm.u(vm.u(a) + jasm.at.DATAELEMENT_VALUE)
+    vm.u(vm.u(a) + jasm.at.DATA_ELEMENT_VALUE)
 }
 @overflow(wrap)
 pub fn de_add(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
-    let v = de_items(mut vm, a)
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
+    let v = list_items(mut vm, a)
     if v != 0 { vec_push(mut vm, v, vm.u(a + 4)) }
 }
 @overflow(wrap)
 pub fn de_insert(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
-    let v = de_items(mut vm, a)
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
+    let v = list_items(mut vm, a)
     if v == 0 { return }
     let at = vm.u(a + 8)
     if at > vec_count(vm, v) { return vm.throw_new("java/lang/IndexOutOfBoundsException", "") }
-    if vec_open(mut vm, v, at) { vm.set_u(vm.u(v + HDR) + ARR + at * 4, vm.u(a + 4)) }
+    if vec_make_gap(mut vm, v, at) { vm.set_u(vm.u(v + jasm.at.VECTOR_ELEMENT_DATA) + ARR + at * 4, vm.u(a + 4)) }
 }
 pub fn de_size(mut vm: jasm.Vm, a: u32) {
-    let v = de_items(mut vm, a)
+    let v = list_items(mut vm, a)
     if v != 0 { vm.set_u(a, vec_count(vm, v)) }
 }
 @overflow(wrap)
 pub fn de_remove(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
-    let v = de_items(mut vm, a)
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
+    let v = list_items(mut vm, a)
     if v == 0 { return }
     for i in 0..vec_count(vm, v) {
         if vec_item(vm, v, i) == vm.u(a + 4) {
-            vec_close(mut vm, v, i)
+            vec_delete_at(mut vm, v, i)
             return vm.set_i(a, 1)
         }
     }
@@ -184,20 +184,20 @@ pub fn de_remove(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 pub fn de_long(mut vm: jasm.Vm, a: u32) {
-    let t = de_type(vm, vm.u(a))
+    let t = element_type(vm, vm.u(a))
     if !(t >= 8 && t <= 10 || t >= 16 && t <= 19) { return vm.throw_new(CCE, "") }
-    vm.set_l(a, vm.l(vm.u(a) + jasm.at.DATAELEMENT_NUMBER))
+    vm.set_l(a, vm.l(vm.u(a) + jasm.at.DATA_ELEMENT_NUMBER))
 }
 @overflow(wrap)
 pub fn de_bool(mut vm: jasm.Vm, a: u32) {
-    if de_type(vm, vm.u(a)) != 40 { return vm.throw_new(CCE, "") }
-    vm.set_i(a, vm.l(vm.u(a) + jasm.at.DATAELEMENT_NUMBER).to_i32())
+    if element_type(vm, vm.u(a)) != 40 { return vm.throw_new(CCE, "") }
+    vm.set_i(a, vm.l(vm.u(a) + jasm.at.DATA_ELEMENT_NUMBER).to_i32())
 }
 @overflow(wrap)
 pub fn de_value(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    let v = vm.u(o + jasm.at.DATAELEMENT_VALUE)
-    match de_type(vm, o) {
+    let v = vm.u(o + jasm.at.DATA_ELEMENT_VALUE)
+    match element_type(vm, o) {
         11 | 12 | 20 | 24 | 32 | 64 => vm.set_u(a, v)
         48 | 56 => vm.set_u(a, enumerate(mut vm, v, 0xFFFFFFFF))
         _ => vm.throw_new(CCE, "")
@@ -226,7 +226,7 @@ priv fn sdp_read(mut vm: jasm.Vm, d: [u8], at: u64, depth: u32) -> (u32, u64) {
         return (0, at)
     }
     if n > d.len() - p { return (0, at) }
-    let o = vm.new_named(DE)
+    let o = vm.new_named(DATA_ELEMENT)
     if o == 0 { return (0, at) }
     vm.pins.push(o)
     let body: [u8] = d[p..p + n]
@@ -240,17 +240,17 @@ priv fn sdp_read(mut vm: jasm.Vm, d: [u8], at: u64, depth: u32) -> (u32, u64) {
             } else {
                 let x: i64 = if kind == 2 && n > 0 && body[0] >= 128 { -1 } else { 0 }
                 for c in body { x = (x << 8) | c.to_i64() }
-                vm.set_l(o + jasm.at.DATAELEMENT_NUMBER, if kind == 5 { if x != 0 { 1 } else { 0 } } else { x })
+                vm.set_l(o + jasm.at.DATA_ELEMENT_NUMBER, if kind == 5 { if x != 0 { 1 } else { 0 } } else { x })
             }
         }
         3 => {
             let h = hex_text(body)
-            v = uuid_make(mut vm, if n == 16 { h } else { "${hex_fill(h, 8) ?? h}${BASE}" })
+            v = uuid_make(mut vm, if n == 16 { h } else { "${hex_padded(h, 8) ?? h}${UUID_TAIL_AFTER_32_BITS}" })
         }
         4 | 8 => v = vm.string(std.text.from_utf8_lossy(body))
         6 | 7 => {
             v = vm.new_named("java/util/Vector")
-            vm.set_u(o + jasm.at.DATAELEMENT_VALUE, v)
+            vm.set_u(o + jasm.at.DATA_ELEMENT_VALUE, v)
             let q: u64 = 0
             while v != 0 && q < n {
                 let (e, next) = sdp_read(mut vm, body, q, depth + 1)
@@ -267,21 +267,21 @@ priv fn sdp_read(mut vm: jasm.Vm, d: [u8], at: u64, depth: u32) -> (u32, u64) {
         _ => {}
     }
     vm.unpin()
-    vm.set_i(o + jasm.at.DATAELEMENT_TYPE, t)
-    vm.set_u(o + jasm.at.DATAELEMENT_VALUE, v)
+    vm.set_i(o + jasm.at.DATA_ELEMENT_TYPE, t)
+    vm.set_u(o + jasm.at.DATA_ELEMENT_VALUE, v)
     (if ok { o } else { 0 }, p + n)
 }
 @overflow(wrap)
-priv fn sdp_head(mut out: Vec<u8>, t: u8, n: u64) {
+priv fn sdp_write_length(mut out: Vec<u8>, t: u8, n: u64) {
     let wide: u32 = if n < 256 { 0 } else if n < 65536 { 1 } else { 2 }
     out.push(t | (5 + wide).to_u8())
     for k in 0u32..(1 << wide) { out.push((n >> (((1 << wide) - 1 - k) * 8)).to_u8()) }
 }
 @overflow(wrap)
 priv fn sdp_write(vm: jasm.Vm, e: u32, mut out: Vec<u8>, depth: u32) {
-    let t = de_type(vm, e)
-    let v = vm.u(e + jasm.at.DATAELEMENT_VALUE)
-    let x = vm.l(e + jasm.at.DATAELEMENT_NUMBER)
+    let t = element_type(vm, e)
+    let v = vm.u(e + jasm.at.DATA_ELEMENT_VALUE)
+    let x = vm.l(e + jasm.at.DATA_ELEMENT_NUMBER)
     match t {
         0 => out.push(0)
         8 | 9 | 10 | 16 | 17 | 18 | 19 => {
@@ -300,7 +300,7 @@ priv fn sdp_write(vm: jasm.Vm, e: u32, mut out: Vec<u8>, depth: u32) {
         }
         32 | 64 => {
             let s: [u8] = vm.text(v)
-            sdp_head(mut out, t.to_u8(), s.len())
+            sdp_write_length(mut out, t.to_u8(), s.len())
             for c in s { out.push(c) }
         }
         40 => {
@@ -308,47 +308,47 @@ priv fn sdp_write(vm: jasm.Vm, e: u32, mut out: Vec<u8>, depth: u32) {
             out.push(if x != 0 { 1 } else { 0 })
         }
         _ => {
-            let inner = sdp_list(vm, v, depth + 1)
-            sdp_head(mut out, t.to_u8(), inner.len())
+            let inner = sdp_elements(vm, v, depth + 1)
+            sdp_write_length(mut out, t.to_u8(), inner.len())
             for c in inner { out.push(c) }
         }
     }
 }
 @overflow(wrap)
-priv fn sdp_list(vm: jasm.Vm, v: u32, depth: u32) -> Vec<u8> {
+priv fn sdp_elements(vm: jasm.Vm, v: u32, depth: u32) -> Vec<u8> {
     let inner: Vec<u8> = []
     if depth <= 8 { for i in 0..vec_count(vm, v) { sdp_write(vm, vec_item(vm, v, i), mut inner, depth) } }
     inner
 }
 @overflow(wrap)
-priv fn sdp_wrap(inner: [u8]) -> Vec<u8> {
+priv fn sdp_sequence(inner: [u8]) -> Vec<u8> {
     let out: Vec<u8> = []
-    sdp_head(mut out, 0x30, inner.len())
+    sdp_write_length(mut out, 0x30, inner.len())
     for c in inner { out.push(c) }
     out
 }
 @overflow(wrap)
-priv fn sdp_service(uuid: [u8], packets: bool, port: i32, name: [u8]) -> Vec<u8> {
+priv fn sdp_new_service_record(uuid: [u8], packets: bool, port: i32, name: [u8]) -> Vec<u8> {
     let classes: Vec<u8> = [0x1C]
     for c in hex_bytes(uuid) { classes.push(c) }
     let ways: Vec<u8> = []
     if packets {
-        for c in sdp_wrap([0x19, 0x01, 0x00, 0x09, (port >> 8).to_u8(), port.to_u8()]) { ways.push(c) }
+        for c in sdp_sequence([0x19, 0x01, 0x00, 0x09, (port >> 8).to_u8(), port.to_u8()]) { ways.push(c) }
     } else {
         for c in [0x19u8, 0x11, 0x01] { classes.push(c) }
-        for c in sdp_wrap([0x19, 0x01, 0x00]) { ways.push(c) }
-        for c in sdp_wrap([0x19, 0x00, 0x03, 0x08, port.to_u8()]) { ways.push(c) }
+        for c in sdp_sequence([0x19, 0x01, 0x00]) { ways.push(c) }
+        for c in sdp_sequence([0x19, 0x00, 0x03, 0x08, port.to_u8()]) { ways.push(c) }
     }
     let out: Vec<u8> = [0x09, 0x00, 0x01]
-    for c in sdp_wrap(classes) { out.push(c) }
+    for c in sdp_sequence(classes) { out.push(c) }
     for c in [0x09u8, 0x00, 0x04] { out.push(c) }
-    for c in sdp_wrap(ways) { out.push(c) }
+    for c in sdp_sequence(ways) { out.push(c) }
     if name.len() > 0 {
         for c in [0x09u8, 0x01, 0x00] { out.push(c) }
-        sdp_head(mut out, 0x20, name.len())
+        sdp_write_length(mut out, 0x20, name.len())
         for c in name { out.push(c) }
     }
-    sdp_wrap(out)
+    sdp_sequence(out)
 }
 
 @overflow(wrap)
@@ -359,7 +359,7 @@ priv fn record_make(mut vm: jasm.Vm, head: str, attrs: [u8], host: u32, owner: u
     let v: u32 = 0
     if attrs.len() > 0 {
         let (e, _) = sdp_read(mut vm, attrs, 0, 0)
-        if e != 0 && de_list(vm, e) { v = vm.u(e + jasm.at.DATAELEMENT_VALUE) }
+        if e != 0 && is_list(vm, e) { v = vm.u(e + jasm.at.DATA_ELEMENT_VALUE) }
     }
     if v == 0 { v = vm.new_named("java/util/Vector") }
     vm.set_u(o + jasm.at.RECORD_ATTRS, v)
@@ -371,11 +371,11 @@ priv fn record_make(mut vm: jasm.Vm, head: str, attrs: [u8], host: u32, owner: u
     o
 }
 @overflow(wrap)
-priv fn record_find(vm: jasm.Vm, o: u32, id: i32) -> Option<u32> {
+priv fn record_attribute_index(vm: jasm.Vm, o: u32, id: i32) -> Option<u32> {
     let v = vm.u(o + jasm.at.RECORD_ATTRS)
     let i: u32 = 0
     while i + 1 < vec_count(vm, v) {
-        if vm.l(vec_item(vm, v, i) + jasm.at.DATAELEMENT_NUMBER) == id.to_i64() { return .Some(i) }
+        if vm.l(vec_item(vm, v, i) + jasm.at.DATA_ELEMENT_NUMBER) == id.to_i64() { return .Some(i) }
         i += 2
     }
     .None
@@ -385,7 +385,7 @@ pub fn record_value(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let id = vm.i(a + 4)
     if id < 0 || id > 0xFFFF { return vm.throw_new(IAE, "") }
-    vm.set_u(a, if record_find(vm, o, id) is .Some(i) { vec_item(vm, vm.u(o + jasm.at.RECORD_ATTRS), i + 1) } else { 0 })
+    vm.set_u(a, if record_attribute_index(vm, o, id) is .Some(i) { vec_item(vm, vm.u(o + jasm.at.RECORD_ATTRS), i + 1) } else { 0 })
 }
 @overflow(wrap)
 pub fn record_ids(mut vm: jasm.Vm, a: u32) {
@@ -394,16 +394,16 @@ pub fn record_ids(mut vm: jasm.Vm, a: u32) {
     let arr = vm.new_array(vm.known.ints, n)
     if arr == 0 { return }
     let v = vm.u(vm.u(a) + jasm.at.RECORD_ATTRS)
-    for i in 0..n { vm.set_i(arr + ARR + i * 4, vm.l(vec_item(vm, v, i * 2) + jasm.at.DATAELEMENT_NUMBER).to_i32()) }
+    for i in 0..n { vm.set_i(arr + ARR + i * 4, vm.l(vec_item(vm, v, i * 2) + jasm.at.DATA_ELEMENT_NUMBER).to_i32()) }
     vm.set_u(a, arr)
 }
 @overflow(wrap)
 pub fn record_populate(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     if vm.len(vm.u(a + 4)) == 0 { return vm.throw_new(IAE, "") }
     vm.set_i(a, 1)
 }
-priv fn url_tail(security: i32, master: bool) -> Option<str> {
+priv fn url_options(security: i32, master: bool) -> Option<str> {
     let lead = match security {
         0 => ";authenticate=false;encrypt=false"
         1 => ";authenticate=true;encrypt=false"
@@ -415,7 +415,7 @@ priv fn url_tail(security: i32, master: bool) -> Option<str> {
 @overflow(wrap)
 pub fn record_url(mut vm: jasm.Vm, a: u32) {
     let head = vm.text(vm.u(vm.u(a) + jasm.at.RECORD_HEAD))
-    let .Some(tail) = url_tail(vm.i(a + 4), vm.i(a + 8) != 0) else { return vm.throw_new(IAE, "") }
+    let .Some(tail) = url_options(vm.i(a + 4), vm.i(a + 8) != 0) else { return vm.throw_new(IAE, "") }
     vm.set_u(a, if head.len() == 0 { 0 } else { vm.string("${head}${tail}") })
 }
 @overflow(wrap)
@@ -424,22 +424,22 @@ pub fn record_set(mut vm: jasm.Vm, a: u32) {
     let id = vm.i(a + 4)
     if id <= 0 || id > 0xFFFF { return vm.throw_new(IAE, "") }
     let v = vm.u(o + jasm.at.RECORD_ATTRS)
-    let had = record_find(vm, o, id)
+    let had = record_attribute_index(vm, o, id)
     if vm.u(a + 8) == 0 {
         if had is .Some(i) {
-            vec_close(mut vm, v, i)
-            vec_close(mut vm, v, i)
+            vec_delete_at(mut vm, v, i)
+            vec_delete_at(mut vm, v, i)
         }
         return vm.set_i(a, if had is .Some(_) { 1 } else { 0 })
     }
     if had is .Some(i) {
-        vm.set_u(vm.u(v + HDR) + ARR + (i + 1) * 4, vm.u(a + 8))
+        vm.set_u(vm.u(v + jasm.at.VECTOR_ELEMENT_DATA) + ARR + (i + 1) * 4, vm.u(a + 8))
         return vm.set_i(a, 1)
     }
-    let k = vm.new_named(DE)
+    let k = vm.new_named(DATA_ELEMENT)
     if k == 0 { return }
-    vm.set_i(k + jasm.at.DATAELEMENT_TYPE, 9)
-    vm.set_l(k + jasm.at.DATAELEMENT_NUMBER, id.to_i64())
+    vm.set_i(k + jasm.at.DATA_ELEMENT_TYPE, 9)
+    vm.set_l(k + jasm.at.DATA_ELEMENT_NUMBER, id.to_i64())
     vm.pins.push(k)
     vec_push(mut vm, v, k)
     vm.unpin()
@@ -449,24 +449,24 @@ pub fn record_set(mut vm: jasm.Vm, a: u32) {
 
 @overflow(wrap)
 pub fn bt_fault_new(mut vm: jasm.Vm, a: u32) {
-    vm.set_i(vm.u(a) + jasm.at.BLUETOOTHCONNECTIONEXCEPTION_STATUS, vm.i(a + 4))
+    vm.set_i(vm.u(a) + jasm.at.BLUETOOTH_CONNECTION_EXCEPTION_STATUS, vm.i(a + 4))
     vm.fill_trace(vm.u(a))
 }
 @overflow(wrap)
 pub fn bt_fault_new_msg(mut vm: jasm.Vm, a: u32) {
-    vm.set_u(vm.u(a) + HDR, vm.u(a + 8))
+    vm.set_u(vm.u(a) + jasm.at.THROWABLE_MESSAGE, vm.u(a + 8))
     bt_fault_new(mut vm, a)
 }
 @overflow(wrap)
-pub fn devclass_services(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.i(vm.u(a) + jasm.at.DEVICECLASS_BITS) & 0xFFE000) }
+pub fn devclass_services(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.i(vm.u(a) + jasm.at.DEVICE_CLASS_BITS) & 0xFFE000) }
 @overflow(wrap)
-pub fn devclass_major(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.i(vm.u(a) + jasm.at.DEVICECLASS_BITS) & 0x1F00) }
+pub fn devclass_major(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.i(vm.u(a) + jasm.at.DEVICE_CLASS_BITS) & 0x1F00) }
 @overflow(wrap)
-pub fn devclass_minor(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.i(vm.u(a) + jasm.at.DEVICECLASS_BITS) & 0xFC) }
+pub fn devclass_minor(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vm.i(vm.u(a) + jasm.at.DEVICE_CLASS_BITS) & 0xFC) }
 @overflow(wrap)
 priv fn devclass_make(mut vm: jasm.Vm, bits: i32) -> u32 {
     let o = vm.new_named("javax/bluetooth/DeviceClass")
-    if o != 0 { vm.set_i(o + jasm.at.DEVICECLASS_BITS, bits) }
+    if o != 0 { vm.set_i(o + jasm.at.DEVICE_CLASS_BITS, bits) }
     o
 }
 @overflow(wrap)
@@ -475,86 +475,86 @@ priv fn remote_make(mut vm: jasm.Vm, address: str, name: str, bits: i32) -> u32 
     if o == 0 { return 0 }
     vm.pins.push(o)
     let s = vm.string(address)
-    vm.set_u(o + jasm.at.REMOTEDEVICE_ADDRESS, s)
+    vm.set_u(o + jasm.at.REMOTE_DEVICE_ADDRESS, s)
     if name.len() > 0 {
         let n = vm.string(name)
-        vm.set_u(o + jasm.at.REMOTEDEVICE_NAME, n)
+        vm.set_u(o + jasm.at.REMOTE_DEVICE_NAME, n)
     }
     let k = devclass_make(mut vm, bits)
-    vm.set_u(o + jasm.at.REMOTEDEVICE_KIND, k)
+    vm.set_u(o + jasm.at.REMOTE_DEVICE_KIND, k)
     vm.unpin()
     o
 }
 @overflow(wrap)
 pub fn remote_new(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     let d: [u8] = vm.text(vm.u(a + 4))
-    let h = hex_fill(d, 12)
+    let h = hex_padded(d, 12)
     if d.len() != 12 || h is .None { return vm.throw_new(IAE, "Malformed address") }
     let s = vm.string(h ?? "")
-    vm.set_u(vm.u(a) + jasm.at.REMOTEDEVICE_ADDRESS, s)
+    vm.set_u(vm.u(a) + jasm.at.REMOTE_DEVICE_ADDRESS, s)
 }
 @overflow(wrap)
 pub fn remote_name(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    if vm.u(o + jasm.at.REMOTEDEVICE_NAME) != 0 && vm.i(a + 4) == 0 && !vm.asking() { return vm.set_u(a, vm.u(o + jasm.at.REMOTEDEVICE_NAME)) }
+    if vm.u(o + jasm.at.REMOTE_DEVICE_NAME) != 0 && vm.i(a + 4) == 0 && !vm.has_open_ask() { return vm.set_u(a, vm.u(o + jasm.at.REMOTE_DEVICE_NAME)) }
     if !vm.can(jasm.CAN_BLUETOOTH) { return vm.throw_new(IOE, "No Bluetooth") }
-    if !vm.asking() { vm.request(jasm.ASK_BT_NAME, 0, 0, vm.text(vm.u(o + jasm.at.REMOTEDEVICE_ADDRESS)), []) }
-    let .Some(r) = vm.answered() else { return }
+    if !vm.has_open_ask() { vm.request(jasm.ASK_BT_NAME, 0, 0, vm.text(vm.u(o + jasm.at.REMOTE_DEVICE_ADDRESS)), []) }
+    let .Some(r) = vm.answer_or_sleep() else { return }
     if r.status < 0 { return vm.throw_new(IOE, "The device does not answer") }
     let s = vm.string(std.text.from_utf8_lossy(r.data))
-    vm.set_u(vm.u(a) + jasm.at.REMOTEDEVICE_NAME, s)
+    vm.set_u(vm.u(a) + jasm.at.REMOTE_DEVICE_NAME, s)
     vm.set_u(a, s)
 }
 @overflow(wrap)
 pub fn remote_equals(mut vm: jasm.Vm, a: u32) {
     let y = vm.u(a + 4)
-    let same = y != 0 && vm.is_named(y, "javax/bluetooth/RemoteDevice") && vm.text(vm.u(vm.u(a) + jasm.at.REMOTEDEVICE_ADDRESS)) == vm.text(vm.u(y + jasm.at.REMOTEDEVICE_ADDRESS))
+    let same = y != 0 && vm.is_named(y, "javax/bluetooth/RemoteDevice") && vm.text(vm.u(vm.u(a) + jasm.at.REMOTE_DEVICE_ADDRESS)) == vm.text(vm.u(y + jasm.at.REMOTE_DEVICE_ADDRESS))
     vm.set_i(a, if same { 1 } else { 0 })
 }
 @overflow(wrap)
-pub fn remote_hash(mut vm: jasm.Vm, a: u32) { vm.set_i(a, text_hash(vm, vm.u(vm.u(a) + jasm.at.REMOTEDEVICE_ADDRESS))) }
+pub fn remote_hash(mut vm: jasm.Vm, a: u32) { vm.set_i(a, text_hash(vm, vm.u(vm.u(a) + jasm.at.REMOTE_DEVICE_ADDRESS))) }
 @overflow(wrap)
-priv fn is_kind(mut vm: jasm.Vm, o: u32, name: str) -> bool {
+priv fn is_instance_named(mut vm: jasm.Vm, o: u32, name: str) -> bool {
     let c = vm.class_named(name) ?? jasm.NONE
     o != 0 && c != jasm.NONE && vm.is_a(vm.class_of(o), c)
 }
 @overflow(wrap)
 pub fn remote_of(mut vm: jasm.Vm, a: u32) {
     let c = vm.u(a)
-    if c == 0 { return vm.npe() }
-    if jasm.BUILT & jasm.CAN_BLUETOOTH == 0 || !is_kind(mut vm, c, "jasm/Link") { return vm.throw_new(IAE, "Not a Bluetooth connection") }
+    if c == 0 { return vm.throw_null_pointer() }
+    if jasm.BUILT & jasm.CAN_BLUETOOTH == 0 || !is_instance_named(mut vm, c, "jasm/Link") { return vm.throw_new(IAE, "Not a Bluetooth connection") }
     if vm.u(c + jasm.at.LINK_SHUT) != 0 { return vm.throw_new(IOE, "closed") }
     let lines = std.text.split(vm.text(vm.u(c + jasm.at.LINK_INFO)), "\n")
     let far: [u8] = if lines.len() > 0 { lines[0].clone() } else { "" }
-    let h = hex_fill(far, 12)
+    let h = hex_padded(far, 12)
     if far.len() != 12 || h is .None { return vm.throw_new(IAE, "Not a Bluetooth connection") }
     vm.set_u(a, remote_make(mut vm, h ?? "", "", 0))
 }
 
 @overflow(wrap)
 pub fn local_get(mut vm: jasm.Vm, a: u32) {
-    if vm.port.blue.local != 0 { return vm.set_u(a, vm.port.blue.local) }
+    if vm.port.blue.local_device != 0 { return vm.set_u(a, vm.port.blue.local_device) }
     if !vm.can(jasm.CAN_BLUETOOTH) { return vm.throw_new(BSE, "No Bluetooth") }
-    if !vm.asking() { vm.request(jasm.ASK_BT_SELF, 0, 0, "", []) }
-    let .Some(r) = vm.answered() else { return }
+    if !vm.has_open_ask() { vm.request(jasm.ASK_BT_SELF, 0, 0, "", []) }
+    let .Some(r) = vm.answer_or_sleep() else { return }
     if r.status < 0 { return vm.throw_new(BSE, "Bluetooth is off") }
     let lines = std.text.split(std.text.from_utf8_lossy(r.data), "\n")
     let o = vm.new_named("javax/bluetooth/LocalDevice")
     if o == 0 { return }
     vm.pins.push(o)
     let address = vm.string(if lines.len() > 0 { lines[0].clone() } else { "000000000000" })
-    vm.set_u(o + jasm.at.LOCALDEVICE_ADDRESS, address)
+    vm.set_u(o + jasm.at.LOCAL_DEVICE_ADDRESS, address)
     let name = vm.string(if lines.len() > 1 { lines[1].clone() } else { "" })
-    vm.set_u(o + jasm.at.LOCALDEVICE_NAME, name)
+    vm.set_u(o + jasm.at.LOCAL_DEVICE_NAME, name)
     let agent = vm.new_named("javax/bluetooth/DiscoveryAgent")
-    vm.set_u(o + jasm.at.LOCALDEVICE_AGENT, agent)
+    vm.set_u(o + jasm.at.LOCAL_DEVICE_AGENT, agent)
     if agent != 0 {
         let found = vm.new_named("java/util/Vector")
-        vm.set_u(agent + jasm.at.DISCOVERYAGENT_FOUND, found)
+        vm.set_u(agent + jasm.at.DISCOVERY_AGENT_FOUND, found)
     }
     vm.unpin()
-    vm.port.blue.local = o
+    vm.port.blue.local_device = o
     vm.set_u(a, o)
 }
 pub fn local_property(mut vm: jasm.Vm, a: u32) {
@@ -572,59 +572,59 @@ pub fn local_property(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 pub fn local_on(mut vm: jasm.Vm, a: u32) { vm.set_i(a, if vm.can(jasm.CAN_BLUETOOTH) { 1 } else { 0 }) }
 pub fn local_class(mut vm: jasm.Vm, a: u32) { vm.set_u(a, devclass_make(mut vm, 0x204)) }
-priv fn access(code: i32, none: bool) -> bool { none && code == 0 || code >= 0x9E8B00 && code <= 0x9E8B3F }
+priv fn is_access_code(code: i32, none: bool) -> bool { none && code == 0 || code >= 0x9E8B00 && code <= 0x9E8B3F }
 @overflow(wrap)
 pub fn local_show(mut vm: jasm.Vm, a: u32) {
     let mode = vm.i(a + 4)
-    if !access(mode, true) { return vm.throw_new(IAE, "Invalid discoverable mode") }
-    if !vm.asking() { vm.request(jasm.ASK_BT_SHOW, mode, 0, "", []) }
-    let .Some(r) = vm.answered() else { return }
-    if r.status >= 0 { vm.set_i(vm.u(a) + jasm.at.LOCALDEVICE_MODE, mode) }
+    if !is_access_code(mode, true) { return vm.throw_new(IAE, "Invalid discoverable mode") }
+    if !vm.has_open_ask() { vm.request(jasm.ASK_BT_SHOW, mode, 0, "", []) }
+    let .Some(r) = vm.answer_or_sleep() else { return }
+    if r.status >= 0 { vm.set_i(vm.u(a) + jasm.at.LOCAL_DEVICE_MODE, mode) }
     vm.set_i(a, if r.status >= 0 { 1 } else { 0 })
 }
 @overflow(wrap)
 pub fn local_record(mut vm: jasm.Vm, a: u32) {
     let c = vm.u(a + 4)
-    if c == 0 { return vm.npe() }
-    if !is_kind(mut vm, c, "jasm/BlueListener") { return vm.throw_new(IAE, "Not a Bluetooth service") }
-    vm.set_u(a, vm.u(c + jasm.at.BLUELISTENER_RECORD))
+    if c == 0 { return vm.throw_null_pointer() }
+    if !is_instance_named(mut vm, c, "jasm/BlueListener") { return vm.throw_new(IAE, "Not a Bluetooth service") }
+    vm.set_u(a, vm.u(c + jasm.at.BLUE_LISTENER_RECORD))
 }
 @overflow(wrap)
 pub fn local_update(mut vm: jasm.Vm, a: u32) {
     let r = vm.u(a + 4)
-    if r == 0 { return vm.npe() }
+    if r == 0 { return vm.throw_null_pointer() }
     let owner = if vm.is_named(r, "jasm/Record") { vm.u(r + jasm.at.RECORD_OWNER) } else { 0 }
     if owner == 0 { return vm.throw_new(IAE, "Not the record of a service offered here") }
     if vm.u(owner + jasm.at.LINK_SHUT) != 0 { return vm.throw_new("javax/bluetooth/ServiceRegistrationException", "closed") }
-    let attrs = sdp_wrap(sdp_list(vm, vm.u(r + jasm.at.RECORD_ATTRS), 0))
-    vm.tell(jasm.ASK_BT_RECORD, vm.i(owner + jasm.at.LINK_HANDLE), 0, "", move attrs)
+    let attrs = sdp_sequence(sdp_elements(vm, vm.u(r + jasm.at.RECORD_ATTRS), 0))
+    vm.tell_host(jasm.ASK_BT_RECORD, vm.i(owner + jasm.at.LINK_HANDLE), 0, "", move attrs)
 }
 
 @overflow(wrap)
 pub fn agent_find(mut vm: jasm.Vm, a: u32) {
     let listener = vm.u(a + 8)
-    if listener == 0 { return vm.npe() }
-    if !access(vm.i(a + 4), false) { return vm.throw_new(IAE, "Invalid accessCode") }
-    if vm.port.blue.find != 0 { return vm.set_i(a, 0) }
-    let found = vm.u(vm.u(a) + jasm.at.DISCOVERYAGENT_FOUND)
-    if found != 0 { vm.set_u(found + HDR + 4, 0) }
-    vm.port.blue.find = vm.poll(jasm.ASK_BT_FIND, vm.i(a + 4), 0, "", [])
-    vm.port.blue.finder = listener
+    if listener == 0 { return vm.throw_null_pointer() }
+    if !is_access_code(vm.i(a + 4), false) { return vm.throw_new(IAE, "Invalid accessCode") }
+    if vm.port.blue.find_ask != 0 { return vm.set_i(a, 0) }
+    let found = vm.u(vm.u(a) + jasm.at.DISCOVERY_AGENT_FOUND)
+    if found != 0 { vm.set_u(found + jasm.at.VECTOR_ELEMENT_COUNT, 0) }
+    vm.port.blue.find_ask = vm.ask_for_later(jasm.ASK_BT_FIND, vm.i(a + 4), 0, "", [])
+    vm.port.blue.find_listener = listener
     vm.set_i(a, 1)
 }
 @overflow(wrap)
 pub fn agent_stop(mut vm: jasm.Vm, a: u32) {
     let listener = vm.u(a + 4)
-    if listener == 0 { return vm.npe() }
-    if vm.port.blue.find == 0 || vm.port.blue.finder != listener { return vm.set_i(a, 0) }
-    vm.tell(jasm.ASK_BT_STOP, vm.port.blue.find.to_i32(), 0, "", [])
-    vm.port.blue.find = 0
-    vm.port.blue.finder = 0
-    vm.post(jasm.Kind.Blue, 3, 5, listener, 0)
+    if listener == 0 { return vm.throw_null_pointer() }
+    if vm.port.blue.find_ask == 0 || vm.port.blue.find_listener != listener { return vm.set_i(a, 0) }
+    vm.tell_host(jasm.ASK_BT_STOP, vm.port.blue.find_ask.to_i32(), 0, "", [])
+    vm.port.blue.find_ask = 0
+    vm.port.blue.find_listener = 0
+    vm.queue_event(jasm.Kind.Blue, 3, 5, listener, 0)
     vm.set_i(a, 1)
 }
 @overflow(wrap)
-priv fn wanted(vm: jasm.Vm, attrs: u32, uuids: u32) -> Option<Vec<u8>> {
+priv fn service_query(vm: jasm.Vm, attrs: u32, uuids: u32) -> Option<Vec<u8>> {
     let out: Vec<u8> = []
     for i in 0..vm.len(uuids) {
         let u = vm.u(uuids + ARR + i * 4)
@@ -647,12 +647,12 @@ pub fn agent_search(mut vm: jasm.Vm, a: u32) {
     let uuids = vm.u(a + 8)
     let device = vm.u(a + 12)
     let listener = vm.u(a + 16)
-    if uuids == 0 || device == 0 || listener == 0 { return vm.npe() }
+    if uuids == 0 || device == 0 || listener == 0 { return vm.throw_null_pointer() }
     if vm.len(uuids) == 0 { return vm.throw_new(IAE, "No UUID to search for") }
-    let .Some(data) = wanted(vm, vm.u(a + 4), uuids) else { return vm.npe() }
+    let .Some(data) = service_query(vm, vm.u(a + 4), uuids) else { return vm.throw_null_pointer() }
     vm.port.blue.trans += 1
     let trans = vm.port.blue.trans
-    let ask = vm.poll(jasm.ASK_BT_SERVICES, trans, 0, vm.text(vm.u(device + jasm.at.REMOTEDEVICE_ADDRESS)), move data)
+    let ask = vm.ask_for_later(jasm.ASK_BT_SERVICES, trans, 0, vm.text(vm.u(device + jasm.at.REMOTE_DEVICE_ADDRESS)), move data)
     vm.port.blue.searches.push(jasm.Search { ask, trans, listener, device })
     vm.set_i(a, trans)
 }
@@ -662,8 +662,8 @@ pub fn agent_stop_search(mut vm: jasm.Vm, a: u32) {
     for i in 0..vm.port.blue.searches.len() {
         if vm.port.blue.searches[i].trans != trans { continue }
         let .Some(s) = (try vm.port.blue.searches.remove(i)).ok() else { break }
-        vm.tell(jasm.ASK_BT_STOP, s.ask.to_i32(), 0, "", [])
-        vm.post(jasm.Kind.Blue, 2 | (trans << 2), 2, s.listener, 0)
+        vm.tell_host(jasm.ASK_BT_STOP, s.ask.to_i32(), 0, "", [])
+        vm.queue_event(jasm.Kind.Blue, 2 | (trans << 2), 2, s.listener, 0)
         return vm.set_i(a, 1)
     }
     vm.set_i(a, 0)
@@ -672,16 +672,16 @@ pub fn agent_stop_search(mut vm: jasm.Vm, a: u32) {
 pub fn agent_devices(mut vm: jasm.Vm, a: u32) {
     let option = vm.i(a + 4)
     if option != 0 && option != 1 { return vm.throw_new(IAE, "") }
-    let n = if option == 0 { vec_count(vm, vm.u(vm.u(a) + jasm.at.DISCOVERYAGENT_FOUND)) } else { 0 }
+    let n = if option == 0 { vec_count(vm, vm.u(vm.u(a) + jasm.at.DISCOVERY_AGENT_FOUND)) } else { 0 }
     if n == 0 { return vm.set_u(a, 0) }
     let arr = vm.new_array(vm.array_of(vm.class_named("javax/bluetooth/RemoteDevice") ?? 0), n)
     if arr == 0 { return }
-    let found = vm.u(vm.u(a) + jasm.at.DISCOVERYAGENT_FOUND)
+    let found = vm.u(vm.u(a) + jasm.at.DISCOVERY_AGENT_FOUND)
     for i in 0..n { vm.set_u(arr + ARR + i * 4, vec_item(vm, found, i)) }
     vm.set_u(a, arr)
 }
 @overflow(wrap)
-priv fn services(d: [u8]) -> Vec<(str, Vec<u8>)> {
+priv fn parse_services(d: [u8]) -> Vec<(str, Vec<u8>)> {
     let out: Vec<(str, Vec<u8>)> = []
     let at: u64 = 0
     while at + 4 <= d.len() {
@@ -699,31 +699,31 @@ priv fn services(d: [u8]) -> Vec<(str, Vec<u8>)> {
 @overflow(wrap)
 pub fn agent_select(mut vm: jasm.Vm, a: u32) {
     let u = vm.u(a + 4)
-    if u == 0 { return vm.npe() }
-    let .Some(tail) = url_tail(vm.i(a + 8), vm.i(a + 12) != 0) else { return vm.throw_new(IAE, "") }
-    if !vm.asking() {
+    if u == 0 { return vm.throw_null_pointer() }
+    let .Some(tail) = url_options(vm.i(a + 8), vm.i(a + 12) != 0) else { return vm.throw_new(IAE, "") }
+    if !vm.has_open_ask() {
         let h: [u8] = "${vm.text(vm.u(u + jasm.at.UUID_HEX))}\n\n"
         vm.request(jasm.ASK_BT_SERVICES, 0, 0, "", h.to_vec())
     }
-    let .Some(r) = vm.answered() else { return }
-    let all = if r.status >= 0 { services(r.data) } else { [] }
+    let .Some(r) = vm.answer_or_sleep() else { return }
+    let all = if r.status >= 0 { parse_services(r.data) } else { [] }
     vm.set_u(a, if all.len() == 0 { 0 } else { vm.string("${all[0].0}${tail}") })
 }
 
 @overflow(wrap)
 pub fn blue_answer(mut vm: jasm.Vm, id: u32, status: i32, data: [u8]) -> bool {
     if id == 0 { return false }
-    if vm.port.blue.find == id {
-        let listener = vm.port.blue.finder
-        vm.port.blue.find = 0
-        vm.port.blue.finder = 0
-        let found = if vm.port.blue.local == 0 { 0 } else { vm.u(vm.u(vm.port.blue.local + jasm.at.LOCALDEVICE_AGENT) + jasm.at.DISCOVERYAGENT_FOUND) }
+    if vm.port.blue.find_ask == id {
+        let listener = vm.port.blue.find_listener
+        vm.port.blue.find_ask = 0
+        vm.port.blue.find_listener = 0
+        let found = if vm.port.blue.local_device == 0 { 0 } else { vm.u(vm.u(vm.port.blue.local_device + jasm.at.LOCAL_DEVICE_AGENT) + jasm.at.DISCOVERY_AGENT_FOUND) }
         vm.pins.push(listener)
         if status >= 0 && found != 0 {
             for line in std.text.split(std.text.from_utf8_lossy(data), "\n") {
                 let parts = std.text.split(line, "\t")
                 let address: [u8] = if parts.len() > 0 { parts[0].clone() } else { "" }
-                let .Some(h) = hex_fill(address, 12) else { continue }
+                let .Some(h) = hex_padded(address, 12) else { continue }
                 if address.len() != 12 { continue }
                 let bits = if parts.len() > 1 { (try std.text.parse_i64(parts[1])).ok() ?? 0 } else { 0 }
                 let d = remote_make(mut vm, h, if parts.len() > 2 { parts[2].clone() } else { "" }, bits.to_i32())
@@ -731,10 +731,10 @@ pub fn blue_answer(mut vm: jasm.Vm, id: u32, status: i32, data: [u8]) -> bool {
                 vm.pins.push(d)
                 vec_push(mut vm, found, d)
                 vm.unpin()
-                vm.post(jasm.Kind.Blue, 0, 0, listener, d)
+                vm.queue_event(jasm.Kind.Blue, 0, 0, listener, d)
             }
         }
-        vm.post(jasm.Kind.Blue, 3, if status >= 0 { 0 } else { 7 }, listener, 0)
+        vm.queue_event(jasm.Kind.Blue, 3, if status >= 0 { 0 } else { 7 }, listener, 0)
         vm.unpin()
         return true
     }
@@ -746,7 +746,7 @@ pub fn blue_answer(mut vm: jasm.Vm, id: u32, status: i32, data: [u8]) -> bool {
         vm.pins.push(s.device)
         let n: u32 = 0
         if status >= 0 {
-            for (head, attrs) in services(data) {
+            for (head, attrs) in parse_services(data) {
                 let r = record_make(mut vm, head, attrs, s.device, 0)
                 if r == 0 { break }
                 vm.pins.push(r)
@@ -757,11 +757,11 @@ pub fn blue_answer(mut vm: jasm.Vm, id: u32, status: i32, data: [u8]) -> bool {
             let arr = vm.new_array(vm.array_of(vm.class_named("javax/bluetooth/ServiceRecord") ?? 0), n)
             if arr != 0 {
                 for k in 0..n { vm.set_u(arr + ARR + k * 4, vm.pins[base + 2 + k.to_u64()]) }
-                vm.post(jasm.Kind.Blue, 1 | (s.trans << 2), 0, s.listener, arr)
+                vm.queue_event(jasm.Kind.Blue, 1 | (s.trans << 2), 0, s.listener, arr)
             }
         }
         let how = if n > 0 { 1 } else if status >= 0 { 4 } else if status == jasm.ABSENT { 6 } else { 3 }
-        vm.post(jasm.Kind.Blue, 2 | (s.trans << 2), how, s.listener, 0)
+        vm.queue_event(jasm.Kind.Blue, 2 | (s.trans << 2), how, s.listener, 0)
         vm.pins.truncate(base)
         return true
     }
@@ -769,13 +769,13 @@ pub fn blue_answer(mut vm: jasm.Vm, id: u32, status: i32, data: [u8]) -> bool {
 }
 
 @overflow(wrap)
-priv fn option_of(name: str, key: str) -> str {
+priv fn url_option(name: str, key: str) -> str {
     let .Some(at) = (try std.text.find(name, key)).ok() else { return "" }
     let rest: str = name[at + key.len()..].clone()
     if (try std.text.find(rest, ";")).ok() is .Some(end) { rest[..end].clone() } else { rest }
 }
 @overflow(wrap)
-priv fn blue_new(mut vm: jasm.Vm, name: str) -> u32 {
+priv fn open_bluetooth(mut vm: jasm.Vm, name: str) -> u32 {
     if !vm.can(jasm.CAN_BLUETOOTH) {
         vm.throw_new("javax/microedition/io/ConnectionNotFoundException", "No Bluetooth")
         return 0
@@ -783,9 +783,9 @@ priv fn blue_new(mut vm: jasm.Vm, name: str) -> u32 {
     let packets = name.starts_with("btl2cap://")
     let from: u64 = if packets { 10 } else { 8 }
     let listens = name[from..].starts_with("localhost:")
-    if !vm.asking() { vm.request(jasm.ASK_OPEN, 0, 0, name, []) }
-    let .Some(r) = vm.answered() else { return 0 }
-    let o = link_made(mut vm, move r, if listens { if packets { "jasm/PacketListener" } else { "jasm/BlueListener" } } else if packets { "jasm/Packets" } else { "jasm/Link" })
+    if !vm.has_open_ask() { vm.request(jasm.ASK_OPEN, 0, 0, name, []) }
+    let .Some(r) = vm.answer_or_sleep() else { return 0 }
+    let o = link_from_reply(mut vm, move r, if listens { if packets { "jasm/PacketListener" } else { "jasm/BlueListener" } } else if packets { "jasm/Packets" } else { "jasm/Link" })
     if o == 0 { return 0 }
     if packets && !listens { vm.set_i(o + jasm.at.PACKETS_MTU, 672) }
     if listens {
@@ -793,14 +793,14 @@ priv fn blue_new(mut vm: jasm.Vm, name: str) -> u32 {
         let uuid: [u8] = if (try std.text.find(rest, ";")).ok() is .Some(end) { rest[..end].clone() } else { rest.clone() }
         let lines = std.text.split(vm.text(vm.u(o + jasm.at.LINK_INFO)), "\n")
         let port = if lines.len() > 3 { (try std.text.parse_i64(lines[3])).ok() ?? 0 } else { 0 }
-        let label: [u8] = option_of(name, ";name=")
+        let label: [u8] = url_option(name, ";name=")
         let head: str = name[..from + 10 + uuid.len()].clone()
         vm.pins.push(o)
-        let attrs = sdp_service(hex_fill(uuid, 32) ?? "00000000000000000000000000000000", packets, port.to_i32(), label)
+        let attrs = sdp_new_service_record(hex_padded(uuid, 32) ?? "00000000000000000000000000000000", packets, port.to_i32(), label)
         let rec = record_make(mut vm, head, attrs, 0, o)
         vm.unpin()
-        vm.set_u(o + jasm.at.BLUELISTENER_RECORD, rec)
-        vm.tell(jasm.ASK_BT_RECORD, vm.i(o + jasm.at.LINK_HANDLE), 0, "", move attrs)
+        vm.set_u(o + jasm.at.BLUE_LISTENER_RECORD, rec)
+        vm.tell_host(jasm.ASK_BT_RECORD, vm.i(o + jasm.at.LINK_HANDLE), 0, "", move attrs)
     }
     o
 }
@@ -808,9 +808,9 @@ priv fn blue_new(mut vm: jasm.Vm, name: str) -> u32 {
 pub fn packets_accept(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     if vm.u(o + jasm.at.LINK_SHUT) != 0 { return vm.throw_new(IOE, "closed") }
-    if !vm.asking() { vm.request(jasm.ASK_ACCEPT, vm.i(o + jasm.at.LINK_HANDLE), 0, "", []) }
-    let .Some(r) = vm.answered() else { return }
-    let made = link_made(mut vm, move r, "jasm/Packets")
+    if !vm.has_open_ask() { vm.request(jasm.ASK_ACCEPT, vm.i(o + jasm.at.LINK_HANDLE), 0, "", []) }
+    let .Some(r) = vm.answer_or_sleep() else { return }
+    let made = link_from_reply(mut vm, move r, "jasm/Packets")
     if made != 0 {
         vm.set_i(made + jasm.at.PACKETS_MTU, 672)
         vm.set_u(a, made)
@@ -820,19 +820,19 @@ pub fn packets_accept(mut vm: jasm.Vm, a: u32) {
 pub fn packets_send(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let arr = vm.u(a + 4)
-    if arr == 0 { return vm.npe() }
+    if arr == 0 { return vm.throw_null_pointer() }
     if vm.u(o + jasm.at.LINK_SHUT) != 0 { return vm.throw_new(IOE, "closed") }
-    vm.tell(jasm.ASK_WRITE, vm.i(o + jasm.at.LINK_HANDLE), 0, "", slice_of(vm, arr, 0, std.num.min(vm.len(arr), vm.u(o + jasm.at.PACKETS_MTU))))
+    vm.tell_host(jasm.ASK_WRITE, vm.i(o + jasm.at.LINK_HANDLE), 0, "", slice_of(vm, arr, 0, std.num.min(vm.len(arr), vm.u(o + jasm.at.PACKETS_MTU))))
 }
 @overflow(wrap)
 pub fn packets_receive(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let arr = vm.u(a + 4)
-    if arr == 0 { return vm.npe() }
+    if arr == 0 { return vm.throw_null_pointer() }
     if vm.u(o + jasm.at.LINK_SHUT) != 0 { return vm.throw_new(IOE, "closed") }
     let h = vm.i(o + jasm.at.LINK_HANDLE)
-    if !vm.need(h, o, 1) { return }
-    let n = vm.take(h, arr + ARR, vm.len(arr))
+    if !vm.has_bytes_or_sleep(h, o, 1) { return }
+    let n = vm.take_from_inbox(h, arr + ARR, vm.len(arr))
     if n < 0 { return vm.throw_new(IOE, "The other side has closed") }
     vm.skip_rest(h)
     vm.set_i(a, n)
@@ -841,5 +841,5 @@ pub fn packets_receive(mut vm: jasm.Vm, a: u32) {
 pub fn packets_ready(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     if vm.u(o + jasm.at.LINK_SHUT) != 0 { return vm.throw_new(IOE, "closed") }
-    vm.set_i(a, if vm.buffered(vm.i(o + jasm.at.LINK_HANDLE)) > 0 { 1 } else { 0 })
+    vm.set_i(a, if vm.buffered_bytes(vm.i(o + jasm.at.LINK_HANDLE)) > 0 { 1 } else { 0 })
 }

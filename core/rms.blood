@@ -80,26 +80,26 @@ pub fn Store.size(s: Store) -> u32 {
 }
 
 @overflow(wrap)
-priv fn put(mut out: Vec<u8>, v: u32) { for i in 0u32..4 { out.push((v >> (i * 8)).to_u8()) } }
+priv fn push_word(mut out: Vec<u8>, v: u32) { for i in 0u32..4 { out.push((v >> (i * 8)).to_u8()) } }
 @overflow(wrap)
 pub fn Shelf.save(s: Shelf) -> Vec<u8> {
     let out: Vec<u8> = ['J', 'R', 'M', '1']
     let n: u32 = 0
     for t in s.stores { if t.id != 0 { n += 1 } }
-    put(mut out, n)
+    push_word(mut out, n)
     for t in s.stores {
         if t.id == 0 { continue }
         let name: [u8] = t.name
-        put(mut out, name.len().to_u32())
+        push_word(mut out, name.len().to_u32())
         out.push_bytes(name)
-        put(mut out, t.next)
-        put(mut out, t.version)
-        put(mut out, t.modified.to_u32())
-        put(mut out, (t.modified >> 32).to_u32())
-        put(mut out, t.records.len().to_u32())
+        push_word(mut out, t.next)
+        push_word(mut out, t.version)
+        push_word(mut out, t.modified.to_u32())
+        push_word(mut out, (t.modified >> 32).to_u32())
+        push_word(mut out, t.records.len().to_u32())
         for r in t.records {
-            put(mut out, r.id)
-            put(mut out, r.data.len().to_u32())
+            push_word(mut out, r.id)
+            push_word(mut out, r.data.len().to_u32())
             out.push_bytes(r.data)
         }
     }

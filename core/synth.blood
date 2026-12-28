@@ -146,7 +146,7 @@ pub struct Synth {
     lfo: f32
 }
 
-priv fn silent() -> Voice {
+priv fn free_voice() -> Voice {
     Voice { stage: .Off, ch: 0, note: 0, drum: false, kept: false, age: 0, gain: 0.0, env: 0.0, env_step: 0.0, env_fall: 1.0, depth: 0.0, depth_fall: 1.0, p1: 0.0, p2: 0.0, pm: 0.0, freq: 0.0, patch: Patch {}, low: 0.0, band: 0.0, hit: Drum {} }
 }
 
@@ -155,7 +155,7 @@ priv fn channel() -> Channel { Channel { program: 0, volume: 0.62, expression: 1
 @overflow(wrap)
 pub fn Synth.new() -> Synth {
     let s = Synth { voices: [], ch: [], age: 0, noise: 0x1234567, lfo: 0.0 }
-    for i in 0u64..VOICES { s.voices.push(silent()) }
+    for i in 0u64..VOICES { s.voices.push(free_voice()) }
     for i in 0..16 { s.ch.push(channel()) }
     s
 }
@@ -178,13 +178,13 @@ pub fn Synth.busy(s: Synth) -> bool {
 pub fn Synth.volume(s: Synth, ch: u32) -> i32 { (s.ch[(ch & 15).to_u64()].volume.sqrt() * 127.0 + 0.5).to_i32() }
 
 @overflow(wrap)
-priv fn fall(seconds: f32) -> f32 { (-6.9 / (std.num.max(seconds, 0.001) * R)).exp() }
+priv fn decay_per_sample(seconds: f32) -> f32 { (-6.9 / (std.num.max(seconds, 0.001) * R)).exp() }
 
 priv fn Synth.release(mut s: Synth, i: u64) {
     let v = s.voices[i]
     if v.stage == Stage.Off || v.stage == Stage.Release || v.drum { return }
     s.voices[i].stage = .Release
-    s.voices[i].env_fall = fall(v.patch.release * 2.0)
+    s.voices[i].env_fall = decay_per_sample(v.patch.release * 2.0)
 }
 
 @overflow(wrap)
@@ -202,7 +202,7 @@ priv fn Synth.start(mut s: Synth, ch: u8, note: u8, velocity: u8) {
         }
     }
     s.age += 1
-    let v = silent()
+    let v = free_voice()
     v.ch = ch
     v.note = note
     v.drum = drum
@@ -213,9 +213,9 @@ priv fn Synth.start(mut s: Synth, ch: u8, note: u8, velocity: u8) {
     v.env = 1.0
     if drum {
         v.hit = drum_of(note)
-        v.env_fall = fall(v.hit.tone_decay * 2.0)
+        v.env_fall = decay_per_sample(v.hit.tone_decay * 2.0)
         v.depth = 1.0
-        v.depth_fall = fall(v.hit.noise_decay * 2.0)
+        v.depth_fall = decay_per_sample(v.hit.noise_decay * 2.0)
         v.freq = v.hit.start
         if v.hit.group != 0 { for i in 0..s.voices.len() { if s.voices[i].drum && s.voices[i].hit.group == v.hit.group { s.voices[i].stage = .Off } } }
     } else {
@@ -230,9 +230,9 @@ priv fn Synth.start(mut s: Synth, ch: u8, note: u8, velocity: u8) {
         v.stage = .Attack
         v.env = 0.0
         v.env_step = 1.0 / (p.attack * R)
-        v.env_fall = fall(std.num.clamp(decay, 0.05, 12.0) * 2.2)
+        v.env_fall = decay_per_sample(std.num.clamp(decay, 0.05, 12.0) * 2.2)
         v.depth = p.depth * std.num.clamp(1.0 - k * 0.22, 0.15, 1.5) * (0.5 + 0.5 * force)
-        v.depth_fall = fall(p.settle * 3.0)
+        v.depth_fall = decay_per_sample(p.settle * 3.0)
         v.patch = p
         v.pm = 0.0
     }
@@ -291,7 +291,7 @@ priv fn Synth.lift(mut s: Synth, ch: u8, note: u8) {
 
 @inline
 @overflow(wrap)
-priv fn wave(x: f32) -> f32 {
+priv fn sine_of_turn(x: f32) -> f32 {
     let t = x - (x + 0.5).floor()
     let y = 8.0 * t - 16.0 * t * t.abs()
     y * (0.775 + 0.225 * y.abs())
@@ -299,7 +299,7 @@ priv fn wave(x: f32) -> f32 {
 
 @inline
 @overflow(wrap)
-priv fn blep(phase: f32, step: f32) -> f32 {
+priv fn step_correction(phase: f32, step: f32) -> f32 {
     if phase < step {
         let t = phase / step
         return t + t - t * t - 1.0
@@ -313,10 +313,10 @@ priv fn blep(phase: f32, step: f32) -> f32 {
 
 @inline
 @overflow(wrap)
-priv fn shape(w: Wave, p: f32, d: f32) -> f32 {
-    if w == Wave.Saw { return 2.0 * p - 1.0 - blep(p, d) }
+priv fn wave_sample(w: Wave, p: f32, d: f32) -> f32 {
+    if w == Wave.Saw { return 2.0 * p - 1.0 - step_correction(p, d) }
     let q = if p >= 0.6 { p - 0.6 } else { p + 0.4 }
-    (if p < 0.4 { 1.0 } else { -1.0 }) + blep(p, d) - blep(q, d)
+    (if p < 0.4 { 1.0 } else { -1.0 }) + step_correction(p, d) - step_correction(q, d)
 }
 
 @overflow(wrap)
@@ -324,7 +324,7 @@ pub fn Synth.render(mut s: Synth, mut given_out: [f32], frames: u64, level: f32)
     let out = jasm.mem.local(mut given_out)
     s.lfo += 5.4 * frames.to_f32() / R
     if s.lfo > 1.0 { s.lfo -= 1.0 }
-    let sway = wave(s.lfo)
+    let sway = sine_of_turn(s.lfo)
     for i in 0..s.voices.len() {
         if s.voices[i].stage == Stage.Off { continue }
         let c = s.ch[s.voices[i].ch.to_u64()]
@@ -340,7 +340,7 @@ pub fn Synth.render(mut s: Synth, mut given_out: [f32], frames: u64, level: f32)
 
 @inline
 @overflow(wrap)
-priv fn hiss(mut n: u32) -> f32 {
+priv fn next_noise(mut n: u32) -> f32 {
     n ^= n << 13
     n ^= n >> 17
     n ^= n << 5
@@ -380,20 +380,20 @@ priv fn tone_block(mut v: Voice, mut noise: u32, mut given_out: [f32], frames: u
         depth *= v.depth_fall
         let x: f32 = 0.0
         if p.wave == Wave.Fm {
-            let m = wave(pm) * (depth + p.hold) * 0.159
-            x = wave(p1 + m)
-            if p.pair_level > 0.0 { x += wave(p2 + m) * p.pair_level }
+            let m = sine_of_turn(pm) * (depth + p.hold) * 0.159
+            x = sine_of_turn(p1 + m)
+            if p.pair_level > 0.0 { x += sine_of_turn(p2 + m) * p.pair_level }
             pm += dm
             if pm >= 1.0 { pm -= 1.0 }
         } else {
-            x = shape(p.wave, p1, d1)
-            if p.pair_level > 0.0 { x += shape(p.wave, p2, d2) * p.pair_level }
+            x = wave_sample(p.wave, p1, d1)
+            if p.pair_level > 0.0 { x += wave_sample(p.wave, p2, d2) * p.pair_level }
             low += f * band
             let high = x - low - band * 1.1
             band += f * high
             x = low
         }
-        if p.breath > 0.0 { x += hiss(mut noise) * p.breath }
+        if p.breath > 0.0 { x += next_noise(mut noise) * p.breath }
         p1 += d1
         if p1 >= 1.0 { p1 -= 1.0 }
         p2 += d2
@@ -425,9 +425,9 @@ priv fn drum_block(mut v: Voice, mut noise: u32, mut given_out: [f32], frames: u
         if v.p1 >= 1.0 { v.p1 -= 1.0 }
         v.env *= v.env_fall
         v.depth *= v.depth_fall
-        let x = wave(v.p1) * v.env * h.tone
+        let x = sine_of_turn(v.p1) * v.env * h.tone
         if h.noise > 0.0 {
-            let n = hiss(mut noise)
+            let n = next_noise(mut noise)
             if h.metal > 0.0 {
                 v.p2 += 0.1213
                 if v.p2 >= 1.0 { v.p2 -= 1.0 }

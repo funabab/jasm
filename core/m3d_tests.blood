@@ -1,7 +1,7 @@
 namespace jasm.m3d
 
 test "a matrix times its inverse is the identity" {
-    let m = mul(mul(translation(1.0, -2.0, 3.0), rotation(turn(40.0, 1.0, 2.0, 0.5))), scaling(2.0, 3.0, 0.5))
+    let m = mul(mul(translation(1.0, -2.0, 3.0), rotation(axis_angle_quaternion(40.0, 1.0, 2.0, 0.5))), scaling(2.0, 3.0, 0.5))
     let r = mul(m, inverse(m) ?? identity())
     let want = identity()
     for i in 0u64..16 { assert (r[i] - want[i]).abs() < 0.0001 }

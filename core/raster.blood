@@ -102,7 +102,7 @@ pub fn triangle(mut t: Target, m: [u8], p: Paint, a: Vert, b: Vert, c: Vert) {
         if x && y && z { return }
         if x || y || z { code |= 1 << k }
     }
-    if code == 0 { return flat(mut t, m, p, a, b, c) }
+    if code == 0 { return fill_triangle(mut t, m, p, a, b, c) }
     let v: Vec<Vert> = [a, b, c]
     for k in 0u32..6 {
         if code & (1 << k) == 0 { continue }
@@ -119,13 +119,13 @@ pub fn triangle(mut t: Target, m: [u8], p: Paint, a: Vert, b: Vert, c: Vert) {
         v = move o
         if v.len() < 3 { return }
     }
-    for i in 1u64..v.len() - 1 { flat(mut t, m, p, v[0], v[i], v[i + 1]) }
+    for i in 1u64..v.len() - 1 { fill_triangle(mut t, m, p, v[0], v[i], v[i + 1]) }
 }
 
 priv struct Slope { z: f32, zx: f32, zy: f32, q: f32, qx: f32, qy: f32, at: [f32; 9], ax: [f32; 9], ay: [f32; 9] }
 
 @overflow(wrap)
-priv fn flat(mut t: Target, m: [u8], p: Paint, a: Vert, b: Vert, c: Vert) {
+priv fn fill_triangle(mut t: Target, m: [u8], p: Paint, a: Vert, b: Vert, c: Vert) {
     if a.w <= 0.0 || b.w <= 0.0 || c.w <= 0.0 { return }
     let (qa, qb, qc) = (1.0 / a.w, 1.0 / b.w, 1.0 / c.w)
     let hw = t.vw * 0.5
@@ -168,18 +168,18 @@ priv fn flat(mut t: Target, m: [u8], p: Paint, a: Vert, b: Vert, c: Vert) {
         let fy = y.to_f32() + 0.5
         let lo: f32 = 1.0e9
         let hi: f32 = -1.0e9
-        cross(ax, ay, bx, by, fy, mut lo, mut hi)
-        cross(bx, by, cx, cy, fy, mut lo, mut hi)
-        cross(cx, cy, ax, ay, fy, mut lo, mut hi)
+        edge_reach(ax, ay, bx, by, fy, mut lo, mut hi)
+        edge_reach(bx, by, cx, cy, fy, mut lo, mut hi)
+        edge_reach(cx, cy, ax, ay, fy, mut lo, mut hi)
         let x0 = (std.num.max(lo, t.clip.x0.to_f32()) - 0.5).ceil().to_i32()
         let x1 = (std.num.min(hi, t.clip.x1.to_f32()) - 0.5).ceil().to_i32()
-        if x0 < x1 { row(mut t, m, p, s, x0, x1, y, x0.to_f32() + 0.5 - ax, fy - ay, warped) }
+        if x0 < x1 { fill_row(mut t, m, p, s, x0, x1, y, x0.to_f32() + 0.5 - ax, fy - ay, warped) }
     }
 }
 
 @inline
 @overflow(wrap)
-priv fn cross(x0: f32, y0: f32, x1: f32, y1: f32, y: f32, mut lo: f32, mut hi: f32) {
+priv fn edge_reach(x0: f32, y0: f32, x1: f32, y1: f32, y: f32, mut lo: f32, mut hi: f32) {
     if (y0 <= y) == (y1 <= y) { return }
     let x = x0 + (y - y0) * (x1 - x0) / (y1 - y0)
     lo = std.num.min(lo, x)
@@ -193,7 +193,7 @@ priv const EXACT_EVERY: i32 = 16
 priv fn fixed(v: f32) -> i32 { std.num.clamp(v * 65536.0, -2.0e9, 2.0e9).to_i32() }
 
 @overflow(wrap)
-priv fn row(mut t: Target, m: [u8], p: Paint, s: Slope, x0: i32, x1: i32, y: i32, dx: f32, dy: f32, warped: bool) {
+priv fn fill_row(mut t: Target, m: [u8], p: Paint, s: Slope, x0: i32, x1: i32, y: i32, dx: f32, dy: f32, warped: bool) {
     let i = (y * t.w + x0).to_u64()
     let z = s.z + dx * s.zx + dy * s.zy
     let q = s.q + dx * s.qx + dy * s.qy
@@ -218,14 +218,14 @@ priv fn row(mut t: Target, m: [u8], p: Paint, s: Slope, x0: i32, x1: i32, y: i32
         for j in 0..n {
             if !p.depth_test || z < t.depth[i] || z == t.depth[i] && !p.less {
                 let c: u32 = 0xFFFFFFFF
-                if p.tinted { c = (level(now[7]) << 24) | (level(now[4]) << 16) | (level(now[5]) << 8) | level(now[6]) }
+                if p.tinted { c = (color_level(now[7]) << 24) | (color_level(now[4]) << 16) | (color_level(now[5]) << 8) | color_level(now[6]) }
                 if p.lit != 0 { c = shaded(c, p.lit) }
                 if p.tex0.w > 0 { c = blend_tex(c, fetch(m, p.tex0, now[0], now[1]), p.tex0) }
                 if p.tex1.w > 0 { c = blend_tex(c, fetch(m, p.tex1, now[2], now[3]), p.tex1) }
                 if (c >> 24).to_i32() >= p.threshold {
-                    if p.foggy { c = (c & 0xFF000000) | (lerp(p.fog, c, pin(now[8] >> 8, 0, 256).to_u32()) & 0xFFFFFF) }
+                    if p.foggy { c = (c & 0xFF000000) | (lerp(p.fog, c, limited(now[8] >> 8, 0, 256).to_u32()) & 0xFFFFFF) }
                     if p.write_depth { t.depth[i] = z }
-                    if p.write_color { t.px[i] = put(t.px[i], c, p.blend) }
+                    if p.write_color { t.px[i] = blend_pixel(t.px[i], c, p.blend) }
                 }
             }
             for k in from..to { now[k] += step[k] }
@@ -238,10 +238,10 @@ priv fn row(mut t: Target, m: [u8], p: Paint, s: Slope, x0: i32, x1: i32, y: i32
 
 @inline(always)
 @overflow(wrap)
-priv fn pin(v: i32, least: i32, most: i32) -> i32 { if v < least { least } else if v > most { most } else { v } }
+priv fn limited(v: i32, least: i32, most: i32) -> i32 { if v < least { least } else if v > most { most } else { v } }
 @inline
 @overflow(wrap)
-priv fn level(v: i32) -> u32 { pin(v >> 16, 0, 255).to_u32() }
+priv fn color_level(v: i32) -> u32 { limited(v >> 16, 0, 255).to_u32() }
 @inline
 @overflow(wrap)
 priv fn shaded(c: u32, lit: u32) -> u32 {
@@ -275,8 +275,8 @@ priv fn all_times(a: u32, b: u32) -> u32 {
 @inline(always)
 @overflow(wrap)
 priv fn texel(m: [u8], x: Tex, u: i32, v: i32) -> u32 {
-    let a = if x.wrap_s { u & (x.w - 1) } else { pin(u, 0, x.w - 1) }
-    let b = if x.wrap_t { v & (x.h - 1) } else { pin(v, 0, x.h - 1) }
+    let a = if x.wrap_s { u & (x.w - 1) } else { limited(u, 0, x.w - 1) }
+    let b = if x.wrap_t { v & (x.h - 1) } else { limited(v, 0, x.h - 1) }
     jasm.mem.ru32(m, x.base + (b * x.w + a).to_u32() * 4)
 }
 
@@ -325,7 +325,7 @@ priv fn blend_tex(c: u32, x: u32, t: Tex) -> u32 {
         _ => {
             let a = if has_alpha { times(c >> 24, x >> 24) } else { c >> 24 }
             if !has_color { return (a << 24) | (c & 0xFFFFFF) }
-            (a << 24) | (sum((c >> 16) & 255, (x >> 16) & 255) << 16) | (sum((c >> 8) & 255, (x >> 8) & 255) << 8) | sum(c & 255, x & 255)
+            (a << 24) | (capped_sum((c >> 16) & 255, (x >> 16) & 255) << 16) | (capped_sum((c >> 8) & 255, (x >> 8) & 255) << 8) | capped_sum(c & 255, x & 255)
         }
     }
 }
@@ -333,10 +333,10 @@ priv fn blend_tex(c: u32, x: u32, t: Tex) -> u32 {
 @overflow(wrap)
 @inline priv fn blended(c: u32, x: u32, k: u32) -> u32 { std.num.min(times(c, 255 - x) + times(k, x), 255) }
 @overflow(wrap)
-@inline priv fn sum(a: u32, b: u32) -> u32 { std.num.min(a + b, 255) }
-@inline priv fn less(a: u32, b: u32) -> u32 { if a > b { a - b } else { 0 } }
+@inline priv fn capped_sum(a: u32, b: u32) -> u32 { std.num.min(a + b, 255) }
+@inline priv fn difference(a: u32, b: u32) -> u32 { if a > b { a - b } else { 0 } }
 @inline
-priv fn put(d: u32, c: u32, blend: i32) -> u32 {
+priv fn blend_pixel(d: u32, c: u32, blend: i32) -> u32 {
     match blend {
         BLEND_ALPHA => {
             let a = c >> 24
@@ -346,11 +346,11 @@ priv fn put(d: u32, c: u32, blend: i32) -> u32 {
         }
         BLEND_ALPHA_ADD => {
             let a = c >> 24
-            0xFF000000 | (sum((d >> 16) & 255, times((c >> 16) & 255, a)) << 16) | (sum((d >> 8) & 255, times((c >> 8) & 255, a)) << 8) | sum(d & 255, times(c & 255, a))
+            0xFF000000 | (capped_sum((d >> 16) & 255, times((c >> 16) & 255, a)) << 16) | (capped_sum((d >> 8) & 255, times((c >> 8) & 255, a)) << 8) | capped_sum(d & 255, times(c & 255, a))
         }
         BLEND_MODULATE => 0xFF000000 | (all_times(d, c) & 0xFFFFFF)
         BLEND_HALF => 0xFF000000 | (((d & 0xFEFEFE) + (c & 0xFEFEFE)) >> 1)
-        BLEND_SUBTRACT => 0xFF000000 | (less((d >> 16) & 255, (c >> 16) & 255) << 16) | (less((d >> 8) & 255, (c >> 8) & 255) << 8) | less(d & 255, c & 255)
+        BLEND_SUBTRACT => 0xFF000000 | (difference((d >> 16) & 255, (c >> 16) & 255) << 16) | (difference((d >> 8) & 255, (c >> 8) & 255) << 8) | difference(d & 255, c & 255)
         BLEND_MODULATE_TWICE => {
             let x = all_times(d, c)
             0xFF000000 | (std.num.min(((x >> 16) & 255) * 2, 255) << 16) | (std.num.min(((x >> 8) & 255) * 2, 255) << 8) | std.num.min((x & 255) * 2, 255)

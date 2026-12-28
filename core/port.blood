@@ -46,100 +46,100 @@ pub struct Reply { id: u32, status: i32, data: Vec<u8> }
 
 pub struct Inbox { handle: i32, data: Vec<u8>, at: u64, end: bool, asked: u32, waiter: u32 }
 
-pub struct Cam { o: u32, ask: u32, next: i64, px: Vec<u32>, w: i32, h: i32 }
+pub struct Cam { player: u32, see_ask: u32, next_see_at: i64, px: Vec<u32>, w: i32, h: i32 }
 
 pub struct Search { ask: u32, trans: i32, listener: u32, device: u32 }
-pub struct Blue { local: u32, find: u32, finder: u32, trans: i32, searches: Vec<Search> }
+pub struct Blue { local_device: u32, find_ask: u32, find_listener: u32, trans: i32, searches: Vec<Search> }
 
 pub struct Port {
-    can: u32
-    last: u32
+    host_can: u32
+    last_id: u32
     asks: Vec<Ask>
-    out: Vec<u32>
+    fetched: Vec<u32>
     replies: Vec<Reply>
     inboxes: Vec<Inbox>
     cam: Cam
     blue: Blue
 }
 
-pub fn Port.new() -> Port { Port { can: 0, last: 0, asks: [], out: [], replies: [], inboxes: [], cam: Cam { o: 0, ask: 0, next: 0, px: [], w: 0, h: 0 }, blue: Blue { local: 0, find: 0, finder: 0, trans: 0, searches: [] } } }
+pub fn Port.new() -> Port { Port { host_can: 0, last_id: 0, asks: [], fetched: [], replies: [], inboxes: [], cam: Cam { player: 0, see_ask: 0, next_see_at: 0, px: [], w: 0, h: 0 }, blue: Blue { local_device: 0, find_ask: 0, find_listener: 0, trans: 0, searches: [] } } }
 
 @inline(always)
-pub fn Vm.can(vm: Vm, what: u32) -> bool { BUILT & what != 0 && vm.port.can & what != 0 }
+pub fn Vm.can(vm: Vm, what: u32) -> bool { BUILT & what != 0 && vm.port.host_can & what != 0 }
 
 @overflow(wrap)
 pub fn Vm.set_host(mut vm: Vm, can: u32) {
-    if (vm.port.can ^ can) & CAN_SCREENS != 0 && vm.ui.current != 0 { vm.ui.dirty = true }
-    vm.port.can = can & BUILT
-    for id in std.mem.replace(mut vm.port.out, []) { vm.answer(id, FAILED, []) }
+    if (vm.port.host_can ^ can) & CAN_SCREENS != 0 && vm.ui.current != 0 { vm.ui.dirty = true }
+    vm.port.host_can = can & BUILT
+    for id in std.mem.replace(mut vm.port.fetched, []) { vm.answer(id, FAILED, []) }
 }
 
-pub fn Vm.tell(mut vm: Vm, what: u32, a: i32, b: i32, name: str, move data: Vec<u8>) {
+pub fn Vm.tell_host(mut vm: Vm, what: u32, a: i32, b: i32, name: str, move data: Vec<u8>) {
     vm.port.asks.push(Ask { id: 0, what, a, b, name: name.clone(), data: move data })
 }
 
 @overflow(wrap)
 priv fn Vm.next_id(mut vm: Vm) -> u32 {
-    vm.port.last = if vm.port.last >= 0x7FFFFFFE { 1 } else { vm.port.last + 1 }
-    vm.port.last
+    vm.port.last_id = if vm.port.last_id >= 0x7FFFFFFE { 1 } else { vm.port.last_id + 1 }
+    vm.port.last_id
 }
 
 pub fn Vm.request(mut vm: Vm, what: u32, a: i32, b: i32, name: str, move data: Vec<u8>) {
     let id = vm.next_id()
-    vm.threads[vm.cur.to_u64()].ask = id
+    vm.threads[vm.current_thread.to_u64()].awaited_ask = id
     vm.port.asks.push(Ask { id, what, a, b, name: name.clone(), data: move data })
 }
 
-pub fn Vm.poll(mut vm: Vm, what: u32, a: i32, b: i32, name: str, move data: Vec<u8>) -> u32 {
+pub fn Vm.ask_for_later(mut vm: Vm, what: u32, a: i32, b: i32, name: str, move data: Vec<u8>) -> u32 {
     let id = vm.next_id()
     vm.port.asks.push(Ask { id, what, a, b, name: name.clone(), data: move data })
     id
 }
 
 @overflow(wrap)
-pub fn Vm.again(mut vm: Vm) {
+pub fn Vm.run_native_again(mut vm: Vm) {
     let fp = vm.u(jasm.mem.R_FP)
     vm.set_u(jasm.mem.R_PC, vm.u(jasm.mem.R_PC) - 8)
-    vm.kept = (vm.u(fp), vm.u(fp + 4))
-    vm.rerun = true
-    vm.park = true
+    vm.native_args = (vm.u(fp), vm.u(fp + 4))
+    vm.native_runs_again = true
+    vm.yielding = true
 }
 
 @inline(always)
-pub fn Vm.asking(vm: Vm) -> bool { vm.threads[vm.cur.to_u64()].ask != 0 }
+pub fn Vm.has_open_ask(vm: Vm) -> bool { vm.threads[vm.current_thread.to_u64()].awaited_ask != 0 }
 
 @overflow(wrap)
-pub fn Vm.answered(mut vm: Vm) -> Option<Reply> {
-    let t = vm.cur.to_u64()
-    let id = vm.threads[t].ask
+pub fn Vm.answer_or_sleep(mut vm: Vm) -> Option<Reply> {
+    let t = vm.current_thread.to_u64()
+    let id = vm.threads[t].awaited_ask
     for i in 0..vm.port.replies.len() {
         if vm.port.replies[i].id == id {
-            vm.threads[t].ask = 0
+            vm.threads[t].awaited_ask = 0
             return (try vm.port.replies.swap_remove(i)).ok()
         }
     }
     if vm.nested > 0 {
-        vm.threads[t].ask = 0
+        vm.threads[t].awaited_ask = 0
         vm.throw_new("java/io/IOException", "cannot wait here")
         return .None
     }
-    vm.again()
-    vm.threads[t].wake = 0x7FFFFFFFFFFFFFFF
+    vm.run_native_again()
+    vm.threads[t].wake_at = 0x7FFFFFFFFFFFFFFF
     vm.threads[t].state = Run.Sleeping
     .None
 }
 
 @overflow(wrap)
 pub fn Vm.answer(mut vm: Vm, id: u32, status: i32, data: [u8]) {
-    for i in 0..vm.port.out.len() {
-        if vm.port.out[i] == id {
-            let .Ok(_) = try vm.port.out.swap_remove(i) else { return }
+    for i in 0..vm.port.fetched.len() {
+        if vm.port.fetched[i] == id {
+            let .Ok(_) = try vm.port.fetched.swap_remove(i) else { return }
             break
         }
     }
-    if BUILT & CAN_CAMERA != 0 && vm.port.cam.ask == id {
-        vm.port.cam.ask = 0
-        return jasm.nat.cam_seen(mut vm, status, data)
+    if BUILT & CAN_CAMERA != 0 && vm.port.cam.see_ask == id {
+        vm.port.cam.see_ask = 0
+        return jasm.nat.cam_picture_arrived(mut vm, status, data)
     }
     if BUILT & CAN_BLUETOOTH != 0 && jasm.nat.blue_answer(mut vm, id, status, data) { return }
     for i in 0..vm.port.inboxes.len() {
@@ -152,9 +152,9 @@ pub fn Vm.answer(mut vm: Vm, id: u32, status: i32, data: [u8]) {
         }
     }
     for i in 0..vm.threads.len() {
-        if vm.threads[i].ask == id && vm.threads[i].state != Run.Dead {
+        if vm.threads[i].awaited_ask == id && vm.threads[i].state != Run.Dead {
             vm.port.replies.push(Reply { id, status, data: data.to_vec() })
-            if vm.threads[i].state == Run.Sleeping { vm.threads[i].wake = 0 }
+            if vm.threads[i].state == Run.Sleeping { vm.threads[i].wake_at = 0 }
             return
         }
     }
@@ -174,21 +174,21 @@ pub fn Vm.next_ask(vm: Vm) -> Vec<u8> {
     out
 }
 
-pub fn Vm.asked(mut vm: Vm) {
+pub fn Vm.ask_was_fetched(mut vm: Vm) {
     if vm.port.asks.len() == 0 { return }
-    if (try vm.port.asks.remove(0)).ok() is .Some(q) && q.id != 0 { vm.port.out.push(q.id) }
+    if (try vm.port.asks.remove(0)).ok() is .Some(q) && q.id != 0 { vm.port.fetched.push(q.id) }
 }
 
 @overflow(wrap)
-priv fn Vm.inbox(mut vm: Vm, handle: i32) -> u64 {
+priv fn Vm.inbox_index(mut vm: Vm, handle: i32) -> u64 {
     for i in 0..vm.port.inboxes.len() { if vm.port.inboxes[i].handle == handle { return i } }
     vm.port.inboxes.push(Inbox { handle, data: [], at: 0, end: false, asked: 0, waiter: 0 })
     vm.port.inboxes.len() - 1
 }
 
 @overflow(wrap)
-pub fn Vm.buffered(mut vm: Vm, handle: i32) -> u64 {
-    let i = vm.inbox(handle)
+pub fn Vm.buffered_bytes(mut vm: Vm, handle: i32) -> u64 {
+    let i = vm.inbox_index(handle)
     let n = vm.port.inboxes[i].data.len() - vm.port.inboxes[i].at
     if n == 0 && !vm.port.inboxes[i].end && vm.port.inboxes[i].asked == 0 {
         let id = vm.next_id()
@@ -201,8 +201,8 @@ pub fn Vm.buffered(mut vm: Vm, handle: i32) -> u64 {
 }
 
 @overflow(wrap)
-pub fn Vm.need(mut vm: Vm, handle: i32, stream: u32, bytes: u64) -> bool {
-    let i = vm.inbox(handle)
+pub fn Vm.has_bytes_or_sleep(mut vm: Vm, handle: i32, stream: u32, bytes: u64) -> bool {
+    let i = vm.inbox_index(handle)
     if vm.port.inboxes[i].data.len() - vm.port.inboxes[i].at >= bytes || vm.port.inboxes[i].end { return true }
     if vm.port.inboxes[i].asked == 0 {
         let id = vm.next_id()
@@ -214,25 +214,25 @@ pub fn Vm.need(mut vm: Vm, handle: i32, stream: u32, bytes: u64) -> bool {
         return false
     }
     vm.port.inboxes[i].waiter = stream
-    let t = vm.cur.to_u64()
-    vm.again()
-    vm.threads[t].on = stream
-    vm.threads[t].wake = 0
-    vm.threads[t].depth = 0
+    let t = vm.current_thread.to_u64()
+    vm.run_native_again()
+    vm.threads[t].waits_on = stream
+    vm.threads[t].wake_at = 0
+    vm.threads[t].monitor_depth = 0
     vm.threads[t].state = Run.Waiting
     false
 }
 
 @overflow(wrap)
-pub fn Vm.peek(mut vm: Vm, handle: i32, k: u64) -> i32 {
-    let i = vm.inbox(handle)
+pub fn Vm.peek_inbox(mut vm: Vm, handle: i32, k: u64) -> i32 {
+    let i = vm.inbox_index(handle)
     let at = vm.port.inboxes[i].at + k
     if at < vm.port.inboxes[i].data.len() { vm.port.inboxes[i].data[at].to_i32() } else { -1 }
 }
 
 @overflow(wrap)
-pub fn Vm.take(mut vm: Vm, handle: i32, guest_address: u32, most: u32) -> i32 {
-    let i = vm.inbox(handle)
+pub fn Vm.take_from_inbox(mut vm: Vm, handle: i32, guest_address: u32, most: u32) -> i32 {
+    let i = vm.inbox_index(handle)
     let at = vm.port.inboxes[i].at
     let k = std.num.min(most.to_u64(), vm.port.inboxes[i].data.len() - at)
     if k == 0 { return if most == 0 { 0 } else { -1 } }
@@ -242,13 +242,13 @@ pub fn Vm.take(mut vm: Vm, handle: i32, guest_address: u32, most: u32) -> i32 {
 }
 
 pub fn Vm.skip_rest(mut vm: Vm, handle: i32) {
-    let i = vm.inbox(handle)
+    let i = vm.inbox_index(handle)
     vm.port.inboxes[i].at = vm.port.inboxes[i].data.len()
 }
 
 @overflow(wrap)
 pub fn Vm.hang_up(mut vm: Vm, handle: i32) {
-    let i = vm.inbox(handle)
+    let i = vm.inbox_index(handle)
     vm.port.inboxes[i].end = true
     let o = std.mem.replace(mut vm.port.inboxes[i].waiter, 0)
     if o != 0 { vm.wake_all(o) }

@@ -19,7 +19,7 @@ pub fn Mock.serve(mut m: Mock, mut vm: jasm.Vm) {
     while true {
         let q = vm.next_ask()
         if q.len() < 20 { break }
-        vm.asked()
+        vm.ask_was_fetched()
         let n = word(q, 16).to_u64()
         let name = std.text.from_utf8_lossy(q[20..20 + n])
         if word(q, 4) >= jasm.ASK_OPEN && word(q, 4) <= jasm.ASK_ACCEPT {

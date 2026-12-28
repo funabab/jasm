@@ -6,9 +6,9 @@ What a maintainer of `core/nat_*.blood` has to know: the rules natives follow, a
 
 - A native gets the address `a` of its first argument and writes its result to the same place. A String constructor has an empty receiver slot first: its arguments begin one word later, and it writes the new string into the receiver slot.
 - No collection happens while a native runs, not even inside `Vm.call`. After it, an object lives only if a field, a static, a stack or `vm.pins` holds it; an address in a Blood variable or struct does not count.
-- A native that waits for the host or for data puts its thread to sleep and is run again from the start (`vm.rerun`). So `at_hand` and `link_need` have to be asked before anything is taken from the stream, and `fc_ask` and `http_send` tell the caller to return at once.
-- Fields are read by offset. The first field of an object is at 8 (`HDR`). Constants with one letter in front are such offsets: `L_` Layer, `S_` Sprite, `T_` TiledLayer, `G_` Graphics, `A_` Alert, `C_` the rows of a List or ChoiceGroup, `I_` Item, `P_` Player.
-- Numbers that are not references may stand in a Vector only if they are odd, since the collector skips odd words. The notes of Siemens melodies do that (`note_word`).
+- A native that waits for the host or for data puts its thread to sleep and is run again from the start (`vm.native_runs_again`). So `ready_or_sleep` and `link_wait_for` have to be asked before anything is taken from the stream, and `file_ask` and `http_send_and_wait` tell the caller to return at once.
+- Fields are read by address: `vm.u(o + jasm.at.SPRITE_FRAME_WIDTH)`. The names come from `core/api/*.api` ([The table of built-in classes](emulator.md#the-table-of-built-in-classes)). The first field of an object is at 8 (`HDR`).
+- Numbers that are not references may stand in a Vector only if they are odd, since the collector skips odd words. The notes of Siemens melodies do that (`melody_note_word`).
 
 ## Threads, clock and system
 
@@ -17,10 +17,10 @@ In `core/nat_lang.blood`.
 - Identity hash codes are addresses, scrambled, because games use them as random numbers.
 - `notify` works without holding the monitor. Phones allowed it, and some games never take it.
 - A thread that has ended can be started again, as on a phone. Starting one that is running does nothing and does not throw: some games do it where two threads load.
-- The clock moves only between time slices. A thread that keeps asking for the time without sleeping would wait for ever, so `spin` counts the signs and puts it to sleep.
+- The clock moves only between time slices. A thread that keeps asking for the time without sleeping would wait for ever, so `count_busy_wait` counts the signs and puts it to sleep.
 - `Runtime` describes a roomy phone and not the real heap, because games choose the size of their caches by it.
-- `microedition.locale` is answered in the form the asking class has among its constants (`en`, `en-US` or `en_US`, `known_locale`). Many games have no text at all for a form they do not know.
-- `microedition.platform` names a Siemens SL45i or a Nokia 7210 to a class that mentions one of them (`asker_mentions`), unless the host has set the property. Those games refuse to run on anything else.
+- `microedition.locale` is answered in the form the asking class has among its constants (`en`, `en-US` or `en_US`, `locale_the_caller_knows`). Many games have no text at all for a form they do not know.
+- `microedition.platform` names a Siemens SL45i or a Nokia 7210 to a class that mentions one of them (`caller_mentions`), unless the host has set the property. Those games refuse to run on anything else.
 - With Siemens keys `String.toUpperCase` leaves umlauts as they are. Games made for these phones look up their letters that way.
 
 ## Collections
@@ -35,12 +35,12 @@ In `core/nat_util.blood`.
 
 In `core/nat_lcdui.blood`, `core/nat_screen.blood` and `core/nat_game.blood`.
 
-- A Graphics that a game kept from an earlier `paint` still draws on the screen (`vm.ui.late`). A `paint` that drew nothing itself is not shown when the game had flushed a buffer of its own.
+- A Graphics that a game kept from an earlier `paint` still draws on the screen (`vm.ui.undelivered_drawing`). A `paint` that drew nothing itself is not shown when the game had flushed a buffer of its own.
 - `setFullScreenMode` posts `sizeChanged` although the size stays the same. Games wait for it before they lay out their screen.
 - Decoding a picture lets a thread that was just started run first. On phones it took tens of milliseconds, and some games count on the other thread having begun.
 - `Display.numColors` can be set by the host with the property `jasm.colors`, for games that run only with one certain number.
 - In the rows of a list, `picked` holds the string itself for a picked row and null for the others.
-- `note` writes down large drawings while the host has set `jm_set` 6, six numbers for each: what it is (1 clip, 2 box, 3 picture, 4 buffer, 5 pixels, 6 frame), width, height, where it lies (0 corner, 1 middle), whether its target is as large as the screen, how often. The finder of screen sizes reads them.
+- `count_large_draw` writes down large drawings while the host has set `jm_set` 6, six numbers for each: what it is (1 clip, 2 box, 3 picture, 4 buffer, 5 pixels, 6 frame), width, height, where it lies (0 corner, 1 middle), whether its target is as large as the screen, how often. The finder of screen sizes reads them.
 
 ## Network and files
 
@@ -48,7 +48,7 @@ In `core/nat_net.blood`, `core/nat_http.blood`, `core/nat_link.blood` and `core/
 
 - `RES_SIEMENS` marks a stream from Siemens' `resource:NAME`, without slashes, which answers 0 and not -1 at its end.
 - A GET with a body goes out as POST, as on phones and in J2ME-Loader.
-- A file is read whole when its stream is opened, and written when the stream is flushed or closed. `.` and `..` inside a path are refused, since they could lead out of the drive (`climbs`).
+- A file is read whole when its stream is opened, and written when the stream is flushed or closed. `.` and `..` inside a path are refused, since they could lead out of the drive (`has_dot_parts`).
 
 The fields of these classes hold:
 
@@ -61,7 +61,7 @@ The fields of these classes hold:
 In `core/nat_media.blood` and `core/nat_cam.blood`.
 
 - Player states are the numbers of JSR-135: 100 unrealized, 200 realized, 300 prefetched, 400 started, 0 closed. Controls of a closed player stay valid but do nothing.
-- When the host has no picture of the camera yet, it is asked again after 500 ms (`cam_look`).
+- When the host has no picture of the camera yet, it is asked again after 500 ms (`cam_request_picture`).
 - For `capture://video` the player is its own `VideoControl`. `type` is what was opened, `shows` the `Canvas` the picture goes over or the `ImageItem` it goes into, `sw` and `sh` the size of the camera.
 
 ## Bluetooth

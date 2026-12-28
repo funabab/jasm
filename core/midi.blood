@@ -26,7 +26,7 @@ priv fn Cur.vlq(mut c: Cur, d: [u8]) -> u32 {
 }
 
 @overflow(wrap)
-priv fn be(d: [u8], at: u64, n: u64) -> u32 {
+priv fn big_endian_at(d: [u8], at: u64, n: u64) -> u32 {
     let v: u32 = 0
     for i in 0u64..n { v = (v << 8) | (if at + i < d.len() { d[at + i].to_u32() } else { 0 }) }
     v
@@ -35,17 +35,17 @@ priv fn be(d: [u8], at: u64, n: u64) -> u32 {
 @derive(Copy)
 priv struct Raw { tick: u32, status: u8, a: u8, b: u8, tempo: u32 }
 
-pub fn is_midi(d: [u8]) -> bool { d.len() > 14 && be(d, 0, 4) == 0x4D546864 }
+pub fn is_midi(d: [u8]) -> bool { d.len() > 14 && big_endian_at(d, 0, 4) == 0x4D546864 }
 @overflow(wrap)
 pub fn parse(d: [u8]) -> Option<Song> {
     if !is_midi(d) { return .None }
-    let division = be(d, 12, 2)
+    let division = big_endian_at(d, 12, 2)
     let raw: Vec<Raw> = []
-    let at = 8 + be(d, 4, 4).to_u64()
+    let at = 8 + big_endian_at(d, 4, 4).to_u64()
     let last: u32 = 0
     while at + 8 <= d.len() {
-        let size = be(d, at + 4, 4).to_u64()
-        let track = be(d, at, 4) == 0x4D54726B
+        let size = big_endian_at(d, at + 4, 4).to_u64()
+        let track = big_endian_at(d, at, 4) == 0x4D54726B
         let c = Cur { at: at + 8, end: std.num.min(at + 8 + size, d.len()) }
         at += 8 + size
         if !track { continue }
@@ -64,7 +64,7 @@ pub fn parse(d: [u8]) -> Option<Song> {
             if s == 0xFF {
                 let kind = c.byte(d)
                 let n = c.vlq(d).to_u64()
-                if kind == 0x51 && n >= 3 { raw.push(Raw { tick, status: 0xFF, a: 0, b: 0, tempo: be(d, c.at, 3) }) }
+                if kind == 0x51 && n >= 3 { raw.push(Raw { tick, status: 0xFF, a: 0, b: 0, tempo: big_endian_at(d, c.at, 3) }) }
                 c.at += n
                 if kind == 0x2F { break }
                 continue
@@ -108,27 +108,27 @@ pub fn parse(d: [u8]) -> Option<Song> {
     .Some(Song { events: move events, frames: us / ticks * RATE / 1000000 })
 }
 
-priv fn note(mut v: Vec<Ev>, from: i64, to: i64, key: i32, loud: i32) {
+priv fn push_note(mut v: Vec<Ev>, from: i64, to: i64, key: i32, loud: i32) {
     if key < 0 || key > 127 || loud <= 0 { return }
     v.push(Ev { at: from, status: 0x90, a: key.to_u8(), b: loud.to_u8() })
     v.push(Ev { at: to, status: 0x80, a: key.to_u8(), b: 0 })
 }
 
 @overflow(wrap)
-pub fn tone(key: i32, ms: i32, volume: i32) -> Song {
+pub fn single_tone(key: i32, ms: i32, volume: i32) -> Song {
     let events: Vec<Ev> = [Ev { at: 0, status: 0xC0, a: 80, b: 0 }]
     let frames = ms.to_i64() * RATE / 1000
-    note(mut events, 0, frames, key, volume * 127 / 100)
+    push_note(mut events, 0, frames, key, volume * 127 / 100)
     Song { events: move events, frames }
 }
 
 @overflow(wrap)
-pub fn tune(keys: [(i32, i32)], volume: i32) -> Song {
+pub fn tone_sequence(keys: [(i32, i32)], volume: i32) -> Song {
     let events: Vec<Ev> = [Ev { at: 0, status: 0xC0, a: 80, b: 0 }]
     let at: i64 = 0
     for (key, ms) in keys {
         let to = at + ms.to_i64() * RATE / 1000
-        note(mut events, at, to, key, volume)
+        push_note(mut events, at, to, key, volume)
         at = to
     }
     Song { events: move events, frames: at }
@@ -181,7 +181,7 @@ priv fn Tones.beat(mut t: Tones, key: i32, length: i32) {
         return
     }
     let n = length.to_i64() * RATE * 60 * 4 / (t.resolution * t.tempo)
-    note(mut t.events, t.at, t.at + n * 19 / 20, key, t.volume * 127 / 100)
+    push_note(mut t.events, t.at, t.at + n * 19 / 20, key, t.volume * 127 / 100)
     t.at += n
 }
 
@@ -266,7 +266,7 @@ pub fn ringtone(d: [u8]) -> Option<Song> {
                         let k = whole >> std.num.min(length, 5).to_i64()
                         match extra { 1 => k = k * 3 / 2, 2 => k = k * 7 / 4, 3 => k = k * 2 / 3, _ => {} }
                         let ring = match style { 0 => k * 9 / 10, 1 => k, _ => k / 2 }
-                        if key > 0 && key < 13 { note(mut events, at, at + ring, 59 + key + octave * 12, 20 + loud * 7) }
+                        if key > 0 && key < 13 { push_note(mut events, at, at + ring, 59 + key + octave * 12, 20 + loud * 7) }
                         at += k
                     }
                     2 => octave = b.take(d, 2).to_i32()

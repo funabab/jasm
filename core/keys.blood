@@ -6,7 +6,7 @@ pub const MOTOROLA_PLUS: u32 = 3
 pub const NOKIA: u32 = 4
 
 pub fn Vm.keys_of(vm: Vm) -> u32 {
-    match vm.ui.maker { 0 => vm.ui.phone, NOKIA => 0, _ => vm.ui.maker }
+    match vm.ui.host_key_family { 0 => vm.ui.learned_key_family, NOKIA => 0, _ => vm.ui.host_key_family }
 }
 
 @overflow(wrap)
@@ -57,10 +57,10 @@ priv fn count(bits: u32, mask: u32) -> u32 {
 
 @overflow(wrap)
 pub fn Vm.learn_keys(mut vm: Vm) {
-    if vm.ui.learned == vm.classes.len() { return }
-    vm.ui.learned = vm.classes.len()
-    let takes_int = vm.sym("(I)V")
-    let list: Vec<(u32, u32, u32)> = [(NONE, vm.sym("keyPressed"), takes_int), (NONE, vm.sym("keyReleased"), takes_int)]
+    if vm.ui.learned_classes == vm.classes.len() { return }
+    vm.ui.learned_classes = vm.classes.len()
+    let takes_int = vm.symbol_of("(I)V")
+    let list: Vec<(u32, u32, u32)> = [(NONE, vm.symbol_of("keyPressed"), takes_int), (NONE, vm.symbol_of("keyReleased"), takes_int)]
     let bits: u32 = 0
     let ignores_negative = false
     let at: u64 = 0
@@ -84,8 +84,8 @@ pub fn Vm.learn_keys(mut vm: Vm) {
                 if depth == 2 || list.len() > 400 { continue }
                 for i in calls {
                     let .Some((of, name_at, sig_at)) = vm.callee(own, i) else { continue }
-                    let next = (vm.class_utf(own, of), vm.class_utf(own, name_at), vm.class_utf(own, sig_at))
-                    if !jasm.plain.has(vm.name(next.2), "I") { continue }
+                    let next = (vm.class_symbol(own, of), vm.class_symbol(own, name_at), vm.class_symbol(own, sig_at))
+                    if !jasm.plain.contains(vm.symbol_text(next.2), "I") { continue }
                     let known = false
                     for l in list { if l.0 == next.0 && l.1 == next.1 && l.2 == next.2 { known = true } }
                     if !known { list.push(next) }
@@ -94,20 +94,20 @@ pub fn Vm.learn_keys(mut vm: Vm) {
         }
     }
     if ignores_negative {
-        vm.ui.phone = MOTOROLA_PLUS
+        vm.ui.learned_key_family = MOTOROLA_PLUS
         return
     }
     if bits & NOKIA_SOFT_KEYS == NOKIA_SOFT_KEYS {
-        vm.ui.phone = 0
+        vm.ui.learned_key_family = 0
         return
     }
     let siemens = 2 * count(bits, SIEMENS_ARROWS) + (if bits & (SIEMENS_RIGHT_SOFT_KEY | NOKIA_DOWN_AND_LEFT) == SIEMENS_RIGHT_SOFT_KEY { 1 } else { 0 }) + (if bits & SIEMENS_OTHER_KEYS != 0 { 1 } else { 0 })
     let minus = count(bits, MOTOROLA_NEGATIVE)
     let plus = count(bits, MOTOROLA_POSITIVE)
-    if siemens >= 2 && siemens >= minus && siemens >= plus { vm.ui.phone = SIEMENS }
-    else if minus >= 2 && minus >= plus { vm.ui.phone = MOTOROLA }
-    else if plus >= 2 && bits & NEGATIVE_OF_OTHERS == 0 { vm.ui.phone = MOTOROLA_PLUS }
-    else if bits & NOKIA_SOFT_KEYS != 0 { vm.ui.phone = 0 }
+    if siemens >= 2 && siemens >= minus && siemens >= plus { vm.ui.learned_key_family = SIEMENS }
+    else if minus >= 2 && minus >= plus { vm.ui.learned_key_family = MOTOROLA }
+    else if plus >= 2 && bits & NEGATIVE_OF_OTHERS == 0 { vm.ui.learned_key_family = MOTOROLA_PLUS }
+    else if bits & NOKIA_SOFT_KEYS != 0 { vm.ui.learned_key_family = 0 }
 }
 
 priv fn Vm.callee(vm: Vm, c: u32, i: u32) -> Option<(u32, u32, u32)> {
@@ -126,25 +126,25 @@ priv fn compared(b: [u8], mut calls: Vec<u32>) -> u32 {
     let i: u64 = 0
     while i + 2 < b.len() {
         let o = b[i]
-        let n = length_at(b, i)
+        let n = instruction_length(b, i)
         if n == 0 || i + n > b.len() { break }
         if o == 159 || o == 160 { bits |= telling(last) }
         last = if o == 16 { b[i + 1].to_i8().to_i32() } else if o > 1 && o < 9 { o.to_i32() - 3 } else { 0 }
         if o >= 182 && o <= 184 { calls.push(std.bytes.load_u16_be(b, i + 1).to_u32()) }
         let p = (i + 4) & 0xFFFFFFFC
         if o == 170 {
-            let other = s32(b, p)
-            let low = s32(b, p + 4)
+            let other = signed32_at(b, p)
+            let low = signed32_at(b, p + 4)
             for k in 0u64..(n + i - p - 12) / 4 {
                 let v = low + k.to_i32()
-                if (v < 0 || low > 14) && s32(b, p + 12 + k * 4) != other { bits |= telling(v) }
+                if (v < 0 || low > 14) && signed32_at(b, p + 12 + k * 4) != other { bits |= telling(v) }
             }
         }
         if o == 171 {
             let of_this_switch: u32 = 0
             let numbers_no_key_sends: u32 = 0
             for k in 0u64..(n + i - p - 8) / 8 {
-                let v = s32(b, p + 8 + k * 8)
+                let v = signed32_at(b, p + 8 + k * 8)
                 of_this_switch |= telling(v)
                 if v > 6 && !(v >= 20 && v <= 22) && v != 35 && v != 42 && !(v >= 48 && v <= 57) { numbers_no_key_sends += 1 }
             }

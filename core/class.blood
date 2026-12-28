@@ -38,7 +38,7 @@ pub struct Method {
     max_stack: u32
     max_locals: u32
     catches: Vec<Catch>
-    traps: Vec<Catch>
+    guest_catches: Vec<Catch>
     ptr: u32
     native: u32
     nargs: u32
@@ -61,9 +61,9 @@ pub struct Class {
     data: Vec<u8>
     ptr: u32
     size: u32
-    vsel: Vec<u32>
-    vmeth: Vec<u32>
-    refs: Vec<u32>
+    vtable_selectors: Vec<u32>
+    vtable_methods: Vec<u32>
+    ref_offsets: Vec<u32>
     clinit: u32
     state: u32
     kind: u32

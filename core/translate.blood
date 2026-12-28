@@ -1,17 +1,17 @@
 namespace jasm
 
-priv const DELTA: [u8; 202] = b"effffffffggfffggffffgfgfgfffffggggffffggggffffdededddddcdcdddddccccddddccccddddbababbbbdcfffgggedcdcdcdcdcdcdcdcdcdceeeedddddddcdcdcefefddeeffdedeeebddbbddddddcccccccceeeddeeeeeeeeeeeeeeefeeeeeeddeeddee"
+priv const STACK_EFFECT: [u8; 202] = b"effffffffggfffggffffgfgfgfffffggggffffggggffffdededddddcdcdddddccccddddccccddddbababbbbdcfffgggedcdcdcdcdcdcdcdcdcdceeeedddddddcdcdcefefddeeffdedeeebddbbddddddcccccccceeeddeeeeeeeeeeeeeeefeeeeeeddeeddee"
 priv const LENGTH: [u8; 202] = b"1111111111111111232332222211111111111111111111111111112222211111111111111111111111111111111111111111111111111111111111111111111111113111111111111111111113333333333333333211111111333333355323113311143355"
 
-priv const NEED: [u8; 202] = b"0000000000000000000000000000000000000000000000222222221212111112222111122221111343433331212323422424242424242424242412122323232424240111222111222111422441111112222222200011121210000000000011111111001100"
+priv const WORDS_TAKEN: [u8; 202] = b"0000000000000000000000000000000000000000000000222222221212111112222111122221111343433331212323422424242424242424242412122323232424240111222111222111422441111112222222200011121210000000000011111111001100"
 
 @derive(Copy)
-priv struct Slot { konst: bool, v: i32 }
+priv struct Slot { is_constant: bool, v: i32 }
 
 @derive(Copy)
 priv struct Fix { at: u32, target: u32, long: bool }
 
-priv struct Tr {
+priv struct Translator {
     cls: u32
     code: Vec<u64>
     fixes: Vec<Fix>
@@ -22,33 +22,33 @@ priv struct Tr {
     map: Vec<u32>
     base: u32
     temp: u32
-    last: u32
-    nl: u32
-    lock: u32
-    sync: u32
-    fresh: Vec<u32>
+    redirectable: u32
+    local_words: u32
+    lock_local: u32
+    synchronized: u32
+    unconstructed: Vec<u32>
 }
 
 @overflow(wrap)
-priv fn s16(d: [u8], i: u64) -> i32 { std.bytes.load_u16_be(d, i).to_i16().to_i32() }
+priv fn signed16_at(d: [u8], i: u64) -> i32 { std.bytes.load_u16_be(d, i).to_i16().to_i32() }
 @overflow(wrap)
-priv fn u16b(d: [u8], i: u64) -> u32 { std.bytes.load_u16_be(d, i).to_u32() }
+priv fn unsigned16_at(d: [u8], i: u64) -> u32 { std.bytes.load_u16_be(d, i).to_u32() }
 @overflow(wrap)
-pub fn s32(d: [u8], i: u64) -> i32 { std.bytes.load_u32_be(d, i).to_i32() }
+pub fn signed32_at(d: [u8], i: u64) -> i32 { std.bytes.load_u32_be(d, i).to_i32() }
 
 @overflow(wrap)
-pub fn length_at(b: [u8], i: u64) -> u64 {
+pub fn instruction_length(b: [u8], i: u64) -> u64 {
     let o = b[i]
     if o == 170 {
         let p = (i + 4) & 0xFFFFFFFC
         if p + 12 > b.len() { return 0 }
-        let n = s32(b, p + 8).to_i64() - s32(b, p + 4).to_i64() + 1
+        let n = signed32_at(b, p + 8).to_i64() - signed32_at(b, p + 4).to_i64() + 1
         return if n < 0 || n > b.len().to_i64() { 0 } else { p + 12 + n.to_u64() * 4 - i }
     }
     if o == 171 {
         let p = (i + 4) & 0xFFFFFFFC
         if p + 8 > b.len() { return 0 }
-        let n = s32(b, p + 4).to_i64()
+        let n = signed32_at(b, p + 4).to_i64()
         return if n < 0 || n > b.len().to_i64() { 0 } else { p + 8 + n.to_u64() * 8 - i }
     }
     if o == 196 { return if i + 1 >= b.len() { 0 } else if b[i + 1] == 132 { 6 } else { 4 } }
@@ -56,122 +56,122 @@ pub fn length_at(b: [u8], i: u64) -> u64 {
     (LENGTH[o.to_u64()] - '0').to_u64()
 }
 
-priv fn Tr.emit(mut t: Tr, w: u64) {
+priv fn Translator.emit(mut t: Translator, w: u64) {
     t.code.push(w)
-    t.last = NONE
+    t.redirectable = NONE
 }
 
-priv fn Tr.emit_def(mut t: Tr, instruction: u64, result: u32) {
+priv fn Translator.emit_result(mut t: Translator, instruction: u64, result: u32) {
     t.code.push(instruction)
-    t.last = result
+    t.redirectable = result
 }
 
-priv fn Tr.sp(t: Tr) -> u32 { t.slots.len().to_u32() }
+priv fn Translator.stack_depth(t: Translator) -> u32 { t.slots.len().to_u32() }
 @overflow(wrap)
-priv fn Tr.home(t: Tr, k: u32) -> u32 { t.base + k }
+priv fn Translator.stack_local(t: Translator, k: u32) -> u32 { t.base + k }
 
 @overflow(wrap)
-priv fn Tr.settle(mut t: Tr, k: u32) {
+priv fn Translator.settle_slot(mut t: Translator, k: u32) {
     let s = t.slots[k.to_u64()]
-    let h = t.home(k)
-    if s.konst {
+    let h = t.stack_local(k)
+    if s.is_constant {
         t.emit(jasm.op.imm(jasm.op.CONST, h, s.v.to_u32()))
     } else if s.v != h.to_i32() {
         t.emit(jasm.op.ins(jasm.op.MOV, h, s.v.to_u32(), 0))
     } else {
         return
     }
-    t.slots[k.to_u64()] = Slot { konst: false, v: h.to_i32() }
+    t.slots[k.to_u64()] = Slot { is_constant: false, v: h.to_i32() }
 }
 
 @overflow(wrap)
-priv fn Tr.settle_from(mut t: Tr, from: u32) {
+priv fn Translator.settle_from(mut t: Translator, from: u32) {
     let k = from
-    while k < t.sp() {
-        if k + 1 < t.sp() {
+    while k < t.stack_depth() {
+        if k + 1 < t.stack_depth() {
             let a = t.slots[k.to_u64()]
             let b = t.slots[k.to_u64() + 1]
-            let h = t.home(k)
-            if !a.konst && !b.konst && b.v == a.v + 1 && a.v != h.to_i32() && a.v < t.nl.to_i32() {
+            let h = t.stack_local(k)
+            if !a.is_constant && !b.is_constant && b.v == a.v + 1 && a.v != h.to_i32() && a.v < t.local_words.to_i32() {
                 t.emit(jasm.op.ins(jasm.op.MOV2, h, a.v.to_u32(), 0))
-                t.slots[k.to_u64()] = Slot { konst: false, v: h.to_i32() }
-                t.slots[k.to_u64() + 1] = Slot { konst: false, v: h.to_i32() + 1 }
+                t.slots[k.to_u64()] = Slot { is_constant: false, v: h.to_i32() }
+                t.slots[k.to_u64() + 1] = Slot { is_constant: false, v: h.to_i32() + 1 }
                 k += 2
                 continue
             }
         }
-        t.settle(k)
+        t.settle_slot(k)
         k += 1
     }
 }
 
 @overflow(wrap)
-priv fn Tr.detach(mut t: Tr, n: u32) -> bool {
+priv fn Translator.keep_old_value(mut t: Translator, n: u32) -> bool {
     let any = false
-    for k in 0..t.sp() {
+    for k in 0..t.stack_depth() {
         let s = t.slots[k.to_u64()]
-        if !s.konst && s.v == n.to_i32() {
-            t.settle(k)
+        if !s.is_constant && s.v == n.to_i32() {
+            t.settle_slot(k)
             any = true
         }
     }
     any
 }
 
-priv fn Tr.push_reg(mut t: Tr, r: u32) {
-    t.last = NONE
-    t.slots.push(Slot { konst: false, v: r.to_i32() })
+priv fn Translator.push_reg(mut t: Translator, r: u32) {
+    t.redirectable = NONE
+    t.slots.push(Slot { is_constant: false, v: r.to_i32() })
 }
 
-priv fn Tr.push_const(mut t: Tr, v: i32) {
-    t.last = NONE
-    t.slots.push(Slot { konst: true, v })
-}
-
-@overflow(wrap)
-priv fn Tr.konst(t: Tr, down: u32) -> Option<i32> {
-    if t.sp() <= down { return .None }
-    let s = t.slots[(t.sp() - 1 - down).to_u64()]
-    if s.konst { .Some(s.v) } else { .None }
+priv fn Translator.push_const(mut t: Translator, v: i32) {
+    t.redirectable = NONE
+    t.slots.push(Slot { is_constant: true, v })
 }
 
 @overflow(wrap)
-priv fn Tr.push_long(mut t: Tr, v: i64) {
+priv fn Translator.constant_at(t: Translator, down: u32) -> Option<i32> {
+    if t.stack_depth() <= down { return .None }
+    let s = t.slots[(t.stack_depth() - 1 - down).to_u64()]
+    if s.is_constant { .Some(s.v) } else { .None }
+}
+
+@overflow(wrap)
+priv fn Translator.push_long(mut t: Translator, v: i64) {
     t.push_const(v.to_i32())
     t.push_const((v >> 32).to_i32())
 }
 
-priv fn Tr.push_home(mut t: Tr) -> u32 {
-    let h = t.home(t.sp())
+priv fn Translator.push_result(mut t: Translator) -> u32 {
+    let h = t.stack_local(t.stack_depth())
     t.push_reg(h)
     h
 }
 
-priv fn Tr.push_home2(mut t: Tr) -> u32 {
-    let h = t.push_home()
-    let _ = t.push_home()
+priv fn Translator.push_wide_result(mut t: Translator) -> u32 {
+    let h = t.push_result()
+    let _ = t.push_result()
     h
 }
 
 @overflow(wrap)
-priv fn Tr.pop(mut t: Tr) -> u32 {
-    if t.sp() == 0 { return t.base }
-    let k = t.sp() - 1
-    if t.slots[k.to_u64()].konst { t.settle(k) }
+priv fn Translator.pop(mut t: Translator) -> u32 {
+    if t.stack_depth() == 0 { return t.base }
+    let k = t.stack_depth() - 1
+    if t.slots[k.to_u64()].is_constant { t.settle_slot(k) }
     let r = t.slots[k.to_u64()].v.to_u32()
     t.slots.truncate(k.to_u64())
     r
 }
 
 @overflow(wrap)
-priv fn Tr.pop2(mut t: Tr) -> u32 {
-    if t.sp() < 2 { return t.base }
-    let k = t.sp() - 2
+priv fn Translator.pop_wide(mut t: Translator) -> u32 {
+    if t.stack_depth() < 2 { return t.base }
+    let k = t.stack_depth() - 2
     let a = t.slots[k.to_u64()]
     let b = t.slots[k.to_u64() + 1]
-    if a.konst || b.konst || b.v != a.v + 1 {
-        t.settle(k)
-        t.settle(k + 1)
+    if a.is_constant || b.is_constant || b.v != a.v + 1 {
+        t.settle_slot(k)
+        t.settle_slot(k + 1)
     }
     let r = t.slots[k.to_u64()].v.to_u32()
     t.slots.truncate(k.to_u64())
@@ -179,126 +179,126 @@ priv fn Tr.pop2(mut t: Tr) -> u32 {
 }
 
 @overflow(wrap)
-priv fn Tr.small(t: Tr) -> Option<i32> {
-    if t.sp() == 0 { return .None }
+priv fn Translator.small_constant(t: Translator) -> Option<i32> {
+    if t.stack_depth() == 0 { return .None }
     let s = t.slots[t.slots.len() - 1]
-    if s.konst && s.v >= -32768 && s.v <= 32767 { .Some(s.v) } else { .None }
+    if s.is_constant && s.v >= -32768 && s.v <= 32767 { .Some(s.v) } else { .None }
 }
 
 @overflow(wrap)
-priv fn Tr.drop1(mut t: Tr) { if t.sp() > 0 { t.slots.truncate(t.slots.len() - 1) } }
+priv fn Translator.drop_slot(mut t: Translator) { if t.stack_depth() > 0 { t.slots.truncate(t.slots.len() - 1) } }
 
 @overflow(wrap)
-priv fn Tr.store(mut t: Tr, n: u32) {
-    if t.konst(0) is .Some(v) {
-        t.drop1()
-        let _ = t.detach(n)
+priv fn Translator.store(mut t: Translator, n: u32) {
+    if t.constant_at(0) is .Some(v) {
+        t.drop_slot()
+        let _ = t.keep_old_value(n)
         t.emit(jasm.op.imm(jasm.op.CONST, n, v.to_u32()))
         return
     }
-    let last = t.last
+    let last = t.redirectable
     let from = t.pop()
-    let moved = t.detach(n)
+    let moved = t.keep_old_value(n)
     if from == n { return }
     if !moved && last != NONE && last == from && from >= t.base {
         let i = t.code.len() - 1
         t.code[i] = (t.code[i] & 0xFFFFFFFF0000FFFF) | (n.to_u64() << 16)
-        t.last = NONE
+        t.redirectable = NONE
         return
     }
     t.emit(jasm.op.ins(jasm.op.MOV, n, from, 0))
 }
 
 @overflow(wrap)
-priv fn Tr.store2(mut t: Tr, n: u32) {
-    if t.konst(0) is .Some(hi) && t.konst(1) is .Some(lo) {
+priv fn Translator.store_wide(mut t: Translator, n: u32) {
+    if t.constant_at(0) is .Some(hi) && t.constant_at(1) is .Some(lo) {
         t.slots.truncate(t.slots.len() - 2)
-        let _ = t.detach(n)
-        let _ = t.detach(n + 1)
+        let _ = t.keep_old_value(n)
+        let _ = t.keep_old_value(n + 1)
         t.emit(jasm.op.imm(jasm.op.CONST, n, lo.to_u32()))
         t.emit(jasm.op.imm(jasm.op.CONST, n + 1, hi.to_u32()))
         return
     }
-    let last = t.last
-    let from = t.pop2()
-    let one = t.detach(n)
-    let two = t.detach(n + 1)
+    let last = t.redirectable
+    let from = t.pop_wide()
+    let one = t.keep_old_value(n)
+    let two = t.keep_old_value(n + 1)
     if from == n { return }
     if !one && !two && last != NONE && last == from && from >= t.base {
         let i = t.code.len() - 1
         t.code[i] = (t.code[i] & 0xFFFFFFFF0000FFFF) | (n.to_u64() << 16)
-        t.last = NONE
+        t.redirectable = NONE
         return
     }
     t.emit(jasm.op.ins(jasm.op.MOV2, n, from, 0))
 }
 
 @overflow(wrap)
-priv fn Tr.bin(mut t: Tr, o: u32) {
+priv fn Translator.binary(mut t: Translator, o: u32) {
     let c = t.pop()
     let b = t.pop()
-    let a = t.push_home()
-    t.emit_def(jasm.op.ins(o, a, b, c), a)
+    let a = t.push_result()
+    t.emit_result(jasm.op.ins(o, a, b, c), a)
 }
 
 @overflow(wrap)
-priv fn Tr.bin2(mut t: Tr, o: u32) {
-    let c = t.pop2()
-    let b = t.pop2()
-    let a = t.push_home2()
-    t.emit_def(jasm.op.ins(o, a, b, c), a)
+priv fn Translator.binary_wide(mut t: Translator, o: u32) {
+    let c = t.pop_wide()
+    let b = t.pop_wide()
+    let a = t.push_wide_result()
+    t.emit_result(jasm.op.ins(o, a, b, c), a)
 }
 
 @overflow(wrap)
-priv fn Tr.bin_imm(mut t: Tr, o: u32, oi: u32, negate: bool) {
-    if t.small() is .Some(v) {
+priv fn Translator.binary_immediate(mut t: Translator, o: u32, oi: u32, negate: bool) {
+    if t.small_constant() is .Some(v) {
         if !(negate && v == -32768) {
-            t.drop1()
+            t.drop_slot()
             let b = t.pop()
-            let a = t.push_home()
-            t.emit_def(jasm.op.ins(oi, a, b, (if negate { 0 - v } else { v }).to_u32()), a)
+            let a = t.push_result()
+            t.emit_result(jasm.op.ins(oi, a, b, (if negate { 0 - v } else { v }).to_u32()), a)
             return
         }
     }
-    t.bin(o)
+    t.binary(o)
 }
 
 @overflow(wrap)
-priv fn Tr.un(mut t: Tr, o: u32, wide_in: bool, wide_out: bool) {
-    let b = if wide_in { t.pop2() } else { t.pop() }
-    let a = if wide_out { t.push_home2() } else { t.push_home() }
-    t.emit_def(jasm.op.ins(o, a, b, 0), a)
+priv fn Translator.unary(mut t: Translator, o: u32, wide_in: bool, wide_out: bool) {
+    let b = if wide_in { t.pop_wide() } else { t.pop() }
+    let a = if wide_out { t.push_wide_result() } else { t.push_result() }
+    t.emit_result(jasm.op.ins(o, a, b, 0), a)
 }
 
 @overflow(wrap)
-priv fn Tr.shuffle(mut t: Tr, take: u32, bottom_first: [u32]) {
-    if t.sp() < take { return }
-    let from = t.sp() - take
+priv fn Translator.shuffle(mut t: Translator, take: u32, bottom_first: [u32]) {
+    if t.stack_depth() < take { return }
+    let from = t.stack_depth() - take
     let vals: Vec<Slot> = []
     for i in 0..take { vals.push(t.slots[(from + i).to_u64()]) }
     for i in 0..take {
         let s = vals[i.to_u64()]
-        if !s.konst && s.v >= t.home(from).to_i32() {
+        if !s.is_constant && s.v >= t.stack_local(from).to_i32() {
             t.emit(jasm.op.ins(jasm.op.MOV, t.temp + i, s.v.to_u32(), 0))
-            vals[i.to_u64()] = Slot { konst: false, v: (t.temp + i).to_i32() }
+            vals[i.to_u64()] = Slot { is_constant: false, v: (t.temp + i).to_i32() }
         }
     }
     t.slots.truncate(from.to_u64())
     for o in bottom_first { t.slots.push(vals[o.to_u64()]) }
-    for k in from..t.sp() {
+    for k in from..t.stack_depth() {
         let s = t.slots[k.to_u64()]
-        if !s.konst && s.v >= t.base.to_i32() { t.settle(k) }
+        if !s.is_constant && s.v >= t.base.to_i32() { t.settle_slot(k) }
     }
 }
 
 @overflow(wrap)
-priv fn Tr.jump(mut t: Tr, target: u32, back: bool) {
+priv fn Translator.jump(mut t: Translator, target: u32, back: bool) {
     t.fixes.push(Fix { at: t.code.len().to_u32(), target, long: true })
     t.emit(jasm.op.imm(if back { jasm.op.JBACK } else { jasm.op.JMP }, 0, 0))
 }
 
 @overflow(wrap)
-priv fn Tr.branch(mut t: Tr, opcode: u32, a: u32, b: u32, target: u32, back: bool) {
+priv fn Translator.branch(mut t: Translator, opcode: u32, a: u32, b: u32, target: u32, back: bool) {
     if back {
         let group = if opcode >= jasm.op.JEQI { jasm.op.JEQI } else { jasm.op.JEQ }
         t.emit(jasm.op.ins(group + ((opcode - group) ^ 1), a, b, 1))
@@ -310,12 +310,12 @@ priv fn Tr.branch(mut t: Tr, opcode: u32, a: u32, b: u32, target: u32, back: boo
 }
 
 priv fn Vm.pool_class(mut vm: Vm, d: [u8], pool: [Const], i: u32) -> Option<u32> {
-    let s = vm.pool_utf(d, pool, i)
+    let s = vm.pool_symbol(d, pool, i)
     vm.find_class(s)
 }
 
 @overflow(wrap)
-pub fn Vm.mentions(vm: Vm, c: u32, t: str) -> bool {
+pub fn Vm.has_constant_text(vm: Vm, c: u32, t: str) -> bool {
     let me: view Class = vm.classes[c.to_u64()]
     let d: [u8] = me.data
     let want: [u8] = t
@@ -332,8 +332,8 @@ pub fn Vm.mentions(vm: Vm, c: u32, t: str) -> bool {
 priv fn Vm.pool_member(mut vm: Vm, d: [u8], pool: [Const], i: u32) -> (u32, u32) {
     let at = if i.to_u64() < pool.len() { pool[i.to_u64()].b.to_u64() } else { 0 }
     let nt = if at < pool.len() { pool[at] } else { pool[0] }
-    let n = vm.pool_utf(d, pool, nt.a)
-    (n, vm.pool_utf(d, pool, nt.b))
+    let n = vm.pool_symbol(d, pool, nt.a)
+    (n, vm.pool_symbol(d, pool, nt.b))
 }
 
 @overflow(wrap)
@@ -375,42 +375,42 @@ pub fn Vm.find_method(vm: Vm, c: u32, sel: u32) -> Option<u32> {
 @overflow(wrap)
 pub fn Vm.find_virtual(vm: Vm, c: u32, sel: u32) -> Option<u32> {
     let cls: view Class = vm.classes[c.to_u64()]
-    for i in 0..cls.vsel.len() {
-        if cls.vsel[i] == sel { return .Some(cls.vmeth[i]) }
+    for i in 0..cls.vtable_selectors.len() {
+        if cls.vtable_selectors[i] == sel { return .Some(cls.vtable_methods[i]) }
     }
     .None
 }
 
 @overflow(wrap)
-priv fn Vm.emit_init(mut vm: Vm, mut t: Tr, c: u32) {
+priv fn Vm.emit_init(mut vm: Vm, mut t: Translator, c: u32) {
     if c == t.cls || vm.classes[c.to_u64()].state == INIT_DONE { return }
     t.emit(jasm.op.imm(jasm.op.INIT, 0, c))
 }
 
 @overflow(wrap)
-priv fn Vm.emit_bad(mut vm: Vm, mut t: Tr, move what: str) {
-    let s = vm.sym(what)
+priv fn Vm.emit_refusal(mut vm: Vm, mut t: Translator, move what: str) {
+    let s = vm.symbol_of(what)
     t.emit(jasm.op.imm(jasm.op.BAD, 0, s))
 }
 
 @overflow(wrap)
-priv fn Tr.leave(mut t: Tr) {
-    if t.sync == 1 { t.emit(jasm.op.ins(jasm.op.LEAVE, t.lock, 0, 0)) }
+priv fn Translator.release_lock(mut t: Translator) {
+    if t.synchronized == 1 { t.emit(jasm.op.ins(jasm.op.LEAVE, t.lock_local, 0, 0)) }
 }
 
 @overflow(wrap)
-priv fn Vm.tr_field(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], o: u8, i: u32) {
+priv fn Vm.translate_field(mut vm: Vm, mut t: Translator, d: [u8], pool: [Const], o: u8, i: u32) {
     let (name, desc) = vm.pool_member(d, pool, i)
-    let dc = std.text.byte(vm.name(desc), 0)
+    let dc = std.text.byte(vm.symbol_text(desc), 0)
     let wide = dc == 'J' || dc == 'D'
     let cls = vm.pool_class(d, pool, pool[i.to_u64()].a)
     let hit: Option<(u32, u64)> = match cls { .Some(c) => vm.find_field(c, name, desc), .None => .None }
     let .Some(found) = hit else {
-        let owner = vm.pool_utf(d, pool, pool[i.to_u64()].a)
-        vm.emit_bad(mut t, "field ${vm.name(owner)}.${vm.name(name)}")
-        if o == 179 || o == 181 { if wide { let _ = t.pop2() } else { let _ = t.pop() } }
+        let owner = vm.pool_symbol(d, pool, pool[i.to_u64()].a)
+        vm.emit_refusal(mut t, "field ${vm.symbol_text(owner)}.${vm.symbol_text(name)}")
+        if o == 179 || o == 181 { if wide { let _ = t.pop_wide() } else { let _ = t.pop() } }
         if o == 180 || o == 181 { let _ = t.pop() }
-        if o == 178 || o == 180 { if wide { let _ = t.push_home2() } else { let _ = t.push_home() } }
+        if o == 178 || o == 180 { if wide { let _ = t.push_wide_result() } else { let _ = t.push_result() } }
         return
     }
     let off = vm.classes[found.0.to_u64()].fields[found.1].off
@@ -418,47 +418,47 @@ priv fn Vm.tr_field(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], o: u8, i: u32
         178 => {
             vm.emit_init(mut t, found.0)
             if wide {
-                let a = t.push_home2()
-                t.emit_def(jasm.op.imm(jasm.op.GETS2, a, off), a)
+                let a = t.push_wide_result()
+                t.emit_result(jasm.op.imm(jasm.op.GETS2, a, off), a)
             } else {
-                let a = t.push_home()
-                t.emit_def(jasm.op.imm(jasm.op.GETS, a, off), a)
+                let a = t.push_result()
+                t.emit_result(jasm.op.imm(jasm.op.GETS, a, off), a)
             }
         }
         179 => {
-            let a = if wide { t.pop2() } else { t.pop() }
+            let a = if wide { t.pop_wide() } else { t.pop() }
             vm.emit_init(mut t, found.0)
             t.emit(jasm.op.imm(if wide { jasm.op.PUTS2 } else { jasm.op.PUTS }, a, off))
         }
         180 => {
             let b = t.pop()
             if wide {
-                let a = t.push_home2()
-                t.emit_def(jasm.op.ins(jasm.op.GET2, a, b, off), a)
+                let a = t.push_wide_result()
+                t.emit_result(jasm.op.ins(jasm.op.GET2, a, b, off), a)
             } else {
-                let a = t.push_home()
-                t.emit_def(jasm.op.ins(jasm.op.GET, a, b, off), a)
+                let a = t.push_result()
+                t.emit_result(jasm.op.ins(jasm.op.GET, a, b, off), a)
             }
         }
         _ => {
-            let a = if wide { t.pop2() } else { t.pop() }
+            let a = if wide { t.pop_wide() } else { t.pop() }
             let b = t.pop()
             t.emit(jasm.op.ins(if wide { jasm.op.PUT2 } else { jasm.op.PUT }, a, b, off))
         }
     }
 }
 
-priv fn Vm.tr_call(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], o: u8, i: u32) {
+priv fn Vm.translate_call(mut vm: Vm, mut t: Translator, d: [u8], pool: [Const], o: u8, i: u32) {
     let (name, desc) = vm.pool_member(d, pool, i)
-    let sel = vm.sel(name, desc)
-    let nargs = arg_words(vm.name(desc)) + (if o == 184 { 0 } else { 1 })
-    let ret = ret_words(vm.name(desc))
-    let from = if t.sp() >= nargs { t.sp() - nargs } else { 0 }
-    let local = if t.sp() > from && !t.slots[from.to_u64()].konst { t.slots[from.to_u64()].v.to_u32() } else { NONE }
+    let sel = vm.selector_of(name, desc)
+    let nargs = arg_words(vm.symbol_text(desc)) + (if o == 184 { 0 } else { 1 })
+    let ret = ret_words(vm.symbol_text(desc))
+    let from = if t.stack_depth() >= nargs { t.stack_depth() - nargs } else { 0 }
+    let local = if t.stack_depth() > from && !t.slots[from.to_u64()].is_constant { t.slots[from.to_u64()].v.to_u32() } else { NONE }
     t.settle_from(from)
-    let a = t.home(from)
+    let a = t.stack_local(from)
     t.slots.truncate(from.to_u64())
-    let cname = vm.pool_utf(d, pool, pool[i.to_u64()].a)
+    let cname = vm.pool_symbol(d, pool, pool[i.to_u64()].a)
     let cls = vm.find_class(cname)
     let hit: Option<u32> = match cls { .Some(c) => vm.find_method(c, sel), .None => .None }
     if hit is .Some(m) {
@@ -469,23 +469,23 @@ priv fn Vm.tr_call(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], o: u8, i: u32)
             vm.emit_init(mut t, vm.methods[mm].cls)
             t.emit(jasm.op.imm(jasm.op.CALL, a, ptr))
         } else if o == 183 {
-            let string = vm.methods[mm].cls == vm.known.string && vm.name(name) == "<init>"
+            let string = vm.methods[mm].cls == vm.known.string && vm.symbol_text(name) == "<init>"
             t.emit(jasm.op.imm(if string { jasm.op.CALL } else { jasm.op.CALLN }, a, ptr))
-            if string && from > 0 && t.fresh.contains(from - 1) {
-                let h = t.home(from - 1)
-                t.fresh.retain({ x => x != from - 1 })
-                t.slots[from.to_u64() - 1] = Slot { konst: false, v: h.to_i32() }
+            if string && from > 0 && t.unconstructed.contains(from - 1) {
+                let h = t.stack_local(from - 1)
+                t.unconstructed.retain({ x => x != from - 1 })
+                t.slots[from.to_u64() - 1] = Slot { is_constant: false, v: h.to_i32() }
                 t.emit(jasm.op.ins(jasm.op.MOV, h, a, 0))
             } else if string && local < t.base {
-                let _ = t.detach(local)
+                let _ = t.keep_old_value(local)
                 t.emit(jasm.op.ins(jasm.op.MOV, local, a, 0))
             }
         } else {
             let slot = NONE
             let iface = vm.classes[k.to_u64()].flags & ACC_INTERFACE != 0
             if !iface {
-                for s in 0..vm.classes[k.to_u64()].vsel.len() {
-                    if vm.classes[k.to_u64()].vsel[s] == sel {
+                for s in 0..vm.classes[k.to_u64()].vtable_selectors.len() {
+                    if vm.classes[k.to_u64()].vtable_selectors[s] == sel {
                         slot = s.to_u32()
                         break
                     }
@@ -500,13 +500,13 @@ priv fn Vm.tr_call(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], o: u8, i: u32)
             }
         }
     } else {
-        vm.emit_bad(mut t, "method ${vm.name(cname)}.${vm.name(name)}${vm.name(desc)}")
+        vm.emit_refusal(mut t, "method ${vm.symbol_text(cname)}.${vm.symbol_text(name)}${vm.symbol_text(desc)}")
     }
-    if ret == 1 { let _ = t.push_home() }
-    if ret == 2 { let _ = t.push_home2() }
+    if ret == 1 { let _ = t.push_result() }
+    if ret == 2 { let _ = t.push_wide_result() }
 }
 
-priv fn Vm.tr_ldc(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], i: u32) {
+priv fn Vm.translate_constant_load(mut vm: Vm, mut t: Translator, d: [u8], pool: [Const], i: u32) {
     let c = pool[i.to_u64()]
     match c.tag {
         3 | 4 => t.push_const(c.a.to_i32())
@@ -520,7 +520,7 @@ priv fn Vm.tr_ldc(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], i: u32) {
         }
         _ => {
             if vm.pool_class(d, pool, i) is .Some(k) {
-                let o = vm.mirror(k)
+                let o = vm.class_object(k)
                 t.push_const(o.to_i32())
             } else {
                 t.push_const(0)
@@ -530,18 +530,18 @@ priv fn Vm.tr_ldc(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], i: u32) {
 }
 
 @overflow(wrap)
-priv fn local_end(b: [u8], i: u64) -> u32 {
+priv fn locals_reached(b: [u8], i: u64) -> u32 {
     let wide = b[i] == 196
     let o = if wide { b[i + 1] } else { b[i] }
     if o >= 26 && o <= 45 { return ((o - 26) & 3).to_u32() + 1 + ((o - 26) / 4 & 1).to_u32() }
     if o >= 59 && o <= 78 { return ((o - 59) & 3).to_u32() + 1 + ((o - 59) / 4 & 1).to_u32() }
     if !(o >= 21 && o <= 25 || o >= 54 && o <= 58 || o == 132 || o == 169) { return 0 }
-    let n = if wide { u16b(b, i + 2) } else { b[i + 1].to_u32() }
+    let n = if wide { unsigned16_at(b, i + 2) } else { b[i + 1].to_u32() }
     n + (if o == 22 || o == 24 || o == 55 || o == 57 { 2 } else { 1 })
 }
 
 @overflow(wrap)
-priv fn Vm.tr_depths(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8], catches: [Catch], room: i32) -> bool {
+priv fn Vm.find_stack_depths(mut vm: Vm, mut t: Translator, d: [u8], pool: [Const], b: [u8], catches: [Catch], room: i32) -> bool {
     for _ in 0..b.len() + 1 {
         t.depth.push(-1)
         t.leader.push(false)
@@ -561,49 +561,49 @@ priv fn Vm.tr_depths(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8], cat
         let n: i32 = t.depth[i]
         while i < b.len() {
             let o = b[i]
-            let len = length_at(b, i)
-            if len == 0 || i + len > b.len() || local_end(b, i) > t.lock { return false }
+            let len = instruction_length(b, i)
+            if len == 0 || i + len > b.len() || locals_reached(b, i) > t.lock_local { return false }
             let targets: Vec<u32> = []
             let ends = false
             let after = n
-            let need: i32 = if o <= 201 { (NEED[o.to_u64()] - '0').to_i32() } else { 0 }
+            let need: i32 = if o <= 201 { (WORDS_TAKEN[o.to_u64()] - '0').to_i32() } else { 0 }
             if o >= 178 && o <= 181 {
-                let (_, desc) = vm.pool_member(d, pool, u16b(b, i + 1))
-                if vm.name(desc).len() == 0 { return false }
-                let dc = std.text.byte(vm.name(desc), 0)
+                let (_, desc) = vm.pool_member(d, pool, unsigned16_at(b, i + 1))
+                if vm.symbol_text(desc).len() == 0 { return false }
+                let dc = std.text.byte(vm.symbol_text(desc), 0)
                 let w: i32 = if dc == 'J' || dc == 'D' { 2 } else { 1 }
                 need = match o { 178 => 0, 179 => w, 180 => 1, _ => w + 1 }
                 after = match o { 178 => n + w, 179 => n - w, 180 => n - 1 + w, _ => n - 1 - w }
             } else if o >= 182 && o <= 185 {
-                let (_, desc) = vm.pool_member(d, pool, u16b(b, i + 1))
-                if vm.name(desc).len() == 0 { return false }
-                need = arg_words(vm.name(desc)).to_i32() + (if o == 184 { 0 } else { 1 })
-                after = n - need + ret_words(vm.name(desc)).to_i32()
+                let (_, desc) = vm.pool_member(d, pool, unsigned16_at(b, i + 1))
+                if vm.symbol_text(desc).len() == 0 { return false }
+                need = arg_words(vm.symbol_text(desc)).to_i32() + (if o == 184 { 0 } else { 1 })
+                after = n - need + ret_words(vm.symbol_text(desc)).to_i32()
             } else if o == 197 {
                 need = b[i + 3].to_i32()
                 if need == 0 { return false }
                 after = n - need + 1
             } else if o == 196 {
                 let inner = b[i + 1]
-                if local_end(b, i) == 0 || inner < 21 || inner >= 26 && inner < 54 || inner >= 59 && inner < 132 { return false }
-                need = (NEED[inner.to_u64()] - '0').to_i32()
-                after = n + DELTA[inner.to_u64()].to_i32() - 101
+                if locals_reached(b, i) == 0 || inner < 21 || inner >= 26 && inner < 54 || inner >= 59 && inner < 132 { return false }
+                need = (WORDS_TAKEN[inner.to_u64()] - '0').to_i32()
+                after = n + STACK_EFFECT[inner.to_u64()].to_i32() - 101
                 if inner == 169 { ends = true }
             } else if o <= 201 {
-                after = n + DELTA[o.to_u64()].to_i32() - 101
+                after = n + STACK_EFFECT[o.to_u64()].to_i32() - 101
             }
             if o >= 18 && o <= 20 {
-                let k = if o == 18 { b[i + 1].to_u64() } else { u16b(b, i + 1).to_u64() }
+                let k = if o == 18 { b[i + 1].to_u64() } else { unsigned16_at(b, i + 1).to_u64() }
                 if k >= pool.len() || (pool[k].tag == 5 || pool[k].tag == 6) != (o == 20) { return false }
             }
             if n < need || after > room { return false }
             if o >= 153 && o <= 166 || o == 198 || o == 199 {
-                targets.push((i.to_i32() + s16(b, i + 1)).to_u32())
+                targets.push((i.to_i32() + signed16_at(b, i + 1)).to_u32())
             } else if o == 167 || o == 200 {
-                targets.push((i.to_i32() + (if o == 200 { s32(b, i + 1) } else { s16(b, i + 1) })).to_u32())
+                targets.push((i.to_i32() + (if o == 200 { signed32_at(b, i + 1) } else { signed16_at(b, i + 1) })).to_u32())
                 ends = true
             } else if o == 168 || o == 201 {
-                let to = (i.to_i32() + (if o == 201 { s32(b, i + 1) } else { s16(b, i + 1) })).to_u64()
+                let to = (i.to_i32() + (if o == 201 { signed32_at(b, i + 1) } else { signed16_at(b, i + 1) })).to_u64()
                 if to >= b.len() { return false }
                 if t.depth[to] < 0 {
                     t.depth[to] = n + 1
@@ -613,16 +613,16 @@ priv fn Vm.tr_depths(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8], cat
                 t.leader[i + len] = true
             } else if o == 170 {
                 let p = (i + 4) & 0xFFFFFFFC
-                targets.push((i.to_i32() + s32(b, p)).to_u32())
-                for k in 0..(s32(b, p + 8) - s32(b, p + 4) + 1).to_u64() {
-                    targets.push((i.to_i32() + s32(b, p + 12 + k * 4)).to_u32())
+                targets.push((i.to_i32() + signed32_at(b, p)).to_u32())
+                for k in 0..(signed32_at(b, p + 8) - signed32_at(b, p + 4) + 1).to_u64() {
+                    targets.push((i.to_i32() + signed32_at(b, p + 12 + k * 4)).to_u32())
                 }
                 ends = true
             } else if o == 171 {
                 let p = (i + 4) & 0xFFFFFFFC
-                targets.push((i.to_i32() + s32(b, p)).to_u32())
-                for k in 0..s32(b, p + 4).to_u64() {
-                    targets.push((i.to_i32() + s32(b, p + 12 + k * 8)).to_u32())
+                targets.push((i.to_i32() + signed32_at(b, p)).to_u32())
+                for k in 0..signed32_at(b, p + 4).to_u64() {
+                    targets.push((i.to_i32() + signed32_at(b, p + 12 + k * 8)).to_u32())
                 }
                 ends = true
             } else if o == 169 || (o >= 172 && o <= 177) || o == 191 {
@@ -649,8 +649,8 @@ priv fn Vm.tr_depths(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8], cat
 }
 
 @overflow(wrap)
-priv fn Vm.compile_bad(mut vm: Vm, k: u64, what: str) {
-    let s = vm.sym("${what} ${vm.class_name(vm.methods[k].cls)}.${vm.name(vm.methods[k].name)}${vm.name(vm.methods[k].desc)}")
+priv fn Vm.compile_as_damaged(mut vm: Vm, k: u64, what: str) {
+    let s = vm.symbol_of("${what} ${vm.class_name(vm.methods[k].cls)}.${vm.symbol_text(vm.methods[k].name)}${vm.symbol_text(vm.methods[k].desc)}")
     vm.compile_stub(k, jasm.op.imm(jasm.op.BAD, 1, s))
 }
 
@@ -658,7 +658,7 @@ priv fn Vm.compile_bad(mut vm: Vm, k: u64, what: str) {
 priv fn Vm.compile_stub(mut vm: Vm, k: u64, w: u64) {
     let ptr = vm.methods[k].ptr
     let nargs = std.num.max(vm.methods[k].nargs, vm.methods[k].ret)
-    let code = vm.perm_alloc(16)
+    let code = vm.allocate_code(16)
     vm.put_code(code, w)
     vm.put_code(code + 8, jasm.op.ins(jasm.op.RET, 0, 0, nargs))
     vm.set_u(ptr + M_LOCALS, nargs * 4)
@@ -676,7 +676,7 @@ pub fn Vm.compile(mut vm: Vm, m: u32) {
     let nargs = vm.methods[k].nargs
     if flags & (ACC_NATIVE | ACC_ABSTRACT) != 0 || vm.methods[k].code_len == 0 {
         let id = vm.methods[k].native
-        if id != NONE { vm.compile_stub(k, jasm.op.imm(jasm.op.NATIVE, 0, id)) } else { vm.compile_bad(k, "abstract") }
+        if id != NONE { vm.compile_stub(k, jasm.op.imm(jasm.op.NATIVE, 0, id)) } else { vm.compile_as_damaged(k, "abstract") }
         return
     }
     let pool = std.mem.replace(mut vm.classes[cls.to_u64()].pool, [])
@@ -685,30 +685,30 @@ pub fn Vm.compile(mut vm: Vm, m: u32) {
     let sync: u32 = if flags & ACC_SYNC != 0 { 1 } else { 0 }
     let locals = std.num.max(vm.methods[k].max_locals, nargs)
     let nl = locals + sync
-    let t = Tr {
+    let t = Translator {
         cls, code: [], fixes: [], tables: [], slots: [], depth: [], leader: [], map: [],
-        base: nl + 3, temp: nl + 3 + vm.methods[k].max_stack + 1, last: NONE, nl, lock: locals, sync,
-        fresh: []
+        base: nl + 3, temp: nl + 3 + vm.methods[k].max_stack + 1, redirectable: NONE, local_words: nl, lock_local: locals, synchronized: sync,
+        unconstructed: []
     }
     let at = vm.methods[k].code_at.to_u64()
     let body: [u8] = data.view_of()[at..at + vm.methods[k].code_len.to_u64()]
-    if t.temp > 65000 || !vm.tr_depths(mut t, data, pool, body, catches, vm.methods[k].max_stack.to_i32()) {
+    if t.temp > 65000 || !vm.find_stack_depths(mut t, data, pool, body, catches, vm.methods[k].max_stack.to_i32()) {
         vm.classes[cls.to_u64()].pool = move pool
         vm.classes[cls.to_u64()].data = move data
         vm.methods[k].flags &= 0xFFFFFFFF ^ ACC_SYNC
-        vm.compile_bad(k, "damaged code in")
+        vm.compile_as_damaged(k, "damaged code in")
         return
     }
     if sync == 1 {
         if flags & ACC_STATIC != 0 {
-            let o = vm.mirror(cls)
+            let o = vm.class_object(cls)
             t.emit(jasm.op.imm(jasm.op.CONST, locals, o))
         } else {
             t.emit(jasm.op.ins(jasm.op.MOV, locals, 0, 0))
         }
         t.emit(jasm.op.ins(jasm.op.ENTER, locals, 0, 0))
     }
-    vm.tr_body(mut t, data, pool, body)
+    vm.translate_body(mut t, data, pool, body)
     let next = t.code.len().to_u32()
     let i = t.map.len()
     while i > 0 {
@@ -721,10 +721,10 @@ pub fn Vm.compile(mut vm: Vm, m: u32) {
     for (_, target) in t.tables { if t.map[target.to_u64()] == n { out = true } }
     for c in catches { if t.map[c.target.to_u64()] == n { out = true } }
     if out {
-        vm.emit_bad(mut t, "damaged code")
+        vm.emit_refusal(mut t, "damaged code")
         n += 1
     }
-    let code = vm.perm_alloc(n * 8)
+    let code = vm.allocate_code(n * 8)
     for f in t.fixes {
         let to = t.map[f.target.to_u64()]
         let w = t.code[f.at.to_u64()]
@@ -754,7 +754,7 @@ pub fn Vm.compile(mut vm: Vm, m: u32) {
         let shape = vm.u(ptr + M_SHAPE)
         vm.set_u(ptr + M_SHAPE, shape | 0x10000)
     }
-    vm.methods[k].traps = move traps
+    vm.methods[k].guest_catches = move traps
     vm.classes[cls.to_u64()].pool = move pool
     vm.classes[cls.to_u64()].data = move data
     vm.set_u(ptr + M_LOCALS, nl * 4)
@@ -767,27 +767,27 @@ pub fn Vm.finish_method(mut vm: Vm, k: u64, code: u32, n: u32) {
     vm.methods[k].from = code
     vm.methods[k].to = code + n * 8
     vm.set_u(vm.methods[k].ptr + M_CODE, code)
-    vm.ranges.push(k.to_u32())
+    vm.methods_by_address.push(k.to_u32())
 }
 
 @overflow(wrap)
 pub fn Vm.method_at(vm: Vm, pc: u32) -> Option<u32> {
     let lo: u64 = 0
-    let hi: u64 = vm.ranges.len()
+    let hi: u64 = vm.methods_by_address.len()
     while lo < hi {
         let mid = (lo + hi) / 2
-        let m: view Method = vm.methods[vm.ranges[mid].to_u64()]
-        if pc < m.from { hi = mid } else if pc >= m.to { lo = mid + 1 } else { return .Some(vm.ranges[mid]) }
+        let m: view Method = vm.methods[vm.methods_by_address[mid].to_u64()]
+        if pc < m.from { hi = mid } else if pc >= m.to { lo = mid + 1 } else { return .Some(vm.methods_by_address[mid]) }
     }
     .None
 }
 
 @overflow(wrap)
-priv fn Vm.tr_body(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8]) {
+priv fn Vm.translate_body(mut vm: Vm, mut t: Translator, d: [u8], pool: [Const], b: [u8]) {
     let i: u64 = 0
     let live = true
     while i < b.len() {
-        let len = std.num.max(length_at(b, i), 1)
+        let len = std.num.max(instruction_length(b, i), 1)
         if t.depth[i] < 0 {
             live = false
             i += len
@@ -796,18 +796,18 @@ priv fn Vm.tr_body(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8]) {
         if t.leader[i] || !live {
             if live { t.settle_from(0) }
             t.slots.clear()
-            for _ in 0..t.depth[i] { let _ = t.push_home() }
-            t.last = NONE
+            for _ in 0..t.depth[i] { let _ = t.push_result() }
+            t.redirectable = NONE
             live = true
         }
         t.map[i] = t.code.len().to_u32()
-        live = vm.tr_one(mut t, d, pool, b, i)
+        live = vm.translate_one(mut t, d, pool, b, i)
         i += len
     }
 }
 
 @overflow(wrap)
-priv fn Vm.tr_one(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8], i: u64) -> bool {
+priv fn Vm.translate_one(mut vm: Vm, mut t: Translator, d: [u8], pool: [Const], b: [u8], i: u64) -> bool {
     let o = b[i]
     match o {
         0 => {}
@@ -817,9 +817,9 @@ priv fn Vm.tr_one(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8], i: u64
         11 | 12 | 13 => t.push_const((o.to_i32() - 11).to_f32().to_bits().to_i32())
         14 | 15 => t.push_long((o.to_i32() - 14).to_f64().to_bits().to_i64())
         16 => t.push_const(b[i + 1].to_i8().to_i32())
-        17 => t.push_const(s16(b, i + 1))
-        18 => vm.tr_ldc(mut t, d, pool, b[i + 1].to_u32())
-        19 | 20 => vm.tr_ldc(mut t, d, pool, u16b(b, i + 1))
+        17 => t.push_const(signed16_at(b, i + 1))
+        18 => vm.translate_constant_load(mut t, d, pool, b[i + 1].to_u32())
+        19 | 20 => vm.translate_constant_load(mut t, d, pool, unsigned16_at(b, i + 1))
         21 | 23 | 25 => t.push_reg(b[i + 1].to_u32())
         22 | 24 => {
             t.push_reg(b[i + 1].to_u32())
@@ -831,26 +831,26 @@ priv fn Vm.tr_one(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8], i: u64
             t.push_reg(n)
             if kind == 1 || kind == 3 { t.push_reg(n + 1) }
         }
-        46 | 48 | 50 => t.bin(jasm.op.LD32)
+        46 | 48 | 50 => t.binary(jasm.op.LD32)
         47 | 49 => {
             let c = t.pop()
             let a2 = t.pop()
-            let a = t.push_home2()
-            t.emit_def(jasm.op.ins(jasm.op.LD64, a, a2, c), a)
+            let a = t.push_wide_result()
+            t.emit_result(jasm.op.ins(jasm.op.LD64, a, a2, c), a)
         }
-        51 => t.bin(jasm.op.LD8)
-        52 => t.bin(jasm.op.LDU16)
-        53 => t.bin(jasm.op.LD16)
+        51 => t.binary(jasm.op.LD8)
+        52 => t.binary(jasm.op.LDU16)
+        53 => t.binary(jasm.op.LD16)
         54 | 56 | 58 => t.store(b[i + 1].to_u32())
-        55 | 57 => t.store2(b[i + 1].to_u32())
+        55 | 57 => t.store_wide(b[i + 1].to_u32())
         _ if o >= 59 && o <= 78 => {
             let n = (o.to_u32() - 59) & 3
             let kind = (o - 59) / 4
-            if kind == 1 || kind == 3 { t.store2(n) } else { t.store(n) }
+            if kind == 1 || kind == 3 { t.store_wide(n) } else { t.store(n) }
         }
         _ if o >= 79 && o <= 86 => {
             let wide = o == 80 || o == 82
-            let v = if wide { t.pop2() } else { t.pop() }
+            let v = if wide { t.pop_wide() } else { t.pop() }
             let c = t.pop()
             let arr = t.pop()
             let q = match o {
@@ -862,16 +862,16 @@ priv fn Vm.tr_one(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8], i: u64
             }
             t.emit(jasm.op.ins(q, v, arr, c))
         }
-        87 => t.drop1()
+        87 => t.drop_slot()
         88 => {
-            t.drop1()
-            t.drop1()
+            t.drop_slot()
+            t.drop_slot()
         }
         89 => {
-            let k = t.sp() - 1
+            let k = t.stack_depth() - 1
             t.slots.push(t.slots[k.to_u64()])
             let s = t.slots[k.to_u64()]
-            if !s.konst && s.v >= t.base.to_i32() { t.settle(k + 1) }
+            if !s.is_constant && s.v >= t.base.to_i32() { t.settle_slot(k + 1) }
         }
         90 => t.shuffle(2, [1, 0, 1])
         91 => t.shuffle(3, [2, 0, 1, 2])
@@ -879,73 +879,73 @@ priv fn Vm.tr_one(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8], i: u64
         93 => t.shuffle(3, [1, 2, 0, 1, 2])
         94 => t.shuffle(4, [2, 3, 0, 1, 2, 3])
         95 => t.shuffle(2, [1, 0])
-        96 => t.bin_imm(jasm.op.ADD, jasm.op.ADDI, false)
-        100 => t.bin_imm(jasm.op.SUB, jasm.op.ADDI, true)
-        104 => t.bin_imm(jasm.op.MUL, jasm.op.MULI, false)
-        108 => t.bin(jasm.op.DIV)
-        112 => t.bin(jasm.op.REM)
-        116 => t.un(jasm.op.NEG, false, false)
-        120 => t.bin_imm(jasm.op.SHL, jasm.op.SHLI, false)
-        122 => t.bin_imm(jasm.op.SHR, jasm.op.SHRI, false)
-        124 => t.bin_imm(jasm.op.USHR, jasm.op.USHRI, false)
-        126 => t.bin_imm(jasm.op.AND, jasm.op.ANDI, false)
-        128 => t.bin(jasm.op.OR)
-        130 => t.bin(jasm.op.XOR)
-        97 => t.bin2(jasm.op.LADD)
-        101 => t.bin2(jasm.op.LSUB)
-        105 => t.bin2(jasm.op.LMUL)
-        109 => t.bin2(jasm.op.LDIV)
-        113 => t.bin2(jasm.op.LREM)
-        117 => t.un(jasm.op.LNEG, true, true)
-        127 => t.bin2(jasm.op.LAND)
-        129 => t.bin2(jasm.op.LOR)
-        131 => t.bin2(jasm.op.LXOR)
+        96 => t.binary_immediate(jasm.op.ADD, jasm.op.ADDI, false)
+        100 => t.binary_immediate(jasm.op.SUB, jasm.op.ADDI, true)
+        104 => t.binary_immediate(jasm.op.MUL, jasm.op.MULI, false)
+        108 => t.binary(jasm.op.DIV)
+        112 => t.binary(jasm.op.REM)
+        116 => t.unary(jasm.op.NEG, false, false)
+        120 => t.binary_immediate(jasm.op.SHL, jasm.op.SHLI, false)
+        122 => t.binary_immediate(jasm.op.SHR, jasm.op.SHRI, false)
+        124 => t.binary_immediate(jasm.op.USHR, jasm.op.USHRI, false)
+        126 => t.binary_immediate(jasm.op.AND, jasm.op.ANDI, false)
+        128 => t.binary(jasm.op.OR)
+        130 => t.binary(jasm.op.XOR)
+        97 => t.binary_wide(jasm.op.LADD)
+        101 => t.binary_wide(jasm.op.LSUB)
+        105 => t.binary_wide(jasm.op.LMUL)
+        109 => t.binary_wide(jasm.op.LDIV)
+        113 => t.binary_wide(jasm.op.LREM)
+        117 => t.unary(jasm.op.LNEG, true, true)
+        127 => t.binary_wide(jasm.op.LAND)
+        129 => t.binary_wide(jasm.op.LOR)
+        131 => t.binary_wide(jasm.op.LXOR)
         121 | 123 | 125 => {
             let c = t.pop()
-            let l = t.pop2()
-            let a = t.push_home2()
-            t.emit_def(jasm.op.ins(jasm.op.LSHL + (o.to_u32() - 121) / 2, a, l, c), a)
+            let l = t.pop_wide()
+            let a = t.push_wide_result()
+            t.emit_result(jasm.op.ins(jasm.op.LSHL + (o.to_u32() - 121) / 2, a, l, c), a)
         }
-        98 => t.bin(jasm.op.FADD)
-        102 => t.bin(jasm.op.FSUB)
-        106 => t.bin(jasm.op.FMUL)
-        110 => t.bin(jasm.op.FDIV)
-        114 => t.bin(jasm.op.FREM)
-        118 => t.un(jasm.op.FNEG, false, false)
-        99 => t.bin2(jasm.op.DADD)
-        103 => t.bin2(jasm.op.DSUB)
-        107 => t.bin2(jasm.op.DMUL)
-        111 => t.bin2(jasm.op.DDIV)
-        115 => t.bin2(jasm.op.DREM)
-        119 => t.un(jasm.op.DNEG, true, true)
-        132 => t.iinc(b[i + 1].to_u32(), b[i + 2].to_i8().to_i32())
+        98 => t.binary(jasm.op.FADD)
+        102 => t.binary(jasm.op.FSUB)
+        106 => t.binary(jasm.op.FMUL)
+        110 => t.binary(jasm.op.FDIV)
+        114 => t.binary(jasm.op.FREM)
+        118 => t.unary(jasm.op.FNEG, false, false)
+        99 => t.binary_wide(jasm.op.DADD)
+        103 => t.binary_wide(jasm.op.DSUB)
+        107 => t.binary_wide(jasm.op.DMUL)
+        111 => t.binary_wide(jasm.op.DDIV)
+        115 => t.binary_wide(jasm.op.DREM)
+        119 => t.unary(jasm.op.DNEG, true, true)
+        132 => t.increment_local(b[i + 1].to_u32(), b[i + 2].to_i8().to_i32())
         _ if o >= 133 && o <= 147 => {
             let wide_in = o >= 136 && o <= 138 || o >= 142 && o <= 144
             let wide_out = o == 133 || o == 135 || o == 138 || o == 140 || o == 141 || o == 143
-            t.un(jasm.op.I2L + o.to_u32() - 133, wide_in, wide_out)
+            t.unary(jasm.op.I2L + o.to_u32() - 133, wide_in, wide_out)
         }
         148 | 151 | 152 => {
-            let c = t.pop2()
-            let l = t.pop2()
-            let a = t.push_home()
+            let c = t.pop_wide()
+            let l = t.pop_wide()
+            let a = t.push_result()
             let q = match o { 148 => jasm.op.LCMP, 151 => jasm.op.DCMPL, _ => jasm.op.DCMPG }
-            t.emit_def(jasm.op.ins(q, a, l, c), a)
+            t.emit_result(jasm.op.ins(q, a, l, c), a)
         }
-        149 => t.bin(jasm.op.FCMPL)
-        150 => t.bin(jasm.op.FCMPG)
+        149 => t.binary(jasm.op.FCMPL)
+        150 => t.binary(jasm.op.FCMPG)
         _ if o >= 153 && o <= 158 || o == 198 || o == 199 => {
             let a = t.pop()
             t.settle_from(0)
-            let to = (i.to_i32() + s16(b, i + 1)).to_u32()
+            let to = (i.to_i32() + signed16_at(b, i + 1)).to_u32()
             let cond: u32 = if o >= 198 { o.to_u32() - 198 } else { o.to_u32() - 153 }
             t.branch(jasm.op.JEQI + cond, a, 0, to, to.to_u64() <= i)
         }
         _ if o >= 159 && o <= 166 => {
-            let to = (i.to_i32() + s16(b, i + 1)).to_u32()
+            let to = (i.to_i32() + signed16_at(b, i + 1)).to_u32()
             let back = to.to_u64() <= i
             let cond: u32 = if o >= 165 { o.to_u32() - 165 } else { o.to_u32() - 159 }
-            if t.small() is .Some(v) {
-                t.drop1()
+            if t.small_constant() is .Some(v) {
+                t.drop_slot()
                 let a = t.pop()
                 t.settle_from(0)
                 t.branch(jasm.op.JEQI + cond, a, v.to_u32(), to, back)
@@ -958,15 +958,15 @@ priv fn Vm.tr_one(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8], i: u64
         }
         167 | 200 => {
             t.settle_from(0)
-            let to = (i.to_i32() + (if o == 200 { s32(b, i + 1) } else { s16(b, i + 1) })).to_u32()
+            let to = (i.to_i32() + (if o == 200 { signed32_at(b, i + 1) } else { signed16_at(b, i + 1) })).to_u32()
             t.jump(to, to.to_u64() <= i)
             return false
         }
         168 | 201 => {
             t.settle_from(0)
-            let to = (i.to_i32() + (if o == 201 { s32(b, i + 1) } else { s16(b, i + 1) })).to_u32()
+            let to = (i.to_i32() + (if o == 201 { signed32_at(b, i + 1) } else { signed16_at(b, i + 1) })).to_u32()
             t.fixes.push(Fix { at: t.code.len().to_u32(), target: to, long: true })
-            t.emit(jasm.op.imm(jasm.op.JSUB, t.home(t.sp()), 0))
+            t.emit(jasm.op.imm(jasm.op.JSUB, t.stack_local(t.stack_depth()), 0))
         }
         169 => {
             t.emit(jasm.op.ins(jasm.op.RSUB, b[i + 1].to_u32(), 0, 0))
@@ -976,14 +976,14 @@ priv fn Vm.tr_one(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8], i: u64
             let a = t.pop()
             t.settle_from(0)
             let p = (i + 4) & 0xFFFFFFFC
-            let low = s32(b, p + 4)
-            let n = (s32(b, p + 8) - low + 1).to_u32()
-            let tab = vm.perm_alloc(12 + n * 4)
+            let low = signed32_at(b, p + 4)
+            let n = (signed32_at(b, p + 8) - low + 1).to_u32()
+            let tab = vm.allocate_code(12 + n * 4)
             vm.set_i(tab, low)
             vm.set_u(tab + 4, n)
-            t.tables.push((tab + 8, (i.to_i32() + s32(b, p)).to_u32()))
+            t.tables.push((tab + 8, (i.to_i32() + signed32_at(b, p)).to_u32()))
             for k in 0..n {
-                t.tables.push((tab + 12 + k * 4, (i.to_i32() + s32(b, p + 12 + k.to_u64() * 4)).to_u32()))
+                t.tables.push((tab + 12 + k * 4, (i.to_i32() + signed32_at(b, p + 12 + k.to_u64() * 4)).to_u32()))
             }
             t.emit(jasm.op.imm(jasm.op.TSWITCH, a, tab))
             return false
@@ -992,85 +992,85 @@ priv fn Vm.tr_one(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8], i: u64
             let a = t.pop()
             t.settle_from(0)
             let p = (i + 4) & 0xFFFFFFFC
-            let n = s32(b, p + 4).to_u32()
-            let tab = vm.perm_alloc(8 + n * 8)
+            let n = signed32_at(b, p + 4).to_u32()
+            let tab = vm.allocate_code(8 + n * 8)
             vm.set_u(tab, n)
-            t.tables.push((tab + 4, (i.to_i32() + s32(b, p)).to_u32()))
+            t.tables.push((tab + 4, (i.to_i32() + signed32_at(b, p)).to_u32()))
             for k in 0..n {
-                vm.set_i(tab + 8 + k * 8, s32(b, p + 8 + k.to_u64() * 8))
-                t.tables.push((tab + 12 + k * 8, (i.to_i32() + s32(b, p + 12 + k.to_u64() * 8)).to_u32()))
+                vm.set_i(tab + 8 + k * 8, signed32_at(b, p + 8 + k.to_u64() * 8))
+                t.tables.push((tab + 12 + k * 8, (i.to_i32() + signed32_at(b, p + 12 + k.to_u64() * 8)).to_u32()))
             }
             t.emit(jasm.op.imm(jasm.op.LSWITCH, a, tab))
             return false
         }
         172 | 174 | 176 => {
             let a = t.pop()
-            t.leave()
-            t.emit(jasm.op.ins(jasm.op.RET1, a, 0, t.nl))
+            t.release_lock()
+            t.emit(jasm.op.ins(jasm.op.RET1, a, 0, t.local_words))
             return false
         }
         173 | 175 => {
-            let a = t.pop2()
-            t.leave()
-            t.emit(jasm.op.ins(jasm.op.RET2, a, 0, t.nl))
+            let a = t.pop_wide()
+            t.release_lock()
+            t.emit(jasm.op.ins(jasm.op.RET2, a, 0, t.local_words))
             return false
         }
         177 => {
-            t.leave()
-            t.emit(jasm.op.ins(jasm.op.RET, 0, 0, t.nl))
+            t.release_lock()
+            t.emit(jasm.op.ins(jasm.op.RET, 0, 0, t.local_words))
             return false
         }
-        178 | 179 | 180 | 181 => vm.tr_field(mut t, d, pool, o, u16b(b, i + 1))
-        182 | 183 | 184 | 185 => vm.tr_call(mut t, d, pool, o, u16b(b, i + 1))
+        178 | 179 | 180 | 181 => vm.translate_field(mut t, d, pool, o, unsigned16_at(b, i + 1))
+        182 | 183 | 184 | 185 => vm.translate_call(mut t, d, pool, o, unsigned16_at(b, i + 1))
         187 => {
-            let c = vm.pool_class(d, pool, u16b(b, i + 1))
+            let c = vm.pool_class(d, pool, unsigned16_at(b, i + 1))
             if c is .Some(k) && k == vm.known.string {
                 if i + 4 < b.len() {
-                    if b[i + 3] == 89 { t.fresh.push(t.sp()) }
-                    if b[i + 3] == 90 && b[i + 4] == 95 && t.sp() > 0 { t.fresh.push(t.sp() - 1) }
+                    if b[i + 3] == 89 { t.unconstructed.push(t.stack_depth()) }
+                    if b[i + 3] == 90 && b[i + 4] == 95 && t.stack_depth() > 0 { t.unconstructed.push(t.stack_depth() - 1) }
                 }
-                let a = t.push_home()
+                let a = t.push_result()
                 t.emit(jasm.op.imm(jasm.op.CONST, a, 0))
             } else if c is .Some(k) {
                 vm.emit_init(mut t, k)
-                let a = t.push_home()
-                t.emit_def(jasm.op.imm(jasm.op.NEW, a, vm.classes[k.to_u64()].ptr), a)
+                let a = t.push_result()
+                t.emit_result(jasm.op.imm(jasm.op.NEW, a, vm.classes[k.to_u64()].ptr), a)
             } else {
-                let n = vm.pool_utf(d, pool, u16b(b, i + 1))
-                vm.emit_bad(mut t, "class ${vm.name(n)}")
-                let _ = t.push_home()
+                let n = vm.pool_symbol(d, pool, unsigned16_at(b, i + 1))
+                vm.emit_refusal(mut t, "class ${vm.symbol_text(n)}")
+                let _ = t.push_result()
             }
         }
         188 | 189 => {
-            t.settle(t.sp() - 1)
+            t.settle_slot(t.stack_depth() - 1)
             let cls: u32 = 0
             if o == 188 {
                 cls = vm.class_named(kind_name(b[i + 1].to_u32())) ?? 0
-            } else if vm.pool_class(d, pool, u16b(b, i + 1)) is .Some(e) {
+            } else if vm.pool_class(d, pool, unsigned16_at(b, i + 1)) is .Some(e) {
                 cls = vm.array_of(e)
             } else {
                 cls = vm.array_of(vm.known.object)
             }
-            t.emit(jasm.op.imm(jasm.op.NEWA, t.home(t.sp() - 1), vm.classes[cls.to_u64()].ptr))
+            t.emit(jasm.op.imm(jasm.op.NEWA, t.stack_local(t.stack_depth() - 1), vm.classes[cls.to_u64()].ptr))
         }
-        190 => t.un(jasm.op.LEN, false, false)
+        190 => t.unary(jasm.op.LEN, false, false)
         191 => {
             let a = t.pop()
             t.emit(jasm.op.ins(jasm.op.THROW, a, 0, 0))
             return false
         }
         192 => {
-            if vm.pool_class(d, pool, u16b(b, i + 1)) is .Some(k) {
+            if vm.pool_class(d, pool, unsigned16_at(b, i + 1)) is .Some(k) {
                 let a = t.pop()
                 t.emit(jasm.op.imm(jasm.op.CAST, a, vm.classes[k.to_u64()].ptr))
                 t.push_reg(a)
             }
         }
         193 => {
-            t.settle(t.sp() - 1)
-            let k = vm.pool_class(d, pool, u16b(b, i + 1))
+            t.settle_slot(t.stack_depth() - 1)
+            let k = vm.pool_class(d, pool, unsigned16_at(b, i + 1))
             let ptr: u32 = match k { .Some(c) => vm.classes[c.to_u64()].ptr, .None => 0 }
-            t.emit(jasm.op.imm(jasm.op.INST, t.home(t.sp() - 1), ptr))
+            t.emit(jasm.op.imm(jasm.op.INST, t.stack_local(t.stack_depth() - 1), ptr))
         }
         194 | 195 => {
             let a = t.pop()
@@ -1078,7 +1078,7 @@ priv fn Vm.tr_one(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8], i: u64
         }
         196 => {
             let q = b[i + 1]
-            let n = u16b(b, i + 2)
+            let n = unsigned16_at(b, i + 2)
             match q {
                 21 | 23 | 25 => t.push_reg(n)
                 22 | 24 => {
@@ -1086,8 +1086,8 @@ priv fn Vm.tr_one(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8], i: u64
                     t.push_reg(n + 1)
                 }
                 54 | 56 | 58 => t.store(n)
-                55 | 57 => t.store2(n)
-                132 => t.iinc(n, s16(b, i + 4))
+                55 | 57 => t.store_wide(n)
+                132 => t.increment_local(n, signed16_at(b, i + 4))
                 _ => {
                     t.emit(jasm.op.ins(jasm.op.RSUB, n, 0, 0))
                     return false
@@ -1096,22 +1096,22 @@ priv fn Vm.tr_one(mut vm: Vm, mut t: Tr, d: [u8], pool: [Const], b: [u8], i: u64
         }
         197 => {
             let dims = b[i + 3].to_u32()
-            let from = t.sp() - dims
+            let from = t.stack_depth() - dims
             t.settle_from(from)
-            let a = t.home(from)
-            let k = vm.pool_class(d, pool, u16b(b, i + 1)) ?? vm.known.object
+            let a = t.stack_local(from)
+            let k = vm.pool_class(d, pool, unsigned16_at(b, i + 1)) ?? vm.known.object
             t.emit(jasm.op.imm(jasm.op.CONST, t.temp, vm.classes[k.to_u64()].ptr))
             t.emit(jasm.op.ins(jasm.op.MULTI, a, dims, t.temp))
             t.slots.truncate(from.to_u64())
-            let _ = t.push_home()
+            let _ = t.push_result()
         }
-        _ => vm.emit_bad(mut t, "opcode ${o}")
+        _ => vm.emit_refusal(mut t, "opcode ${o}")
     }
     true
 }
 
 @overflow(wrap)
-priv fn Tr.iinc(mut t: Tr, n: u32, by: i32) {
-    let _ = t.detach(n)
+priv fn Translator.increment_local(mut t: Translator, n: u32, by: i32) {
+    let _ = t.keep_old_value(n)
     t.emit(jasm.op.ins(jasm.op.ADDI, n, n, by.to_u32()))
 }

@@ -22,14 +22,14 @@ priv fn u16_at(d: [u8], i: u64) -> u64 { if i + 2 <= d.len() { std.bytes.load_u1
 priv fn u32_at(d: [u8], i: u64) -> u64 { if i + 4 <= d.len() { std.bytes.load_u32_le(d, i).to_u64() } else { 0 } }
 
 @overflow(wrap)
-priv fn add(mut j: Jar, move name: str, method: u64, at: u64, packed: u64, size: u64) {
+priv fn add_entry(mut j: Jar, move name: str, method: u64, at: u64, packed: u64, size: u64) {
     let key: str = if name.starts_with("/") { name[1..].clone() } else { name.clone() }
     j.index.insert(move key, j.entries.len().to_u32())
     j.entries.push(Entry { name: move name, method: method.to_u16(), at, packed, size })
 }
 
 @overflow(wrap)
-priv fn body_at(d: [u8], local: u64) -> u64 { local + 30 + u16_at(d, local + 26) + u16_at(d, local + 28) }
+priv fn data_start(d: [u8], local: u64) -> u64 { local + 30 + u16_at(d, local + 26) + u16_at(d, local + 28) }
 
 @overflow(wrap)
 priv fn find_end(d: [u8]) -> Option<u64> {
@@ -45,7 +45,7 @@ priv fn find_end(d: [u8]) -> Option<u64> {
 }
 
 @overflow(wrap)
-priv fn reach(d: [u8], data_at: u64) -> u64 {
+priv fn packed_end(d: [u8], data_at: u64) -> u64 {
     let i = data_at
     while i + 4 <= d.len() {
         if d[i] == 'P' && d[i + 1] == 'K' {
@@ -73,8 +73,8 @@ pub fn Jar.open(move data: Vec<u8>) -> Jar fails { Bad } {
             if u32_at(data, local) != 0x04034b50 && u32_at(data, local + lead) == 0x04034b50 { local += lead }
             if at + 46 + n > data.len() { break }
             let name = std.text.from_utf8_lossy(data.view_of()[at + 46..at + 46 + n])
-            let from = body_at(data, local)
-            add(mut j, move name, u16_at(data, at + 10), from, u32_at(data, at + 20), u32_at(data, at + 24))
+            let from = data_start(data, local)
+            add_entry(mut j, move name, u16_at(data, at + 10), from, u32_at(data, at + 20), u32_at(data, at + 24))
             at += 46 + n + u16_at(data, at + 30) + u16_at(data, at + 32)
         }
     }
@@ -83,12 +83,12 @@ pub fn Jar.open(move data: Vec<u8>) -> Jar fails { Bad } {
         while u32_at(data, at) == 0x04034b50 {
             let n = u16_at(data, at + 26)
             let packed = u32_at(data, at + 18)
-            let from = body_at(data, at)
+            let from = data_start(data, at)
             if from > data.len() { break }
-            if packed == 0 && u16_at(data, at + 6) & 8 != 0 { packed = reach(data, from) }
+            if packed == 0 && u16_at(data, at + 6) & 8 != 0 { packed = packed_end(data, from) }
             packed = std.num.min(packed, data.len() - from)
             let name = std.text.from_utf8_lossy(data.view_of()[at + 30..at + 30 + n])
-            add(mut j, move name, u16_at(data, at + 8), from, packed, u32_at(data, at + 22))
+            add_entry(mut j, move name, u16_at(data, at + 8), from, packed, u32_at(data, at + 22))
             at = from + packed
             if u32_at(data, at) == 0x08074b50 { at += 16 }
         }
@@ -155,7 +155,7 @@ priv const SCREEN_96X65: u64 = 16
 priv const SCREEN_120X160: u64 = 17
 
 @overflow(wrap)
-priv fn two(v: str) -> (i32, i32) {
+priv fn width_and_height(v: str) -> (i32, i32) {
     let n: [i32; 2] = [0; 2]
     let k: u64 = 0
     let inside = false
@@ -177,11 +177,11 @@ pub fn Jar.screen(j: Jar) -> (i32, i32) {
     let text = std.text.from_utf8_lossy(j.file("META-INF/MANIFEST.MF"))
     let is_midp1 = false
     for raw in jasm.plain.split(text, '\n') {
-        let l = jasm.plain.lower(std.text.trim(raw))
+        let l = jasm.plain.ascii_lower(std.text.trim(raw))
         if l.starts_with("microedition-profile:") && l.ends_with("midp-1.0") { is_midp1 = true }
         for key in ["nokia-midlet-original-display-size:", "nokia-midlet-target-display-size:", "midxlet-screensize:", "midlet-screen-size:", "midlet-screensize:", "lge-midlet-targetlcd-size:"] {
             if !l.starts_with(key) { continue }
-            let (w, h) = two(l[key.len()..])
+            let (w, h) = width_and_height(l[key.len()..])
             if w >= 64 && h >= 64 && w <= 1024 && h <= 1024 { return (w, h) }
         }
     }
@@ -236,9 +236,9 @@ priv fn code_votes(d: [u8], is_midp1: bool, mut score: [i32; 18]) {
             if name.starts_with("com/siemens") { siemens = true }
             if name.ends_with("/mp/color_game") { score[SCREEN_101X80] += 100 }
         }
-        let (w, p) = pushed(d, at)
+        let (w, p) = pushed_constant(d, at)
         if p == at { continue }
-        let (h, q) = pushed(d, p)
+        let (h, q) = pushed_constant(d, p)
         if q == p { continue }
         for k in 0u64..SCREENS.len() {
             if k == SCREEN_96X65 || k == SCREEN_128X128 && !is_midp1 { continue }
@@ -252,7 +252,7 @@ priv fn code_votes(d: [u8], is_midp1: bool, mut score: [i32; 18]) {
 }
 
 @overflow(wrap)
-priv fn pushed(d: [u8], at: u64) -> (i32, u64) {
+priv fn pushed_constant(d: [u8], at: u64) -> (i32, u64) {
     if d[at] == 0x10 && at + 1 < d.len() { return (d[at + 1].to_i32(), at + 2) }
     if d[at] == 0x11 && at + 2 < d.len() { return (std.bytes.load_u16_be(d, at + 1).to_i32(), at + 3) }
     (0, at)

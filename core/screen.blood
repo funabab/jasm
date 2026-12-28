@@ -20,24 +20,24 @@ priv fn Sheet.pill(mut s: Sheet, x: i32, y: i32, w: i32, h: i32, round: i32, col
         let up = std.num.max(r - j, j - (h - 1 - r)).to_f32() - 0.5
         let k = if up <= 0.0 { 0.0f32 } else { rf - (rf * rf - up * up).max(0.0).sqrt() }
         let whole = k.ceil().to_i32()
-        jasm.gfx.span(mut s.px, s.w, s.clip, y + j, x + whole, x + w - whole, color)
+        jasm.gfx.fill_span(mut s.px, s.w, s.clip, y + j, x + whole, x + w - whole, color)
         let part = ((whole.to_f32() - k) * (color >> 24).to_f32()).to_u32()
         if part > 0 {
             let edge = (color & 0xFFFFFF) | (part << 24)
-            jasm.gfx.dot(mut s.px, s.w, s.clip, x + whole - 1, y + j, edge)
-            jasm.gfx.dot(mut s.px, s.w, s.clip, x + w - whole, y + j, edge)
+            jasm.gfx.draw_point(mut s.px, s.w, s.clip, x + whole - 1, y + j, edge)
+            jasm.gfx.draw_point(mut s.px, s.w, s.clip, x + w - whole, y + j, edge)
         }
     }
 }
 
 @overflow(wrap)
-priv fn say_at(mut vm: Vm, mut s: Sheet, u: [u16], x: i32, y: i32, size: i32, style: u32, color: u32) {
+priv fn draw_text_line(mut vm: Vm, mut s: Sheet, u: [u16], x: i32, y: i32, size: i32, style: u32, color: u32) {
     let base = y + jasm.font.ascent(size)
     vm.ui.fonts.draw(mut s.px, s.w, s.clip, u, x, base, size, style, color)
 }
 
 @overflow(wrap)
-priv fn wrap(mut vm: Vm, u: [u16], size: i32, style: u32, width: i32) -> Vec<(u64, u64)> {
+priv fn wrap_lines(mut vm: Vm, u: [u16], size: i32, style: u32, width: i32) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = []
     let from: u64 = 0
     let space: u64 = 0
@@ -75,14 +75,14 @@ priv fn wrap(mut vm: Vm, u: [u16], size: i32, style: u32, width: i32) -> Vec<(u6
 }
 
 @overflow(wrap)
-priv fn prose(mut vm: Vm, mut s: Sheet, u: [u16], x: i32, y: i32, width: i32, size: i32, style: u32, color: u32, center: bool, ink: bool) -> i32 {
+priv fn draw_wrapped_text(mut vm: Vm, mut s: Sheet, u: [u16], x: i32, y: i32, width: i32, size: i32, style: u32, color: u32, center: bool, ink: bool) -> i32 {
     let step = jasm.font.height(size)
     let at = y
-    for (from, to) in wrap(mut vm, u, size, style, width) {
+    for (from, to) in wrap_lines(mut vm, u, size, style, width) {
         if ink {
             let line: [u16] = u[from..to]
             let lx = if center { x + (width - vm.ui.fonts.width(line, size, style)) / 2 } else { x }
-            say_at(mut vm, mut s, line, lx, at, size, style, color)
+            draw_text_line(mut vm, mut s, line, lx, at, size, style, color)
         }
         at += step
     }
@@ -93,7 +93,7 @@ priv fn picture(mut vm: Vm, mut s: Sheet, im: u32, x: i32, y: i32) -> (i32, i32)
     if im == 0 { return (0, 0) }
     let k = jasm.nat.image_id(vm, im)
     let i: view Image = vm.ui.images[k]
-    jasm.gfx.blit(mut s.px, s.w, s.clip, i.px, i.w, 0, 0, i.w, i.h, 0, x, y, i.ink)
+    jasm.gfx.draw_pixels(mut s.px, s.w, s.clip, i.px, i.w, 0, 0, i.w, i.h, 0, x, y, i.ink)
     (i.w, i.h)
 }
 
@@ -109,26 +109,26 @@ pub fn Vm.draw_screen(mut vm: Vm) {
     let w = vm.ui.w
     let h = vm.ui.h
     let s = Sheet { px: std.mem.replace(mut vm.ui.front, []), w, h, clip: jasm.gfx.Clip { x0: 0, y0: 0, x1: w, y1: h } }
-    vm.ui.hits.clear()
-    vm.ui.rows.clear()
+    vm.ui.row_hits.clear()
+    vm.ui.choice_hits.clear()
     s.fill(0, 0, w, h, PAPER)
-    let size = vm.ui.sizes[1]
+    let size = vm.ui.font_sizes[1]
     let line = jasm.font.height(size)
     let top: i32 = 0
     let alert = vm.is_named(d, "javax/microedition/lcdui/Alert")
-    let title = vm.u(d + D_TITLE)
+    let title = vm.u(d + jasm.at.DISPLAYABLE_TITLE)
     if title != 0 && !alert {
         let u = vm.units(title)
-        say_at(mut vm, mut s, u, 8, 5, size, 1, INK)
+        draw_text_line(mut vm, mut s, u, 8, 5, size, 1, INK)
         top = line + 10
         s.fill(0, top - 1, w, 1, RULE)
     }
-    let ticker = vm.u(d + D_TICKER)
+    let ticker = vm.u(d + jasm.at.DISPLAYABLE_TICKER)
     if ticker != 0 {
-        let u = vm.units(vm.u(ticker + HDR))
+        let u = vm.units(vm.u(ticker + jasm.at.TICKER_TEXT))
         let span = vm.ui.fonts.width(u, size, 0) + w
         let x = w - ((vm.clock / 25) % std.num.max(span, 1).to_i64()).to_i32()
-        say_at(mut vm, mut s, u, x, top + 2, size, 0, INK)
+        draw_text_line(mut vm, mut s, u, x, top + 2, size, 0, INK)
         top += line + 4
         s.fill(0, top - 1, w, 1, RULE)
     }
@@ -138,24 +138,24 @@ pub fn Vm.draw_screen(mut vm: Vm) {
         bottom = h - line - 8
         s.fill(0, bottom, w, 1, RULE)
         if left.len() > 0 {
-            let u = if left.len() == 1 { vm.units(vm.u(left[0] + HDR)) } else { units_of("Menu") }
-            say_at(mut vm, mut s, u, 8, bottom + 4, size, 1, INK)
+            let u = if left.len() == 1 { vm.units(vm.u(left[0] + jasm.at.COMMAND_LABEL)) } else { units_of("Menu") }
+            draw_text_line(mut vm, mut s, u, 8, bottom + 4, size, 1, INK)
         } else if alert && right == 0 {
-            say_at(mut vm, mut s, units_of("OK"), 8, bottom + 4, size, 1, INK)
+            draw_text_line(mut vm, mut s, units_of("OK"), 8, bottom + 4, size, 1, INK)
         }
         if right != 0 {
-            let u = vm.units(vm.u(right + HDR))
+            let u = vm.units(vm.u(right + jasm.at.COMMAND_LABEL))
             let rw = vm.ui.fonts.width(u, size, 1)
-            say_at(mut vm, mut s, u, w - 8 - rw, bottom + 4, size, 1, INK)
+            draw_text_line(mut vm, mut s, u, w - 8 - rw, bottom + 4, size, 1, INK)
         }
-        if vm.ui.pad && vm.wants_text() {
-            let u = units_of(match vm.ui.case { 0 => "Abc", 1 => "abc", 2 => "ABC", _ => "123" })
-            let small = vm.ui.sizes[0]
+        if vm.ui.phone_keys_used && vm.wants_text() {
+            let u = units_of(match vm.ui.letter_case { 0 => "Abc", 1 => "abc", 2 => "ABC", _ => "123" })
+            let small = vm.ui.font_sizes[0]
             let mid = (w - vm.ui.fonts.width(u, small, 0)) / 2
-            say_at(mut vm, mut s, u, mid, bottom + 4 + (line - jasm.font.height(small)) / 2, small, 0, FAINT)
+            draw_text_line(mut vm, mut s, u, mid, bottom + 4 + (line - jasm.font.height(small)) / 2, small, 0, FAINT)
         }
     }
-    vm.ui.body = (top, bottom)
+    vm.ui.content_area = (top, bottom)
     s.clip = jasm.gfx.Clip { x0: 0, y0: top, x1: w, y1: bottom }
     if alert { draw_alert(mut vm, mut s, d, top, bottom) }
     else if vm.is_named(d, "javax/microedition/lcdui/List") { draw_list(mut vm, mut s, d, top, bottom) }
@@ -167,19 +167,19 @@ pub fn Vm.draw_screen(mut vm: Vm) {
 
 @overflow(wrap)
 priv fn draw_alert(mut vm: Vm, mut s: Sheet, d: u32, top: i32, bottom: i32) {
-    let size = vm.ui.sizes[1]
+    let size = vm.ui.font_sizes[1]
     let w = s.w - 32
-    let title: Vec<u16> = if vm.u(d + D_TITLE) == 0 { [] } else { vm.units(vm.u(d + D_TITLE)) }
-    let text: Vec<u16> = if vm.u(d + jasm.nat.A_TEXT) == 0 { [] } else { vm.units(vm.u(d + jasm.nat.A_TEXT)) }
-    let im = vm.u(d + jasm.nat.A_IMAGE)
+    let title: Vec<u16> = if vm.u(d + jasm.at.DISPLAYABLE_TITLE) == 0 { [] } else { vm.units(vm.u(d + jasm.at.DISPLAYABLE_TITLE)) }
+    let text: Vec<u16> = if vm.u(d + jasm.at.ALERT_TEXT) == 0 { [] } else { vm.units(vm.u(d + jasm.at.ALERT_TEXT)) }
+    let im = vm.u(d + jasm.at.ALERT_IMAGE)
     let (iw, ih) = image_size(vm, im)
-    let th = if title.len() > 0 { prose(mut vm, mut s, title, 0, 0, w - 24, size, 1, INK, true, false) + 8 } else { 0 }
-    let bh = if text.len() > 0 { prose(mut vm, mut s, text, 0, 0, w - 24, size, 0, INK, true, false) } else { 0 }
-    let gauge = vm.u(d + jasm.nat.A_GAUGE)
+    let th = if title.len() > 0 { draw_wrapped_text(mut vm, mut s, title, 0, 0, w - 24, size, 1, INK, true, false) + 8 } else { 0 }
+    let bh = if text.len() > 0 { draw_wrapped_text(mut vm, mut s, text, 0, 0, w - 24, size, 0, INK, true, false) } else { 0 }
+    let gauge = vm.u(d + jasm.at.ALERT_GAUGE)
     let gh: i32 = if gauge != 0 { 18 } else { 0 }
     let all = th + bh + gh + (if ih > 0 { ih + 8 } else { 0 }) + 24
-    vm.ui.extent = std.num.max(all + 10 - (bottom - top), 0)
-    vm.ui.scroll = std.num.clamp(vm.ui.scroll, 0, vm.ui.extent)
+    vm.ui.content_height = std.num.max(all + 10 - (bottom - top), 0)
+    vm.ui.scroll = std.num.clamp(vm.ui.scroll, 0, vm.ui.content_height)
     let y = std.num.max(top + 5, top + (bottom - top - all) / 2) - vm.ui.scroll
     s.pill(15, y - 1, w + 2, all + 2, 9, RULE)
     s.pill(16, y, w, all, 8, PANEL)
@@ -188,8 +188,8 @@ priv fn draw_alert(mut vm: Vm, mut s: Sheet, d: u32, top: i32, bottom: i32) {
         let _ = picture(mut vm, mut s, im, (s.w - iw) / 2, at)
         at += ih + 8
     }
-    if title.len() > 0 { at += prose(mut vm, mut s, title, 28, at, w - 24, size, 1, INK, true, true) + 8 }
-    if text.len() > 0 { at += prose(mut vm, mut s, text, 28, at, w - 24, size, 0, INK, true, true) }
+    if title.len() > 0 { at += draw_wrapped_text(mut vm, mut s, title, 28, at, w - 24, size, 1, INK, true, true) + 8 }
+    if text.len() > 0 { at += draw_wrapped_text(mut vm, mut s, text, 28, at, w - 24, size, 0, INK, true, true) }
     if gauge != 0 { draw_gauge(mut vm, mut s, gauge, 28, at + 8, w - 24) }
 }
 
@@ -208,23 +208,23 @@ priv fn draw_gauge(mut vm: Vm, mut s: Sheet, it: u32, x: i32, y: i32, w: i32) {
 
 @overflow(wrap)
 priv fn draw_row(mut vm: Vm, mut s: Sheet, c: u32, i: u32, x: i32, y: i32, w: i32, focus: bool, ink: bool) -> i32 {
-    let size = vm.ui.sizes[1]
-    let kind = vm.i(c + jasm.nat.C_TYPE)
-    let u = vm.units(jasm.nat.vec_item(vm, vm.u(c + jasm.nat.C_ITEMS), i))
+    let size = vm.ui.font_sizes[1]
+    let kind = vm.i(c + jasm.at.CHOICES_TYPE)
+    let u = vm.units(jasm.nat.vec_item(vm, vm.u(c + jasm.at.CHOICES_ITEMS), i))
     if kind == 4 { u = units_of("<  ${text_of(u)}  >") }
-    let im = jasm.nat.vec_item(vm, vm.u(c + jasm.nat.C_IMAGES), i)
+    let im = jasm.nat.vec_item(vm, vm.u(c + jasm.at.CHOICES_IMAGES), i)
     let (iw, ih) = image_size(vm, im)
     let line = jasm.font.height(size)
     let mark: i32 = if kind >= 3 { 0 } else { line + 2 }
     let left = x + 6 + mark + (if iw > 0 { iw + 6 } else { 0 })
     let width = std.num.max(x + w - 4 - left, 20)
-    let th = prose(mut vm, mut s, u, left, y, width, size, 0, INK, false, false)
+    let th = draw_wrapped_text(mut vm, mut s, u, left, y, width, size, 0, INK, false, false)
     let h = std.num.max(th, ih) + 8
     if !ink { return h }
     let color = if focus { LIT_INK } else { INK }
     if focus { s.pill(x + 2, y + 1, w - 4, h - 2, 5, FOCUS_ROW) }
     if kind < 3 {
-        let on = jasm.nat.vec_item(vm, vm.u(c + jasm.nat.C_PICKED), i) != 0
+        let on = jasm.nat.vec_item(vm, vm.u(c + jasm.at.CHOICES_PICKED), i) != 0
         let d = line - 6
         let r = if kind == 2 { 2 } else { d / 2 }
         let my = y + 4 + 3
@@ -235,15 +235,15 @@ priv fn draw_row(mut vm: Vm, mut s: Sheet, c: u32, i: u32, x: i32, y: i32, w: i3
         if on { s.pill(x + 6 + gap, my + gap, d - gap * 2, d - gap * 2, std.num.max(r - gap, 1), ACCENT) }
     }
     if iw > 0 { let _ = picture(mut vm, mut s, im, x + 6 + mark, y + (h - ih) / 2) }
-    let _ = prose(mut vm, mut s, u, left, y + (h - th) / 2, width, size, 0, color, false, true)
+    let _ = draw_wrapped_text(mut vm, mut s, u, left, y + (h - th) / 2, width, size, 0, color, false, true)
     h
 }
 
 @overflow(wrap)
 priv fn draw_list(mut vm: Vm, mut s: Sheet, d: u32, top: i32, bottom: i32) {
     let c = vm.u(d + 24)
-    let n = jasm.nat.vec_count(vm, vm.u(c + jasm.nat.C_ITEMS))
-    let focus = vm.u(c + jasm.nat.C_FOCUS)
+    let n = jasm.nat.vec_count(vm, vm.u(c + jasm.at.CHOICES_ITEMS))
+    let focus = vm.u(c + jasm.at.CHOICES_FOCUS)
     let tops: Vec<i32> = [0]
     let w = s.w
     for i in 0..n {
@@ -252,22 +252,22 @@ priv fn draw_list(mut vm: Vm, mut s: Sheet, d: u32, top: i32, bottom: i32) {
     }
     let room = bottom - top
     let scroll = vm.ui.scroll
-    if n > 0 && vm.ui.follow {
+    if n > 0 && vm.ui.scrolls_to_focus {
         let f = std.num.min(focus, n - 1).to_u64()
         scroll = std.num.min(scroll, tops[f])
         scroll = std.num.max(scroll, tops[f + 1] - room)
     }
-    vm.ui.follow = false
-    vm.ui.extent = std.num.max(tops[n.to_u64()] - room, 0)
-    vm.ui.scroll = std.num.clamp(scroll, 0, vm.ui.extent)
+    vm.ui.scrolls_to_focus = false
+    vm.ui.content_height = std.num.max(tops[n.to_u64()] - room, 0)
+    vm.ui.scroll = std.num.clamp(scroll, 0, vm.ui.content_height)
     for i in 0..n {
         let y = top + tops[i.to_u64()] - vm.ui.scroll
         let end = top + tops[i.to_u64() + 1] - vm.ui.scroll
         if end <= top || y >= bottom { continue }
         let _ = draw_row(mut vm, mut s, c, i, 0, y, w, i == focus, true)
-        vm.ui.hits.push((y, end, i.to_i32()))
+        vm.ui.row_hits.push((y, end, i.to_i32()))
     }
-    draw_bar(mut s, top, bottom, vm.ui.scroll, vm.ui.extent)
+    draw_bar(mut s, top, bottom, vm.ui.scroll, vm.ui.content_height)
 }
 
 @overflow(wrap)
@@ -290,15 +290,15 @@ priv fn draw_textbox(mut vm: Vm, mut s: Sheet, d: u32, top: i32, bottom: i32) {
     let u = field_units(vm, vm.u(d + 24), vm.u(d + 32))
     let fixed = vm.u(d + 32) & 0x20000 != 0
     if !fixed { u.push('_') }
-    let size = vm.ui.sizes[1]
+    let size = vm.ui.font_sizes[1]
     let w = s.w
-    let h = prose(mut vm, mut s, u, 8, 0, w - 16, size, 0, INK, false, false)
-    vm.ui.extent = std.num.max(h + 12 - (bottom - top), 0)
-    if vm.ui.follow { vm.ui.scroll = if fixed { 0 } else { vm.ui.extent } }
-    vm.ui.follow = false
-    vm.ui.scroll = std.num.clamp(vm.ui.scroll, 0, vm.ui.extent)
-    let _ = prose(mut vm, mut s, u, 8, top + 6 - vm.ui.scroll, w - 16, size, 0, INK, false, true)
-    draw_bar(mut s, top, bottom, vm.ui.scroll, vm.ui.extent)
+    let h = draw_wrapped_text(mut vm, mut s, u, 8, 0, w - 16, size, 0, INK, false, false)
+    vm.ui.content_height = std.num.max(h + 12 - (bottom - top), 0)
+    if vm.ui.scrolls_to_focus { vm.ui.scroll = if fixed { 0 } else { vm.ui.content_height } }
+    vm.ui.scrolls_to_focus = false
+    vm.ui.scroll = std.num.clamp(vm.ui.scroll, 0, vm.ui.content_height)
+    let _ = draw_wrapped_text(mut vm, mut s, u, 8, top + 6 - vm.ui.scroll, w - 16, size, 0, INK, false, true)
+    draw_bar(mut s, top, bottom, vm.ui.scroll, vm.ui.content_height)
 }
 
 @overflow(wrap)
@@ -306,29 +306,29 @@ pub fn takes_focus(mut vm: Vm, it: u32) -> bool {
     if vm.is_named(it, "javax/microedition/lcdui/Gauge") { return vm.u(it + jasm.nat.I_OWN) != 0 }
     vm.is_named(it, "javax/microedition/lcdui/TextField") || vm.is_named(it, "javax/microedition/lcdui/ChoiceGroup") ||
         vm.is_named(it, "javax/microedition/lcdui/DateField") || vm.is_named(it, "javax/microedition/lcdui/CustomItem") ||
-        jasm.nat.vec_count(vm, vm.u(it + jasm.nat.I_COMMANDS)) > 0
+        jasm.nat.vec_count(vm, vm.u(it + jasm.at.ITEM_COMMANDS)) > 0
 }
 
 @overflow(wrap)
 priv fn draw_item(mut vm: Vm, mut s: Sheet, it: u32, y: i32, focus: bool, ink: bool) -> i32 {
-    let size = vm.ui.sizes[1]
-    let small = vm.ui.sizes[0]
+    let size = vm.ui.font_sizes[1]
+    let small = vm.ui.font_sizes[0]
     let line = jasm.font.height(size)
     let x: i32 = 8
     let w = s.w - 16
     let at = y + 4
-    if vm.u(it + HDR) != 0 {
-        let u = vm.units(vm.u(it + HDR))
-        at += prose(mut vm, mut s, u, x, at, w, small, 1, if focus { INK } else { FAINT }, false, ink) + 1
+    if vm.u(it + jasm.at.ITEM_LABEL) != 0 {
+        let u = vm.units(vm.u(it + jasm.at.ITEM_LABEL))
+        at += draw_wrapped_text(mut vm, mut s, u, x, at, w, small, 1, if focus { INK } else { FAINT }, false, ink) + 1
     }
     let own = it + jasm.nat.I_OWN
-    let place = vm.u(it + jasm.nat.I_LAYOUT) & 3
+    let place = vm.u(it + jasm.at.ITEM_LAYOUT) & 3
     if vm.is_named(it, "javax/microedition/lcdui/StringItem") {
         if vm.u(own) != 0 {
             let u = vm.units(vm.u(own))
-            let (px, st) = jasm.nat.font_px(vm, vm.u(own + 8))
+            let (px, st) = jasm.nat.font_size_and_style(vm, vm.u(own + 8))
             let color = if focus { ACCENT } else { INK }
-            at += prose(mut vm, mut s, u, x, at, w, px, st, color, place == 3, ink)
+            at += draw_wrapped_text(mut vm, mut s, u, x, at, w, px, st, color, place == 3, ink)
             if focus && ink { s.fill(x, at, w, 1, ACCENT) }
         }
     } else if vm.is_named(it, "javax/microedition/lcdui/ImageItem") {
@@ -345,29 +345,29 @@ priv fn draw_item(mut vm: Vm, mut s: Sheet, it: u32, y: i32, focus: bool, ink: b
             let tw = vm.ui.fonts.width(u, size, 0)
             let keep = s.clip
             s.clip = keep.cut(x + 4, at, x + w - 4, at + line + 8)
-            say_at(mut vm, mut s, u, x + 4 - std.num.max(0, tw - (w - 8)), at + 4, size, 0, INK)
+            draw_text_line(mut vm, mut s, u, x + 4 - std.num.max(0, tw - (w - 8)), at + 4, size, 0, INK)
             s.clip = keep
         }
         at += line + 8
     } else if vm.is_named(it, "javax/microedition/lcdui/ChoiceGroup") {
         let c = vm.u(own)
-        let n = jasm.nat.vec_count(vm, vm.u(c + jasm.nat.C_ITEMS))
+        let n = jasm.nat.vec_count(vm, vm.u(c + jasm.at.CHOICES_ITEMS))
         for i in 0..n {
-            if vm.i(c + jasm.nat.C_TYPE) == 4 && jasm.nat.picked_row(vm, c) != i.to_i32() { continue }
+            if vm.i(c + jasm.at.CHOICES_TYPE) == 4 && jasm.nat.picked_row(vm, c) != i.to_i32() { continue }
             let from = at
-            at += draw_row(mut vm, mut s, c, i, x - 4, at, w + 8, focus && (vm.u(c + jasm.nat.C_FOCUS) == i || vm.i(c + jasm.nat.C_TYPE) == 4), ink)
-            if ink { vm.ui.rows.push((from, at, i.to_i32())) }
+            at += draw_row(mut vm, mut s, c, i, x - 4, at, w + 8, focus && (vm.u(c + jasm.at.CHOICES_FOCUS) == i || vm.i(c + jasm.at.CHOICES_TYPE) == 4), ink)
+            if ink { vm.ui.choice_hits.push((from, at, i.to_i32())) }
         }
     } else if vm.is_named(it, "javax/microedition/lcdui/Gauge") {
         if ink { draw_gauge(mut vm, mut s, it, x, at + 4, w) }
         at += 16
     } else if vm.is_named(it, "javax/microedition/lcdui/DateField") {
         let when = vm.u(own)
-        let u = if when == 0 { units_of("not set") } else { units_of(jasm.nat.date_text(vm.l(when + HDR) + vm.host.zone.to_i64(), vm.i(own + 4))) }
-        if ink { say_at(mut vm, mut s, u, x, at, size, 0, if focus { ACCENT } else { INK }) }
+        let u = if when == 0 { units_of("not set") } else { units_of(jasm.nat.date_text(vm.l(when + jasm.at.DATE_TIME) + vm.host.utc_offset_ms.to_i64(), vm.i(own + 4))) }
+        if ink { draw_text_line(mut vm, mut s, u, x, at, size, 0, if focus { ACCENT } else { INK }) }
         at += line
     } else if vm.is_named(it, "javax/microedition/lcdui/Spacer") {
-        at += std.num.max(vm.i(it + jasm.nat.I_PW + 4), 0)
+        at += std.num.max(vm.i(it + jasm.at.ITEM_PREFERRED_WIDTH + 4), 0)
     } else {
         at += draw_custom(mut vm, mut s, it, x, at, w, ink)
     }
@@ -375,8 +375,8 @@ priv fn draw_item(mut vm: Vm, mut s: Sheet, it: u32, y: i32, focus: bool, ink: b
 }
 
 priv fn draw_custom(mut vm: Vm, mut s: Sheet, it: u32, x: i32, y: i32, w: i32, ink: bool) -> i32 {
-    let hs = vm.sel_named("getPrefContentHeight", "(I)I")
-    let ws = vm.sel_named("getPrefContentWidth", "(I)I")
+    let hs = vm.selector_named("getPrefContentHeight", "(I)I")
+    let ws = vm.selector_named("getPrefContentWidth", "(I)I")
     let ha = vm.call_virtual(it, hs, [it, w.to_u32()])
     let h = std.num.clamp(vm.i(ha), 0, 2000)
     let wa = vm.call_virtual(it, ws, [it, h.to_u32()])
@@ -387,7 +387,7 @@ priv fn draw_custom(mut vm: Vm, mut s: Sheet, it: u32, x: i32, y: i32, w: i32, i
     vm.pins.push(im)
     let g = jasm.nat.pen_on(mut vm, im)
     vm.pins.push(g)
-    let ps = vm.sel_named("paint", "(Ljavax/microedition/lcdui/Graphics;II)V")
+    let ps = vm.selector_named("paint", "(Ljavax/microedition/lcdui/Graphics;II)V")
     let _ = vm.call_virtual(it, ps, [it, g, iw.to_u32(), h.to_u32()])
     let _ = picture(mut vm, mut s, im, x, y)
     vm.pins.retain({ p => p != im && p != g })
@@ -396,13 +396,13 @@ priv fn draw_custom(mut vm: Vm, mut s: Sheet, it: u32, x: i32, y: i32, w: i32, i
 
 @overflow(wrap)
 priv fn Vm.settle_focus(mut vm: Vm, d: u32) {
-    let v = vm.u(d + jasm.nat.F_ITEMS)
+    let v = vm.u(d + jasm.at.FORM_ITEMS)
     let n = jasm.nat.vec_count(vm, v)
-    if vm.i(d + jasm.nat.F_FOCUS) >= 0 && vm.i(d + jasm.nat.F_FOCUS) < n.to_i32() { return }
-    vm.set_i(d + jasm.nat.F_FOCUS, -1)
+    if vm.i(d + jasm.at.FORM_FOCUS) >= 0 && vm.i(d + jasm.at.FORM_FOCUS) < n.to_i32() { return }
+    vm.set_i(d + jasm.at.FORM_FOCUS, -1)
     for i in 0..n {
         if takes_focus(mut vm, jasm.nat.vec_item(vm, v, i)) {
-            vm.set_u(d + jasm.nat.F_FOCUS, i)
+            vm.set_u(d + jasm.at.FORM_FOCUS, i)
             break
         }
     }
@@ -411,9 +411,9 @@ priv fn Vm.settle_focus(mut vm: Vm, d: u32) {
 @overflow(wrap)
 priv fn draw_form(mut vm: Vm, mut s: Sheet, d: u32, top: i32, bottom: i32) {
     vm.settle_focus(d)
-    let v = vm.u(d + jasm.nat.F_ITEMS)
+    let v = vm.u(d + jasm.at.FORM_ITEMS)
     let n = jasm.nat.vec_count(vm, v)
-    let focus = vm.i(d + jasm.nat.F_FOCUS)
+    let focus = vm.i(d + jasm.at.FORM_FOCUS)
     let w = s.w - 16
     let y: i32 = 0
     let from: i32 = 0
@@ -425,33 +425,33 @@ priv fn draw_form(mut vm: Vm, mut s: Sheet, d: u32, top: i32, bottom: i32) {
             from = y
             to = y + h
             let c = vm.u(it + jasm.nat.I_OWN)
-            if vm.is_named(it, "javax/microedition/lcdui/ChoiceGroup") && vm.i(c + jasm.nat.C_TYPE) != 4 {
-                let rows = jasm.nat.vec_count(vm, vm.u(c + jasm.nat.C_ITEMS))
+            if vm.is_named(it, "javax/microedition/lcdui/ChoiceGroup") && vm.i(c + jasm.at.CHOICES_TYPE) != 4 {
+                let rows = jasm.nat.vec_count(vm, vm.u(c + jasm.at.CHOICES_ITEMS))
                 let below: i32 = 4
-                for k in vm.u(c + jasm.nat.C_FOCUS) + 1..std.num.max(rows, vm.u(c + jasm.nat.C_FOCUS) + 1) { below += draw_row(mut vm, mut s, c, k, 4, 0, w + 8, false, false) }
+                for k in vm.u(c + jasm.at.CHOICES_FOCUS) + 1..std.num.max(rows, vm.u(c + jasm.at.CHOICES_FOCUS) + 1) { below += draw_row(mut vm, mut s, c, k, 4, 0, w + 8, false, false) }
                 to -= below
-                if vm.u(c + jasm.nat.C_FOCUS) > 0 && rows > 0 { from = to - draw_row(mut vm, mut s, c, vm.u(c + jasm.nat.C_FOCUS), 4, 0, w + 8, false, false) }
+                if vm.u(c + jasm.at.CHOICES_FOCUS) > 0 && rows > 0 { from = to - draw_row(mut vm, mut s, c, vm.u(c + jasm.at.CHOICES_FOCUS), 4, 0, w + 8, false, false) }
             }
         }
         y += h
     }
     let room = bottom - top
-    let scroll = vm.i(d + jasm.nat.F_SCROLL)
-    if vm.ui.follow && focus >= 0 {
+    let scroll = vm.i(d + jasm.at.FORM_SCROLL)
+    if vm.ui.scrolls_to_focus && focus >= 0 {
         scroll = std.num.max(std.num.min(scroll, from), to - room)
-        vm.ui.follow = false
+        vm.ui.scrolls_to_focus = false
     }
     scroll = std.num.clamp(scroll, 0, std.num.max(y - room, 0))
-    vm.set_i(d + jasm.nat.F_SCROLL, scroll)
-    vm.ui.extent = y - room
+    vm.set_i(d + jasm.at.FORM_SCROLL, scroll)
+    vm.ui.content_height = y - room
     let at = top - scroll
     for i in 0..n {
         let it = jasm.nat.vec_item(vm, v, i)
         let h = draw_item(mut vm, mut s, it, at, i.to_i32() == focus, at < bottom)
-        vm.ui.hits.push((at, at + h, i.to_i32()))
+        vm.ui.row_hits.push((at, at + h, i.to_i32()))
         at += h
     }
-    draw_bar(mut s, top, bottom, scroll, vm.ui.extent)
+    draw_bar(mut s, top, bottom, scroll, vm.ui.content_height)
 }
 
 @overflow(wrap)
@@ -460,27 +460,27 @@ pub fn Vm.draw_menu(mut vm: Vm) {
     let w = vm.ui.w
     let h = vm.ui.h
     let s = Sheet { px: std.mem.replace(mut vm.ui.front, []), w, h, clip: jasm.gfx.Clip { x0: 0, y0: 0, x1: w, y1: h } }
-    let size = vm.ui.sizes[1]
+    let size = vm.ui.font_sizes[1]
     let row = jasm.font.height(size) + 10
     let n = left.len().to_i32()
     let shown = std.num.min(n, (h - 20) / row)
-    let first = std.num.clamp(vm.ui.menu_at.to_i32() - shown + 1, 0, std.num.max(n - shown, 0))
+    let first = std.num.clamp(vm.ui.menu_row.to_i32() - shown + 1, 0, std.num.max(n - shown, 0))
     let mw = w / 2
-    for c in left { mw = std.num.max(mw, vm.ui.fonts.width(vm.units(vm.u(c + HDR)), size, 0) + 26) }
+    for c in left { mw = std.num.max(mw, vm.ui.fonts.width(vm.units(vm.u(c + jasm.at.COMMAND_LABEL)), size, 0) + 26) }
     mw = std.num.min(mw, w - 16)
     let y = h - shown * row - 16
     s.fill(0, 0, w, h, 0x99000000)
     s.pill(7, y - 5, mw + 2, shown * row + 10, 9, RULE)
     s.pill(8, y - 4, mw, shown * row + 8, 8, PANEL)
-    vm.ui.hits.clear()
+    vm.ui.row_hits.clear()
     for k in 0..shown {
         let i = first + k
         let c = left[i.to_u64()]
-        let on = i.to_u32() == vm.ui.menu_at
+        let on = i.to_u32() == vm.ui.menu_row
         if on { s.pill(12, y + k * row, mw - 8, row, 5, FOCUS_ROW) }
-        let u = vm.units(vm.u(c + HDR))
-        say_at(mut vm, mut s, u, 20, y + k * row + 5, size, 0, if on { LIT_INK } else { INK })
-        vm.ui.hits.push((y + k * row, y + k * row + row, i))
+        let u = vm.units(vm.u(c + jasm.at.COMMAND_LABEL))
+        draw_text_line(mut vm, mut s, u, 20, y + k * row + 5, size, 0, if on { LIT_INK } else { INK })
+        vm.ui.row_hits.push((y + k * row, y + k * row + row, i))
     }
     vm.ui.front = std.mem.replace(mut s.px, [])
 }
@@ -492,8 +492,8 @@ pub fn Vm.redraw(mut vm: Vm) {
 }
 
 @overflow(wrap)
-pub fn Vm.dismiss(mut vm: Vm, d: u32) {
-    let next = vm.u(d + jasm.nat.A_NEXT)
+pub fn Vm.dismiss_alert(mut vm: Vm, d: u32) {
+    let next = vm.u(d + jasm.at.ALERT_NEXT)
     if next != 0 { vm.set_current(next) } else { vm.redraw() }
 }
 
@@ -502,28 +502,28 @@ pub fn Vm.tick_screen(mut vm: Vm) {
     let d = vm.ui.current
     if d == 0 || vm.clock < vm.ui.anim_at || vm.kind_of_screen() != Screen.Form { return }
     vm.ui.anim_at = vm.clock + 50
-    let rev = vm.ui.rev
+    let rev = vm.ui.screen_revision
     if vm.is_named(d, "javax/microedition/lcdui/Alert") {
-        let due = vm.l(d + jasm.nat.A_DUE)
-        if due > 0 && vm.clock >= due && vm.commands_of(d).len() == 0 { return vm.dismiss(d) }
-        if vm.u(d + jasm.nat.A_GAUGE) != 0 { vm.redraw() }
+        let due = vm.l(d + jasm.at.ALERT_DUE)
+        if due > 0 && vm.clock >= due && vm.commands_of(d).len() == 0 { return vm.dismiss_alert(d) }
+        if vm.u(d + jasm.at.ALERT_GAUGE) != 0 { vm.redraw() }
     }
-    if vm.u(d + D_TICKER) != 0 { vm.redraw() }
-    vm.ui.rev = rev
+    if vm.u(d + jasm.at.DISPLAYABLE_TICKER) != 0 { vm.redraw() }
+    vm.ui.screen_revision = rev
 }
 
 @overflow(wrap)
 pub fn Vm.screen_key(mut vm: Vm, code: i32, again: bool) {
     let d = vm.ui.current
     if vm.is_named(d, "javax/microedition/lcdui/Alert") {
-        if vm.commands_of(d).len() == 0 && (code == -5 || code == -6 || code == -7 || code == 53) { return vm.dismiss(d) }
+        if vm.commands_of(d).len() == 0 && (code == -5 || code == -6 || code == -7 || code == 53) { return vm.dismiss_alert(d) }
         let act = action_of(code)
-        if act == 1 || act == 6 { vm.slide(if act == 1 { -1 } else { 1 }) }
+        if act == 1 || act == 6 { vm.scroll_by_third(if act == 1 { -1 } else { 1 }) }
     } else if vm.is_named(d, "javax/microedition/lcdui/List") {
         let c = vm.u(d + 24)
-        vm.rows_key(c, code, d)
+        vm.list_key(c, code, d)
     } else if vm.is_named(d, "javax/microedition/lcdui/TextBox") {
-        if code == -1 || code == -2 { vm.slide(if code == -1 { -1 } else { 1 }) } else { vm.write_key(d, code, again) }
+        if code == -1 || code == -2 { vm.scroll_by_third(if code == -1 { -1 } else { 1 }) } else { vm.multi_tap_key(d, code, again) }
     } else if vm.is_named(d, "javax/microedition/lcdui/Form") {
         vm.form_key(d, code, again)
     }
@@ -531,30 +531,30 @@ pub fn Vm.screen_key(mut vm: Vm, code: i32, again: bool) {
 }
 
 @overflow(wrap)
-priv fn Vm.rows_key(mut vm: Vm, c: u32, code: i32, list: u32) -> bool {
-    let n = jasm.nat.vec_count(vm, vm.u(c + jasm.nat.C_ITEMS))
+priv fn Vm.list_key(mut vm: Vm, c: u32, code: i32, list: u32) -> bool {
+    let n = jasm.nat.vec_count(vm, vm.u(c + jasm.at.CHOICES_ITEMS))
     if n == 0 { return false }
-    let f = vm.u(c + jasm.nat.C_FOCUS)
-    vm.ui.follow = true
+    let f = vm.u(c + jasm.at.CHOICES_FOCUS)
+    vm.ui.scrolls_to_focus = true
     match action_of(code) {
         1 => {
             if f == 0 && list == 0 { return false }
-            vm.set_u(c + jasm.nat.C_FOCUS, if f == 0 { n - 1 } else { f - 1 })
+            vm.set_u(c + jasm.at.CHOICES_FOCUS, if f == 0 { n - 1 } else { f - 1 })
         }
         6 => {
             if f + 1 >= n && list == 0 { return false }
-            vm.set_u(c + jasm.nat.C_FOCUS, if f + 1 >= n { 0 } else { f + 1 })
+            vm.set_u(c + jasm.at.CHOICES_FOCUS, if f + 1 >= n { 0 } else { f + 1 })
         }
         8 => {
-            let on = vm.i(c + jasm.nat.C_TYPE) != 2 || jasm.nat.vec_item(vm, vm.u(c + jasm.nat.C_PICKED), f) == 0
+            let on = vm.i(c + jasm.at.CHOICES_TYPE) != 2 || jasm.nat.vec_item(vm, vm.u(c + jasm.at.CHOICES_PICKED), f) == 0
             jasm.nat.pick(mut vm, c, f, on)
-            if list != 0 && vm.i(c + jasm.nat.C_TYPE) == 3 {
+            if list != 0 && vm.i(c + jasm.at.CHOICES_TYPE) == 3 {
                 let select = vm.u(list + 28)
                 if select == 0 {
                     let k = vm.class_named("javax/microedition/lcdui/List") ?? 0
                     vm.ensure_init(k)
-                    let name = vm.sym("SELECT_COMMAND")
-                    let desc = vm.sym("Ljavax/microedition/lcdui/Command;")
+                    let name = vm.symbol_of("SELECT_COMMAND")
+                    let desc = vm.symbol_of("Ljavax/microedition/lcdui/Command;")
                     if vm.find_field(k, name, desc) is .Some(at) { select = vm.u(vm.classes[at.0.to_u64()].fields[at.1].off) }
                 }
                 vm.fire_command(select)
@@ -567,31 +567,31 @@ priv fn Vm.rows_key(mut vm: Vm, c: u32, code: i32, list: u32) -> bool {
 
 @overflow(wrap)
 priv fn Vm.form_key(mut vm: Vm, d: u32, code: i32, again: bool) {
-    let v = vm.u(d + jasm.nat.F_ITEMS)
+    let v = vm.u(d + jasm.at.FORM_ITEMS)
     let n = jasm.nat.vec_count(vm, v).to_i32()
-    let f = vm.i(d + jasm.nat.F_FOCUS)
+    let f = vm.i(d + jasm.at.FORM_FOCUS)
     let it = if f >= 0 { jasm.nat.vec_item(vm, v, f.to_u32()) } else { 0 }
     let own = it + jasm.nat.I_OWN
     if it != 0 && vm.is_named(it, "javax/microedition/lcdui/TextField") && (code == -8 || code == -3 || code >= 32) {
         let before = vm.u(own)
-        vm.write_key(it, code, again)
-        if vm.u(own) != before { vm.post(Kind.ItemState, 0, 0, it, 0) }
+        vm.multi_tap_key(it, code, again)
+        if vm.u(own) != before { vm.queue_event(Kind.ItemState, 0, 0, it, 0) }
         return
     }
     let act = action_of(code)
     if it != 0 && vm.is_named(it, "javax/microedition/lcdui/ChoiceGroup") {
         let c = vm.u(own)
         let was = jasm.nat.picked_row(vm, c)
-        if vm.i(c + jasm.nat.C_TYPE) == 4 {
-            let m = jasm.nat.vec_count(vm, vm.u(c + jasm.nat.C_ITEMS)).to_i32()
+        if vm.i(c + jasm.at.CHOICES_TYPE) == 4 {
+            let m = jasm.nat.vec_count(vm, vm.u(c + jasm.at.CHOICES_ITEMS)).to_i32()
             if m > 0 && (act == 2 || act == 5 || act == 8) {
                 jasm.nat.pick(mut vm, c, ((was + (if act == 2 { m - 1 } else { 1 })) % m).to_u32(), true)
-                vm.post(Kind.ItemState, 0, 0, it, 0)
+                vm.queue_event(Kind.ItemState, 0, 0, it, 0)
                 return
             }
-        } else if vm.rows_key(c, code, 0) {
-            if act == 8 { vm.post(Kind.ItemState, 0, 0, it, 0) }
-            vm.ui.follow = true
+        } else if vm.list_key(c, code, 0) {
+            if act == 8 { vm.queue_event(Kind.ItemState, 0, 0, it, 0) }
+            vm.ui.scrolls_to_focus = true
             return
         }
     }
@@ -602,62 +602,62 @@ priv fn Vm.form_key(mut vm: Vm, d: u32, code: i32, again: bool) {
     if it != 0 && vm.is_named(it, "javax/microedition/lcdui/DateField") && (act == 2 || act == 5) {
         let step: i64 = match vm.i(own + 4) { 1 => 86400000, 2 => 60000, _ => 3600000 }
         let was = vm.u(own)
-        return vm.date_to(it, if was == 0 { vm.clock } else { vm.l(was + HDR) + (if act == 5 { step } else { -step }) })
+        return vm.date_to(it, if was == 0 { vm.clock } else { vm.l(was + jasm.at.DATE_TIME) + (if act == 5 { step } else { -step }) })
     }
     if act == 8 && it != 0 {
-        let c = vm.u(it + jasm.nat.I_DEFAULT)
-        if c == 0 { c = jasm.nat.vec_item(vm, vm.u(it + jasm.nat.I_COMMANDS), 0) }
-        if c != 0 { vm.post(Kind.ItemCommand, 0, 0, c, it) }
+        let c = vm.u(it + jasm.at.ITEM_DEFAULT_COMMAND)
+        if c == 0 { c = jasm.nat.vec_item(vm, vm.u(it + jasm.at.ITEM_COMMANDS), 0) }
+        if c != 0 { vm.queue_event(Kind.ItemCommand, 0, 0, c, it) }
         return
     }
     if act == 1 || act == 6 {
         let step: i32 = if act == 1 { -1 } else { 1 }
         let i = f + step
-        let (top, bottom) = vm.ui.body
-        for (from, to, k) in vm.ui.hits {
-            if step > 0 && (k == f && to > bottom || k == f + 1 && from >= bottom) || step < 0 && k == f && from < top { return vm.slide(step) }
+        let (top, bottom) = vm.ui.content_area
+        for (from, to, k) in vm.ui.row_hits {
+            if step > 0 && (k == f && to > bottom || k == f + 1 && from >= bottom) || step < 0 && k == f && from < top { return vm.scroll_by_third(step) }
         }
         while i >= 0 && i < n && !takes_focus(mut vm, jasm.nat.vec_item(vm, v, i.to_u32())) { i += step }
         if f >= 0 && i >= 0 && i < n {
-            vm.set_i(d + jasm.nat.F_FOCUS, i)
-            vm.ui.follow = true
+            vm.set_i(d + jasm.at.FORM_FOCUS, i)
+            vm.ui.scrolls_to_focus = true
         } else {
-            vm.slide(step)
+            vm.scroll_by_third(step)
         }
     }
 }
 
 @overflow(wrap)
-priv fn Vm.slide(mut vm: Vm, step: i32) {
-    let (top, bottom) = vm.ui.body
-    vm.slide_by(step * std.num.max((bottom - top) / 3, 8))
+priv fn Vm.scroll_by_third(mut vm: Vm, step: i32) {
+    let (top, bottom) = vm.ui.content_area
+    vm.scroll_by(step * std.num.max((bottom - top) / 3, 8))
 }
 
 @overflow(wrap)
-priv fn Vm.slide_by(mut vm: Vm, by: i32) {
+priv fn Vm.scroll_by(mut vm: Vm, by: i32) {
     let d = vm.ui.current
     if vm.is_named(d, "javax/microedition/lcdui/Form") {
-        vm.set_i(d + jasm.nat.F_SCROLL, std.num.clamp(vm.i(d + jasm.nat.F_SCROLL) + by, 0, std.num.max(vm.ui.extent, 0)))
-    } else { vm.ui.scroll = std.num.clamp(vm.ui.scroll + by, 0, std.num.max(vm.ui.extent, 0)) }
+        vm.set_i(d + jasm.at.FORM_SCROLL, std.num.clamp(vm.i(d + jasm.at.FORM_SCROLL) + by, 0, std.num.max(vm.ui.content_height, 0)))
+    } else { vm.ui.scroll = std.num.clamp(vm.ui.scroll + by, 0, std.num.max(vm.ui.content_height, 0)) }
 }
 
 @overflow(wrap)
 pub fn Vm.gauge_to(mut vm: Vm, it: u32, v: i32) {
     let own = it + jasm.nat.I_OWN
     vm.set_i(own + 8, std.num.clamp(v, 0, std.num.max(vm.i(own + 4), 0)))
-    vm.post(Kind.ItemState, 0, 0, it, 0)
+    vm.queue_event(Kind.ItemState, 0, 0, it, 0)
 }
 
 @overflow(wrap)
 pub fn Vm.date_to(mut vm: Vm, it: u32, t: i64) {
     let o = vm.new_named("java/util/Date")
     if o == 0 { return }
-    vm.set_l(o + HDR, t)
+    vm.set_l(o + jasm.at.DATE_TIME, t)
     vm.set_u(it + jasm.nat.I_OWN, o)
-    vm.post(Kind.ItemState, 0, 0, it, 0)
+    vm.queue_event(Kind.ItemState, 0, 0, it, 0)
 }
 
-priv fn letters_of(code: i32) -> str {
+priv fn letters_on_key(code: i32) -> str {
     match code {
         48 => " 0", 49 => ".,!?'-@:/1", 50 => "abc2", 51 => "def3", 52 => "ghi4", 53 => "jkl5"
         54 => "mno6", 55 => "pqrs7", 56 => "tuv8", 57 => "wxyz9", 42 => "*+-=_#%&()\";", _ => ""
@@ -665,65 +665,65 @@ priv fn letters_of(code: i32) -> str {
 }
 
 @overflow(wrap)
-priv fn Vm.write_key(mut vm: Vm, o: u32, code: i32, again: bool) {
-    vm.ui.follow = true
+priv fn Vm.multi_tap_key(mut vm: Vm, o: u32, code: i32, again: bool) {
+    vm.ui.scrolls_to_focus = true
     if code == -8 || code == -3 {
-        vm.ui.tap = 0
-        return jasm.nat.text_type(mut vm, o, 8)
+        vm.ui.tap_key = 0
+        return jasm.nat.text_type_character(mut vm, o, 8)
     }
-    let s = letters_of(code)
+    let s = letters_on_key(code)
     if s.len() == 0 && code != 35 { return }
-    let kind = jasm.nat.text_rule(mut vm, o) & 0xFFFF
+    let kind = jasm.nat.text_constraints_of(mut vm, o) & 0xFFFF
     if kind == 2 || kind == 3 || kind == 5 {
-        if !again { jasm.nat.text_type(mut vm, o, if code == 42 && kind != 3 { 45 } else { code.to_u32() }) }
+        if !again { jasm.nat.text_type_character(mut vm, o, if code == 42 && kind != 3 { 45 } else { code.to_u32() }) }
         return
     }
-    vm.ui.pad = true
+    vm.ui.phone_keys_used = true
     if code == 35 {
-        vm.ui.tap = 0
-        if !again { vm.ui.case = (vm.ui.case + 1) % 4 }
+        vm.ui.tap_key = 0
+        if !again { vm.ui.letter_case = (vm.ui.letter_case + 1) % 4 }
         return
     }
     let all: [u8] = s
     let n = all.len().to_u32()
-    let more = vm.ui.tap == code
+    let more = vm.ui.tap_key == code
     if again {
         if !more || code == 42 { return }
-        vm.ui.tap = 0
-        jasm.nat.text_type(mut vm, o, 8)
-        return jasm.nat.text_type(mut vm, o, code.to_u32())
+        vm.ui.tap_key = 0
+        jasm.nat.text_type_character(mut vm, o, 8)
+        return jasm.nat.text_type_character(mut vm, o, code.to_u32())
     }
-    if vm.ui.case == 3 && code != 42 { return jasm.nat.text_type(mut vm, o, code.to_u32()) }
-    if more && vm.clock - vm.ui.tap_at < 1000 {
+    if vm.ui.letter_case == 3 && code != 42 { return jasm.nat.text_type_character(mut vm, o, code.to_u32()) }
+    if more && vm.clock - vm.ui.tapped_at < 1000 {
         vm.ui.taps = (vm.ui.taps + 1) % n
-        jasm.nat.text_type(mut vm, o, 8)
+        jasm.nat.text_type_character(mut vm, o, 8)
     } else { vm.ui.taps = 0 }
-    vm.ui.tap = code
-    vm.ui.tap_at = vm.clock
+    vm.ui.tap_key = code
+    vm.ui.tapped_at = vm.clock
     let c = all[vm.ui.taps.to_u64()].to_u32()
-    if c >= 'a' && c <= 'z' && vm.ui.case != 1 {
-        let u = jasm.nat.text_now(mut vm, o)
+    if c >= 'a' && c <= 'z' && vm.ui.letter_case != 1 {
+        let u = jasm.nat.text_units(mut vm, o)
         let k = u.len()
         let start = kind == 0 && (k == 0 || k > 1 && u[k - 1] == 32 && (u[k - 2] == '.' || u[k - 2] == '!' || u[k - 2] == '?'))
-        if vm.ui.case == 2 || start { c -= 32 }
+        if vm.ui.letter_case == 2 || start { c -= 32 }
     }
-    jasm.nat.text_type(mut vm, o, c)
+    jasm.nat.text_type_character(mut vm, o, c)
 }
 
 @overflow(wrap)
 pub fn Vm.screen_type(mut vm: Vm, c: u32) {
     let d = vm.ui.current
-    vm.ui.tap = 0
-    vm.ui.follow = true
+    vm.ui.tap_key = 0
+    vm.ui.scrolls_to_focus = true
     if vm.is_named(d, "javax/microedition/lcdui/TextBox") {
-        jasm.nat.text_type(mut vm, d, c)
+        jasm.nat.text_type_character(mut vm, d, c)
         return vm.redraw()
     }
     if vm.is_named(d, "javax/microedition/lcdui/Form") { vm.settle_focus(d) }
     if vm.wants_text() {
-        let it = jasm.nat.vec_item(vm, vm.u(d + jasm.nat.F_ITEMS), vm.u(d + jasm.nat.F_FOCUS))
-        jasm.nat.text_type(mut vm, it, c)
-        vm.post(Kind.ItemState, 0, 0, it, 0)
+        let it = jasm.nat.vec_item(vm, vm.u(d + jasm.at.FORM_ITEMS), vm.u(d + jasm.at.FORM_FOCUS))
+        jasm.nat.text_type_character(mut vm, it, c)
+        vm.queue_event(Kind.ItemState, 0, 0, it, 0)
     }
     vm.redraw()
 }
@@ -731,40 +731,40 @@ pub fn Vm.screen_type(mut vm: Vm, c: u32) {
 @overflow(wrap)
 pub fn Vm.screen_finger(mut vm: Vm, kind: Kind, x: i32, y: i32) {
     if kind == Kind.PointDown {
-        vm.ui.grab = y
-        vm.ui.slid = false
+        vm.ui.finger_y = y
+        vm.ui.finger_moved = false
         return
     }
-    if vm.ui.grab < 0 { return }
+    if vm.ui.finger_y < 0 { return }
     if kind == Kind.PointUp {
-        vm.ui.grab = -1
-        if !vm.ui.slid { vm.screen_touch(x, y) }
+        vm.ui.finger_y = -1
+        if !vm.ui.finger_moved { vm.screen_tap(x, y) }
         return
     }
-    let by = vm.ui.grab - y
-    if vm.ui.menu || !vm.ui.slid && by.abs() < vm.ui.sizes[1] / 2 { return }
-    vm.ui.slid = true
-    vm.ui.grab = std.num.max(y, 0)
-    vm.slide_by(by)
+    let by = vm.ui.finger_y - y
+    if vm.ui.menu_open || !vm.ui.finger_moved && by.abs() < vm.ui.font_sizes[1] / 2 { return }
+    vm.ui.finger_moved = true
+    vm.ui.finger_y = std.num.max(y, 0)
+    vm.scroll_by(by)
     vm.redraw()
 }
 
 @overflow(wrap)
-priv fn Vm.screen_touch(mut vm: Vm, x: i32, y: i32) {
+priv fn Vm.screen_tap(mut vm: Vm, x: i32, y: i32) {
     let d = vm.ui.current
     let hit: i32 = -1
-    for (from, to, i) in vm.ui.hits { if y >= from && y < to { hit = i } }
-    if vm.ui.menu {
+    for (from, to, i) in vm.ui.row_hits { if y >= from && y < to { hit = i } }
+    if vm.ui.menu_open {
         if hit >= 0 {
-            vm.ui.menu_at = hit.to_u32()
+            vm.ui.menu_row = hit.to_u32()
             let _ = vm.menu_key(-5)
         } else {
-            vm.ui.menu = false
+            vm.ui.menu_open = false
             vm.redraw()
         }
         return
     }
-    let (_, bottom) = vm.ui.body
+    let (_, bottom) = vm.ui.content_area
     if y >= bottom || vm.is_named(d, "javax/microedition/lcdui/Alert") {
         let code: i32 = if x < vm.ui.w / 2 { -6 } else { -7 }
         if !vm.menu_key(code) { vm.screen_key(code, false) }
@@ -772,24 +772,24 @@ priv fn Vm.screen_touch(mut vm: Vm, x: i32, y: i32) {
     }
     if hit < 0 { return }
     if vm.is_named(d, "javax/microedition/lcdui/List") {
-        vm.set_i(vm.u(d + 24) + jasm.nat.C_FOCUS, hit)
+        vm.set_i(vm.u(d + 24) + jasm.at.CHOICES_FOCUS, hit)
         vm.screen_key(-5, false)
     } else if vm.is_named(d, "javax/microedition/lcdui/Form") {
-        let it = jasm.nat.vec_item(vm, vm.u(d + jasm.nat.F_ITEMS), hit.to_u32())
+        let it = jasm.nat.vec_item(vm, vm.u(d + jasm.at.FORM_ITEMS), hit.to_u32())
         if !takes_focus(mut vm, it) { return }
-        let again = vm.i(d + jasm.nat.F_FOCUS) == hit
-        vm.set_i(d + jasm.nat.F_FOCUS, hit)
+        let again = vm.i(d + jasm.at.FORM_FOCUS) == hit
+        vm.set_i(d + jasm.at.FORM_FOCUS, hit)
         if vm.is_named(it, "javax/microedition/lcdui/Gauge") {
             let max = vm.i(it + jasm.nat.I_OWN + 4)
             vm.gauge_to(it, ((x - 8) * max + (vm.ui.w - 16) / 2) / std.num.max(vm.ui.w - 16, 1))
             return vm.redraw()
         }
-        if vm.is_named(it, "javax/microedition/lcdui/ChoiceGroup") && vm.i(vm.u(it + jasm.nat.I_OWN) + jasm.nat.C_TYPE) != 4 {
+        if vm.is_named(it, "javax/microedition/lcdui/ChoiceGroup") && vm.i(vm.u(it + jasm.nat.I_OWN) + jasm.at.CHOICES_TYPE) != 4 {
             let c = vm.u(it + jasm.nat.I_OWN)
             let on: i32 = -1
-            for (from, to, i) in vm.ui.rows { if y >= from && y < to { on = i } }
+            for (from, to, i) in vm.ui.choice_hits { if y >= from && y < to { on = i } }
             if on < 0 { return vm.redraw() }
-            vm.set_i(c + jasm.nat.C_FOCUS, on)
+            vm.set_i(c + jasm.at.CHOICES_FOCUS, on)
         }
         if again || !vm.is_named(it, "javax/microedition/lcdui/TextField") { vm.screen_key(-5, false) } else { vm.redraw() }
     }
@@ -799,15 +799,15 @@ priv fn Vm.screen_touch(mut vm: Vm, x: i32, y: i32) {
 pub fn Vm.wants_text(mut vm: Vm) -> bool {
     let d = vm.ui.current
     if vm.is_named(d, "javax/microedition/lcdui/TextBox") { return true }
-    if !vm.is_named(d, "javax/microedition/lcdui/Form") || vm.i(d + jasm.nat.F_FOCUS) < 0 { return false }
-    let it = jasm.nat.vec_item(vm, vm.u(d + jasm.nat.F_ITEMS), vm.u(d + jasm.nat.F_FOCUS))
+    if !vm.is_named(d, "javax/microedition/lcdui/Form") || vm.i(d + jasm.at.FORM_FOCUS) < 0 { return false }
+    let it = jasm.nat.vec_item(vm, vm.u(d + jasm.at.FORM_ITEMS), vm.u(d + jasm.at.FORM_FOCUS))
     vm.is_named(it, "javax/microedition/lcdui/TextField")
 }
 
 @overflow(wrap)
-pub fn Vm.label(mut vm: Vm, right: bool) -> str {
+pub fn Vm.soft_key_label(mut vm: Vm, right: bool) -> str {
     if vm.ui.current == 0 { return "" }
     let (r, l) = vm.soft_keys(vm.ui.current)
-    if right { return if r == 0 { "" } else { vm.text(vm.u(r + HDR)) } }
-    if l.len() == 0 { if r == 0 && vm.is_named(vm.ui.current, "javax/microedition/lcdui/Alert") { "OK" } else { "" } } else if l.len() == 1 { vm.text(vm.u(l[0] + HDR)) } else { "Menu" }
+    if right { return if r == 0 { "" } else { vm.text(vm.u(r + jasm.at.COMMAND_LABEL)) } }
+    if l.len() == 0 { if r == 0 && vm.is_named(vm.ui.current, "javax/microedition/lcdui/Alert") { "OK" } else { "" } } else if l.len() == 1 { vm.text(vm.u(l[0] + jasm.at.COMMAND_LABEL)) } else { "Menu" }
 }

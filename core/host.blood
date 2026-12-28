@@ -1,35 +1,35 @@
 namespace jasm
 
 pub struct Host {
-    slept: i64
+    slept_at: i64
 
-    oom: u32
+    spare_oom: u32
     yielded: bool
-    spins: u32
-    ui: u32
+    clock_reads: u32
+    ui_thread: u32
     thread_no: u32
     done: bool
     seed: i64
-    zone: i32
-    out: str
+    utc_offset_ms: i32
+    unfinished_line: str
     jobs: Vec<Job>
 }
 
 pub struct Job { timer: u32, task: u32, at: i64, period: i64, slot: u32, serial: u32 }
 
 pub fn Host.new() -> Host {
-    Host { slept: 0, oom: 0, yielded: false, spins: 0, ui: NONE, thread_no: 0, done: false, seed: 0x2545F4914F6CDD1D, zone: 0, out: "", jobs: [] }
+    Host { slept_at: 0, spare_oom: 0, yielded: false, clock_reads: 0, ui_thread: NONE, thread_no: 0, done: false, seed: 0x2545F4914F6CDD1D, utc_offset_ms: 0, unfinished_line: "", jobs: [] }
 }
 
-pub fn Host.is_ui(h: Host, slot: u32) -> bool { h.ui == slot }
+pub fn Host.is_ui(h: Host, slot: u32) -> bool { h.ui_thread == slot }
 
 @overflow(wrap)
 pub fn Vm.host_roots(vm: Vm) -> Vec<u32> {
-    let v: Vec<u32> = [vm.host.oom, vm.three.instance, vm.port.cam.o]
+    let v: Vec<u32> = [vm.host.spare_oom, vm.three.instance, vm.port.cam.player]
     vm.ui_roots(mut v)
     if BUILT & CAN_BLUETOOTH != 0 {
-        v.push(vm.port.blue.local)
-        v.push(vm.port.blue.finder)
+        v.push(vm.port.blue.local_device)
+        v.push(vm.port.blue.find_listener)
         for s in vm.port.blue.searches {
             v.push(s.listener)
             v.push(s.device)
@@ -46,7 +46,7 @@ pub fn Vm.host_roots(vm: Vm) -> Vec<u32> {
 }
 
 @overflow(wrap)
-priv fn Vm.attribute(mut vm: Vm, name: str, move value: str) {
+priv fn Vm.keep_attribute(mut vm: Vm, name: str, move value: str) {
     if name.starts_with("@") { vm.props.insert(name[1..].clone(), move value) } else { vm.manifest.insert(name.clone(), move value) }
 }
 
@@ -61,14 +61,14 @@ pub fn Vm.read_attributes(mut vm: Vm, d: [u8]) {
             value.push(l[1..])
             continue
         }
-        if name.len() > 0 { vm.attribute(name, std.text.trim(value)) }
+        if name.len() > 0 { vm.keep_attribute(name, std.text.trim(value)) }
         name = ""
         if jasm.plain.find(l, ":", 0) is .Some(i) {
             name = std.text.trim(l[0..i])
             value = l[i + 1..].clone()
         }
     }
-    if name.len() > 0 { vm.attribute(name, std.text.trim(value)) }
+    if name.len() > 0 { vm.keep_attribute(name, std.text.trim(value)) }
     if vm.manifest.lookup_str("MIDlet-1") is .Some(v) {
         let n: u64 = 0
         for p in jasm.plain.split(v, ',') {
@@ -84,8 +84,8 @@ pub fn Vm.read_manifest(mut vm: Vm) {
 }
 
 @overflow(wrap)
-pub fn Vm.pump(mut vm: Vm) {
-    vm.serve()
+pub fn Vm.start_due_jobs(mut vm: Vm) {
+    vm.serve_ui_thread()
     let i: u64 = 0
     while i < vm.host.jobs.len() {
         if vm.host.jobs[i].at > vm.clock {
@@ -108,7 +108,7 @@ pub fn Vm.pump(mut vm: Vm) {
         }
         let started = vm.spawn(0, run ?? 0, [task])
         if started is .Some(slot) {
-            vm.set_l(task + HDR + 4, vm.host.jobs[i].at)
+            vm.set_l(task + jasm.at.TIMER_TASK_AT, vm.host.jobs[i].at)
             vm.host.jobs[i].slot = slot
             vm.host.jobs[i].serial = vm.threads[slot.to_u64()].serial
         }
@@ -117,7 +117,7 @@ pub fn Vm.pump(mut vm: Vm) {
             vm.host.jobs[i].at = std.num.max(next, vm.clock - vm.host.jobs[i].period)
             i += 1
         } else {
-            vm.set_u(task + HDR, 2)
+            vm.set_u(task + jasm.at.TIMER_TASK_STATE, 2)
             let .Ok(_) = try vm.host.jobs.swap_remove(i) else { return }
         }
     }
@@ -126,7 +126,7 @@ pub fn Vm.pump(mut vm: Vm) {
 pub fn Vm.quit(mut vm: Vm) {
     vm.host.done = true
     vm.host.yielded = true
-    vm.park = true
+    vm.yielding = true
 }
 
 @overflow(wrap)
@@ -190,8 +190,8 @@ pub fn Vm.system_property(vm: Vm, name: str) -> Option<str> {
 
 @overflow(wrap)
 pub fn Vm.index_api(mut vm: Vm) {
-    for part in 0..API_PARTS { vm.table.append_copy(api_part(part)) }
-    let d = vm.table.view_of()
+    for part in 0..API_PARTS { vm.api_rows.append_copy(api_part(part)) }
+    let d = vm.api_rows.view_of()
     let i: u64 = 0
     while i < d.len() {
         let w = Words { at: i + 2, end: d.len() }
@@ -199,7 +199,7 @@ pub fn Vm.index_api(mut vm: Vm) {
         let name = w.next(d)
         let end = w.at
         while end < d.len() && !(d[end] == 'C' && d[end - 1] == 10) { end += 1 }
-        vm.api.insert(move name, end << 32 | i)
+        vm.api_places.insert(move name, end << 32 | i)
         i = end
     }
 }
@@ -214,15 +214,15 @@ priv fn Words.next(mut w: Words, d: [u8]) -> str {
     s
 }
 
-priv fn number(s: str) -> i64 { std.text.parse_i64(s) ?? 0 }
+priv fn number_or_0(s: str) -> i64 { std.text.parse_i64(s) ?? 0 }
 
 @overflow(wrap)
 pub fn Vm.load_api(mut vm: Vm, s: u32, place: u64) -> Option<u32> {
-    let d = vm.table.view_of()[place & 0xFFFFFFFF..place >> 32].to_vec()
+    let d = vm.api_rows.view_of()[place & 0xFFFFFFFF..place >> 32].to_vec()
     let end: u64 = 0
     while d[end] != 10 { end += 1 }
     let w = Words { at: 2, end }
-    let flags = number(w.next(d)).to_u32()
+    let flags = number_or_0(w.next(d)).to_u32()
     let name = w.next(d)
     let sup_name = w.next(d)
     let ifaces = w.next(d)
@@ -241,12 +241,12 @@ pub fn Vm.load_api(mut vm: Vm, s: u32, place: u64) -> Option<u32> {
         end = i
         while d[end] != 10 { end += 1 }
         let m = Words { at: i + 2, end }
-        let mf = number(m.next(d)).to_u32()
+        let mf = number_or_0(m.next(d)).to_u32()
         let mname = m.next(d)
         let mdesc = m.next(d)
         let value = m.next(d)
-        let ns = vm.sym(mname)
-        let ds = vm.sym(mdesc)
+        let ns = vm.symbol_of(mname)
+        let ds = vm.symbol_of(mdesc)
         if d[i] == 'F' {
             let konst: u32 = 0
             if value != "-" {
@@ -262,14 +262,14 @@ pub fn Vm.load_api(mut vm: Vm, s: u32, place: u64) -> Option<u32> {
                     i = end + 1
                     continue
                 }
-                let v = number(value)
+                let v = number_or_0(value)
                 let wide = mdesc == "J" || mdesc == "D"
                 c.pool.push(Const { tag: if wide { 5 } else { 3 }, a: v.to_u32(), b: (v >> 32).to_u32() })
             }
             c.fields.push(Field { name: ns, desc: ds, flags: mf, off: 0, konst })
         } else {
             let me = vm.blank_method(index, ns, ds, mf)
-            if value != "-" { me.native = number(value).to_u32() }
+            if value != "-" { me.native = number_or_0(value).to_u32() }
             c.methods.push(vm.methods.len().to_u32())
             vm.methods.push(move me)
         }
@@ -277,7 +277,7 @@ pub fn Vm.load_api(mut vm: Vm, s: u32, place: u64) -> Option<u32> {
     }
     vm.classes.push(move c)
     vm.class_index.insert(s, index)
-    vm.link(index)
+    vm.link_class(index)
     vm.const_fields(index)
     .Some(index)
 }

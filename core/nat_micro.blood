@@ -1,8 +1,8 @@
 /// After J2ME-Loader's micro3d, Copyright 2020-2024 Yury Kharchenko, Apache-2.0.
 namespace jasm.nat
 
-priv const MC: str = "com/mascotcapsule/micro3d/v3/"
-priv const RTE: str = "java/lang/RuntimeException"
+priv const MICRO3D_PACKAGE: str = "com/mascotcapsule/micro3d/v3/"
+priv const RUNTIME_EXCEPTION: str = "java/lang/RuntimeException"
 
 @overflow(wrap)
 priv fn vec_of(vm: jasm.Vm, o: u32) -> [i32; 3] { [vm.i(o + 8), vm.i(o + 12), vm.i(o + 16)] }
@@ -10,7 +10,7 @@ priv fn vec_of(vm: jasm.Vm, o: u32) -> [i32; 3] { [vm.i(o + 8), vm.i(o + 12), vm
 priv fn put_vec(mut vm: jasm.Vm, o: u32, v: [i32; 3]) { for i in 0u32..3 { vm.set_i(o + 8 + i * 4, v[i.to_u64()]) } }
 @overflow(wrap)
 priv fn new_vec(mut vm: jasm.Vm, v: [i32; 3]) -> u32 {
-    if vm.micro.vector == jasm.NONE { vm.micro.vector = vm.class_named("${MC}Vector3D") ?? jasm.NONE }
+    if vm.micro.vector == jasm.NONE { vm.micro.vector = vm.class_named("${MICRO3D_PACKAGE}Vector3D") ?? jasm.NONE }
     if vm.micro.vector == jasm.NONE { return 0 }
     let o = vm.new_object(vm.micro.vector)
     if o != 0 { put_vec(mut vm, o, v) }
@@ -36,23 +36,23 @@ pub fn mc_sin(mut vm: jasm.Vm, a: u32) { vm.set_i(a, jasm.micro.sin(vm.i(a))) }
 pub fn mc_cos(mut vm: jasm.Vm, a: u32) { vm.set_i(a, jasm.micro.cos(vm.i(a))) }
 @overflow(wrap)
 pub fn mc_vec_copy(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     copy(mut vm, vm.u(a + 4) + 8, vm.u(a) + 8, 12)
 }
 @overflow(wrap)
 pub fn mc_vec_dot(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a) == 0 || vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a) == 0 || vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     let (p, q) = (vec_of(vm, vm.u(a)), vec_of(vm, vm.u(a + 4)))
     vm.set_i(a, p[0] * q[0] + p[1] * q[1] + p[2] * q[2])
 }
 @overflow(wrap)
 pub fn mc_vec_cross(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     put_vec(mut vm, vm.u(a), jasm.micro.cross(vec_of(vm, vm.u(a)), vec_of(vm, vm.u(a + 4))))
 }
 @overflow(wrap)
 pub fn mc_vec_crossed(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a) == 0 || vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a) == 0 || vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     let v = jasm.micro.cross(vec_of(vm, vm.u(a)), vec_of(vm, vm.u(a + 4)))
     vm.set_u(a, new_vec(mut vm, v))
 }
@@ -60,53 +60,53 @@ pub fn mc_vec_unit(mut vm: jasm.Vm, a: u32) { put_vec(mut vm, vm.u(a), jasm.micr
 
 @overflow(wrap)
 pub fn mc_at_copy(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     copy(mut vm, vm.u(a + 4) + 8, vm.u(a) + 8, 48)
 }
 @overflow(wrap)
-priv fn at_ints(mut vm: jasm.Vm, a: u32, off: i32, out: bool) {
+priv fn copy_matrix_ints(mut vm: jasm.Vm, a: u32, off: i32, out: bool) {
     let arr = vm.u(a + 4)
-    if arr == 0 { return vm.npe() }
+    if arr == 0 { return vm.throw_null_pointer() }
     if off < 0 || vm.len(arr).to_i64() - off.to_i64() < 12 { return vm.throw_new(IAE, "") }
     let there = arr + ARR + off.to_u32() * 4
     if out { copy(mut vm, vm.u(a) + 8, there, 48) } else { copy(mut vm, there, vm.u(a) + 8, 48) }
 }
-pub fn mc_at_set(mut vm: jasm.Vm, a: u32) { at_ints(mut vm, a, 0, false) }
+pub fn mc_at_set(mut vm: jasm.Vm, a: u32) { copy_matrix_ints(mut vm, a, 0, false) }
 @overflow(wrap)
-pub fn mc_at_set_from(mut vm: jasm.Vm, a: u32) { at_ints(mut vm, a, vm.i(a + 8), false) }
-pub fn mc_at_get(mut vm: jasm.Vm, a: u32) { at_ints(mut vm, a, 0, true) }
+pub fn mc_at_set_from(mut vm: jasm.Vm, a: u32) { copy_matrix_ints(mut vm, a, vm.i(a + 8), false) }
+pub fn mc_at_get(mut vm: jasm.Vm, a: u32) { copy_matrix_ints(mut vm, a, 0, true) }
 @overflow(wrap)
-pub fn mc_at_get_from(mut vm: jasm.Vm, a: u32) { at_ints(mut vm, a, vm.i(a + 8), true) }
+pub fn mc_at_get_from(mut vm: jasm.Vm, a: u32) { copy_matrix_ints(mut vm, a, vm.i(a + 8), true) }
 @overflow(wrap)
 pub fn mc_at_set_rows(mut vm: jasm.Vm, a: u32) {
     let rows = vm.u(a + 4)
-    if rows == 0 { return vm.npe() }
+    if rows == 0 { return vm.throw_null_pointer() }
     if vm.len(rows) < 3 { return vm.throw_new(IAE, "") }
     for i in 0u32..3 {
         let row = vm.u(rows + ARR + i * 4)
-        if row == 0 { return vm.npe() }
+        if row == 0 { return vm.throw_null_pointer() }
         if vm.len(row) < 4 { return vm.throw_new(IAE, "") }
     }
     for i in 0u32..3 { copy(mut vm, vm.u(rows + ARR + i * 4) + ARR, vm.u(a) + 8 + i * 16, 16) }
 }
 @overflow(wrap)
 pub fn mc_at_look(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 || vm.u(a + 8) == 0 || vm.u(a + 12) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 || vm.u(a + 8) == 0 || vm.u(a + 12) == 0 { return vm.throw_null_pointer() }
     put_mat(mut vm, vm.u(a), jasm.micro.look_at(vec_of(vm, vm.u(a + 4)), vec_of(vm, vm.u(a + 8)), vec_of(vm, vm.u(a + 12))))
 }
 @overflow(wrap)
 pub fn mc_at_mul(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     put_mat(mut vm, vm.u(a), jasm.micro.mul(mat_of(vm, vm.u(a)), mat_of(vm, vm.u(a + 4))))
 }
 @overflow(wrap)
 pub fn mc_at_mul_both(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 || vm.u(a + 8) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 || vm.u(a + 8) == 0 { return vm.throw_null_pointer() }
     put_mat(mut vm, vm.u(a), jasm.micro.mul(mat_of(vm, vm.u(a + 4)), mat_of(vm, vm.u(a + 8))))
 }
 @overflow(wrap)
 pub fn mc_at_turn_about(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     put_mat(mut vm, vm.u(a), jasm.micro.turned_about(mat_of(vm, vm.u(a)), vec_of(vm, vm.u(a + 4)), vm.i(a + 8)))
 }
 @overflow(wrap)
@@ -115,44 +115,44 @@ pub fn mc_at_turn_x(mut vm: jasm.Vm, a: u32) { put_mat(mut vm, vm.u(a), jasm.mic
 pub fn mc_at_turn_y(mut vm: jasm.Vm, a: u32) { put_mat(mut vm, vm.u(a), jasm.micro.turned(mat_of(vm, vm.u(a)), 1, vm.i(a + 4))) }
 @overflow(wrap)
 pub fn mc_at_turn_z(mut vm: jasm.Vm, a: u32) { put_mat(mut vm, vm.u(a), jasm.micro.turned(mat_of(vm, vm.u(a)), 2, vm.i(a + 4))) }
-priv const SAME: [i32; 12] = [4096, 0, 0, 0, 0, 4096, 0, 0, 0, 0, 4096, 0]
-pub fn mc_at_identity(mut vm: jasm.Vm, a: u32) { put_mat(mut vm, vm.u(a), SAME) }
+priv const IDENTITY: [i32; 12] = [4096, 0, 0, 0, 0, 4096, 0, 0, 0, 0, 4096, 0]
+pub fn mc_at_identity(mut vm: jasm.Vm, a: u32) { put_mat(mut vm, vm.u(a), IDENTITY) }
 @overflow(wrap)
-priv fn at_apply(mut vm: jasm.Vm, a: u32, round: i32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
+priv fn transform_point(mut vm: jasm.Vm, a: u32, round: i32) {
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     let v = jasm.micro.transform(mat_of(vm, vm.u(a)), vec_of(vm, vm.u(a + 4)), round)
     vm.set_u(a, new_vec(mut vm, v))
 }
-pub fn mc_at_transform(mut vm: jasm.Vm, a: u32) { at_apply(mut vm, a, 2048) }
-pub fn mc_at_point(mut vm: jasm.Vm, a: u32) { at_apply(mut vm, a, if vm.micro.old { 0 } else { 2048 }) }
+pub fn mc_at_transform(mut vm: jasm.Vm, a: u32) { transform_point(mut vm, a, 2048) }
+pub fn mc_at_point(mut vm: jasm.Vm, a: u32) { transform_point(mut vm, a, if vm.micro.old { 0 } else { 2048 }) }
 
 @overflow(wrap)
 pub fn mc_light_new(mut vm: jasm.Vm, a: u32) {
     let v = new_vec(mut vm, [0, 0, 4096])
     vm.set_u(vm.u(a) + jasm.at.MC_LIGHT_DIRECTION, v)
-    vm.set_i(vm.u(a) + jasm.at.MC_LIGHT_DIRINTENSITY, 4096)
+    vm.set_i(vm.u(a) + jasm.at.MC_LIGHT_DIR_INTENSITY, 4096)
 }
 @overflow(wrap)
 pub fn mc_light_init(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     copy(mut vm, a + 4, vm.u(a) + jasm.at.MC_LIGHT_DIRECTION, 12)
 }
 @overflow(wrap)
 pub fn mc_light_aim(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     vm.set_u(vm.u(a) + jasm.at.MC_LIGHT_DIRECTION, vm.u(a + 4))
 }
 @overflow(wrap)
-pub fn mc_effect_new(mut vm: jasm.Vm, a: u32) { vm.set_i(vm.u(a) + jasm.at.MC_EFFECT3D_ISTRANSPARENCY, 1) }
+pub fn mc_effect_new(mut vm: jasm.Vm, a: u32) { vm.set_i(vm.u(a) + jasm.at.MC_EFFECT3D_IS_TRANSPARENCY, 1) }
 @overflow(wrap)
 pub fn mc_effect_init(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let tex = vm.u(a + 16)
-    if vm.i(a + 8) & -2 != 0 || tex != 0 && vm.i(tex + jasm.at.MC_TEXTURE_ISFORMODEL) != 0 { return vm.throw_new(IAE, "") }
+    if vm.i(a + 8) & -2 != 0 || tex != 0 && vm.i(tex + jasm.at.MC_TEXTURE_IS_FOR_MODEL) != 0 { return vm.throw_new(IAE, "") }
     vm.set_u(o + jasm.at.MC_EFFECT3D_LIGHT, vm.u(a + 4))
     vm.set_u(o + jasm.at.MC_EFFECT3D_TEXTURE, tex)
     vm.set_i(o + jasm.at.MC_EFFECT3D_SHADING, vm.i(a + 8))
-    vm.set_b(o + jasm.at.MC_EFFECT3D_ISTRANSPARENCY, vm.i(a + 12) != 0)
+    vm.set_b(o + jasm.at.MC_EFFECT3D_IS_TRANSPARENCY, vm.i(a + 12) != 0)
 }
 @overflow(wrap)
 pub fn mc_effect_shading(mut vm: jasm.Vm, a: u32) {
@@ -162,98 +162,98 @@ pub fn mc_effect_shading(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 pub fn mc_effect_sphere(mut vm: jasm.Vm, a: u32) {
     let tex = vm.u(a + 4)
-    if tex != 0 && vm.i(tex + jasm.at.MC_TEXTURE_ISFORMODEL) != 0 { return vm.throw_new(IAE, "") }
+    if tex != 0 && vm.i(tex + jasm.at.MC_TEXTURE_IS_FOR_MODEL) != 0 { return vm.throw_new(IAE, "") }
     vm.set_u(vm.u(a) + jasm.at.MC_EFFECT3D_TEXTURE, tex)
 }
 @overflow(wrap)
 pub fn mc_effect_toon(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     if (vm.i(a + 4) | vm.i(a + 8) | vm.i(a + 12)) & -256 != 0 { return vm.throw_new(IAE, "") }
-    vm.set_i(o + jasm.at.MC_EFFECT3D_TOONTHRESHOLD, vm.i(a + 4))
-    vm.set_i(o + jasm.at.MC_EFFECT3D_TOONHIGH, vm.i(a + 8))
-    vm.set_i(o + jasm.at.MC_EFFECT3D_TOONLOW, vm.i(a + 12))
+    vm.set_i(o + jasm.at.MC_EFFECT3D_TOON_THRESHOLD, vm.i(a + 4))
+    vm.set_i(o + jasm.at.MC_EFFECT3D_TOON_HIGH, vm.i(a + 8))
+    vm.set_i(o + jasm.at.MC_EFFECT3D_TOON_LOW, vm.i(a + 12))
 }
 
 @overflow(wrap)
-priv fn layout_affine(mut vm: jasm.Vm, o: u32, given: u32) {
+priv fn layout_set_matrix(mut vm: jasm.Vm, o: u32, given: u32) {
     let t = given
     if t == 0 {
-        t = vm.new_named("${MC}AffineTrans")
+        t = vm.new_named("${MICRO3D_PACKAGE}AffineTrans")
         if t == 0 { return }
-        put_mat(mut vm, t, SAME)
+        put_mat(mut vm, t, IDENTITY)
     }
-    vm.set_u(o + jasm.at.MC_FIGURELAYOUT_AFFINE, t)
-    if vm.u(o + jasm.at.MC_FIGURELAYOUT_AFFINEARRAY) != 0 { return }
+    vm.set_u(o + jasm.at.MC_FIGURE_LAYOUT_AFFINE, t)
+    if vm.u(o + jasm.at.MC_FIGURE_LAYOUT_AFFINE_ARRAY) != 0 { return }
     let k = vm.array_of(vm.class_of(t))
     let arr = vm.new_array(k, 1)
     if arr == 0 { return }
-    vm.set_u(arr + ARR, vm.u(o + jasm.at.MC_FIGURELAYOUT_AFFINE))
-    vm.set_u(o + jasm.at.MC_FIGURELAYOUT_AFFINEARRAY, arr)
+    vm.set_u(arr + ARR, vm.u(o + jasm.at.MC_FIGURE_LAYOUT_AFFINE))
+    vm.set_u(o + jasm.at.MC_FIGURE_LAYOUT_AFFINE_ARRAY, arr)
 }
 @overflow(wrap)
-priv fn layout_scale(mut vm: jasm.Vm, o: u32, sx: i32, sy: i32) {
-    vm.set_i(o + jasm.at.MC_FIGURELAYOUT_SCALEX, sx)
-    vm.set_i(o + jasm.at.MC_FIGURELAYOUT_SCALEY, sy)
-    vm.set_i(o + jasm.at.MC_FIGURELAYOUT_PROJECTION, 0x90)
+priv fn layout_set_scale(mut vm: jasm.Vm, o: u32, sx: i32, sy: i32) {
+    vm.set_i(o + jasm.at.MC_FIGURE_LAYOUT_SCALE_X, sx)
+    vm.set_i(o + jasm.at.MC_FIGURE_LAYOUT_SCALE_Y, sy)
+    vm.set_i(o + jasm.at.MC_FIGURE_LAYOUT_PROJECTION, 0x90)
 }
 pub fn mc_layout_new(mut vm: jasm.Vm, a: u32) {
-    layout_affine(mut vm, vm.u(a), 0)
-    layout_scale(mut vm, vm.u(a), 512, 512)
+    layout_set_matrix(mut vm, vm.u(a), 0)
+    layout_set_scale(mut vm, vm.u(a), 512, 512)
 }
 @overflow(wrap)
 pub fn mc_layout_init(mut vm: jasm.Vm, a: u32) {
-    layout_affine(mut vm, vm.u(a), vm.u(a + 4))
-    copy(mut vm, a + 16, vm.u(a) + jasm.at.MC_FIGURELAYOUT_CENTERX, 8)
-    layout_scale(mut vm, vm.u(a), vm.i(a + 8), vm.i(a + 12))
+    layout_set_matrix(mut vm, vm.u(a), vm.u(a + 4))
+    copy(mut vm, a + 16, vm.u(a) + jasm.at.MC_FIGURE_LAYOUT_CENTER_X, 8)
+    layout_set_scale(mut vm, vm.u(a), vm.i(a + 8), vm.i(a + 12))
 }
 @overflow(wrap)
-pub fn mc_layout_affine(mut vm: jasm.Vm, a: u32) { layout_affine(mut vm, vm.u(a), vm.u(a + 4)) }
+pub fn mc_layout_affine(mut vm: jasm.Vm, a: u32) { layout_set_matrix(mut vm, vm.u(a), vm.u(a + 4)) }
 @overflow(wrap)
 pub fn mc_layout_affines(mut vm: jasm.Vm, a: u32) {
     let arr = vm.u(a + 4)
-    if arr == 0 { return vm.npe() }
-    for i in 0..vm.len(arr) { if vm.u(arr + ARR + i * 4) == 0 { return vm.npe() } }
-    vm.set_u(vm.u(a) + jasm.at.MC_FIGURELAYOUT_AFFINEARRAY, arr)
+    if arr == 0 { return vm.throw_null_pointer() }
+    for i in 0..vm.len(arr) { if vm.u(arr + ARR + i * 4) == 0 { return vm.throw_null_pointer() } }
+    vm.set_u(vm.u(a) + jasm.at.MC_FIGURE_LAYOUT_AFFINE_ARRAY, arr)
 }
 @overflow(wrap)
 pub fn mc_layout_select(mut vm: jasm.Vm, a: u32) {
-    let arr = vm.u(vm.u(a) + jasm.at.MC_FIGURELAYOUT_AFFINEARRAY)
+    let arr = vm.u(vm.u(a) + jasm.at.MC_FIGURE_LAYOUT_AFFINE_ARRAY)
     if arr == 0 || vm.u(a + 4) >= vm.len(arr) { return vm.throw_new(IAE, "") }
-    vm.set_u(vm.u(a) + jasm.at.MC_FIGURELAYOUT_AFFINE, vm.u(arr + ARR + vm.u(a + 4) * 4))
+    vm.set_u(vm.u(a) + jasm.at.MC_FIGURE_LAYOUT_AFFINE, vm.u(arr + ARR + vm.u(a + 4) * 4))
 }
 @overflow(wrap)
-pub fn mc_layout_scale(mut vm: jasm.Vm, a: u32) { layout_scale(mut vm, vm.u(a), vm.i(a + 4), vm.i(a + 8)) }
+pub fn mc_layout_scale(mut vm: jasm.Vm, a: u32) { layout_set_scale(mut vm, vm.u(a), vm.i(a + 4), vm.i(a + 8)) }
 @overflow(wrap)
 pub fn mc_layout_parallel(mut vm: jasm.Vm, a: u32) {
     if vm.i(a + 4) < 0 || vm.i(a + 8) < 0 { return vm.throw_new(IAE, "") }
-    copy(mut vm, a + 4, vm.u(a) + jasm.at.MC_FIGURELAYOUT_PARALLELWIDTH, 8)
-    vm.set_i(vm.u(a) + jasm.at.MC_FIGURELAYOUT_PROJECTION, 0x91)
+    copy(mut vm, a + 4, vm.u(a) + jasm.at.MC_FIGURE_LAYOUT_PARALLEL_WIDTH, 8)
+    vm.set_i(vm.u(a) + jasm.at.MC_FIGURE_LAYOUT_PROJECTION, 0x91)
 }
 @overflow(wrap)
-priv fn layout_depth(mut vm: jasm.Vm, a: u32, ok: bool) -> bool {
+priv fn layout_set_depth(mut vm: jasm.Vm, a: u32, ok: bool) -> bool {
     if !ok || vm.i(a + 4) >= vm.i(a + 8) || vm.i(a + 4) < 1 || vm.i(a + 8) > 32767 {
         vm.throw_new(IAE, "")
         return false
     }
-    copy(mut vm, a + 4, vm.u(a) + jasm.at.MC_FIGURELAYOUT_NEAR, 8)
+    copy(mut vm, a + 4, vm.u(a) + jasm.at.MC_FIGURE_LAYOUT_NEAR, 8)
     true
 }
 @overflow(wrap)
 pub fn mc_layout_fov(mut vm: jasm.Vm, a: u32) {
-    if !layout_depth(mut vm, a, vm.i(a + 12) >= 1 && vm.i(a + 12) <= 2047) { return }
-    vm.set_i(vm.u(a) + jasm.at.MC_FIGURELAYOUT_ANGLE, vm.i(a + 12))
-    vm.set_i(vm.u(a) + jasm.at.MC_FIGURELAYOUT_PROJECTION, 0x92)
+    if !layout_set_depth(mut vm, a, vm.i(a + 12) >= 1 && vm.i(a + 12) <= 2047) { return }
+    vm.set_i(vm.u(a) + jasm.at.MC_FIGURE_LAYOUT_ANGLE, vm.i(a + 12))
+    vm.set_i(vm.u(a) + jasm.at.MC_FIGURE_LAYOUT_PROJECTION, 0x92)
 }
 @overflow(wrap)
 pub fn mc_layout_size(mut vm: jasm.Vm, a: u32) {
-    if !layout_depth(mut vm, a, vm.i(a + 12) >= 0 && vm.i(a + 16) >= 0) { return }
-    copy(mut vm, a + 12, vm.u(a) + jasm.at.MC_FIGURELAYOUT_PERSPECTIVEWIDTH, 8)
-    vm.set_i(vm.u(a) + jasm.at.MC_FIGURELAYOUT_PROJECTION, 0x93)
+    if !layout_set_depth(mut vm, a, vm.i(a + 12) >= 0 && vm.i(a + 16) >= 0) { return }
+    copy(mut vm, a + 12, vm.u(a) + jasm.at.MC_FIGURE_LAYOUT_PERSPECTIVE_WIDTH, 8)
+    vm.set_i(vm.u(a) + jasm.at.MC_FIGURE_LAYOUT_PROJECTION, 0x93)
 }
 
-priv fn mc_file(mut vm: jasm.Vm, name: u32) -> Option<Vec<u8>> {
+priv fn resource_or_throw(mut vm: jasm.Vm, name: u32) -> Option<Vec<u8>> {
     if name == 0 {
-        vm.npe()
+        vm.throw_null_pointer()
         return .None
     }
     let d = vm.resource(vm.text(name))
@@ -267,9 +267,9 @@ priv fn ints_of(mut vm: jasm.Vm, v: [u32]) -> u32 {
     arr
 }
 @overflow(wrap)
-priv fn tex_fill(mut vm: jasm.Vm, o: u32, d: [u8]) {
-    let (px, w, h, err) = jasm.micro.texture(d)
-    if err != 0 { return vm.throw_new(if err == 1 { RTE } else { AIOOB }, "") }
+priv fn texture_load(mut vm: jasm.Vm, o: u32, d: [u8]) {
+    let (px, w, h, err) = jasm.micro.decode_texture(d)
+    if err != 0 { return vm.throw_new(if err == 1 { RUNTIME_EXCEPTION } else { AIOOB }, "") }
     let arr = ints_of(mut vm, px)
     vm.set_u(o + jasm.at.MC_TEXTURE_PX, arr)
     vm.set_i(o + jasm.at.MC_TEXTURE_W, w)
@@ -277,19 +277,19 @@ priv fn tex_fill(mut vm: jasm.Vm, o: u32, d: [u8]) {
 }
 @overflow(wrap)
 pub fn mc_tex_bytes(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
-    vm.set_b(vm.u(a) + jasm.at.MC_TEXTURE_ISFORMODEL, vm.i(a + 8) != 0)
-    tex_fill(mut vm, vm.u(a), bytes_of(vm, vm.u(a + 4)))
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
+    vm.set_b(vm.u(a) + jasm.at.MC_TEXTURE_IS_FOR_MODEL, vm.i(a + 8) != 0)
+    texture_load(mut vm, vm.u(a), bytes_of(vm, vm.u(a + 4)))
 }
 @overflow(wrap)
 pub fn mc_tex_named(mut vm: jasm.Vm, a: u32) {
-    vm.set_b(vm.u(a) + jasm.at.MC_TEXTURE_ISFORMODEL, vm.i(a + 8) != 0)
-    if mc_file(mut vm, vm.u(a + 4)) is .Some(d) { tex_fill(mut vm, vm.u(a), d) }
+    vm.set_b(vm.u(a) + jasm.at.MC_TEXTURE_IS_FOR_MODEL, vm.i(a + 8) != 0)
+    if resource_or_throw(mut vm, vm.u(a + 4)) is .Some(d) { texture_load(mut vm, vm.u(a), d) }
 }
 @overflow(wrap)
 pub fn mc_tex_image(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    if vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     let k = image_id(vm, vm.u(a + 4))
     if k >= vm.ui.images.len() { return vm.throw_new(IAE, "") }
     let (x, y, w, h) = (vm.i(a + 8), vm.i(a + 12), vm.i(a + 16), vm.i(a + 20))
@@ -303,49 +303,49 @@ pub fn mc_tex_image(mut vm: jasm.Vm, a: u32) {
     vm.set_u(o + jasm.at.MC_TEXTURE_PX, arr)
     vm.set_i(o + jasm.at.MC_TEXTURE_W, w)
     vm.set_i(o + jasm.at.MC_TEXTURE_H, h)
-    vm.set_b(o + jasm.at.MC_TEXTURE_ISFORMODEL, vm.i(a + 24) != 0)
+    vm.set_b(o + jasm.at.MC_TEXTURE_IS_FOR_MODEL, vm.i(a + 24) != 0)
 }
 
 @overflow(wrap)
-priv fn act_fill(mut vm: jasm.Vm, o: u32, d: [u8]) {
-    let .Some((bones, index)) = jasm.micro.actions(d) else { return vm.throw_new(RTE, "") }
+priv fn action_table_load(mut vm: jasm.Vm, o: u32, d: [u8]) {
+    let .Some((bones, index)) = jasm.micro.actions(d) else { return vm.throw_new(RUNTIME_EXCEPTION, "") }
     let data = vm.new_bytes(d)
-    vm.set_u(o + jasm.at.MC_ACTIONTABLE_DATA, data)
+    vm.set_u(o + jasm.at.MC_ACTION_TABLE_DATA, data)
     let ix = ints_of(mut vm, index)
-    vm.set_u(o + jasm.at.MC_ACTIONTABLE_INDEX, ix)
-    vm.set_u(o + jasm.at.MC_ACTIONTABLE_BONES, bones)
-    if ix == 0 { vm.set_u(o + jasm.at.MC_ACTIONTABLE_DATA, 0) }
+    vm.set_u(o + jasm.at.MC_ACTION_TABLE_INDEX, ix)
+    vm.set_u(o + jasm.at.MC_ACTION_TABLE_BONES, bones)
+    if ix == 0 { vm.set_u(o + jasm.at.MC_ACTION_TABLE_DATA, 0) }
 }
 @overflow(wrap)
 pub fn mc_act_bytes(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
-    act_fill(mut vm, vm.u(a), bytes_of(vm, vm.u(a + 4)))
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
+    action_table_load(mut vm, vm.u(a), bytes_of(vm, vm.u(a + 4)))
 }
 @overflow(wrap)
 pub fn mc_act_named(mut vm: jasm.Vm, a: u32) {
-    if mc_file(mut vm, vm.u(a + 4)) is .Some(d) { act_fill(mut vm, vm.u(a), d) }
+    if resource_or_throw(mut vm, vm.u(a + 4)) is .Some(d) { action_table_load(mut vm, vm.u(a), d) }
 }
 @overflow(wrap)
-pub fn mc_act_dispose(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + jasm.at.MC_ACTIONTABLE_DATA, 0) }
+pub fn mc_act_dispose(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + jasm.at.MC_ACTION_TABLE_DATA, 0) }
 @overflow(wrap)
-priv fn act_count(mut vm: jasm.Vm, o: u32) -> i32 {
-    if vm.u(o + jasm.at.MC_ACTIONTABLE_DATA) == 0 {
+priv fn action_count_or_throw(mut vm: jasm.Vm, o: u32) -> i32 {
+    if vm.u(o + jasm.at.MC_ACTION_TABLE_DATA) == 0 {
         vm.throw_new(ISE, "ActionTable disposed!")
         return -1
     }
-    (vm.len(vm.u(o + jasm.at.MC_ACTIONTABLE_INDEX)) / 4).to_i32()
+    (vm.len(vm.u(o + jasm.at.MC_ACTION_TABLE_INDEX)) / 4).to_i32()
 }
 @overflow(wrap)
 pub fn mc_act_count(mut vm: jasm.Vm, a: u32) {
-    let n = act_count(mut vm, vm.u(a))
+    let n = action_count_or_throw(mut vm, vm.u(a))
     if n >= 0 { vm.set_i(a, n) }
 }
 @overflow(wrap)
 pub fn mc_act_frames(mut vm: jasm.Vm, a: u32) {
-    let n = act_count(mut vm, vm.u(a))
+    let n = action_count_or_throw(mut vm, vm.u(a))
     if n < 0 { return }
     if vm.u(a + 4) >= n.to_u32() { return vm.throw_new(IAE, "") }
-    vm.set_i(a, vm.i(vm.u(vm.u(a) + jasm.at.MC_ACTIONTABLE_INDEX) + ARR + vm.u(a + 4) * 16) << 16)
+    vm.set_i(a, vm.i(vm.u(vm.u(a) + jasm.at.MC_ACTION_TABLE_INDEX) + ARR + vm.u(a + 4) * 16) << 16)
 }
 
 @overflow(wrap)
@@ -355,7 +355,7 @@ priv fn shorts_of(mut vm: jasm.Vm, v: [i32]) -> u32 {
     arr
 }
 @overflow(wrap)
-priv fn fig_skin(mut vm: jasm.Vm, o: u32, act: [f32]) {
+priv fn figure_pose(mut vm: jasm.Vm, o: u32, act: [f32]) {
     let from = vm.u(o + jasm.at.MC_FIGURE_SRC)
     let joints = vm.u(o + jasm.at.MC_FIGURE_BONES)
     let to = vm.u(o + jasm.at.MC_FIGURE_VERTS)
@@ -368,12 +368,12 @@ priv fn fig_skin(mut vm: jasm.Vm, o: u32, act: [f32]) {
     }
     let lit = vm.i(o + jasm.at.MC_FIGURE_LIT) != 0
     let out = jasm.micro.skin(src, (vm.len(from) / (if lit { 6 } else { 3 })).to_u64(), lit, bones, act)
-    for i in 0..std.num.min(out.len().to_u32(), vm.len(to)) { put_f(mut vm, to + ARR + i * 4, out[i.to_u64()]) }
+    for i in 0..std.num.min(out.len().to_u32(), vm.len(to)) { store_float(mut vm, to + ARR + i * 4, out[i.to_u64()]) }
 }
 @overflow(wrap)
-priv fn fig_fill(mut vm: jasm.Vm, o: u32, d: [u8]) {
-    let .Some(m) = jasm.micro.figure(d) else { return vm.throw_new(RTE, "") }
-    vm.set_i(o + jasm.at.MC_FIGURE_TEXTUREINDEX, -1)
+priv fn figure_load(mut vm: jasm.Vm, o: u32, d: [u8]) {
+    let .Some(m) = jasm.micro.figure(d) else { return vm.throw_new(RUNTIME_EXCEPTION, "") }
+    vm.set_i(o + jasm.at.MC_FIGURE_TEXTURE_INDEX, -1)
     vm.set_i(o + jasm.at.MC_FIGURE_PATTERNS, m.patterns)
     vm.set_b(o + jasm.at.MC_FIGURE_LIT, m.lit)
     let src = shorts_of(mut vm, m.src)
@@ -386,27 +386,27 @@ priv fn fig_fill(mut vm: jasm.Vm, o: u32, d: [u8]) {
     if src == 0 || bones == 0 || verts == 0 { return }
     vm.set_u(o + jasm.at.MC_FIGURE_TRIS, tris)
     let none: Vec<f32> = []
-    fig_skin(mut vm, o, none)
+    figure_pose(mut vm, o, none)
 }
 @overflow(wrap)
 pub fn mc_fig_bytes(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
-    fig_fill(mut vm, vm.u(a), bytes_of(vm, vm.u(a + 4)))
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
+    figure_load(mut vm, vm.u(a), bytes_of(vm, vm.u(a + 4)))
 }
 @overflow(wrap)
 pub fn mc_fig_named(mut vm: jasm.Vm, a: u32) {
-    if mc_file(mut vm, vm.u(a + 4)) is .Some(d) { fig_fill(mut vm, vm.u(a), d) }
+    if resource_or_throw(mut vm, vm.u(a + 4)) is .Some(d) { figure_load(mut vm, vm.u(a), d) }
 }
 @overflow(wrap)
 pub fn mc_fig_dispose(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + jasm.at.MC_FIGURE_TRIS, 0) }
 @overflow(wrap)
 pub fn mc_fig_patterns(mut vm: jasm.Vm, a: u32) {
-    if vm.u(vm.u(a) + jasm.at.MC_FIGURE_TRIS) == 0 { return vm.npe() }
+    if vm.u(vm.u(a) + jasm.at.MC_FIGURE_TRIS) == 0 { return vm.throw_null_pointer() }
     vm.set_i(a, vm.i(vm.u(a) + jasm.at.MC_FIGURE_PATTERNS))
 }
 @overflow(wrap)
 pub fn mc_fig_pattern(mut vm: jasm.Vm, a: u32) {
-    if vm.u(vm.u(a) + jasm.at.MC_FIGURE_TRIS) == 0 { return vm.npe() }
+    if vm.u(vm.u(a) + jasm.at.MC_FIGURE_TRIS) == 0 { return vm.throw_null_pointer() }
     vm.set_i(vm.u(a) + jasm.at.MC_FIGURE_PATTERN, vm.i(a + 4))
 }
 @overflow(wrap)
@@ -416,56 +416,56 @@ pub fn mc_fig_textures(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 pub fn mc_fig_texture(mut vm: jasm.Vm, a: u32) {
-    let i = vm.i(vm.u(a) + jasm.at.MC_FIGURE_TEXTUREINDEX)
-    vm.set_u(a, if i < 0 { 0 } else { slot(vm, vm.u(vm.u(a) + jasm.at.MC_FIGURE_TEXTURES), i.to_u32()) })
+    let i = vm.i(vm.u(a) + jasm.at.MC_FIGURE_TEXTURE_INDEX)
+    vm.set_u(a, if i < 0 { 0 } else { element_or_0(vm, vm.u(vm.u(a) + jasm.at.MC_FIGURE_TEXTURES), i.to_u32()) })
 }
 @overflow(wrap)
 pub fn mc_fig_select(mut vm: jasm.Vm, a: u32) {
     let arr = vm.u(vm.u(a) + jasm.at.MC_FIGURE_TEXTURES)
     if arr == 0 || vm.u(a + 4) >= vm.len(arr) { return vm.throw_new(IAE, "") }
-    vm.set_u(vm.u(a) + jasm.at.MC_FIGURE_TEXTUREINDEX, vm.u(a + 4))
+    vm.set_u(vm.u(a) + jasm.at.MC_FIGURE_TEXTURE_INDEX, vm.u(a + 4))
 }
 @overflow(wrap)
 pub fn mc_fig_set_texture(mut vm: jasm.Vm, a: u32) {
     let tex = vm.u(a + 4)
-    if tex == 0 { return vm.npe() }
-    if vm.i(tex + jasm.at.MC_TEXTURE_ISFORMODEL) == 0 { return vm.throw_new(IAE, "") }
-    let k = vm.array_of(vm.class_named("${MC}Texture") ?? 0)
+    if tex == 0 { return vm.throw_null_pointer() }
+    if vm.i(tex + jasm.at.MC_TEXTURE_IS_FOR_MODEL) == 0 { return vm.throw_new(IAE, "") }
+    let k = vm.array_of(vm.class_named("${MICRO3D_PACKAGE}Texture") ?? 0)
     let arr = vm.new_array(k, 1)
     if arr == 0 { return }
     vm.set_u(arr + ARR, vm.u(a + 4))
     vm.set_u(vm.u(a) + jasm.at.MC_FIGURE_TEXTURES, arr)
-    vm.set_i(vm.u(a) + jasm.at.MC_FIGURE_TEXTUREINDEX, 0)
+    vm.set_i(vm.u(a) + jasm.at.MC_FIGURE_TEXTURE_INDEX, 0)
 }
 @overflow(wrap)
 pub fn mc_fig_set_textures(mut vm: jasm.Vm, a: u32) {
     let arr = vm.u(a + 4)
-    if arr == 0 { return vm.npe() }
+    if arr == 0 { return vm.throw_null_pointer() }
     if vm.len(arr) == 0 { return vm.throw_new(IAE, "") }
     for i in 0..vm.len(arr) {
         let tex = vm.u(arr + ARR + i * 4)
-        if tex == 0 { return vm.npe() }
-        if vm.i(tex + jasm.at.MC_TEXTURE_ISFORMODEL) == 0 { return vm.throw_new(IAE, "") }
+        if tex == 0 { return vm.throw_null_pointer() }
+        if vm.i(tex + jasm.at.MC_TEXTURE_IS_FOR_MODEL) == 0 { return vm.throw_new(IAE, "") }
     }
     vm.set_u(vm.u(a) + jasm.at.MC_FIGURE_TEXTURES, arr)
-    vm.set_i(vm.u(a) + jasm.at.MC_FIGURE_TEXTUREINDEX, -1)
+    vm.set_i(vm.u(a) + jasm.at.MC_FIGURE_TEXTURE_INDEX, -1)
 }
 @overflow(wrap)
 pub fn mc_fig_posture(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let table = vm.u(a + 4)
-    if table == 0 || vm.u(o + jasm.at.MC_FIGURE_TRIS) == 0 { return vm.npe() }
-    let n = act_count(mut vm, table)
+    if table == 0 || vm.u(o + jasm.at.MC_FIGURE_TRIS) == 0 { return vm.throw_null_pointer() }
+    let n = action_count_or_throw(mut vm, table)
     if n < 0 { return }
     if vm.u(a + 8) >= n.to_u32() { return vm.throw_new(IAE, "") }
     let frame = std.num.max(vm.i(a + 12), 0)
-    let at = vm.u(table + jasm.at.MC_ACTIONTABLE_INDEX) + ARR + vm.u(a + 8) * 16
-    let data = vm.u(table + jasm.at.MC_ACTIONTABLE_DATA)
-    let bones = (vm.u(table + jasm.at.MC_ACTIONTABLE_BONES) & 0xFFFF).to_u64()
+    let at = vm.u(table + jasm.at.MC_ACTION_TABLE_INDEX) + ARR + vm.u(a + 8) * 16
+    let data = vm.u(table + jasm.at.MC_ACTION_TABLE_DATA)
+    let bones = (vm.u(table + jasm.at.MC_ACTION_TABLE_BONES) & 0xFFFF).to_u64()
     let from = std.num.min((data + ARR).to_u64(), vm.mem.len())
     let d: view [u8] = vm.mem[from..std.num.min(from + vm.len(data).to_u64(), vm.mem.len())]
-    let mask = jasm.micro.switched(d, vm.u(at + 8).to_u64(), vm.u(at + 12).to_u64(), frame >> 16)
-    let m: Vec<f32> = if bones == 0 { [] } else { jasm.micro.pose(d, vm.u(at + 4).to_u64(), bones, frame) }
+    let mask = jasm.micro.pattern_switched_at(d, vm.u(at + 8).to_u64(), vm.u(at + 12).to_u64(), frame >> 16)
+    let m: Vec<f32> = if bones == 0 { [] } else { jasm.micro.bone_matrices(d, vm.u(at + 4).to_u64(), bones, frame) }
     if mask is .Some(p) { vm.set_i(o + jasm.at.MC_FIGURE_PATTERN, p) }
-    if bones != 0 { fig_skin(mut vm, o, m) }
+    if bones != 0 { figure_pose(mut vm, o, m) }
 }

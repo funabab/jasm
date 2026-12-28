@@ -75,44 +75,44 @@ priv fn mc_root(e: Stage, mut v: Vec<u32>) {
 }
 
 @overflow(wrap)
-priv fn skin_of(vm: jasm.Vm, tex: u32) -> Skin {
+priv fn texels_of(vm: jasm.Vm, tex: u32) -> Skin {
     let px = if tex == 0 { 0 } else { vm.u(tex + jasm.at.MC_TEXTURE_PX) }
     if px == 0 { return NO_SKIN }
     let (w, h) = (vm.i(tex + jasm.at.MC_TEXTURE_W), vm.i(tex + jasm.at.MC_TEXTURE_H))
     if w <= 0 || h <= 0 || w.to_i64() * h.to_i64() > vm.len(px).to_i64() { return NO_SKIN }
     Skin { base: px + ARR, w, h }
 }
-priv fn mc_one(mut vm: jasm.Vm, tex: u32) {
+priv fn mc_set_texture(mut vm: jasm.Vm, tex: u32) {
     if tex == 0 { return }
-    vm.micro.env.tex[0] = skin_of(vm, tex)
+    vm.micro.env.tex[0] = texels_of(vm, tex)
     vm.micro.env.pick = 0
     vm.micro.env.count = 1
 }
 @overflow(wrap)
-priv fn mc_many(mut vm: jasm.Vm, arr: u32) -> bool {
+priv fn mc_set_textures(mut vm: jasm.Vm, arr: u32) -> bool {
     if arr == 0 || vm.len(arr) == 0 { return true }
     let n = std.num.min(vm.len(arr), 16)
     for i in 0..n {
         if vm.u(arr + ARR + i * 4) == 0 {
-            vm.npe()
+            vm.throw_null_pointer()
             return false
         }
     }
-    for i in 0..n { vm.micro.env.tex[i.to_u64()] = skin_of(vm, vm.u(arr + ARR + i * 4)) }
+    for i in 0..n { vm.micro.env.tex[i.to_u64()] = texels_of(vm, vm.u(arr + ARR + i * 4)) }
     vm.micro.env.count = n.to_i32()
     true
 }
 @overflow(wrap)
-priv fn view_of(vm: jasm.Vm, at: u32) -> [f32; 12] {
+priv fn view_matrix(vm: jasm.Vm, at: u32) -> [f32; 12] {
     let v: [f32; 12] = [0.0; 12]
     for i in 0u32..12 {
-        let x = if at == 0 { SAME[i.to_u64()] } else { vm.i(at + 8 + i * 4) }
+        let x = if at == 0 { IDENTITY[i.to_u64()] } else { vm.i(at + 8 + i * 4) }
         v[i.to_u64()] = if i & 3 == 3 { x.to_f32() } else { x.to_f32() * (1.0 / 4096.0) }
     }
     v
 }
 @overflow(wrap)
-priv fn project(mut e: Stage, w: i32, h: i32, kind: i32, a: i32, b: i32, c: i32, d: i32) {
+priv fn set_projection(mut e: Stage, w: i32, h: i32, kind: i32, a: i32, b: i32, c: i32, d: i32) {
     let (vw, vh) = (w.to_f32(), h.to_f32())
     match kind {
         0x90 => {
@@ -150,42 +150,42 @@ priv fn project(mut e: Stage, w: i32, h: i32, kind: i32, a: i32, b: i32, c: i32,
     e.ty = 2.0 * e.cy.to_f32() / vh - 1.0
 }
 @overflow(wrap)
-priv fn mc_scene(mut vm: jasm.Vm, layout: u32, effect: u32, x: i32, y: i32) {
+priv fn mc_set_scene(mut vm: jasm.Vm, layout: u32, effect: u32, x: i32, y: i32) {
     let e = vm.micro.env.clone()
-    e.view = view_of(vm, vm.u(layout + jasm.at.MC_FIGURELAYOUT_AFFINE))
-    e.cx = vm.i(layout + jasm.at.MC_FIGURELAYOUT_CENTERX) + x
-    e.cy = vm.i(layout + jasm.at.MC_FIGURELAYOUT_CENTERY) + y
-    let at = layout + (match vm.i(layout + jasm.at.MC_FIGURELAYOUT_PROJECTION) {
-        0x90 => jasm.at.MC_FIGURELAYOUT_SCALEX
-        0x91 => jasm.at.MC_FIGURELAYOUT_PARALLELWIDTH
-        _ => jasm.at.MC_FIGURELAYOUT_NEAR
+    e.view = view_matrix(vm, vm.u(layout + jasm.at.MC_FIGURE_LAYOUT_AFFINE))
+    e.cx = vm.i(layout + jasm.at.MC_FIGURE_LAYOUT_CENTER_X) + x
+    e.cy = vm.i(layout + jasm.at.MC_FIGURE_LAYOUT_CENTER_Y) + y
+    let at = layout + (match vm.i(layout + jasm.at.MC_FIGURE_LAYOUT_PROJECTION) {
+        0x90 => jasm.at.MC_FIGURE_LAYOUT_SCALE_X
+        0x91 => jasm.at.MC_FIGURE_LAYOUT_PARALLEL_WIDTH
+        _ => jasm.at.MC_FIGURE_LAYOUT_NEAR
     })
-    let wide = vm.i(layout + jasm.at.MC_FIGURELAYOUT_PROJECTION) == 0x93
-    project(mut e, vm.micro.w, vm.micro.h, vm.i(layout + jasm.at.MC_FIGURELAYOUT_PROJECTION), vm.i(at), vm.i(at + 4), vm.i(at + (if wide { 12 } else { 8 })), vm.i(at + 16))
+    let wide = vm.i(layout + jasm.at.MC_FIGURE_LAYOUT_PROJECTION) == 0x93
+    set_projection(mut e, vm.micro.w, vm.micro.h, vm.i(layout + jasm.at.MC_FIGURE_LAYOUT_PROJECTION), vm.i(at), vm.i(at + 4), vm.i(at + (if wide { 12 } else { 8 })), vm.i(at + 16))
     let light = vm.u(effect + jasm.at.MC_EFFECT3D_LIGHT)
     e.attrs = e.attrs & -16
     if light != 0 {
         e.attrs |= 1
-        e.amb = vm.i(light + jasm.at.MC_LIGHT_AMBINTENSITY)
-        e.dir = vm.i(light + jasm.at.MC_LIGHT_DIRINTENSITY)
+        e.amb = vm.i(light + jasm.at.MC_LIGHT_AMB_INTENSITY)
+        e.dir = vm.i(light + jasm.at.MC_LIGHT_DIR_INTENSITY)
         let to = vm.u(light + jasm.at.MC_LIGHT_DIRECTION)
         e.light = if to == 0 { [0, 0, 0] } else { vec_of(vm, to) }
     }
     if vm.i(effect + jasm.at.MC_EFFECT3D_SHADING) == 1 {
         e.attrs |= 4
-        e.toon = [vm.i(effect + jasm.at.MC_EFFECT3D_TOONTHRESHOLD), vm.i(effect + jasm.at.MC_EFFECT3D_TOONHIGH), vm.i(effect + jasm.at.MC_EFFECT3D_TOONLOW)]
+        e.toon = [vm.i(effect + jasm.at.MC_EFFECT3D_TOON_THRESHOLD), vm.i(effect + jasm.at.MC_EFFECT3D_TOON_HIGH), vm.i(effect + jasm.at.MC_EFFECT3D_TOON_LOW)]
     }
-    if vm.i(effect + jasm.at.MC_EFFECT3D_ISTRANSPARENCY) != 0 { e.attrs |= 8 }
+    if vm.i(effect + jasm.at.MC_EFFECT3D_IS_TRANSPARENCY) != 0 { e.attrs |= 8 }
     let sphere = vm.u(effect + jasm.at.MC_EFFECT3D_TEXTURE)
     if sphere != 0 {
         e.attrs |= 2
-        e.sphere = skin_of(vm, sphere)
+        e.sphere = texels_of(vm, sphere)
     }
     vm.micro.env = e
 }
 
 @overflow(wrap)
-priv fn mc_vert(e: Stage, v: [f32], i: u64) -> jasm.raster.Vert {
+priv fn mc_project_vertex(e: Stage, v: [f32], i: u64) -> jasm.raster.Vert {
     let (x, y, z) = (v[i], v[i + 1], v[i + 2])
     let m = e.view
     let ex = m[0] * x + m[1] * y + m[2] * z + m[3]
@@ -196,7 +196,7 @@ priv fn mc_vert(e: Stage, v: [f32], i: u64) -> jasm.raster.Vert {
     jasm.raster.Vert { x: e.sx * ex + e.tx, y: 0.0 - (e.sy * ey + e.ty), z: e.sz * ez, w: 1.0, at }
 }
 @overflow(wrap)
-priv fn mc_shade(e: Stage, mut p: jasm.raster.Vert, n: [f32], i: u64) {
+priv fn mc_light_vertex(e: Stage, mut p: jasm.raster.Vert, n: [f32], i: u64) {
     let m = e.view
     let x = m[0] * n[i] + m[1] * n[i + 1] + m[2] * n[i + 2]
     let y = m[4] * n[i] + m[5] * n[i + 1] + m[6] * n[i + 2]
@@ -210,7 +210,7 @@ priv fn mc_shade(e: Stage, mut p: jasm.raster.Vert, n: [f32], i: u64) {
     p.at[7] = std.num.min(level, 1.0) * 255.0 + 0.01
 }
 @overflow(wrap)
-priv fn mc_paint(e: Stage, tex: Skin, keyed: bool, lit: bool, shiny: bool, tinted: bool, blend: i32, flat: bool) -> jasm.raster.Paint {
+priv fn mc_paint_for(e: Stage, tex: Skin, keyed: bool, lit: bool, shiny: bool, tinted: bool, blend: i32, flat: bool) -> jasm.raster.Paint {
     let p = jasm.raster.Paint {
         tex0: jasm.raster.no_tex(), tex1: jasm.raster.no_tex(), tinted: tinted || lit, foggy: false, fog: 0
         blend: match blend { 2 => 69, 4 => 65, 6 => 70, _ => 68 }
@@ -228,13 +228,13 @@ priv fn mc_paint(e: Stage, tex: Skin, keyed: bool, lit: bool, shiny: bool, tinte
     p
 }
 @overflow(wrap)
-priv fn mc_color(mut p: jasm.raster.Vert, rgb: u32) {
+priv fn mc_color_vertex(mut p: jasm.raster.Vert, rgb: u32) {
     p.at[4] = ((rgb >> 16) & 255).to_f32() + 0.5
     p.at[5] = ((rgb >> 8) & 255).to_f32() + 0.5
     p.at[6] = (rgb & 255).to_f32() + 0.5
 }
 @overflow(wrap)
-priv fn mc_figure(mut t: jasm.raster.Target, m: [u8], s: Queued, pass: i32) {
+priv fn mc_draw_figure(mut t: jasm.raster.Target, m: [u8], s: Queued, pass: i32) {
     let e = s.env
     let semi = e.attrs & 8 != 0
     if pass == 2 && !semi { return }
@@ -252,30 +252,30 @@ priv fn mc_figure(mut t: jasm.raster.Target, m: [u8], s: Queued, pass: i32) {
         if !plain && e.count <= 0 { continue }
         if pts.len() == 0 {
             for j in 0..count {
-                let p = mc_vert(e, s.v, j * 3)
-                if lit { mc_shade(e, mut p, s.v, (count + j) * 3) }
+                let p = mc_project_vertex(e, s.v, j * 3)
+                if lit { mc_light_vertex(e, mut p, s.v, (count + j) * 3) }
                 pts.push(p)
             }
         }
         let tex = if !plain && third < e.count.to_u32() { e.tex[(third & 15).to_u64()] } else { NO_SKIN }
         let glow = lit && flags & jasm.micro.LIT != 0
-        let paint = mc_paint(e, tex, flags & jasm.micro.KEYED != 0, glow, flags & jasm.micro.SHINY != 0, tex.base == 0, blend, flags & jasm.micro.TWO_SIDED != 0)
+        let paint = mc_paint_for(e, tex, flags & jasm.micro.KEYED != 0, glow, flags & jasm.micro.SHINY != 0, tex.base == 0, blend, flags & jasm.micro.TWO_SIDED != 0)
         let uv = jasm.mem.ru32(m, at + 24).to_u64() | (jasm.mem.ru32(m, at + 28).to_u64() << 32)
-        let abc: [jasm.raster.Vert; 3] = [mc_vert(e, [0.0, 0.0, 0.0], 0); 3]
+        let abc: [jasm.raster.Vert; 3] = [mc_project_vertex(e, [0.0, 0.0, 0.0], 0); 3]
         let has_corners = for j in 0u32..3 {
             let k = jasm.mem.ru32(m, at + 12 + j * 4).to_u64()
             if k >= count { break false }
             let p = pts[k]
             p.at[0] = ((uv >> (j * 16).to_u64()) & 255).to_f32()
             p.at[1] = ((uv >> (j * 16 + 8).to_u64()) & 255).to_f32()
-            if plain { mc_color(mut p, third) } else if tex.base == 0 { mc_color(mut p, 0) }
+            if plain { mc_color_vertex(mut p, third) } else if tex.base == 0 { mc_color_vertex(mut p, 0) }
             abc[j.to_u64()] = p
         } else { true }
         if has_corners { jasm.raster.triangle(mut t, m, paint, abc[0], abc[1], abc[2]) }
     }
 }
 @overflow(wrap)
-priv fn mc_line(mut t: jasm.raster.Target, m: [u8], paint: jasm.raster.Paint, a0: jasm.raster.Vert, b0: jasm.raster.Vert, point: bool) {
+priv fn mc_draw_line(mut t: jasm.raster.Target, m: [u8], paint: jasm.raster.Paint, a0: jasm.raster.Vert, b0: jasm.raster.Vert, point: bool) {
     let (a, b) = (a0, b0)
     let (da, db) = (a.w + a.z, b.w + b.z)
     if da < 0.0 && db < 0.0 { return }
@@ -314,7 +314,7 @@ priv fn mc_line(mut t: jasm.raster.Target, m: [u8], paint: jasm.raster.Paint, a0
 }
 priv const TO_TURN: f32 = 0.001533980787885641
 @overflow(wrap)
-priv fn mc_prims(mut t: jasm.raster.Target, m: [u8], s: Queued, pass: i32) {
+priv fn mc_draw_primitives(mut t: jasm.raster.Target, m: [u8], s: Queued, pass: i32) {
     let e = s.env
     let cmd = s.cmd
     let blend = if e.attrs & 8 != 0 { (cmd & 0x60) >> 4 } else { 0 }
@@ -324,19 +324,19 @@ priv fn mc_prims(mut t: jasm.raster.Target, m: [u8], s: Queued, pass: i32) {
     let tex = if e.pick >= 0 && e.pick < e.count { e.tex[(e.pick & 15).to_u64()] } else { NO_SKIN }
     let keyed = cmd & 16 != 0
     if kind <= 2 {
-        let paint = mc_paint(e, NO_SKIN, false, false, false, true, blend, true)
+        let paint = mc_paint_for(e, NO_SKIN, false, false, false, true, blend, true)
         for i in 0..num {
-            let a = mc_vert(e, s.v, i * kind.to_u64() * 3)
-            mc_color(mut a, s.c[if s.c.len() == 1 { 0 } else { i }])
-            let b = if kind == 1 { a } else { mc_vert(e, s.v, i * 6 + 3) }
-            mc_color(mut b, s.c[if s.c.len() == 1 { 0 } else { i }])
-            mc_line(mut t, m, paint, a, b, kind == 1)
+            let a = mc_project_vertex(e, s.v, i * kind.to_u64() * 3)
+            mc_color_vertex(mut a, s.c[if s.c.len() == 1 { 0 } else { i }])
+            let b = if kind == 1 { a } else { mc_project_vertex(e, s.v, i * 6 + 3) }
+            mc_color_vertex(mut b, s.c[if s.c.len() == 1 { 0 } else { i }])
+            mc_draw_line(mut t, m, paint, a, b, kind == 1)
         }
     } else if kind == 5 {
-        let paint = mc_paint(e, tex, keyed, false, false, false, blend, true)
+        let paint = mc_paint_for(e, tex, keyed, false, false, false, blend, true)
         let (hw, hh) = (0.0f32, 0.0f32)
         for i in 0..num {
-            let c = mc_vert(e, s.v, i * 3)
+            let c = mc_project_vertex(e, s.v, i * 3)
             let at = if s.t.len() == 8 { 0 } else { i * 8 }
             if i == 0 || at != 0 {
                 let (w, h) = (s.t[at].to_f32(), s.t[at + 1].to_f32())
@@ -369,16 +369,16 @@ priv fn mc_prims(mut t: jasm.raster.Target, m: [u8], s: Queued, pass: i32) {
         let size = kind.to_u64()
         let textured = cmd & 0x3000 == 0x3000
         let lit = e.attrs & 1 != 0 && cmd & 1 != 0 && s.n.len() > 0
-        let paint = mc_paint(e, if textured { tex } else { NO_SKIN }, keyed, lit, cmd & 2 != 0, !textured, blend, true)
+        let paint = mc_paint_for(e, if textured { tex } else { NO_SKIN }, keyed, lit, cmd & 2 != 0, !textured, blend, true)
         for i in 0..num {
-            let q: [jasm.raster.Vert; 4] = [mc_vert(e, [0.0, 0.0, 0.0], 0); 4]
+            let q: [jasm.raster.Vert; 4] = [mc_project_vertex(e, [0.0, 0.0, 0.0], 0); 4]
             for k in 0..size {
-                let p = mc_vert(e, s.v, (i * size + k) * 3)
-                if lit { mc_shade(e, mut p, s.n, if s.n.len() == num * 3 { i * 3 } else { (i * size + k) * 3 }) }
+                let p = mc_project_vertex(e, s.v, (i * size + k) * 3)
+                if lit { mc_light_vertex(e, mut p, s.n, if s.n.len() == num * 3 { i * 3 } else { (i * size + k) * 3 }) }
                 if textured {
                     p.at[0] = (s.t[(i * size + k) * 2] & 255).to_f32()
                     p.at[1] = (s.t[(i * size + k) * 2 + 1] & 255).to_f32()
-                } else { mc_color(mut p, s.c[if s.c.len() == 1 { 0 } else { i }]) }
+                } else { mc_color_vertex(mut p, s.c[if s.c.len() == 1 { 0 } else { i }]) }
                 q[k] = p
             }
             jasm.raster.triangle(mut t, m, paint, q[0], q[1], q[2])
@@ -403,10 +403,10 @@ priv fn reopen_uncovered(mut depths: [f32]) {
 }
 
 @overflow(wrap)
-priv fn mc_run(mut vm: jasm.Vm) {
+priv fn mc_draw_queue(mut vm: jasm.Vm) {
     let g = vm.micro.target
     if g == 0 || vm.micro.queue.len() == 0 { return }
-    let k = vm.u(g + G_ID).to_u64()
+    let k = vm.u(g + jasm.at.GRAPHICS_IMAGE_ID).to_u64()
     let (w, h) = (vm.micro.w, vm.micro.h)
     let n = (w * h).to_u64()
     if k >= vm.ui.images.len() || vm.ui.images[k].w != w || vm.ui.images[k].px.len() != n || vm.micro.depth.len() != n { return }
@@ -417,7 +417,7 @@ priv fn mc_run(mut vm: jasm.Vm) {
     if vm.micro.shot.len() == n { cover_changed(t.px, vm.micro.shot, mut t.depth) }
     let queue = std.mem.replace(mut vm.micro.queue, [])
     for pass in 1i32..3 {
-        for s in queue { if s.cmd == 0 { mc_figure(mut t, vm.mem, s, pass) } else { mc_prims(mut t, vm.mem, s, pass) } }
+        for s in queue { if s.cmd == 0 { mc_draw_figure(mut t, vm.mem, s, pass) } else { mc_draw_primitives(mut t, vm.mem, s, pass) } }
     }
     vm.micro.queue = move queue
     reopen_uncovered(mut t.depth)
@@ -426,8 +426,8 @@ priv fn mc_run(mut vm: jasm.Vm) {
     vm.micro.depth = std.mem.replace(mut t.depth, [])
 }
 @overflow(wrap)
-priv fn mc_aim(mut vm: jasm.Vm, g: u32, mixing: bool) {
-    let k = vm.u(g + G_ID).to_u64()
+priv fn mc_set_target(mut vm: jasm.Vm, g: u32, mixing: bool) {
+    let k = vm.u(g + jasm.at.GRAPHICS_IMAGE_ID).to_u64()
     let known = k < vm.ui.images.len()
     vm.micro.target = g
     vm.micro.w = if known { vm.ui.images[k].w } else { 0 }
@@ -439,26 +439,26 @@ priv fn mc_aim(mut vm: jasm.Vm, g: u32, mixing: bool) {
     vm.micro.mixing = mixing
 }
 @overflow(wrap)
-priv fn mc_pose(mut vm: jasm.Vm, o: u32) -> bool {
+priv fn mc_queue_figure(mut vm: jasm.Vm, o: u32) -> bool {
     let tris = vm.u(o + jasm.at.MC_FIGURE_TRIS)
     let from = vm.u(o + jasm.at.MC_FIGURE_VERTS)
     if tris == 0 || from == 0 {
-        vm.npe()
+        vm.throw_null_pointer()
         return false
     }
     let v: Vec<f32> = Vec.with_capacity(vm.len(from).to_u64())
-    for i in 0..vm.len(from) { v.push(fl(vm, from + ARR + i * 4)) }
+    for i in 0..vm.len(from) { v.push(load_float(vm, from + ARR + i * 4)) }
     vm.micro.queue.push(Queued { env: vm.micro.env.clone(), cmd: 0, tris, pattern: vm.u(o + jasm.at.MC_FIGURE_PATTERN), lit: vm.i(o + jasm.at.MC_FIGURE_LIT) != 0, v: move v, n: [], t: [], c: [] })
     true
 }
 @overflow(wrap)
-priv fn mc_ints(mut vm: jasm.Vm, arr: u32, at: u32, n: u32) -> bool {
+priv fn mc_has_ints_or_throw(mut vm: jasm.Vm, arr: u32, at: u32, n: u32) -> bool {
     if at.to_u64() + n.to_u64() <= vm.len(arr).to_u64() { return true }
     vm.throw_new(AIOOB, "")
     false
 }
 @overflow(wrap)
-priv fn mc_post(mut vm: jasm.Vm, cmd: i32, va: u32, vo: u32, na: u32, no: u32, ta: u32, to: u32, ca: u32, co: u32) -> bool {
+priv fn mc_queue_primitives(mut vm: jasm.Vm, cmd: i32, va: u32, vo: u32, na: u32, no: u32, ta: u32, to: u32, ca: u32, co: u32) -> bool {
     let kind = (cmd >> 24) & 7
     if cmd < 0 || kind == 0 || kind > 5 {
         vm.throw_new(IAE, "")
@@ -478,9 +478,9 @@ priv fn mc_post(mut vm: jasm.Vm, cmd: i32, va: u32, vo: u32, na: u32, no: u32, t
         nn = if cmd & 0x300 == 0x200 { num * 3 } else if cmd & 0x300 == 0x300 { num * size * 3 } else { 0 }
         if cmd & 0x3000 == 0x3000 { nt = num * size * 2 } else { nc = colors }
     } else { nc = colors }
-    if !mc_ints(mut vm, va, vo, num * size * 3) || !mc_ints(mut vm, na, no, nn) { return false }
+    if !mc_has_ints_or_throw(mut vm, va, vo, num * size * 3) || !mc_has_ints_or_throw(mut vm, na, no, nn) { return false }
     if kind != 5 && nt == 0 && nc == 0 || nt != 0 && !textured { return true }
-    if !mc_ints(mut vm, ta, to, nt) || !mc_ints(mut vm, ca, co, nc) { return false }
+    if !mc_has_ints_or_throw(mut vm, ta, to, nt) || !mc_has_ints_or_throw(mut vm, ca, co, nc) { return false }
     for i in 0..num * size * 3 { s.v.push(vm.i(va + ARR + (vo + i) * 4).to_f32()) }
     for i in 0..nn { s.n.push(vm.i(na + ARR + (no + i) * 4).to_f32()) }
     for i in 0..nt { s.t.push(vm.i(ta + ARR + (to + i) * 4)) }
@@ -497,14 +497,14 @@ priv fn mc_post(mut vm: jasm.Vm, cmd: i32, va: u32, vo: u32, na: u32, no: u32, t
     true
 }
 @overflow(wrap)
-priv fn mc_flushed(mut vm: jasm.Vm) {
-    mc_run(mut vm)
+priv fn mc_draw_queue_and_clear(mut vm: jasm.Vm) {
+    mc_draw_queue(mut vm)
     vm.micro.queue.clear()
 }
 @overflow(wrap)
-priv fn mc_list(mut vm: jasm.Vm, layout: u32, list: u32) {
+priv fn mc_run_command_list(mut vm: jasm.Vm, layout: u32, list: u32) {
     let n = vm.len(list)
-    if !mc_ints(mut vm, list, 0, 1) { return }
+    if !mc_has_ints_or_throw(mut vm, list, 0, 1) { return }
     if vm.u(list + ARR) != 0xFE000001 { return vm.throw_new(IAE, "") }
     let (w, h) = (vm.micro.w, vm.micro.h)
     let i: u32 = 1
@@ -519,12 +519,12 @@ priv fn mc_list(mut vm: jasm.Vm, layout: u32, list: u32) {
             0x92 | 0xAF => 3
             _ => 0
         }
-        if !mc_ints(mut vm, list, i, args) { return }
+        if !mc_has_ints_or_throw(mut vm, list, i, args) { return }
         let p = list + ARR + i * 4
         match op {
             0x80 => return
             0x81 => i += low.to_u32()
-            0x82 => mc_flushed(mut vm)
+            0x82 => mc_draw_queue_and_clear(mut vm)
             0x83 => vm.micro.env.attrs = low
             0x84 => {
                 let c = vm.micro.clip
@@ -537,10 +537,10 @@ priv fn mc_list(mut vm: jasm.Vm, layout: u32, list: u32) {
             }
             0x86 => { if low > 0 && low < 16 { vm.micro.env.pick = low } }
             0x87 => {
-                let arr = vm.u(layout + jasm.at.MC_FIGURELAYOUT_AFFINEARRAY)
-                if arr != 0 && low.to_u32() < vm.len(arr) { vm.micro.env.view = view_of(vm, vm.u(arr + ARR + low.to_u32() * 4)) }
+                let arr = vm.u(layout + jasm.at.MC_FIGURE_LAYOUT_AFFINE_ARRAY)
+                if arr != 0 && low.to_u32() < vm.len(arr) { vm.micro.env.view = view_matrix(vm, vm.u(arr + ARR + low.to_u32() * 4)) }
             }
-            0x90 | 0x91 | 0x92 | 0x93 => project(mut vm.micro.env, w, h, op, vm.i(p), vm.i(p + 4), vm.i(p + 8), vm.i(p + 12))
+            0x90 | 0x91 | 0x92 | 0x93 => set_projection(mut vm.micro.env, w, h, op, vm.i(p), vm.i(p + 4), vm.i(p + 8), vm.i(p + 12))
             0xA0 => {
                 vm.micro.env.amb = i.to_i32()
                 args = 1
@@ -562,7 +562,7 @@ priv fn mc_list(mut vm: jasm.Vm, layout: u32, list: u32) {
                 let co = to + (if kind == 5 { if cmd & 0x3000 == 0x1000 { 8 } else if cmd & 0x3000 != 0 { num * 8 } else { 0 } } else if cmd & 0x3000 == 0x3000 { num * 2 * size } else { 0 })
                 let end = co + (if cmd & 0xC00 == 0x400 { 1 } else if cmd & 0xC00 == 0x800 { num } else if cmd & 0xC00 == 0xC00 { num * size } else { 0 })
                 if end > n { return vm.throw_new(IAE, "") }
-                if !mc_post(mut vm, cmd, list, i, list, no, list, to, list, co) { return }
+                if !mc_queue_primitives(mut vm, cmd, list, i, list, no, list, to, list, co) { return }
                 i = end
             }
         }
@@ -571,22 +571,22 @@ priv fn mc_list(mut vm: jasm.Vm, layout: u32, list: u32) {
 }
 
 @overflow(wrap)
-priv fn mc_bound(mut vm: jasm.Vm, o: u32) -> bool {
+priv fn mc_is_bound_or_throw(mut vm: jasm.Vm, o: u32) -> bool {
     if vm.u(o + jasm.at.MC_GRAPHICS3D_TARGET) != 0 { return true }
     vm.throw_new(ISE, "No target is bound")
     false
 }
 @overflow(wrap)
-priv fn mc_enter(mut vm: jasm.Vm, g: u32) {
+priv fn mc_use_graphics(mut vm: jasm.Vm, g: u32) {
     if vm.micro.target != g { vm.micro.queue.clear() }
-    mc_aim(mut vm, g, false)
+    mc_set_target(mut vm, g, false)
 }
 @overflow(wrap)
 pub fn mc_bind(mut vm: jasm.Vm, a: u32) {
     if vm.u(a + 4) == 0 { return vm.throw_new("java/lang/NullPointerException", "Argument 'Graphics' is NULL") }
     if vm.u(vm.u(a) + jasm.at.MC_GRAPHICS3D_TARGET) != 0 { return vm.throw_new(ISE, "Target already bound") }
     vm.set_u(vm.u(a) + jasm.at.MC_GRAPHICS3D_TARGET, vm.u(a + 4))
-    mc_aim(mut vm, vm.u(a + 4), true)
+    mc_set_target(mut vm, vm.u(a + 4), true)
 }
 @overflow(wrap)
 pub fn mc_release(mut vm: jasm.Vm, a: u32) {
@@ -599,67 +599,67 @@ pub fn mc_release(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 priv fn mc_render_on(mut vm: jasm.Vm, a: u32) {
     let (figure, layout, effect) = (vm.u(a + 4), vm.u(a + 16), vm.u(a + 20))
-    if figure == 0 || layout == 0 || effect == 0 { return vm.npe() }
-    if !mc_many(mut vm, vm.u(figure + jasm.at.MC_FIGURE_TEXTURES)) { return }
-    mc_scene(mut vm, layout, effect, vm.i(a + 8), vm.i(a + 12))
-    let _ = mc_pose(mut vm, figure)
+    if figure == 0 || layout == 0 || effect == 0 { return vm.throw_null_pointer() }
+    if !mc_set_textures(mut vm, vm.u(figure + jasm.at.MC_FIGURE_TEXTURES)) { return }
+    mc_set_scene(mut vm, layout, effect, vm.i(a + 8), vm.i(a + 12))
+    let _ = mc_queue_figure(mut vm, figure)
 }
 @overflow(wrap)
 priv fn mc_draw_on(mut vm: jasm.Vm, a: u32, first: bool) {
     let (figure, layout, effect) = (vm.u(a + 4), vm.u(a + 16), vm.u(a + 20))
-    if figure == 0 || layout == 0 || effect == 0 { return vm.npe() }
-    mc_scene(mut vm, layout, effect, vm.i(a + 8), vm.i(a + 12))
-    let pick = if first { 0 } else { vm.i(figure + jasm.at.MC_FIGURE_TEXTUREINDEX) }
-    if pick >= 0 { mc_one(mut vm, slot(vm, vm.u(figure + jasm.at.MC_FIGURE_TEXTURES), pick.to_u32())) }
-    if !mc_pose(mut vm, figure) { return }
-    mc_run(mut vm)
+    if figure == 0 || layout == 0 || effect == 0 { return vm.throw_null_pointer() }
+    mc_set_scene(mut vm, layout, effect, vm.i(a + 8), vm.i(a + 12))
+    let pick = if first { 0 } else { vm.i(figure + jasm.at.MC_FIGURE_TEXTURE_INDEX) }
+    if pick >= 0 { mc_set_texture(mut vm, element_or_0(vm, vm.u(figure + jasm.at.MC_FIGURE_TEXTURES), pick.to_u32())) }
+    if !mc_queue_figure(mut vm, figure) { return }
+    mc_draw_queue(mut vm)
     vm.micro.queue.truncate(vm.micro.queue.len() - 1)
 }
 @overflow(wrap)
 priv fn mc_primitives_on(mut vm: jasm.Vm, a: u32) {
     let (layout, effect) = (vm.u(a + 16), vm.u(a + 20))
-    if layout == 0 || effect == 0 || vm.u(a + 32) == 0 || vm.u(a + 36) == 0 || vm.u(a + 40) == 0 || vm.u(a + 44) == 0 { return vm.npe() }
+    if layout == 0 || effect == 0 || vm.u(a + 32) == 0 || vm.u(a + 36) == 0 || vm.u(a + 40) == 0 || vm.u(a + 44) == 0 { return vm.throw_null_pointer() }
     if vm.i(a + 24) < 0 || vm.i(a + 28) <= 0 || vm.i(a + 28) >= 256 { return vm.throw_new(IAE, "") }
-    mc_scene(mut vm, layout, effect, vm.i(a + 8), vm.i(a + 12))
-    mc_one(mut vm, vm.u(a + 4))
-    let _ = mc_post(mut vm, vm.i(a + 24) | (vm.i(a + 28) << 16), vm.u(a + 32), 0, vm.u(a + 36), 0, vm.u(a + 40), 0, vm.u(a + 44), 0)
+    mc_set_scene(mut vm, layout, effect, vm.i(a + 8), vm.i(a + 12))
+    mc_set_texture(mut vm, vm.u(a + 4))
+    let _ = mc_queue_primitives(mut vm, vm.i(a + 24) | (vm.i(a + 28) << 16), vm.u(a + 32), 0, vm.u(a + 36), 0, vm.u(a + 40), 0, vm.u(a + 44), 0)
 }
 @overflow(wrap)
 priv fn mc_list_on(mut vm: jasm.Vm, a: u32, many: bool) {
     let (layout, effect, list) = (vm.u(a + 16), vm.u(a + 20), vm.u(a + 24))
-    if layout == 0 || effect == 0 || list == 0 { return vm.npe() }
-    if many && !mc_many(mut vm, vm.u(a + 4)) { return }
-    mc_scene(mut vm, layout, effect, vm.i(a + 8), vm.i(a + 12))
-    if !many { mc_one(mut vm, vm.u(a + 4)) }
-    mc_list(mut vm, layout, list)
+    if layout == 0 || effect == 0 || list == 0 { return vm.throw_null_pointer() }
+    if many && !mc_set_textures(mut vm, vm.u(a + 4)) { return }
+    mc_set_scene(mut vm, layout, effect, vm.i(a + 8), vm.i(a + 12))
+    if !many { mc_set_texture(mut vm, vm.u(a + 4)) }
+    mc_run_command_list(mut vm, layout, list)
 }
-pub fn mc_render(mut vm: jasm.Vm, a: u32) { if mc_bound(mut vm, vm.u(a)) { mc_render_on(mut vm, a) } }
-pub fn mc_draw(mut vm: jasm.Vm, a: u32) { if mc_bound(mut vm, vm.u(a)) { mc_draw_on(mut vm, a, false) } }
-pub fn mc_primitives(mut vm: jasm.Vm, a: u32) { if mc_bound(mut vm, vm.u(a)) { mc_primitives_on(mut vm, a) } }
-pub fn mc_list_many(mut vm: jasm.Vm, a: u32) { if mc_bound(mut vm, vm.u(a)) { mc_list_on(mut vm, a, true) } }
-pub fn mc_list_one(mut vm: jasm.Vm, a: u32) { if mc_bound(mut vm, vm.u(a)) { mc_list_on(mut vm, a, false) } }
-pub fn mc_flush(mut vm: jasm.Vm, a: u32) { if mc_bound(mut vm, vm.u(a)) { mc_flushed(mut vm) } }
+pub fn mc_render(mut vm: jasm.Vm, a: u32) { if mc_is_bound_or_throw(mut vm, vm.u(a)) { mc_render_on(mut vm, a) } }
+pub fn mc_draw(mut vm: jasm.Vm, a: u32) { if mc_is_bound_or_throw(mut vm, vm.u(a)) { mc_draw_on(mut vm, a, false) } }
+pub fn mc_primitives(mut vm: jasm.Vm, a: u32) { if mc_is_bound_or_throw(mut vm, vm.u(a)) { mc_primitives_on(mut vm, a) } }
+pub fn mc_list_many(mut vm: jasm.Vm, a: u32) { if mc_is_bound_or_throw(mut vm, vm.u(a)) { mc_list_on(mut vm, a, true) } }
+pub fn mc_list_one(mut vm: jasm.Vm, a: u32) { if mc_is_bound_or_throw(mut vm, vm.u(a)) { mc_list_on(mut vm, a, false) } }
+pub fn mc_flush(mut vm: jasm.Vm, a: u32) { if mc_is_bound_or_throw(mut vm, vm.u(a)) { mc_draw_queue_and_clear(mut vm) } }
 pub fn j3_render(mut vm: jasm.Vm, a: u32) {
-    mc_enter(mut vm, vm.u(a))
+    mc_use_graphics(mut vm, vm.u(a))
     mc_render_on(mut vm, a)
 }
 pub fn j3_draw(mut vm: jasm.Vm, a: u32) {
-    mc_enter(mut vm, vm.u(a))
+    mc_use_graphics(mut vm, vm.u(a))
     mc_draw_on(mut vm, a, true)
 }
 pub fn j3_primitives(mut vm: jasm.Vm, a: u32) {
-    mc_enter(mut vm, vm.u(a))
+    mc_use_graphics(mut vm, vm.u(a))
     mc_primitives_on(mut vm, a)
 }
 pub fn j3_list_many(mut vm: jasm.Vm, a: u32) {
-    mc_enter(mut vm, vm.u(a))
+    mc_use_graphics(mut vm, vm.u(a))
     mc_list_on(mut vm, a, true)
 }
 pub fn j3_list_one(mut vm: jasm.Vm, a: u32) {
-    mc_enter(mut vm, vm.u(a))
+    mc_use_graphics(mut vm, vm.u(a))
     mc_list_on(mut vm, a, false)
 }
 pub fn j3_flush(mut vm: jasm.Vm, a: u32) {
-    mc_enter(mut vm, vm.u(a))
-    mc_flushed(mut vm)
+    mc_use_graphics(mut vm, vm.u(a))
+    mc_draw_queue_and_clear(mut vm)
 }

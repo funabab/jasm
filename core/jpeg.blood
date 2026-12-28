@@ -77,7 +77,7 @@ priv fn Dec.symbol(mut s: Dec, d: [u8], h: Huff) -> i32 {
 }
 
 @overflow(wrap)
-priv fn table(d: [u8], at: u64) -> Huff {
+priv fn huffman_table(d: [u8], at: u64) -> Huff {
     let h = Huff { max: [], skew: [], values: [] }
     let code: i32 = 0
     let k: i32 = 0
@@ -93,7 +93,7 @@ priv fn table(d: [u8], at: u64) -> Huff {
 }
 
 @overflow(wrap)
-priv fn block(mut s: Dec, d: [u8], mut given_c: [i16], b: u64, mut last: i32, dc: Huff, ac: Huff, from: i32, to: i32, high: i32, low: i32, whole: bool) {
+priv fn decode_block(mut s: Dec, d: [u8], mut given_c: [i16], b: u64, mut last: i32, dc: Huff, ac: Huff, from: i32, to: i32, high: i32, low: i32, whole: bool) {
     let c = jasm.mem.local(mut given_c)
     if whole {
         last += s.value(d, s.symbol(d, dc) & 15)
@@ -196,18 +196,18 @@ priv fn idct(c: [i16], b: u64, q: [i32], mut given_out: [u8], at: u64, stride: u
     let out = jasm.mem.local(mut given_out)
     let t: [i32; 64] = [0; 64]
     for i in 0u64..8 {
-        let r = wave(c[b + i].to_i32() * q[i], c[b + 8 + i].to_i32() * q[8 + i], c[b + 16 + i].to_i32() * q[16 + i], c[b + 24 + i].to_i32() * q[24 + i], c[b + 32 + i].to_i32() * q[32 + i], c[b + 40 + i].to_i32() * q[40 + i], c[b + 48 + i].to_i32() * q[48 + i], c[b + 56 + i].to_i32() * q[56 + i])
+        let r = idct_line(c[b + i].to_i32() * q[i], c[b + 8 + i].to_i32() * q[8 + i], c[b + 16 + i].to_i32() * q[16 + i], c[b + 24 + i].to_i32() * q[24 + i], c[b + 32 + i].to_i32() * q[32 + i], c[b + 40 + i].to_i32() * q[40 + i], c[b + 48 + i].to_i32() * q[48 + i], c[b + 56 + i].to_i32() * q[56 + i])
         for k in 0u64..8 { t[k * 8 + i] = (r[k] + 512) >> 10 }
     }
     for i in 0u64..8 {
         let j = i * 8
-        let r = wave(t[j], t[j + 1], t[j + 2], t[j + 3], t[j + 4], t[j + 5], t[j + 6], t[j + 7])
+        let r = idct_line(t[j], t[j + 1], t[j + 2], t[j + 3], t[j + 4], t[j + 5], t[j + 6], t[j + 7])
         for k in 0u64..8 { out[at + i * stride + k] = std.num.clamp((r[k] + (257 << 16)) >> 17, 0, 255).to_u8() }
     }
 }
 
 @overflow(wrap)
-priv fn wave(s0: i32, s1: i32, s2: i32, s3: i32, s4: i32, s5: i32, s6: i32, s7: i32) -> [i32; 8] {
+priv fn idct_line(s0: i32, s1: i32, s2: i32, s3: i32, s4: i32, s5: i32, s6: i32, s7: i32) -> [i32; 8] {
     let p1 = (s2 + s6) * 2217
     let e2 = p1 - s6 * 7567
     let e3 = p1 + s2 * 3135
@@ -282,7 +282,7 @@ pub fn decode(d: [u8]) -> Option<jasm.png.Picture> {
             0xC4 => {
                 while b + 17 <= end {
                     let t = (d[b] & 3).to_u64()
-                    let k = table(d, b + 1)
+                    let k = huffman_table(d, b + 1)
                     let n = k.values.len()
                     if d[b] >> 4 == 0 { dcs[t] = move k } else { acs[t] = move k }
                     b += 17 + n
@@ -363,7 +363,7 @@ pub fn decode(d: [u8]) -> Option<jasm.png.Picture> {
                                     let last = parts[k].last
                                     let t0 = parts[k].dc
                                     let t1 = parts[k].ac
-                                    block(mut s, d, mut parts[k].coef, q, mut last, dcs[t0], acs[t1], from, to, high, low, !progressive)
+                                    decode_block(mut s, d, mut parts[k].coef, q, mut last, dcs[t0], acs[t1], from, to, high, low, !progressive)
                                     parts[k].last = last
                                 }
                             }
@@ -392,13 +392,13 @@ pub fn decode(d: [u8]) -> Option<jasm.png.Picture> {
     let color = parts.len() == 3 && adobe != 0
     for y in 0..h {
         for x in 0..w {
-            let a = sample(parts[0], x, y, hm, vm)
+            let a = part_sample(parts[0], x, y, hm, vm)
             if parts.len() == 1 {
                 out.push(0xFF000000 | (a.to_u32() * 0x10101))
                 continue
             }
-            let b = sample(parts[1], x, y, hm, vm)
-            let c = sample(parts[2], x, y, hm, vm)
+            let b = part_sample(parts[1], x, y, hm, vm)
+            let c = part_sample(parts[2], x, y, hm, vm)
             if !color {
                 out.push(0xFF000000 | (a.to_u32() << 16) | (b.to_u32() << 8) | c.to_u32())
                 continue
@@ -415,7 +415,7 @@ pub fn decode(d: [u8]) -> Option<jasm.png.Picture> {
 }
 
 @overflow(wrap)
-priv fn sample(p: Part, x: i32, y: i32, hm: i32, vm: i32) -> i32 {
+priv fn part_sample(p: Part, x: i32, y: i32, hm: i32, vm: i32) -> i32 {
     let stride = p.bw * 8
     if p.h == hm && p.v == vm { return p.px[(y * stride + x).to_u64()].to_i32() }
     let fx = std.num.max((x * 2 + 1) * 128 * p.h / hm - 128, 0)

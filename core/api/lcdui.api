@@ -200,13 +200,13 @@ class javax/microedition/lcdui/Image
   getRGB([IIIIIII)V image_get_rgb
 class javax/microedition/lcdui/Graphics java/lang/Object jasm/J3D,com/nokia/mid/ui/DirectGraphics
   f image Ljavax/microedition/lcdui/Image;
-  f id I
-  f tx I
-  f ty I
-  f x0 I
-  f y0 I
-  f x1 I
-  f y1 I
+  f imageId I
+  f translateX I
+  f translateY I
+  f clipLeft I
+  f clipTop I
+  f clipRight I
+  f clipBottom I
   f color I
   f font Ljavax/microedition/lcdui/Font;
   f stroke I
@@ -281,8 +281,8 @@ class javax/microedition/lcdui/Graphics java/lang/Object jasm/J3D,com/nokia/mid/
 class javax/microedition/lcdui/game/Layer
   f x I
   f y I
-  f w I
-  f h I
+  f width I
+  f height I
   f visible I
   <init>()V .
   <init>(II)V layer_new
@@ -298,19 +298,19 @@ class javax/microedition/lcdui/game/Layer
   abstract paint(Ljavax/microedition/lcdui/Graphics;)V
 class javax/microedition/lcdui/game/Sprite javax/microedition/lcdui/game/Layer
   f image Ljavax/microedition/lcdui/Image;
-  f fw I
-  f fh I
-  f cols I
-  f raw I
+  f frameWidth I
+  f frameHeight I
+  f columns I
+  f sheetFrames I
   f sequence [I
-  f at I
-  f turn I
-  f rx I
-  f ry I
-  f bx I
-  f by I
-  f bw I
-  f bh I
+  f sequenceIndex I
+  f transform I
+  f referenceX I
+  f referenceY I
+  f boxX I
+  f boxY I
+  f boxWidth I
+  f boxHeight I
   f static TRANS_NONE I = 0
   f static TRANS_ROT90 I = 5
   f static TRANS_ROT180 I = 3
@@ -344,13 +344,13 @@ class javax/microedition/lcdui/game/Sprite javax/microedition/lcdui/game/Layer
   paint(Ljavax/microedition/lcdui/Graphics;)V sprite_paint
 class javax/microedition/lcdui/game/TiledLayer javax/microedition/lcdui/game/Layer
   f image Ljavax/microedition/lcdui/Image;
-  f tw I
-  f th I
-  f cols I
+  f tileWidth I
+  f tileHeight I
+  f columns I
   f rows I
   f cells [I
-  f anim Ljava/util/Vector;
-  f tiles I
+  f animated Ljava/util/Vector;
+  f tileCount I
   <init>(IILjavax/microedition/lcdui/Image;II)V tiles_new
   setStaticTileSet(Ljavax/microedition/lcdui/Image;II)V tiles_set_image
   createAnimatedTile(I)I tiles_animate
@@ -366,10 +366,10 @@ class javax/microedition/lcdui/game/TiledLayer javax/microedition/lcdui/game/Lay
   paint(Ljavax/microedition/lcdui/Graphics;)V tiles_paint
 class javax/microedition/lcdui/game/LayerManager
   f layers Ljava/util/Vector;
-  f vx I
-  f vy I
-  f vw I
-  f vh I
+  f viewX I
+  f viewY I
+  f viewWidth I
+  f viewHeight I
   <init>()V manager_new
   append(Ljavax/microedition/lcdui/game/Layer;)V manager_append
   insert(Ljavax/microedition/lcdui/game/Layer;I)V manager_insert
@@ -499,10 +499,10 @@ class javax/microedition/lcdui/Item
   f screen Ljavax/microedition/lcdui/Displayable;
   f listener Ljavax/microedition/lcdui/ItemCommandListener;
   f commands Ljava/util/Vector;
-  f default Ljavax/microedition/lcdui/Command;
+  f defaultCommand Ljavax/microedition/lcdui/Command;
   f layout I
-  f pw I
-  f ph I
+  f preferredWidth I
+  f preferredHeight I
   f static LAYOUT_DEFAULT I = 0
   f static LAYOUT_LEFT I = 1
   f static LAYOUT_RIGHT I = 2

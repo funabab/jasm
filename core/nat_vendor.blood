@@ -20,42 +20,42 @@ priv fn start_track(mut vm: jasm.Vm, t: u32, n: i32) {
     vm.audio.tracks[t.to_u64() - 1].loops = if n <= 0 || n == 255 { -1 } else { n }
     vm.audio.play(t)
 }
-priv fn beeper(mut vm: jasm.Vm, s: view jasm.midi.Song) {
-    if vm.beep == 0 { vm.beep = vm.audio.add_song(s) } else {
-        vm.audio.stop(vm.beep)
-        vm.audio.set_song(vm.beep, s)
+priv fn play_on_beeper(mut vm: jasm.Vm, s: view jasm.midi.Song) {
+    if vm.tone_track == 0 { vm.tone_track = vm.audio.add_song(s) } else {
+        vm.audio.stop(vm.tone_track)
+        vm.audio.set_song(vm.tone_track, s)
     }
-    let t = vm.beep
+    let t = vm.tone_track
     start_track(mut vm, t, 1)
 }
 @overflow(wrap)
 pub fn smn_tone(mut vm: jasm.Vm, a: u32) {
     let key = ((std.num.max(vm.i(a), 20).to_f32() / 440.0).log2() * 12.0 + 69.5).to_i32()
-    let s = jasm.midi.tone(std.num.clamp(key, 0, 127), std.num.clamp(vm.i(a + 4), 1, 60000), 100)
-    beeper(mut vm, s)
+    let s = jasm.midi.single_tone(std.num.clamp(key, 0, 127), std.num.clamp(vm.i(a + 4), 1, 60000), 100)
+    play_on_beeper(mut vm, s)
 }
 @overflow(wrap)
 pub fn melody_reset(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let v = vm.new_named("java/util/Vector")
-    vm.set_u(o + jasm.at.MELODYCOMPOSER_NOTES, v)
-    if vm.i(o + jasm.at.MELODYCOMPOSER_BPM) == 0 { vm.set_i(o + jasm.at.MELODYCOMPOSER_BPM, 60) }
+    vm.set_u(o + jasm.at.SIEMENS_MELODY_COMPOSER_NOTES, v)
+    if vm.i(o + jasm.at.SIEMENS_MELODY_COMPOSER_BPM) == 0 { vm.set_i(o + jasm.at.SIEMENS_MELODY_COMPOSER_BPM, 60) }
 }
 @overflow(wrap)
 pub fn melody_new(mut vm: jasm.Vm, a: u32) {
     melody_reset(mut vm, a)
     let arr = vm.u(a + 4)
-    if arr == 0 { return vm.npe() }
-    let v = vm.u(vm.u(a) + jasm.at.MELODYCOMPOSER_NOTES)
-    for i in 0..vm.len(arr) / 2 { vec_push(mut vm, v, note_word(vm.i(arr + ARR + i * 8), vm.i(arr + ARR + i * 8 + 4))) }
-    vm.set_u(vm.u(a) + jasm.at.MELODYCOMPOSER_BPM, vm.u(a + 8))
+    if arr == 0 { return vm.throw_null_pointer() }
+    let v = vm.u(vm.u(a) + jasm.at.SIEMENS_MELODY_COMPOSER_NOTES)
+    for i in 0..vm.len(arr) / 2 { vec_push(mut vm, v, melody_note_word(vm.i(arr + ARR + i * 8), vm.i(arr + ARR + i * 8 + 4))) }
+    vm.set_u(vm.u(a) + jasm.at.SIEMENS_MELODY_COMPOSER_BPM, vm.u(a + 8))
 }
 @overflow(wrap)
-priv fn note_word(key: i32, len: i32) -> u32 { ((key & 255) << 9 | (len & 255) << 1 | 1).to_u32() }
+priv fn melody_note_word(key: i32, len: i32) -> u32 { ((key & 255) << 9 | (len & 255) << 1 | 1).to_u32() }
 @overflow(wrap)
-pub fn melody_note(mut vm: jasm.Vm, a: u32) { vec_push(mut vm, vm.u(vm.u(a) + jasm.at.MELODYCOMPOSER_NOTES), note_word(vm.i(a + 4), vm.i(a + 8))) }
+pub fn melody_note(mut vm: jasm.Vm, a: u32) { vec_push(mut vm, vm.u(vm.u(a) + jasm.at.SIEMENS_MELODY_COMPOSER_NOTES), melody_note_word(vm.i(a + 4), vm.i(a + 8))) }
 @overflow(wrap)
-pub fn melody_length(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vec_count(vm, vm.u(vm.u(a) + jasm.at.MELODYCOMPOSER_NOTES))) }
+pub fn melody_length(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vec_count(vm, vm.u(vm.u(a) + jasm.at.SIEMENS_MELODY_COMPOSER_NOTES))) }
 @overflow(wrap)
 pub fn melody_max(mut vm: jasm.Vm, a: u32) { vm.set_i(a, 256) }
 @overflow(wrap)
@@ -63,18 +63,18 @@ pub fn melody_get(mut vm: jasm.Vm, a: u32) {
     let c = vm.u(a)
     let m = vm.new_named("com/siemens/mp/game/Melody")
     if m == 0 { return }
-    vm.set_u(m + jasm.at.MELODY_NOTES, vm.u(c + jasm.at.MELODYCOMPOSER_NOTES))
-    vm.set_u(m + jasm.at.MELODY_BPM, vm.u(c + jasm.at.MELODYCOMPOSER_BPM))
+    vm.set_u(m + jasm.at.SIEMENS_MELODY_NOTES, vm.u(c + jasm.at.SIEMENS_MELODY_COMPOSER_NOTES))
+    vm.set_u(m + jasm.at.SIEMENS_MELODY_BPM, vm.u(c + jasm.at.SIEMENS_MELODY_COMPOSER_BPM))
     vm.set_u(a, m)
 }
 @overflow(wrap)
 pub fn melody_play(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    let v = vm.u(o + jasm.at.MELODY_NOTES)
-    let whole = 240000 / std.num.clamp(vm.i(o + jasm.at.MELODY_BPM), 10, 1000)
+    let v = vm.u(o + jasm.at.SIEMENS_MELODY_NOTES)
+    let whole = 240000 / std.num.clamp(vm.i(o + jasm.at.SIEMENS_MELODY_BPM), 10, 1000)
     let keys: Vec<(i32, i32)> = []
     for i in 0..vec_count(vm, v) {
-        let w = vm.i(vm.u(v + HDR) + ARR + i * 4)
+        let w = vm.i(vm.u(v + jasm.at.VECTOR_ELEMENT_DATA) + ARR + i * 4)
         let key = (w >> 9) & 255
         let len = (w >> 1) & 255
         if key == 60 { break }
@@ -83,13 +83,13 @@ pub fn melody_play(mut vm: jasm.Vm, a: u32) {
         if len >= 7 { ms = ms * 3 / 2 }
         keys.push((if key >= 58 { -1 } else { key + 48 }, ms))
     }
-    let s = jasm.midi.tune(keys, 90)
-    beeper(mut vm, s)
+    let s = jasm.midi.tone_sequence(keys, 90)
+    play_on_beeper(mut vm, s)
 }
-pub fn melody_stop(mut vm: jasm.Vm, a: u32) { if vm.beep != 0 { vm.audio.stop(vm.beep) } }
+pub fn melody_stop(mut vm: jasm.Vm, a: u32) { if vm.tone_track != 0 { vm.audio.stop(vm.tone_track) } }
 
 @overflow(wrap)
-priv fn from_bits(mut vm: jasm.Vm, d: [u8], from: u64, mask: [u8], mask_from: u64, w: i32, h: i32) -> u32 {
+priv fn image_from_bits(mut vm: jasm.Vm, d: [u8], from: u64, mask: [u8], mask_from: u64, w: i32, h: i32) -> u32 {
     if w <= 0 || h <= 0 || w > 4096 || h > 4096 { return 0 }
     let line = ((w + 7) / 8).to_u64()
     let px: Vec<u32> = []
@@ -109,14 +109,14 @@ priv fn from_bits(mut vm: jasm.Vm, d: [u8], from: u64, mask: [u8], mask_from: u6
 pub fn smn_bits(mut vm: jasm.Vm, a: u32) {
     if vm.u(a) == 0 { return }
     let d = bytes_of(vm, vm.u(a))
-    vm.set_u(a, from_bits(mut vm, d, 0, [], 0, std.num.max(vm.i(a + 4), 8), vm.i(a + 8)))
+    vm.set_u(a, image_from_bits(mut vm, d, 0, [], 0, std.num.max(vm.i(a + 4), 8), vm.i(a + 8)))
 }
 @overflow(wrap)
 pub fn smn_bits_mask(mut vm: jasm.Vm, a: u32) {
     if vm.u(a) == 0 { return }
     let d = bytes_of(vm, vm.u(a))
     let k = bytes_of(vm, vm.u(a + 4))
-    vm.set_u(a, from_bits(mut vm, d, 0, k, 0, std.num.max(vm.i(a + 8), 8), vm.i(a + 12)))
+    vm.set_u(a, image_from_bits(mut vm, d, 0, k, 0, std.num.max(vm.i(a + 8), 8), vm.i(a + 12)))
 }
 @overflow(wrap)
 pub fn smn_bits2(mut vm: jasm.Vm, a: u32) {
@@ -135,7 +135,7 @@ pub fn smn_bits2(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 pub fn smn_rgb(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a) == 0 { return vm.npe() }
+    if vm.u(a) == 0 { return vm.throw_null_pointer() }
     let d = bytes_of(vm, vm.u(a))
     let w = vm.i(a + 4)
     let h = vm.i(a + 8)
@@ -155,7 +155,7 @@ pub fn smn_rgb(mut vm: jasm.Vm, a: u32) {
     vm.set_u(a, wrap_image(mut vm, id, true))
 }
 @overflow(wrap)
-priv fn cut_out(mut vm: jasm.Vm, im: u32, mask: u32) -> u32 {
+priv fn cut_out_white_of_mask(mut vm: jasm.Vm, im: u32, mask: u32) -> u32 {
     let k = image_id(vm, im)
     let m = image_id(vm, mask)
     let (w, h) = (vm.ui.images[k].w, vm.ui.images[k].h)
@@ -167,8 +167,8 @@ priv fn cut_out(mut vm: jasm.Vm, im: u32, mask: u32) -> u32 {
 }
 @overflow(wrap)
 pub fn smn_mask(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a) == 0 || vm.u(a + 4) == 0 { return vm.npe() }
-    vm.set_u(a, cut_out(mut vm, vm.u(a), vm.u(a + 4)))
+    if vm.u(a) == 0 || vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
+    vm.set_u(a, cut_out_white_of_mask(mut vm, vm.u(a), vm.u(a + 4)))
 }
 priv fn inside_image(vm: jasm.Vm, im: u32, x: i32, y: i32) -> bool {
     let k = image_id(vm, im)
@@ -176,14 +176,14 @@ priv fn inside_image(vm: jasm.Vm, im: u32, x: i32, y: i32) -> bool {
 }
 @overflow(wrap)
 pub fn smn_color(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a) == 0 { return vm.npe() }
+    if vm.u(a) == 0 { return vm.throw_null_pointer() }
     let k = image_id(vm, vm.u(a))
     if !inside_image(vm, vm.u(a), vm.i(a + 4), vm.i(a + 8)) { return vm.throw_new(IAE, "") }
     vm.set_u(a, vm.ui.images[k].px[(vm.i(a + 8) * vm.ui.images[k].w + vm.i(a + 4)).to_u64()] & 0xFFFFFF)
 }
 @overflow(wrap)
 pub fn smn_set_color(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a) == 0 { return vm.npe() }
+    if vm.u(a) == 0 { return vm.throw_null_pointer() }
     let k = image_id(vm, vm.u(a))
     if !inside_image(vm, vm.u(a), vm.i(a + 4), vm.i(a + 8)) { return vm.throw_new(IAE, "") }
     let i = (vm.i(a + 8) * vm.ui.images[k].w + vm.i(a + 4)).to_u64()
@@ -191,7 +191,7 @@ pub fn smn_set_color(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 priv fn flip(mut vm: jasm.Vm, a: u32, turn: u32) {
-    if vm.u(a) == 0 { return vm.npe() }
+    if vm.u(a) == 0 { return vm.throw_null_pointer() }
     let k = image_id(vm, vm.u(a))
     let (w, h) = (vm.ui.images[k].w, vm.ui.images[k].h)
     let old = vm.ui.images[k].px.clone()
@@ -208,10 +208,10 @@ pub fn smn_flip_y(mut vm: jasm.Vm, a: u32) { flip(mut vm, a, 1) }
 @overflow(wrap)
 pub fn ext_new(mut vm: jasm.Vm, a: u32) {
     if vm.u(a + 4) == 0 { return vm.throw_new(IAE, "") }
-    vm.set_u(vm.u(a) + jasm.at.EXTENDEDIMAGE_IMAGE, vm.u(a + 4))
+    vm.set_u(vm.u(a) + jasm.at.SIEMENS_EXTENDED_IMAGE_IMAGE, vm.u(a + 4))
 }
 @overflow(wrap)
-priv fn ext_id(vm: jasm.Vm, a: u32) -> u64 { image_id(vm, vm.u(vm.u(a) + jasm.at.EXTENDEDIMAGE_IMAGE)) }
+priv fn ext_id(vm: jasm.Vm, a: u32) -> u64 { image_id(vm, vm.u(vm.u(a) + jasm.at.SIEMENS_EXTENDED_IMAGE_IMAGE)) }
 @overflow(wrap)
 pub fn ext_show(mut vm: jasm.Vm, a: u32) {
     let k = ext_id(vm, a)
@@ -219,9 +219,9 @@ pub fn ext_show(mut vm: jasm.Vm, a: u32) {
     let clip = jasm.gfx.Clip { x0: 0, y0: 0, x1: w, y1: h }
     let src = std.mem.replace(mut vm.ui.images[k].px, [])
     let (x, y) = (vm.i(a + 4), vm.i(a + 8))
-    jasm.gfx.blit(mut vm.ui.front, w, clip, src, sw, 0, 0, sw, sh, 0, x, y, jasm.gfx.Ink.Solid)
+    jasm.gfx.draw_pixels(mut vm.ui.front, w, clip, src, sw, 0, 0, sw, sh, 0, x, y, jasm.gfx.Ink.Solid)
     vm.ui.images[k].px = move src
-    vm.shown()
+    vm.pace_frame()
 }
 @overflow(wrap)
 pub fn ext_clear(mut vm: jasm.Vm, a: u32) {
@@ -247,7 +247,7 @@ pub fn ext_put(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 pub fn ext_set(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     let d = bytes_of(vm, vm.u(a + 4))
     let k = ext_id(vm, a)
     let (x0, y0, w, h) = (vm.i(a + 8), vm.i(a + 12), vm.i(a + 16), vm.i(a + 20))
@@ -264,7 +264,7 @@ pub fn ext_set(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 pub fn ext_get(mut vm: jasm.Vm, a: u32) {
     let arr = vm.u(a + 4)
-    if arr == 0 { return vm.npe() }
+    if arr == 0 { return vm.throw_null_pointer() }
     let k = ext_id(vm, a)
     let (x0, y0, w, h) = (vm.i(a + 8), vm.i(a + 12), vm.i(a + 16), vm.i(a + 20))
     let (iw, ih) = (vm.ui.images[k].w, vm.ui.images[k].h)
@@ -282,47 +282,47 @@ pub fn ext_get(mut vm: jasm.Vm, a: u32) {
 }
 
 @overflow(wrap)
-pub fn gob_visible(mut vm: jasm.Vm, a: u32) { vm.set_b(a, vm.u(vm.u(a) + jasm.at.GRAPHICOBJECT_HIDDEN) == 0) }
+pub fn gob_visible(mut vm: jasm.Vm, a: u32) { vm.set_b(a, vm.u(vm.u(a) + jasm.at.SIEMENS_GRAPHIC_OBJECT_HIDDEN) == 0) }
 @overflow(wrap)
-pub fn gob_show(mut vm: jasm.Vm, a: u32) { vm.set_b(vm.u(a) + jasm.at.GRAPHICOBJECT_HIDDEN, vm.u(a + 4) == 0) }
+pub fn gob_show(mut vm: jasm.Vm, a: u32) { vm.set_b(vm.u(a) + jasm.at.SIEMENS_GRAPHIC_OBJECT_HIDDEN, vm.u(a + 4) == 0) }
 priv fn gob_make(mut vm: jasm.Vm, o: u32, im: u32, mask: u32, n: i32) {
-    if im == 0 { return vm.npe() }
-    let pic = if mask == 0 { im } else { cut_out(mut vm, im, mask) }
+    if im == 0 { return vm.throw_null_pointer() }
+    let pic = if mask == 0 { im } else { cut_out_white_of_mask(mut vm, im, mask) }
     gob_with(mut vm, o, pic, n)
 }
 @overflow(wrap)
 priv fn gob_with(mut vm: jasm.Vm, o: u32, im: u32, n: i32) {
     if im == 0 { return vm.throw_new(IAE, "") }
     let k = image_id(vm, im)
-    vm.set_u(o + jasm.at.GRAPHICOBJECT_IMAGE, im)
-    vm.set_i(o + jasm.at.SPRITE_FRAMES, std.num.max(n, 1))
-    vm.set_i(o + jasm.at.SPRITE_CW, vm.ui.images[k].w)
-    vm.set_i(o + jasm.at.SPRITE_CH, vm.ui.images[k].h / std.num.max(n, 1))
+    vm.set_u(o + jasm.at.SIEMENS_GRAPHIC_OBJECT_IMAGE, im)
+    vm.set_i(o + jasm.at.SIEMENS_SPRITE_FRAMES, std.num.max(n, 1))
+    vm.set_i(o + jasm.at.SIEMENS_SPRITE_CW, vm.ui.images[k].w)
+    vm.set_i(o + jasm.at.SIEMENS_SPRITE_CH, vm.ui.images[k].h / std.num.max(n, 1))
 }
 @overflow(wrap)
 pub fn gob_sprite(mut vm: jasm.Vm, a: u32) { gob_make(mut vm, vm.u(a), vm.u(a + 4), vm.u(a + 8), vm.i(a + 12)) }
 @overflow(wrap)
-priv fn ext_image(vm: jasm.Vm, e: u32) -> u32 { if e == 0 { 0 } else { vm.u(e + jasm.at.EXTENDEDIMAGE_IMAGE) } }
+priv fn ext_image(vm: jasm.Vm, e: u32) -> u32 { if e == 0 { 0 } else { vm.u(e + jasm.at.SIEMENS_EXTENDED_IMAGE_IMAGE) } }
 @overflow(wrap)
 pub fn gob_sprite_ext(mut vm: jasm.Vm, a: u32) { gob_make(mut vm, vm.u(a), ext_image(vm, vm.u(a + 4)), ext_image(vm, vm.u(a + 8)), vm.i(a + 12)) }
 @overflow(wrap)
 pub fn gob_sprite_bits(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     let d = bytes_of(vm, vm.u(a + 4))
     let m = bytes_of(vm, vm.u(a + 20))
     let n = std.num.max(vm.i(a + 28), 1)
-    let im = from_bits(mut vm, d, vm.u(a + 8).to_u64(), m, vm.u(a + 24).to_u64(), vm.i(a + 12), vm.i(a + 16) * n)
+    let im = image_from_bits(mut vm, d, vm.u(a + 8).to_u64(), m, vm.u(a + 24).to_u64(), vm.i(a + 12), vm.i(a + 16) * n)
     gob_with(mut vm, vm.u(a), im, n)
 }
 @overflow(wrap)
 priv fn box_at(vm: jasm.Vm, o: u32) -> (i32, i32, i32, i32) {
-    let x = vm.i(o + jasm.at.GRAPHICOBJECT_X) + vm.i(o + jasm.at.SPRITE_CX)
-    let y = vm.i(o + jasm.at.GRAPHICOBJECT_Y) + vm.i(o + jasm.at.SPRITE_CY)
-    (x, y, x + vm.i(o + jasm.at.SPRITE_CW), y + vm.i(o + jasm.at.SPRITE_CH))
+    let x = vm.i(o + jasm.at.SIEMENS_GRAPHIC_OBJECT_X) + vm.i(o + jasm.at.SIEMENS_SPRITE_CX)
+    let y = vm.i(o + jasm.at.SIEMENS_GRAPHIC_OBJECT_Y) + vm.i(o + jasm.at.SIEMENS_SPRITE_CY)
+    (x, y, x + vm.i(o + jasm.at.SIEMENS_SPRITE_CW), y + vm.i(o + jasm.at.SIEMENS_SPRITE_CH))
 }
 @overflow(wrap)
 pub fn gob_hits(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     let (x0, y0, x1, y1) = box_at(vm, vm.u(a))
     let (u0, v0, u1, v1) = box_at(vm, vm.u(a + 4))
     vm.set_b(a, x0 < u1 && u0 < x1 && y0 < v1 && v0 < y1)
@@ -335,15 +335,15 @@ pub fn gob_hits_at(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 priv fn tiles_make(mut vm: jasm.Vm, a: u32, im: u32) {
     let o = vm.u(a)
-    vm.set_u(o + jasm.at.GRAPHICOBJECT_IMAGE, im)
-    vm.set_u(o + jasm.at.TILEDBACKGROUND_MAP, vm.u(a + 12))
-    vm.set_u(o + jasm.at.TILEDBACKGROUND_W, vm.u(a + 16))
-    vm.set_u(o + jasm.at.TILEDBACKGROUND_H, vm.u(a + 20))
+    vm.set_u(o + jasm.at.SIEMENS_GRAPHIC_OBJECT_IMAGE, im)
+    vm.set_u(o + jasm.at.SIEMENS_TILED_BACKGROUND_MAP, vm.u(a + 12))
+    vm.set_u(o + jasm.at.SIEMENS_TILED_BACKGROUND_W, vm.u(a + 16))
+    vm.set_u(o + jasm.at.SIEMENS_TILED_BACKGROUND_H, vm.u(a + 20))
 }
 @overflow(wrap)
 priv fn tiles_from(mut vm: jasm.Vm, a: u32, im: u32, mask: u32) {
-    if im == 0 || vm.u(a + 12) == 0 { return vm.npe() }
-    let pic = if mask == 0 { im } else { cut_out(mut vm, im, mask) }
+    if im == 0 || vm.u(a + 12) == 0 { return vm.throw_null_pointer() }
+    let pic = if mask == 0 { im } else { cut_out_white_of_mask(mut vm, im, mask) }
     tiles_make(mut vm, a, pic)
 }
 @overflow(wrap)
@@ -352,16 +352,16 @@ pub fn gob_tiles(mut vm: jasm.Vm, a: u32) { tiles_from(mut vm, a, vm.u(a + 4), v
 pub fn gob_tiles_ext(mut vm: jasm.Vm, a: u32) { tiles_from(mut vm, a, ext_image(vm, vm.u(a + 4)), ext_image(vm, vm.u(a + 8))) }
 @overflow(wrap)
 pub fn gob_tiles_bits(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 || vm.u(a + 12) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 || vm.u(a + 12) == 0 { return vm.throw_null_pointer() }
     let d = bytes_of(vm, vm.u(a + 4))
     let m = bytes_of(vm, vm.u(a + 8))
-    let im = from_bits(mut vm, d, 0, m, 0, 8, d.len().to_i32())
+    let im = image_from_bits(mut vm, d, 0, m, 0, 8, d.len().to_i32())
     tiles_make(mut vm, a, im)
 }
 
 @overflow(wrap)
 priv fn gom_list(mut vm: jasm.Vm, a: u32) -> u32 {
-    let at = vm.u(a) + jasm.at.GRAPHICOBJECTMANAGER_LIST
+    let at = vm.u(a) + jasm.at.SIEMENS_GRAPHIC_OBJECT_MANAGER_LIST
     if vm.u(at) == 0 {
         let v = vm.new_named("java/util/Vector")
         vm.set_u(at, v)
@@ -377,17 +377,17 @@ pub fn gom_add(mut vm: jasm.Vm, a: u32) {
 pub fn gom_insert(mut vm: jasm.Vm, a: u32) {
     let v = gom_list(mut vm, a)
     let i = std.num.min(vm.u(a + 8), vec_count(vm, v))
-    if vec_open(mut vm, v, i) { vm.set_u(vm.u(v + HDR) + ARR + i * 4, vm.u(a + 4)) }
+    if vec_make_gap(mut vm, v, i) { vm.set_u(vm.u(v + jasm.at.VECTOR_ELEMENT_DATA) + ARR + i * 4, vm.u(a + 4)) }
 }
 @overflow(wrap)
 pub fn gom_delete(mut vm: jasm.Vm, a: u32) {
     let v = gom_list(mut vm, a)
-    if list_has(vm, vm.u(a) + jasm.at.GRAPHICOBJECTMANAGER_LIST, vm.u(a + 4)) is .Some(i) { vec_close(mut vm, v, i) }
+    if list_has(vm, vm.u(a) + jasm.at.SIEMENS_GRAPHIC_OBJECT_MANAGER_LIST, vm.u(a + 4)) is .Some(i) { vec_delete_at(mut vm, v, i) }
 }
 @overflow(wrap)
 pub fn gom_delete_at(mut vm: jasm.Vm, a: u32) {
     let v = gom_list(mut vm, a)
-    if vm.u(a + 4) < vec_count(vm, v) { vec_close(mut vm, v, vm.u(a + 4)) }
+    if vm.u(a + 4) < vec_count(vm, v) { vec_delete_at(mut vm, v, vm.u(a + 4)) }
 }
 @overflow(wrap)
 pub fn gom_at(mut vm: jasm.Vm, a: u32) {
@@ -396,12 +396,12 @@ pub fn gom_at(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 pub fn gom_find(mut vm: jasm.Vm, a: u32) {
-    let i = list_has(vm, vm.u(a) + jasm.at.GRAPHICOBJECTMANAGER_LIST, vm.u(a + 4))
+    let i = list_has(vm, vm.u(a) + jasm.at.SIEMENS_GRAPHIC_OBJECT_MANAGER_LIST, vm.u(a + 4))
     vm.set_i(a, if i is .Some(k) { k.to_i32() } else { -1 })
 }
 @overflow(wrap)
 pub fn gom_texture(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 8) == 0 { return vm.npe() }
+    if vm.u(a + 8) == 0 { return vm.throw_null_pointer() }
     let d = bytes_of(vm, vm.u(a + 8))
     let out: Vec<u8> = std.Vec.filled((d.len() + 7) / 8, 0)
     for i in 0..d.len() { if d[i] != 0 { out[i / 8] |= 0x80 >> (i % 8).to_u8() } }
@@ -409,22 +409,22 @@ pub fn gom_texture(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 priv fn gom_draw(mut vm: jasm.Vm, a: u32, im: u32) {
-    if im == 0 { return vm.npe() }
+    if im == 0 { return vm.throw_null_pointer() }
     let g = pen_on(mut vm, im)
     let v = gom_list(mut vm, a)
     let (dx, dy) = (vm.i(a + 8), vm.i(a + 12))
     for i in 0..vec_count(vm, v) {
         let o = vec_item(vm, v, i)
-        let pic = vm.u(o + jasm.at.GRAPHICOBJECT_IMAGE)
-        if pic == 0 || vm.u(o + jasm.at.GRAPHICOBJECT_HIDDEN) != 0 { continue }
-        let k = vm.u(pic + HDR)
-        let (x, y) = (vm.i(o + jasm.at.GRAPHICOBJECT_X), vm.i(o + jasm.at.GRAPHICOBJECT_Y))
+        let pic = vm.u(o + jasm.at.SIEMENS_GRAPHIC_OBJECT_IMAGE)
+        if pic == 0 || vm.u(o + jasm.at.SIEMENS_GRAPHIC_OBJECT_HIDDEN) != 0 { continue }
+        let k = vm.u(pic + jasm.at.IMAGE_ID)
+        let (x, y) = (vm.i(o + jasm.at.SIEMENS_GRAPHIC_OBJECT_X), vm.i(o + jasm.at.SIEMENS_GRAPHIC_OBJECT_Y))
         if vm.is_named(o, "com/siemens/mp/game/Sprite") {
-            let h = vm.ui.images[k.to_u64()].h / vm.i(o + jasm.at.SPRITE_FRAMES)
-            stamp(mut vm, g, k, 0, vm.i(o + jasm.at.SPRITE_FRAME) * h, WHOLE, h, 0, x + dx, y + dy)
+            let h = vm.ui.images[k.to_u64()].h / vm.i(o + jasm.at.SIEMENS_SPRITE_FRAMES)
+            draw_image_part(mut vm, g, k, 0, vm.i(o + jasm.at.SIEMENS_SPRITE_FRAME) * h, WHOLE_SIZE, h, 0, x + dx, y + dy)
         } else {
-            let map = vm.u(o + jasm.at.TILEDBACKGROUND_MAP)
-            let (w, h) = (vm.i(o + jasm.at.TILEDBACKGROUND_W), vm.i(o + jasm.at.TILEDBACKGROUND_H))
+            let map = vm.u(o + jasm.at.SIEMENS_TILED_BACKGROUND_MAP)
+            let (w, h) = (vm.i(o + jasm.at.SIEMENS_TILED_BACKGROUND_W), vm.i(o + jasm.at.SIEMENS_TILED_BACKGROUND_H))
             let clip = clip_of(mut vm, g)
             for ty in std.num.max(y / 8, 0)..std.num.min(h, (y + clip.y1) / 8 + 1) {
                 for tx in std.num.max(x / 8, 0)..std.num.min(w, (x + clip.x1) / 8 + 1) {
@@ -432,7 +432,7 @@ priv fn gom_draw(mut vm: jasm.Vm, a: u32, im: u32) {
                     if at >= vm.len(map) { continue }
                     let t = jasm.mem.r8(vm.mem, map + ARR + at) & 255
                     let (px, py) = (tx * 8 - x + dx, ty * 8 - y + dy)
-                    if t >= 3 { stamp(mut vm, g, k, 0, (t - 3) * 8, 8, 8, 0, px, py) }
+                    if t >= 3 { draw_image_part(mut vm, g, k, 0, (t - 3) * 8, 8, 8, 0, px, py) }
                     else if t > 0 {
                         let i = image_id(vm, im)
                         let iw = vm.ui.images[i].w
@@ -453,7 +453,7 @@ pub struct Handle { store: u32, at: u64, open: bool }
 
 @overflow(wrap)
 priv fn file_name(mut vm: jasm.Vm, s: u32) -> str {
-    let n = jasm.plain.lower(vm.text(s))
+    let n = jasm.plain.ascii_lower(vm.text(s))
     "\u{1}file/${n}"
 }
 priv fn file_find(mut vm: jasm.Vm, s: u32) -> Option<u64> {
@@ -461,13 +461,13 @@ priv fn file_find(mut vm: jasm.Vm, s: u32) -> Option<u64> {
     vm.rms.named(n)
 }
 priv fn file_of(vm: jasm.Vm, h: i32) -> Option<u64> {
-    if h < 0 || h.to_u64() >= vm.files.len() || !vm.files[h.to_u64()].open { return .None }
-    vm.rms.by_id(vm.files[h.to_u64()].store)
+    if h < 0 || h.to_u64() >= vm.siemens_files.len() || !vm.siemens_files[h.to_u64()].open { return .None }
+    vm.rms.by_id(vm.siemens_files[h.to_u64()].store)
 }
 priv fn io_error(mut vm: jasm.Vm) { vm.throw_new("java/io/IOException", "") }
 @overflow(wrap)
 pub fn file_open(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     let i: u64 = match file_find(mut vm, vm.u(a + 4)) {
         .Some(i) => i
         .None => {
@@ -480,19 +480,19 @@ pub fn file_open(mut vm: jasm.Vm, a: u32) {
     }
     let id = vm.rms.stores[i].id
     let h = Handle { store: id, at: 0, open: true }
-    for k in 0..vm.files.len() {
-        if !vm.files[k].open {
-            vm.files[k] = h
+    for k in 0..vm.siemens_files.len() {
+        if !vm.siemens_files[k].open {
+            vm.siemens_files[k] = h
             return vm.set_u(a, k.to_u32())
         }
     }
-    vm.files.push(h)
-    vm.set_u(a, vm.files.len().to_u32() - 1)
+    vm.siemens_files.push(h)
+    vm.set_u(a, vm.siemens_files.len().to_u32() - 1)
 }
 @overflow(wrap)
 pub fn file_close(mut vm: jasm.Vm, a: u32) {
     if file_of(vm, vm.i(a + 4)) is .None { return io_error(mut vm) }
-    vm.files[vm.u(a + 4).to_u64()].open = false
+    vm.siemens_files[vm.u(a + 4).to_u64()].open = false
     vm.set_i(a, 1)
 }
 @overflow(wrap)
@@ -503,37 +503,37 @@ pub fn file_length(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 pub fn file_seek(mut vm: jasm.Vm, a: u32) {
     let .Some(i) = file_of(vm, vm.i(a + 4)) else { return io_error(mut vm) }
-    vm.files[vm.u(a + 4).to_u64()].at = std.num.min(std.num.max(vm.i(a + 8), 0).to_u64(), vm.rms.stores[i].records[0].data.len())
+    vm.siemens_files[vm.u(a + 4).to_u64()].at = std.num.min(std.num.max(vm.i(a + 8), 0).to_u64(), vm.rms.stores[i].records[0].data.len())
     vm.set_u(a, vm.u(a + 8))
 }
 @overflow(wrap)
 pub fn file_read(mut vm: jasm.Vm, a: u32) {
     let .Some(i) = file_of(vm, vm.i(a + 4)) else { return io_error(mut vm) }
     let arr = vm.u(a + 8)
-    if arr == 0 { return vm.npe() }
-    if !span(mut vm, vm.len(arr), vm.i(a + 12), vm.i(a + 16), AIOOB) { return }
+    if arr == 0 { return vm.throw_null_pointer() }
+    if !check_range(mut vm, vm.len(arr), vm.i(a + 12), vm.i(a + 16), AIOOB) { return }
     let h = vm.u(a + 4).to_u64()
-    let at = vm.files[h].at
+    let at = vm.siemens_files[h].at
     let n = std.num.min(vm.u(a + 16).to_u64(), vm.rms.stores[i].records[0].data.len() - at)
     let to = arr + ARR + vm.u(a + 12)
     for k in 0..n {
         let b = vm.rms.stores[i].records[0].data[at + k].to_i32()
         jasm.mem.w8(mut vm.mem, to + k.to_u32(), b)
     }
-    vm.files[h].at = at + n
+    vm.siemens_files[h].at = at + n
     vm.set_u(a, n.to_u32())
 }
 @overflow(wrap)
 pub fn file_write(mut vm: jasm.Vm, a: u32) {
     let .Some(i) = file_of(vm, vm.i(a + 4)) else { return io_error(mut vm) }
     let arr = vm.u(a + 8)
-    if arr == 0 { return vm.npe() }
-    if !span(mut vm, vm.len(arr), vm.i(a + 12), vm.i(a + 16), AIOOB) { return }
+    if arr == 0 { return vm.throw_null_pointer() }
+    if !check_range(mut vm, vm.len(arr), vm.i(a + 12), vm.i(a + 16), AIOOB) { return }
     let h = vm.u(a + 4).to_u64()
     let d = slice_of(vm, arr, vm.u(a + 12), vm.u(a + 16))
-    let at = vm.files[h].at
+    let at = vm.siemens_files[h].at
     for k in 0..d.len() { if at + k < vm.rms.stores[i].records[0].data.len() { vm.rms.stores[i].records[0].data[at + k] = d[k] } else { vm.rms.stores[i].records[0].data.push(d[k]) } }
-    vm.files[h].at = at + d.len()
+    vm.siemens_files[h].at = at + d.len()
     vm.rms.touch(i, vm.clock)
     vm.set_u(a, d.len().to_u32())
 }
@@ -545,13 +545,13 @@ pub fn file_cut(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 pub fn file_exists(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a) == 0 { return vm.npe() }
+    if vm.u(a) == 0 { return vm.throw_null_pointer() }
     let there = file_find(mut vm, vm.u(a)) is .Some(_)
     vm.set_i(a, if there { 1 } else { -1 })
 }
 @overflow(wrap)
 pub fn file_delete(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a) == 0 { return vm.npe() }
+    if vm.u(a) == 0 { return vm.throw_null_pointer() }
     let i = file_find(mut vm, vm.u(a))
     if i is .Some(k) { vm.rms.drop(k) }
     vm.set_i(a, if i is .Some(_) { 1 } else { -1 })
@@ -582,98 +582,98 @@ pub fn file_rename(mut vm: jasm.Vm, a: u32) {
 pub fn file_list(mut vm: jasm.Vm, a: u32) {
     let v: Vec<str> = []
     for s in vm.rms.stores { if s.id != 0 && s.name.starts_with("\u{1}file/") { v.push(s.name[6..].clone()) } }
-    vm.set_u(a, strings(mut vm, v))
+    vm.set_u(a, new_string_array(mut vm, v))
 }
 @overflow(wrap)
 pub fn file_space(mut vm: jasm.Vm, a: u32) { vm.set_i(a, 1000000) }
 pub fn str_bytes_static(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a) == 0 { return vm.npe() }
+    if vm.u(a) == 0 { return vm.throw_null_pointer() }
     let t = vm.text(vm.u(a))
     vm.set_u(a, vm.new_bytes(t))
 }
 
 @overflow(wrap)
 pub fn clip_file(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 8) == 0 { return vm.npe() }
+    if vm.u(a + 8) == 0 { return vm.throw_null_pointer() }
     let .Some(d) = vm.resource(vm.text(vm.u(a + 8))) else { return io_error(mut vm) }
-    nsound_put(mut vm, vm.u(a), vm.audio.add(d))
+    nokia_sound_replace(mut vm, vm.u(a), vm.audio.add(d))
 }
 @overflow(wrap)
 pub fn clip_bytes(mut vm: jasm.Vm, a: u32) {
     let arr = vm.u(a + 8)
-    if arr == 0 { return vm.npe() }
-    if !span(mut vm, vm.len(arr), vm.i(a + 12), vm.i(a + 16), AIOOB) { return }
+    if arr == 0 { return vm.throw_null_pointer() }
+    if !check_range(mut vm, vm.len(arr), vm.i(a + 12), vm.i(a + 16), AIOOB) { return }
     let d = slice_of(vm, arr, vm.u(a + 12), vm.u(a + 16))
-    nsound_put(mut vm, vm.u(a), vm.audio.add(d))
+    nokia_sound_replace(mut vm, vm.u(a), vm.audio.add(d))
 }
 @overflow(wrap)
 pub fn clip_play(mut vm: jasm.Vm, a: u32) {
-    let t = vm.u(vm.u(a) + HDR)
+    let t = vm.u(vm.u(a) + jasm.at.AUDIO_CLIP_TRACK)
     if t == 0 { return }
     vm.audio.tracks[t.to_u64() - 1].level = std.num.clamp(vm.i(a + 8), 0, 5) * 20
     start_track(mut vm, t, vm.i(a + 4))
 }
 @overflow(wrap)
 pub fn clip_stop(mut vm: jasm.Vm, a: u32) {
-    let t = vm.u(vm.u(a) + HDR)
+    let t = vm.u(vm.u(a) + jasm.at.AUDIO_CLIP_TRACK)
     if t != 0 { vm.audio.stop(t) }
 }
 @overflow(wrap)
 pub fn clip_resume(mut vm: jasm.Vm, a: u32) {
-    let t = vm.u(vm.u(a) + HDR)
+    let t = vm.u(vm.u(a) + jasm.at.AUDIO_CLIP_TRACK)
     if t != 0 { vm.audio.play(t) }
 }
 @overflow(wrap)
 pub fn vdf_sound(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     let .Some(d) = vm.resource(vm.text(vm.u(a + 4))) else { return io_error(mut vm) }
-    nsound_put(mut vm, vm.u(a), vm.audio.add(d))
+    nokia_sound_replace(mut vm, vm.u(a), vm.audio.add(d))
 }
 @overflow(wrap)
 pub fn vdf_sound_bytes(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     let d = bytes_of(vm, vm.u(a + 4))
-    nsound_put(mut vm, vm.u(a), vm.audio.add(d))
+    nokia_sound_replace(mut vm, vm.u(a), vm.audio.add(d))
 }
 @overflow(wrap)
-priv fn vdf_id(vm: jasm.Vm, a: u32) -> u32 {
-    let s = vm.u(vm.u(a) + jasm.at.SOUNDTRACK_SOUND)
-    if s == 0 { 0 } else { vm.u(s + HDR) }
+priv fn vodafone_track_of(vm: jasm.Vm, a: u32) -> u32 {
+    let s = vm.u(vm.u(a) + jasm.at.SOUND_TRACK_SOUND)
+    if s == 0 { 0 } else { vm.u(s + jasm.at.SOUND_TRACK) }
 }
 pub fn vdf_player(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.new_named("com/vodafone/v10/sound/SoundPlayer")) }
 pub fn vdf_track(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.new_named("com/vodafone/v10/sound/SoundTrack")) }
 @overflow(wrap)
 pub fn vdf_tracks(mut vm: jasm.Vm, a: u32) { vm.set_i(a, 4) }
 pub fn vdf_play(mut vm: jasm.Vm, a: u32) {
-    let t = vdf_id(vm, a)
+    let t = vodafone_track_of(vm, a)
     if t != 0 { start_track(mut vm, t, 1) }
 }
 @overflow(wrap)
 pub fn vdf_play_n(mut vm: jasm.Vm, a: u32) {
-    let t = vdf_id(vm, a)
+    let t = vodafone_track_of(vm, a)
     if t != 0 { start_track(mut vm, t, vm.i(a + 4)) }
 }
 pub fn vdf_stop(mut vm: jasm.Vm, a: u32) {
-    let t = vdf_id(vm, a)
+    let t = vodafone_track_of(vm, a)
     if t != 0 { vm.audio.stop(t) }
 }
 pub fn vdf_resume(mut vm: jasm.Vm, a: u32) {
-    let t = vdf_id(vm, a)
+    let t = vodafone_track_of(vm, a)
     if t != 0 { vm.audio.play(t) }
 }
 @overflow(wrap)
 pub fn vdf_remove(mut vm: jasm.Vm, a: u32) {
     vdf_stop(mut vm, a)
-    vm.set_u(vm.u(a) + jasm.at.SOUNDTRACK_SOUND, 0)
+    vm.set_u(vm.u(a) + jasm.at.SOUND_TRACK_SOUND, 0)
 }
 @overflow(wrap)
 pub fn vdf_volume(mut vm: jasm.Vm, a: u32) {
-    let t = vdf_id(vm, a)
+    let t = vodafone_track_of(vm, a)
     if t != 0 { vm.audio.tracks[t.to_u64() - 1].level = std.num.clamp(vm.i(a + 4), 0, 127) * 100 / 127 }
 }
 @overflow(wrap)
 pub fn vdf_track_state(mut vm: jasm.Vm, a: u32) {
-    let t = vdf_id(vm, a)
+    let t = vodafone_track_of(vm, a)
     vm.set_i(a, if t == 0 { 0 } else if vm.audio.tracks[t.to_u64() - 1].playing { 2 } else { 1 })
 }
 pub fn vdf_control(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.new_named("com/vodafone/v10/system/device/DeviceControl")) }
@@ -687,8 +687,8 @@ pub fn vdf_active(mut vm: jasm.Vm, a: u32) {
 
 @overflow(wrap)
 pub fn siemens_send(mut vm: jasm.Vm, a: u32) {
-    let listener = vm.u(vm.u(a) + HDR)
+    let listener = vm.u(vm.u(a) + jasm.at.SIEMENS_CONNECTION_LISTENER)
     if listener == 0 { return }
-    let sel = vm.sel_named("receiveData", "([B)V")
+    let sel = vm.selector_named("receiveData", "([B)V")
     let _ = vm.call_virtual(listener, sel, [listener, vm.u(a + 4)])
 }

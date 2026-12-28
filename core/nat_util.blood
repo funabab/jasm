@@ -1,24 +1,24 @@
 namespace jasm.nat
 
 @overflow(wrap)
-pub fn same(mut vm: jasm.Vm, x: u32, y: u32) -> bool {
+pub fn objects_equal(mut vm: jasm.Vm, x: u32, y: u32) -> bool {
     if x == y { return true }
     if y == 0 { return false }
     let c = vm.class_of(x)
     if c == vm.known.string { return vm.class_of(y) == c && vm.string_eq(x, y) }
-    let sel = vm.sel_named("equals", "(Ljava/lang/Object;)Z")
+    let sel = vm.selector_named("equals", "(Ljava/lang/Object;)Z")
     let at = vm.call_virtual(x, sel, [x, y])
     vm.pending == 0 && vm.i(at) != 0
 }
 @overflow(wrap)
 priv fn key_hash(mut vm: jasm.Vm, x: u32) -> u32 {
     if vm.class_of(x) == vm.known.string { return hash_of(vm, x).to_u32() }
-    let sel = vm.sel_named("hashCode", "()I")
+    let sel = vm.selector_named("hashCode", "()I")
     let at = vm.call_virtual(x, sel, [x])
     vm.u(at)
 }
 
-priv fn objects(mut vm: jasm.Vm, n: u32) -> u32 {
+priv fn new_object_array(mut vm: jasm.Vm, n: u32) -> u32 {
     let c = vm.known.object
     let arr = vm.array_of(c)
     vm.new_array(arr, n)
@@ -26,73 +26,73 @@ priv fn objects(mut vm: jasm.Vm, n: u32) -> u32 {
 @overflow(wrap)
 pub fn vec_new(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    vm.set_u(o + HDR, objects(mut vm, 10))
+    vm.set_u(o + jasm.at.VECTOR_ELEMENT_DATA, new_object_array(mut vm, 10))
 }
 @overflow(wrap)
 pub fn vec_new_cap(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     if vm.i(a + 4) < 0 { return vm.throw_new("java/lang/IllegalArgumentException", "") }
-    vm.set_u(o + HDR, objects(mut vm, std.num.min(vm.u(a + 4), 0x10000)))
+    vm.set_u(o + jasm.at.VECTOR_ELEMENT_DATA, new_object_array(mut vm, std.num.min(vm.u(a + 4), 0x10000)))
 }
 @overflow(wrap)
 pub fn vec_push(mut vm: jasm.Vm, o: u32, x: u32) {
-    let n = vm.u(o + HDR + 4)
-    if vec_open(mut vm, o, n) { vm.set_u(vm.u(o + HDR) + ARR + n * 4, x) }
+    let n = vm.u(o + jasm.at.VECTOR_ELEMENT_COUNT)
+    if vec_make_gap(mut vm, o, n) { vm.set_u(vm.u(o + jasm.at.VECTOR_ELEMENT_DATA) + ARR + n * 4, x) }
 }
 @overflow(wrap)
-priv fn vec_open(mut vm: jasm.Vm, o: u32, at: u32) -> bool {
-    let n = vm.u(o + HDR + 4)
-    let v = vm.u(o + HDR)
+priv fn vec_make_gap(mut vm: jasm.Vm, o: u32, at: u32) -> bool {
+    let n = vm.u(o + jasm.at.VECTOR_ELEMENT_COUNT)
+    let v = vm.u(o + jasm.at.VECTOR_ELEMENT_DATA)
     if v == 0 || n == vm.len(v) {
-        let w = objects(mut vm, n * 2 + 4)
+        let w = new_object_array(mut vm, n * 2 + 4)
         if w == 0 { return false }
         if v != 0 { copy(mut vm, v + ARR, w + ARR, n * 4) }
-        vm.set_u(o + HDR, w)
+        vm.set_u(o + jasm.at.VECTOR_ELEMENT_DATA, w)
         v = w
     }
     copy(mut vm, v + ARR + at * 4, v + ARR + at * 4 + 4, (n - at) * 4)
-    vm.set_u(o + HDR + 4, n + 1)
+    vm.set_u(o + jasm.at.VECTOR_ELEMENT_COUNT, n + 1)
     true
 }
 @overflow(wrap)
-priv fn vec_close(mut vm: jasm.Vm, o: u32, at: u32) {
-    let n = vm.u(o + HDR + 4)
-    let v = vm.u(o + HDR) + ARR
+priv fn vec_delete_at(mut vm: jasm.Vm, o: u32, at: u32) {
+    let n = vm.u(o + jasm.at.VECTOR_ELEMENT_COUNT)
+    let v = vm.u(o + jasm.at.VECTOR_ELEMENT_DATA) + ARR
     copy(mut vm, v + at * 4 + 4, v + at * 4, (n - at - 1) * 4)
     vm.set_u(v + (n - 1) * 4, 0)
-    vm.set_u(o + HDR + 4, n - 1)
+    vm.set_u(o + jasm.at.VECTOR_ELEMENT_COUNT, n - 1)
 }
 @overflow(wrap)
-priv fn vec_slot(mut vm: jasm.Vm, o: u32, i: u32) -> u32 {
-    let n = vm.u(o + HDR + 4)
+priv fn vec_element_address(mut vm: jasm.Vm, o: u32, i: u32) -> u32 {
+    let n = vm.u(o + jasm.at.VECTOR_ELEMENT_COUNT)
     if i >= n {
         vm.throw_new(AIOOB, "${i.to_i32()} >= ${n}")
         return 0
     }
-    vm.u(o + HDR) + ARR + i * 4
+    vm.u(o + jasm.at.VECTOR_ELEMENT_DATA) + ARR + i * 4
 }
 @overflow(wrap)
-pub fn vec_size(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + HDR + 4)) }
+pub fn vec_size(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + jasm.at.VECTOR_ELEMENT_COUNT)) }
 @overflow(wrap)
-pub fn vec_empty(mut vm: jasm.Vm, a: u32) { vm.set_b(a, vm.u(vm.u(a) + HDR + 4) == 0) }
+pub fn vec_empty(mut vm: jasm.Vm, a: u32) { vm.set_b(a, vm.u(vm.u(a) + jasm.at.VECTOR_ELEMENT_COUNT) == 0) }
 @overflow(wrap)
-pub fn vec_capacity(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.len(vm.u(vm.u(a) + HDR))) }
+pub fn vec_capacity(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.len(vm.u(vm.u(a) + jasm.at.VECTOR_ELEMENT_DATA))) }
 @overflow(wrap)
 pub fn vec_trim(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    let n = vm.u(o + HDR + 4)
-    let w = objects(mut vm, n)
+    let n = vm.u(o + jasm.at.VECTOR_ELEMENT_COUNT)
+    let w = new_object_array(mut vm, n)
     if w == 0 { return }
-    if n > 0 { copy(mut vm, vm.u(o + HDR) + ARR, w + ARR, n * 4) }
-    vm.set_u(o + HDR, w)
+    if n > 0 { copy(mut vm, vm.u(o + jasm.at.VECTOR_ELEMENT_DATA) + ARR, w + ARR, n * 4) }
+    vm.set_u(o + jasm.at.VECTOR_ELEMENT_DATA, w)
 }
 @overflow(wrap)
 pub fn vec_set_size(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let want = vm.i(a + 4)
     if want < 0 { return vm.throw_new(AIOOB, "") }
-    while vm.u(o + HDR + 4) > want.to_u32() { vec_close(mut vm, o, vm.u(o + HDR + 4) - 1) }
-    while vm.u(o + HDR + 4) < want.to_u32() && vm.pending == 0 { vec_push(mut vm, o, 0) }
+    while vm.u(o + jasm.at.VECTOR_ELEMENT_COUNT) > want.to_u32() { vec_delete_at(mut vm, o, vm.u(o + jasm.at.VECTOR_ELEMENT_COUNT) - 1) }
+    while vm.u(o + jasm.at.VECTOR_ELEMENT_COUNT) < want.to_u32() && vm.pending == 0 { vec_push(mut vm, o, 0) }
 }
 @overflow(wrap)
 pub fn vec_add(mut vm: jasm.Vm, a: u32) { vec_push(mut vm, vm.u(a), vm.u(a + 4)) }
@@ -100,34 +100,34 @@ pub fn vec_add(mut vm: jasm.Vm, a: u32) { vec_push(mut vm, vm.u(a), vm.u(a + 4))
 pub fn vec_insert(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let i = vm.u(a + 8)
-    if i > vm.u(o + HDR + 4) { return vm.throw_new(AIOOB, "${i.to_i32()}") }
-    if vec_open(mut vm, o, i) { vm.set_u(vm.u(o + HDR) + ARR + i * 4, vm.u(a + 4)) }
+    if i > vm.u(o + jasm.at.VECTOR_ELEMENT_COUNT) { return vm.throw_new(AIOOB, "${i.to_i32()}") }
+    if vec_make_gap(mut vm, o, i) { vm.set_u(vm.u(o + jasm.at.VECTOR_ELEMENT_DATA) + ARR + i * 4, vm.u(a + 4)) }
 }
 @overflow(wrap)
 pub fn vec_set(mut vm: jasm.Vm, a: u32) {
-    let at = vec_slot(mut vm, vm.u(a), vm.u(a + 8))
+    let at = vec_element_address(mut vm, vm.u(a), vm.u(a + 8))
     if at != 0 { vm.set_u(at, vm.u(a + 4)) }
 }
 @overflow(wrap)
 pub fn vec_at(mut vm: jasm.Vm, a: u32) {
-    let at = vec_slot(mut vm, vm.u(a), vm.u(a + 4))
+    let at = vec_element_address(mut vm, vm.u(a), vm.u(a + 4))
     if at != 0 { vm.set_u(a, vm.u(at)) }
 }
 @overflow(wrap)
-priv fn vec_edge(mut vm: jasm.Vm, a: u32, last: bool, what: str) -> u32 {
+priv fn vec_first_or_last(mut vm: jasm.Vm, a: u32, last: bool, what: str) -> u32 {
     let o = vm.u(a)
-    let n = vm.u(o + HDR + 4)
+    let n = vm.u(o + jasm.at.VECTOR_ELEMENT_COUNT)
     if n == 0 {
         vm.throw_new(what, "")
         return 0
     }
-    vm.u(vm.u(o + HDR) + ARR + (if last { n - 1 } else { 0 }) * 4)
+    vm.u(vm.u(o + jasm.at.VECTOR_ELEMENT_DATA) + ARR + (if last { n - 1 } else { 0 }) * 4)
 }
-pub fn vec_first(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vec_edge(mut vm, a, false, "java/util/NoSuchElementException")) }
-pub fn vec_last(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vec_edge(mut vm, a, true, "java/util/NoSuchElementException")) }
+pub fn vec_first(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vec_first_or_last(mut vm, a, false, "java/util/NoSuchElementException")) }
+pub fn vec_last(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vec_first_or_last(mut vm, a, true, "java/util/NoSuchElementException")) }
 @overflow(wrap)
 pub fn vec_remove_at(mut vm: jasm.Vm, a: u32) {
-    if vec_slot(mut vm, vm.u(a), vm.u(a + 4)) != 0 { vec_close(mut vm, vm.u(a), vm.u(a + 4)) }
+    if vec_element_address(mut vm, vm.u(a), vm.u(a + 4)) != 0 { vec_delete_at(mut vm, vm.u(a), vm.u(a + 4)) }
 }
 @overflow(wrap)
 priv fn vec_find(mut vm: jasm.Vm, a: u32, from: i32) -> i32 {
@@ -138,9 +138,9 @@ priv fn vec_find(mut vm: jasm.Vm, a: u32, from: i32) -> i32 {
         return -1
     }
     let i = from.to_u32()
-    while i < vm.u(o + HDR + 4) {
-        let e = vm.u(vm.u(o + HDR) + ARR + i * 4)
-        if e == x || x != 0 && same(mut vm, x, e) { return i.to_i32() }
+    while i < vm.u(o + jasm.at.VECTOR_ELEMENT_COUNT) {
+        let e = vm.u(vm.u(o + jasm.at.VECTOR_ELEMENT_DATA) + ARR + i * 4)
+        if e == x || x != 0 && objects_equal(mut vm, x, e) { return i.to_i32() }
         if vm.pending != 0 { return -1 }
         i += 1
     }
@@ -149,14 +149,14 @@ priv fn vec_find(mut vm: jasm.Vm, a: u32, from: i32) -> i32 {
 @overflow(wrap)
 pub fn vec_remove(mut vm: jasm.Vm, a: u32) {
     let i = vec_find(mut vm, a, 0)
-    if i >= 0 { vec_close(mut vm, vm.u(a), i.to_u32()) }
+    if i >= 0 { vec_delete_at(mut vm, vm.u(a), i.to_u32()) }
     vm.set_b(a, i >= 0)
 }
 @overflow(wrap)
 pub fn vec_clear(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    for i in 0..vm.u(o + HDR + 4) { vm.set_u(vm.u(o + HDR) + ARR + i * 4, 0) }
-    vm.set_u(o + HDR + 4, 0)
+    for i in 0..vm.u(o + jasm.at.VECTOR_ELEMENT_COUNT) { vm.set_u(vm.u(o + jasm.at.VECTOR_ELEMENT_DATA) + ARR + i * 4, 0) }
+    vm.set_u(o + jasm.at.VECTOR_ELEMENT_COUNT, 0)
 }
 @overflow(wrap)
 pub fn vec_contains(mut vm: jasm.Vm, a: u32) { vm.set_b(a, vec_find(mut vm, a, 0) >= 0) }
@@ -168,11 +168,11 @@ pub fn vec_index_from(mut vm: jasm.Vm, a: u32) { vm.set_i(a, vec_find(mut vm, a,
 pub fn vec_last_index(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let x = vm.u(a + 4)
-    let i = vm.u(o + HDR + 4)
+    let i = vm.u(o + jasm.at.VECTOR_ELEMENT_COUNT)
     while i > 0 {
         i -= 1
-        let e = vm.u(vm.u(o + HDR) + ARR + i * 4)
-        if e == x || x != 0 && same(mut vm, x, e) { return vm.set_u(a, i) }
+        let e = vm.u(vm.u(o + jasm.at.VECTOR_ELEMENT_DATA) + ARR + i * 4)
+        if e == x || x != 0 && objects_equal(mut vm, x, e) { return vm.set_u(a, i) }
     }
     vm.set_i(a, -1)
 }
@@ -180,34 +180,34 @@ pub fn vec_last_index(mut vm: jasm.Vm, a: u32) {
 pub fn vec_copy_into(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let to = vm.u(a + 4)
-    if to == 0 { return vm.npe() }
-    let n = vm.u(o + HDR + 4)
+    if to == 0 { return vm.throw_null_pointer() }
+    let n = vm.u(o + jasm.at.VECTOR_ELEMENT_COUNT)
     if vm.len(to) < n { return vm.throw_new(AIOOB, "") }
-    copy(mut vm, vm.u(o + HDR) + ARR, to + ARR, n * 4)
+    copy(mut vm, vm.u(o + jasm.at.VECTOR_ELEMENT_DATA) + ARR, to + ARR, n * 4)
 }
 @overflow(wrap)
 priv fn enumerate(mut vm: jasm.Vm, items: u32, n: u32) -> u32 {
     let e = vm.new_named("jasm/ArrayEnumeration")
-    vm.set_u(e + HDR, items)
-    vm.set_u(e + HDR + 8, n)
+    vm.set_u(e + jasm.at.ARRAY_ENUMERATION_ITEMS, items)
+    vm.set_u(e + jasm.at.ARRAY_ENUMERATION_COUNT, n)
     e
 }
 pub fn vec_elements(mut vm: jasm.Vm, a: u32) { vm.set_u(a, enumerate(mut vm, vm.u(a), 0xFFFFFFFF)) }
 @overflow(wrap)
-priv fn enum_left(vm: jasm.Vm, e: u32) -> bool {
-    let n = vm.u(e + HDR + 8)
-    let i = vm.u(e + HDR + 4)
-    if n == 0xFFFFFFFF { i < vm.u(vm.u(e + HDR) + HDR + 4) } else { i < n }
+priv fn enum_has_more(vm: jasm.Vm, e: u32) -> bool {
+    let n = vm.u(e + jasm.at.ARRAY_ENUMERATION_COUNT)
+    let i = vm.u(e + jasm.at.ARRAY_ENUMERATION_NEXT)
+    if n == 0xFFFFFFFF { i < vm.u(vm.u(e + jasm.at.ARRAY_ENUMERATION_ITEMS) + jasm.at.VECTOR_ELEMENT_COUNT) } else { i < n }
 }
 @overflow(wrap)
-pub fn enum_more(mut vm: jasm.Vm, a: u32) { vm.set_b(a, enum_left(vm, vm.u(a))) }
+pub fn enum_more(mut vm: jasm.Vm, a: u32) { vm.set_b(a, enum_has_more(vm, vm.u(a))) }
 @overflow(wrap)
 pub fn enum_next(mut vm: jasm.Vm, a: u32) {
     let e = vm.u(a)
-    if !enum_left(vm, e) { return vm.throw_new("java/util/NoSuchElementException", "") }
-    let i = vm.u(e + HDR + 4)
-    let items = if vm.u(e + HDR + 8) == 0xFFFFFFFF { vm.u(vm.u(e + HDR) + HDR) } else { vm.u(e + HDR) }
-    vm.set_u(e + HDR + 4, i + 1)
+    if !enum_has_more(vm, e) { return vm.throw_new("java/util/NoSuchElementException", "") }
+    let i = vm.u(e + jasm.at.ARRAY_ENUMERATION_NEXT)
+    let items = if vm.u(e + jasm.at.ARRAY_ENUMERATION_COUNT) == 0xFFFFFFFF { vm.u(vm.u(e + jasm.at.ARRAY_ENUMERATION_ITEMS) + jasm.at.VECTOR_ELEMENT_DATA) } else { vm.u(e + jasm.at.ARRAY_ENUMERATION_ITEMS) }
+    vm.set_u(e + jasm.at.ARRAY_ENUMERATION_NEXT, i + 1)
     vm.set_u(a, vm.u(items + ARR + i * 4))
 }
 @overflow(wrap)
@@ -215,93 +215,85 @@ pub fn stack_push(mut vm: jasm.Vm, a: u32) {
     vec_push(mut vm, vm.u(a), vm.u(a + 4))
     vm.set_u(a, vm.u(a + 4))
 }
-pub fn stack_peek(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vec_edge(mut vm, a, true, "java/util/EmptyStackException")) }
+pub fn stack_peek(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vec_first_or_last(mut vm, a, true, "java/util/EmptyStackException")) }
 @overflow(wrap)
 pub fn stack_pop(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    let x = vec_edge(mut vm, a, true, "java/util/EmptyStackException")
+    let x = vec_first_or_last(mut vm, a, true, "java/util/EmptyStackException")
     if vm.pending != 0 { return }
-    vec_close(mut vm, o, vm.u(o + HDR + 4) - 1)
+    vec_delete_at(mut vm, o, vm.u(o + jasm.at.VECTOR_ELEMENT_COUNT) - 1)
     vm.set_u(a, x)
 }
 @overflow(wrap)
 pub fn stack_search(mut vm: jasm.Vm, a: u32) {
-    let n = vm.i(vm.u(a) + HDR + 4)
+    let n = vm.i(vm.u(a) + jasm.at.VECTOR_ELEMENT_COUNT)
     vec_last_index(mut vm, a)
     if vm.i(a) >= 0 { vm.set_i(a, n - vm.i(a)) }
 }
 
-priv const HEADS: u32 = 8
-priv const NEXT: u32 = 12
-priv const HASHES: u32 = 16
-priv const KEYS: u32 = 20
-priv const VALUES: u32 = 24
-priv const COUNT: u32 = 28
-priv const USED: u32 = 32
-priv const FREE: u32 = 36
 
 @overflow(wrap)
 priv fn map_make(mut vm: jasm.Vm, o: u32, cap: u32) {
     let ints = vm.known.ints
     let room = cap * 3 / 4 + 2
-    vm.set_u(o + HEADS, vm.new_array(ints, cap))
-    vm.set_u(o + NEXT, vm.new_array(ints, room))
-    vm.set_u(o + HASHES, vm.new_array(ints, room))
-    vm.set_u(o + KEYS, objects(mut vm, room))
-    vm.set_u(o + VALUES, objects(mut vm, room))
-    vm.set_u(o + COUNT, 0)
-    vm.set_u(o + USED, 0)
-    vm.set_u(o + FREE, 0)
+    vm.set_u(o + jasm.at.HASHTABLE_HEADS, vm.new_array(ints, cap))
+    vm.set_u(o + jasm.at.HASHTABLE_NEXT, vm.new_array(ints, room))
+    vm.set_u(o + jasm.at.HASHTABLE_HASHES, vm.new_array(ints, room))
+    vm.set_u(o + jasm.at.HASHTABLE_KEYS, new_object_array(mut vm, room))
+    vm.set_u(o + jasm.at.HASHTABLE_VALUES, new_object_array(mut vm, room))
+    vm.set_u(o + jasm.at.HASHTABLE_COUNT, 0)
+    vm.set_u(o + jasm.at.HASHTABLE_USED, 0)
+    vm.set_u(o + jasm.at.HASHTABLE_NEXT_FREE, 0)
 }
 pub fn map_new(mut vm: jasm.Vm, a: u32) { map_make(mut vm, vm.u(a), 11) }
 @overflow(wrap)
 pub fn map_new_cap(mut vm: jasm.Vm, a: u32) { map_make(mut vm, vm.u(a), std.num.clamp(vm.u(a + 4), 1, 0x8000)) }
 @overflow(wrap)
-pub fn map_size(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + COUNT)) }
+pub fn map_size(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + jasm.at.HASHTABLE_COUNT)) }
 @overflow(wrap)
-pub fn map_empty(mut vm: jasm.Vm, a: u32) { vm.set_b(a, vm.u(vm.u(a) + COUNT) == 0) }
+pub fn map_empty(mut vm: jasm.Vm, a: u32) { vm.set_b(a, vm.u(vm.u(a) + jasm.at.HASHTABLE_COUNT) == 0) }
 @inline
 @overflow(wrap)
-priv fn cell(vm: jasm.Vm, o: u32, table: u32, e: u32) -> u32 { vm.u(o + table) + ARR + e * 4 }
+priv fn hash_cell(vm: jasm.Vm, o: u32, table: u32, e: u32) -> u32 { vm.u(o + table) + ARR + e * 4 }
 @overflow(wrap)
-priv fn bucket(vm: jasm.Vm, o: u32, h: u32) -> u32 { cell(vm, o, HEADS, (h & 0x7FFFFFFF) % vm.len(vm.u(o + HEADS))) }
+priv fn hash_bucket(vm: jasm.Vm, o: u32, h: u32) -> u32 { hash_cell(vm, o, jasm.at.HASHTABLE_HEADS, (h & 0x7FFFFFFF) % vm.len(vm.u(o + jasm.at.HASHTABLE_HEADS))) }
 @overflow(wrap)
 priv fn map_find(mut vm: jasm.Vm, o: u32, key: u32, h: u32) -> u32 {
-    let e = vm.u(bucket(vm, o, h))
+    let e = vm.u(hash_bucket(vm, o, h))
     while e != 0 {
-        if vm.u(cell(vm, o, HASHES, e)) == h && same(mut vm, key, vm.u(cell(vm, o, KEYS, e))) { return e }
+        if vm.u(hash_cell(vm, o, jasm.at.HASHTABLE_HASHES, e)) == h && objects_equal(mut vm, key, vm.u(hash_cell(vm, o, jasm.at.HASHTABLE_KEYS, e))) { return e }
         if vm.pending != 0 { return 0 }
-        e = vm.u(cell(vm, o, NEXT, e))
+        e = vm.u(hash_cell(vm, o, jasm.at.HASHTABLE_NEXT, e))
     }
     0
 }
 @overflow(wrap)
 priv fn map_link(mut vm: jasm.Vm, o: u32, key: u32, value: u32, h: u32) {
-    let e = vm.u(o + FREE)
+    let e = vm.u(o + jasm.at.HASHTABLE_NEXT_FREE)
     if e != 0 {
-        vm.set_u(o + FREE, vm.u(cell(vm, o, NEXT, e)))
+        vm.set_u(o + jasm.at.HASHTABLE_NEXT_FREE, vm.u(hash_cell(vm, o, jasm.at.HASHTABLE_NEXT, e)))
     } else {
-        e = vm.u(o + USED) + 1
-        vm.set_u(o + USED, e)
+        e = vm.u(o + jasm.at.HASHTABLE_USED) + 1
+        vm.set_u(o + jasm.at.HASHTABLE_USED, e)
     }
-    let b = bucket(vm, o, h)
-    vm.set_u(cell(vm, o, NEXT, e), vm.u(b))
+    let b = hash_bucket(vm, o, h)
+    vm.set_u(hash_cell(vm, o, jasm.at.HASHTABLE_NEXT, e), vm.u(b))
     vm.set_u(b, e)
-    vm.set_u(cell(vm, o, HASHES, e), h)
-    vm.set_u(cell(vm, o, KEYS, e), key)
-    vm.set_u(cell(vm, o, VALUES, e), value)
-    vm.set_u(o + COUNT, vm.u(o + COUNT) + 1)
+    vm.set_u(hash_cell(vm, o, jasm.at.HASHTABLE_HASHES, e), h)
+    vm.set_u(hash_cell(vm, o, jasm.at.HASHTABLE_KEYS, e), key)
+    vm.set_u(hash_cell(vm, o, jasm.at.HASHTABLE_VALUES, e), value)
+    vm.set_u(o + jasm.at.HASHTABLE_COUNT, vm.u(o + jasm.at.HASHTABLE_COUNT) + 1)
 }
 @overflow(wrap)
-priv fn map_order(vm: jasm.Vm, o: u32) -> Vec<u32> {
+priv fn map_entries_in_order(vm: jasm.Vm, o: u32) -> Vec<u32> {
     let out: Vec<u32> = []
-    let i = vm.len(vm.u(o + HEADS))
+    let i = vm.len(vm.u(o + jasm.at.HASHTABLE_HEADS))
     while i > 0 {
         i -= 1
-        let e = vm.u(cell(vm, o, HEADS, i))
+        let e = vm.u(hash_cell(vm, o, jasm.at.HASHTABLE_HEADS, i))
         while e != 0 {
             out.push(e)
-            e = vm.u(cell(vm, o, NEXT, e))
+            e = vm.u(hash_cell(vm, o, jasm.at.HASHTABLE_NEXT, e))
         }
     }
     out
@@ -310,14 +302,14 @@ priv fn map_order(vm: jasm.Vm, o: u32) -> Vec<u32> {
 pub fn map_get(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let key = vm.u(a + 4)
-    if key == 0 { return vm.npe() }
+    if key == 0 { return vm.throw_null_pointer() }
     let h = key_hash(mut vm, key)
     let e = map_find(mut vm, o, key, h)
-    vm.set_u(a, if e == 0 { 0 } else { vm.u(cell(vm, o, VALUES, e)) })
+    vm.set_u(a, if e == 0 { 0 } else { vm.u(hash_cell(vm, o, jasm.at.HASHTABLE_VALUES, e)) })
 }
 @overflow(wrap)
 pub fn map_has_key(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
     let h = key_hash(mut vm, vm.u(a + 4))
     vm.set_b(a, map_find(mut vm, vm.u(a), vm.u(a + 4), h) != 0)
 }
@@ -326,21 +318,21 @@ pub fn map_put(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let key = vm.u(a + 4)
     let value = vm.u(a + 8)
-    if key == 0 || value == 0 { return vm.npe() }
+    if key == 0 || value == 0 { return vm.throw_null_pointer() }
     let h = key_hash(mut vm, key)
     if vm.pending != 0 { return }
     let e = map_find(mut vm, o, key, h)
     if e != 0 {
-        let at = cell(vm, o, VALUES, e)
+        let at = hash_cell(vm, o, jasm.at.HASHTABLE_VALUES, e)
         vm.set_u(a, vm.u(at))
         vm.set_u(at, value)
         return
     }
-    let cap = vm.len(vm.u(o + HEADS))
-    if vm.u(o + COUNT) >= cap * 3 / 4 {
+    let cap = vm.len(vm.u(o + jasm.at.HASHTABLE_HEADS))
+    if vm.u(o + jasm.at.HASHTABLE_COUNT) >= cap * 3 / 4 {
         let old: Vec<(u32, u32, u32)> = []
-        for x in map_order(vm, o) {
-            old.push((vm.u(cell(vm, o, KEYS, x)), vm.u(cell(vm, o, VALUES, x)), vm.u(cell(vm, o, HASHES, x))))
+        for x in map_entries_in_order(vm, o) {
+            old.push((vm.u(hash_cell(vm, o, jasm.at.HASHTABLE_KEYS, x)), vm.u(hash_cell(vm, o, jasm.at.HASHTABLE_VALUES, x)), vm.u(hash_cell(vm, o, jasm.at.HASHTABLE_HASHES, x))))
         }
         map_make(mut vm, o, cap * 2 + 1)
         if vm.pending != 0 { return }
@@ -353,71 +345,71 @@ pub fn map_put(mut vm: jasm.Vm, a: u32) {
 pub fn map_remove(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let key = vm.u(a + 4)
-    if key == 0 { return vm.npe() }
+    if key == 0 { return vm.throw_null_pointer() }
     let h = key_hash(mut vm, key)
     let e = map_find(mut vm, o, key, h)
     if e == 0 { return vm.set_u(a, 0) }
-    let at = bucket(vm, o, h)
-    while vm.u(at) != e { at = cell(vm, o, NEXT, vm.u(at)) }
-    vm.set_u(at, vm.u(cell(vm, o, NEXT, e)))
-    vm.set_u(a, vm.u(cell(vm, o, VALUES, e)))
-    vm.set_u(cell(vm, o, KEYS, e), 0)
-    vm.set_u(cell(vm, o, VALUES, e), 0)
-    vm.set_u(cell(vm, o, NEXT, e), vm.u(o + FREE))
-    vm.set_u(o + FREE, e)
-    vm.set_u(o + COUNT, vm.u(o + COUNT) - 1)
+    let at = hash_bucket(vm, o, h)
+    while vm.u(at) != e { at = hash_cell(vm, o, jasm.at.HASHTABLE_NEXT, vm.u(at)) }
+    vm.set_u(at, vm.u(hash_cell(vm, o, jasm.at.HASHTABLE_NEXT, e)))
+    vm.set_u(a, vm.u(hash_cell(vm, o, jasm.at.HASHTABLE_VALUES, e)))
+    vm.set_u(hash_cell(vm, o, jasm.at.HASHTABLE_KEYS, e), 0)
+    vm.set_u(hash_cell(vm, o, jasm.at.HASHTABLE_VALUES, e), 0)
+    vm.set_u(hash_cell(vm, o, jasm.at.HASHTABLE_NEXT, e), vm.u(o + jasm.at.HASHTABLE_NEXT_FREE))
+    vm.set_u(o + jasm.at.HASHTABLE_NEXT_FREE, e)
+    vm.set_u(o + jasm.at.HASHTABLE_COUNT, vm.u(o + jasm.at.HASHTABLE_COUNT) - 1)
 }
 @overflow(wrap)
 pub fn map_has_value(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let x = vm.u(a + 4)
-    if x == 0 { return vm.npe() }
-    for e in map_order(vm, o) {
-        if same(mut vm, x, vm.u(cell(vm, o, VALUES, e))) { return vm.set_i(a, 1) }
+    if x == 0 { return vm.throw_null_pointer() }
+    for e in map_entries_in_order(vm, o) {
+        if objects_equal(mut vm, x, vm.u(hash_cell(vm, o, jasm.at.HASHTABLE_VALUES, e))) { return vm.set_i(a, 1) }
     }
     vm.set_i(a, 0)
 }
 @overflow(wrap)
-pub fn map_clear(mut vm: jasm.Vm, a: u32) { map_make(mut vm, vm.u(a), vm.len(vm.u(vm.u(a) + HEADS))) }
+pub fn map_clear(mut vm: jasm.Vm, a: u32) { map_make(mut vm, vm.u(a), vm.len(vm.u(vm.u(a) + jasm.at.HASHTABLE_HEADS))) }
 @overflow(wrap)
 priv fn map_list(mut vm: jasm.Vm, a: u32, table: u32) {
     let o = vm.u(a)
-    let order = map_order(vm, o)
+    let order = map_entries_in_order(vm, o)
     let n = order.len().to_u32()
-    let arr = objects(mut vm, n)
+    let arr = new_object_array(mut vm, n)
     if arr == 0 { return }
-    for i in 0..n { vm.set_u(arr + ARR + i * 4, vm.u(cell(vm, o, table, order[i.to_u64()]))) }
+    for i in 0..n { vm.set_u(arr + ARR + i * 4, vm.u(hash_cell(vm, o, table, order[i.to_u64()]))) }
     vm.set_u(a, enumerate(mut vm, arr, n))
 }
-pub fn map_keys(mut vm: jasm.Vm, a: u32) { map_list(mut vm, a, KEYS) }
-pub fn map_values(mut vm: jasm.Vm, a: u32) { map_list(mut vm, a, VALUES) }
+pub fn map_keys(mut vm: jasm.Vm, a: u32) { map_list(mut vm, a, jasm.at.HASHTABLE_KEYS) }
+pub fn map_values(mut vm: jasm.Vm, a: u32) { map_list(mut vm, a, jasm.at.HASHTABLE_VALUES) }
 
 priv const MASK48: i64 = 0xFFFFFFFFFFFF
 @overflow(wrap)
-priv fn rnd(mut vm: jasm.Vm, o: u32, bits: u32) -> i32 {
-    let s = vm.l(o + HDR).wrapping_mul(0x5DEECE66D).wrapping_add(11) & MASK48
-    vm.set_l(o + HDR, s)
+priv fn random_bits(mut vm: jasm.Vm, o: u32, bits: u32) -> i32 {
+    let s = vm.l(o + jasm.at.RANDOM_SEED).wrapping_mul(0x5DEECE66D).wrapping_add(11) & MASK48
+    vm.set_l(o + jasm.at.RANDOM_SEED, s)
     (s >> (48 - bits).to_i64()).to_i32()
 }
 @overflow(wrap)
 pub fn rnd_new(mut vm: jasm.Vm, a: u32) {
     vm.host.seed = vm.host.seed.wrapping_mul(0x5851F42D4C957F2D).wrapping_add(0x14057B7EF767814F)
-    vm.set_l(vm.u(a) + HDR, ((vm.host.seed ^ vm.clock) ^ 0x5DEECE66D) & MASK48)
+    vm.set_l(vm.u(a) + jasm.at.RANDOM_SEED, ((vm.host.seed ^ vm.clock) ^ 0x5DEECE66D) & MASK48)
 }
 @overflow(wrap)
-pub fn rnd_seed(mut vm: jasm.Vm, a: u32) { vm.set_l(vm.u(a) + HDR, (vm.l(a + 4) ^ 0x5DEECE66D) & MASK48) }
+pub fn rnd_seed(mut vm: jasm.Vm, a: u32) { vm.set_l(vm.u(a) + jasm.at.RANDOM_SEED, (vm.l(a + 4) ^ 0x5DEECE66D) & MASK48) }
 @overflow(wrap)
-pub fn rnd_next(mut vm: jasm.Vm, a: u32) { vm.set_i(a, rnd(mut vm, vm.u(a), std.num.clamp(vm.u(a + 4), 1, 32))) }
+pub fn rnd_next(mut vm: jasm.Vm, a: u32) { vm.set_i(a, random_bits(mut vm, vm.u(a), std.num.clamp(vm.u(a + 4), 1, 32))) }
 @overflow(wrap)
-pub fn rnd_int(mut vm: jasm.Vm, a: u32) { vm.set_i(a, rnd(mut vm, vm.u(a), 32)) }
+pub fn rnd_int(mut vm: jasm.Vm, a: u32) { vm.set_i(a, random_bits(mut vm, vm.u(a), 32)) }
 @overflow(wrap)
 pub fn rnd_int_to(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let n = vm.i(a + 4)
     if n <= 0 { return vm.throw_new("java/lang/IllegalArgumentException", "") }
-    if n & (0 - n) == n { return vm.set_i(a, ((n.to_i64() * rnd(mut vm, o, 31).to_i64()) >> 31).to_i32()) }
+    if n & (0 - n) == n { return vm.set_i(a, ((n.to_i64() * random_bits(mut vm, o, 31).to_i64()) >> 31).to_i32()) }
     while true {
-        let bits = rnd(mut vm, o, 31)
+        let bits = random_bits(mut vm, o, 31)
         let v = bits % n
         if bits.to_i64() - v.to_i64() + (n - 1).to_i64() <= 0x7FFFFFFF { return vm.set_i(a, v) }
     }
@@ -425,20 +417,20 @@ pub fn rnd_int_to(mut vm: jasm.Vm, a: u32) {
 @overflow(wrap)
 pub fn rnd_long(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    let hi = rnd(mut vm, o, 32).to_i64() << 32
-    vm.set_l(a, hi.wrapping_add(rnd(mut vm, o, 32).to_i64()))
+    let hi = random_bits(mut vm, o, 32).to_i64() << 32
+    vm.set_l(a, hi.wrapping_add(random_bits(mut vm, o, 32).to_i64()))
 }
 @overflow(wrap)
-pub fn rnd_float(mut vm: jasm.Vm, a: u32) { vm.set_f(a, rnd(mut vm, vm.u(a), 24).to_f32() / 16777216.0) }
+pub fn rnd_float(mut vm: jasm.Vm, a: u32) { vm.set_f(a, random_bits(mut vm, vm.u(a), 24).to_f32() / 16777216.0) }
 @overflow(wrap)
 pub fn rnd_double(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    let hi = rnd(mut vm, o, 26).to_i64() << 27
-    vm.set_d(a, (hi + rnd(mut vm, o, 27).to_i64()).to_f64() / 9007199254740992.0)
+    let hi = random_bits(mut vm, o, 26).to_i64() << 27
+    vm.set_d(a, (hi + random_bits(mut vm, o, 27).to_i64()).to_f64() / 9007199254740992.0)
 }
 
 @overflow(wrap)
-priv fn days_from(y: i64, m: i64, d: i64) -> i64 {
+priv fn days_since_epoch(y: i64, m: i64, d: i64) -> i64 {
     let yy = if m <= 2 { y - 1 } else { y }
     let era = (if yy >= 0 { yy } else { yy - 399 }) / 400
     let yoe = yy - era * 400
@@ -446,7 +438,7 @@ priv fn days_from(y: i64, m: i64, d: i64) -> i64 {
     era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
 }
 @overflow(wrap)
-priv fn civil(days: i64) -> (i64, i64, i64) {
+priv fn date_of_days(days: i64) -> (i64, i64, i64) {
     let z = days + 719468
     let era = (if z >= 0 { z } else { z - 146096 }) / 146097
     let doe = z - era * 146097
@@ -462,17 +454,17 @@ pub struct Parts { y: i64, mo: i64, d: i64, ms: i64, dow: i64 }
 @overflow(wrap)
 priv fn parts(t: i64) -> Parts {
     let days = floor_div(t, 86400000)
-    let (y, mo, d) = civil(days)
+    let (y, mo, d) = date_of_days(days)
     let w = (days + 4) % 7
     Parts { y, mo, d, ms: t - days * 86400000, dow: if w < 0 { w + 7 } else { w } }
 }
 @overflow(wrap)
-pub fn date_new(mut vm: jasm.Vm, a: u32) { vm.set_l(vm.u(a) + HDR, vm.clock) }
+pub fn date_new(mut vm: jasm.Vm, a: u32) { vm.set_l(vm.u(a) + jasm.at.DATE_TIME, vm.clock) }
 @overflow(wrap)
 priv fn two(n: i64) -> str { if n < 10 { "0${n}" } else { "${n}" } }
 @overflow(wrap)
 pub fn date_string(mut vm: jasm.Vm, a: u32) {
-    let p = parts(vm.l(vm.u(a) + HDR) + vm.host.zone.to_i64())
+    let p = parts(vm.l(vm.u(a) + jasm.at.DATE_TIME) + vm.host.utc_offset_ms.to_i64())
     let dn = p.dow.to_u64() * 3
     let mn = (p.mo - 1).to_u64() * 3
     let day = "SunMonTueWedThuFriSat"[dn..dn + 3]
@@ -490,10 +482,10 @@ pub fn date_text(t: i64, mode: i32) -> str {
 @overflow(wrap)
 priv fn zone_make(mut vm: jasm.Vm, offset: i32) -> u32 {
     let o = vm.new_named("java/util/TimeZone")
-    vm.set_i(o + HDR, offset)
+    vm.set_i(o + jasm.at.TIME_ZONE_OFFSET, offset)
     o
 }
-pub fn zone_default(mut vm: jasm.Vm, a: u32) { vm.set_u(a, zone_make(mut vm, vm.host.zone)) }
+pub fn zone_default(mut vm: jasm.Vm, a: u32) { vm.set_u(a, zone_make(mut vm, vm.host.utc_offset_ms)) }
 @overflow(wrap)
 pub fn zone_named(mut vm: jasm.Vm, a: u32) {
     let s = vm.text(vm.u(a))
@@ -514,45 +506,45 @@ pub fn zone_id(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.string("GMT")) }
 @overflow(wrap)
 priv fn cal_make(mut vm: jasm.Vm, zone: u32) -> u32 {
     let o = vm.new_named("java/util/Calendar")
-    vm.set_l(o + HDR, vm.clock)
-    vm.set_u(o + HDR + 8, zone)
+    vm.set_l(o + jasm.at.CALENDAR_TIME, vm.clock)
+    vm.set_u(o + jasm.at.CALENDAR_ZONE, zone)
     o
 }
 pub fn cal_get_instance(mut vm: jasm.Vm, a: u32) {
-    let z = zone_make(mut vm, vm.host.zone)
+    let z = zone_make(mut vm, vm.host.utc_offset_ms)
     vm.set_u(a, cal_make(mut vm, z))
 }
 pub fn cal_get_instance_zone(mut vm: jasm.Vm, a: u32) { vm.set_u(a, cal_make(mut vm, vm.u(a))) }
 @overflow(wrap)
 pub fn cal_date(mut vm: jasm.Vm, a: u32) {
     let o = vm.new_named("java/util/Date")
-    vm.set_l(o + HDR, vm.l(vm.u(a) + HDR))
+    vm.set_l(o + jasm.at.CALENDAR_TIME, vm.l(vm.u(a) + jasm.at.CALENDAR_TIME))
     vm.set_u(a, o)
 }
 @overflow(wrap)
 pub fn cal_set_date(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 4) == 0 { return vm.npe() }
-    vm.set_l(vm.u(a) + HDR, vm.l(vm.u(a + 4) + HDR))
+    if vm.u(a + 4) == 0 { return vm.throw_null_pointer() }
+    vm.set_l(vm.u(a) + jasm.at.CALENDAR_TIME, vm.l(vm.u(a + 4) + jasm.at.DATE_TIME))
 }
 @overflow(wrap)
-pub fn cal_zone(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + HDR + 8)) }
+pub fn cal_zone(mut vm: jasm.Vm, a: u32) { vm.set_u(a, vm.u(vm.u(a) + jasm.at.CALENDAR_ZONE)) }
 @overflow(wrap)
-pub fn cal_set_zone(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + HDR + 8, vm.u(a + 4)) }
+pub fn cal_set_zone(mut vm: jasm.Vm, a: u32) { vm.set_u(vm.u(a) + jasm.at.CALENDAR_ZONE, vm.u(a + 4)) }
 @overflow(wrap)
 priv fn offset_of(vm: jasm.Vm, o: u32) -> i64 {
-    let z = vm.u(o + HDR + 8)
-    if z == 0 { 0 } else { vm.i(z + HDR).to_i64() }
+    let z = vm.u(o + jasm.at.CALENDAR_ZONE)
+    if z == 0 { 0 } else { vm.i(z + jasm.at.TIME_ZONE_OFFSET).to_i64() }
 }
 @overflow(wrap)
 pub fn cal_get(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
-    let p = parts(vm.l(o + HDR) + offset_of(vm, o))
+    let p = parts(vm.l(o + jasm.at.CALENDAR_TIME) + offset_of(vm, o))
     let h = p.ms / 3600000
     let v: i64 = match vm.i(a + 4) {
         1 => p.y
         2 => p.mo - 1
         5 => p.d
-        6 => days_from(p.y, p.mo, p.d) - days_from(p.y, 1, 1) + 1
+        6 => days_since_epoch(p.y, p.mo, p.d) - days_since_epoch(p.y, 1, 1) + 1
         7 => p.dow + 1
         9 => h / 12
         10 => h % 12
@@ -569,7 +561,7 @@ pub fn cal_get(mut vm: jasm.Vm, a: u32) {
 pub fn cal_set(mut vm: jasm.Vm, a: u32) {
     let o = vm.u(a)
     let off = offset_of(vm, o)
-    let p = parts(vm.l(o + HDR) + off)
+    let p = parts(vm.l(o + jasm.at.CALENDAR_TIME) + off)
     let v = vm.i(a + 8).to_i64()
     let h = p.ms / 3600000
     let y = p.y
@@ -590,11 +582,11 @@ pub fn cal_set(mut vm: jasm.Vm, a: u32) {
         _ => {}
     }
     let extra = floor_div(mo - 1, 12)
-    let t = days_from(y + extra, mo - extra * 12, 1) + d - 1
-    vm.set_l(o + HDR, t * 86400000 + ms - off)
+    let t = days_since_epoch(y + extra, mo - extra * 12, 1) + d - 1
+    vm.set_l(o + jasm.at.CALENDAR_TIME, t * 86400000 + ms - off)
 }
 @overflow(wrap)
-priv fn cal_time(vm: jasm.Vm, o: u32) -> i64 { if o == 0 { 0 } else { vm.l(o + HDR) } }
+priv fn cal_time(vm: jasm.Vm, o: u32) -> i64 { if o == 0 { 0 } else { vm.l(o + jasm.at.CALENDAR_TIME) } }
 @overflow(wrap)
 pub fn cal_before(mut vm: jasm.Vm, a: u32) { vm.set_b(a, cal_time(vm, vm.u(a)) < cal_time(vm, vm.u(a + 4))) }
 @overflow(wrap)
@@ -604,11 +596,11 @@ pub fn cal_after(mut vm: jasm.Vm, a: u32) { vm.set_b(a, cal_time(vm, vm.u(a)) > 
 priv fn timer_add(mut vm: jasm.Vm, a: u32, at: i64, period: i64) {
     let timer = vm.u(a)
     let task = vm.u(a + 4)
-    if task == 0 { return vm.npe() }
-    if vm.u(timer + HDR + 4) != 0 || vm.u(task + HDR) != 0 { return vm.throw_new("java/lang/IllegalStateException", "") }
+    if task == 0 { return vm.throw_null_pointer() }
+    if vm.u(timer + jasm.at.TIMER_CANCELLED) != 0 || vm.u(task + jasm.at.TIMER_TASK_STATE) != 0 { return vm.throw_new("java/lang/IllegalStateException", "") }
     if period < 0 { return vm.throw_new("java/lang/IllegalArgumentException", "") }
-    vm.set_u(task + HDR, 1)
-    vm.set_l(task + HDR + 4, at)
+    vm.set_u(task + jasm.at.TIMER_TASK_STATE, 1)
+    vm.set_l(task + jasm.at.TIMER_TASK_AT, at)
     vm.host.jobs.push(jasm.Job { timer, task, at, period, slot: jasm.NONE, serial: 0 })
 }
 @overflow(wrap)
@@ -620,26 +612,26 @@ pub fn timer_repeat(mut vm: jasm.Vm, a: u32) {
 }
 @overflow(wrap)
 pub fn timer_date(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 8) == 0 { return vm.npe() }
-    timer_add(mut vm, a, vm.l(vm.u(a + 8) + HDR), 0)
+    if vm.u(a + 8) == 0 { return vm.throw_null_pointer() }
+    timer_add(mut vm, a, vm.l(vm.u(a + 8) + jasm.at.DATE_TIME), 0)
 }
 @overflow(wrap)
 pub fn timer_date_repeat(mut vm: jasm.Vm, a: u32) {
-    if vm.u(a + 8) == 0 { return vm.npe() }
+    if vm.u(a + 8) == 0 { return vm.throw_null_pointer() }
     if vm.l(a + 12) <= 0 { return vm.throw_new("java/lang/IllegalArgumentException", "") }
-    timer_add(mut vm, a, vm.l(vm.u(a + 8) + HDR), vm.l(a + 12))
+    timer_add(mut vm, a, vm.l(vm.u(a + 8) + jasm.at.DATE_TIME), vm.l(a + 12))
 }
 pub fn timer_cancel(mut vm: jasm.Vm, a: u32) {
     let timer = vm.u(a)
-    vm.set_u(timer + HDR + 4, 1)
+    vm.set_u(timer + jasm.at.TIMER_CANCELLED, 1)
     vm.host.jobs.retain({ j => j.timer != timer })
 }
 pub fn task_cancel(mut vm: jasm.Vm, a: u32) {
     let task = vm.u(a)
     let n = vm.host.jobs.len()
     vm.host.jobs.retain({ j => j.task != task })
-    vm.set_u(task + HDR, 2)
+    vm.set_u(task + jasm.at.TIMER_TASK_STATE, 2)
     vm.set_b(a, vm.host.jobs.len() < n)
 }
 @overflow(wrap)
-pub fn task_time(mut vm: jasm.Vm, a: u32) { vm.set_l(a, vm.l(vm.u(a) + HDR + 4)) }
+pub fn task_time(mut vm: jasm.Vm, a: u32) { vm.set_l(a, vm.l(vm.u(a) + jasm.at.TIMER_TASK_AT)) }

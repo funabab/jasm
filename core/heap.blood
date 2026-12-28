@@ -1,6 +1,6 @@
 namespace jasm
 
-priv const GAP: u32 = 1
+priv const GAP_WORD: u32 = 1
 priv const CHUNK: u32 = 0x40000
 priv const LAST_WORD_ROOM: u32 = 16
 priv const SMALLEST_RUN: u32 = 64
@@ -12,21 +12,21 @@ priv const COLLECT_AFTER_MOST: u32 = 0xC00000
 @overflow(wrap)
 pub fn Vm.heap_reset(mut vm: Vm) {
     let words = ((jasm.mem.HEAP_END - jasm.mem.HEAP_BASE) / 256).to_u64() + 1
-    vm.marks = std.Vec.filled(words, 0)
-    vm.runs = [(jasm.mem.HEAP_BASE, jasm.mem.HEAP_END - LAST_WORD_ROOM - jasm.mem.HEAP_BASE)]
-    vm.next_run = 0
-    vm.opened = []
-    vm.pictures = []
-    vm.high = jasm.mem.HEAP_BASE
+    vm.live_marks = std.Vec.filled(words, 0)
+    vm.free_runs = [(jasm.mem.HEAP_BASE, jasm.mem.HEAP_END - LAST_WORD_ROOM - jasm.mem.HEAP_BASE)]
+    vm.next_free_run = 0
+    vm.opened_runs = []
+    vm.image_objects = []
+    vm.runs_end = jasm.mem.HEAP_BASE
     vm.set_u(jasm.mem.R_CUR, jasm.mem.HEAP_BASE)
     vm.set_u(jasm.mem.R_END, jasm.mem.HEAP_BASE)
-    vm.gap(jasm.mem.HEAP_BASE, jasm.mem.HEAP_END - LAST_WORD_ROOM - jasm.mem.HEAP_BASE)
+    vm.mark_gap(jasm.mem.HEAP_BASE, jasm.mem.HEAP_END - LAST_WORD_ROOM - jasm.mem.HEAP_BASE)
 }
 
 @overflow(wrap)
-priv fn Vm.gap(mut vm: Vm, at: u32, size: u32) {
+priv fn Vm.mark_gap(mut vm: Vm, at: u32, size: u32) {
     if size >= 8 {
-        vm.set_u(at, GAP)
+        vm.set_u(at, GAP_WORD)
         vm.set_u(at + 4, size)
     }
 }
@@ -50,28 +50,28 @@ pub fn Vm.zero(mut vm: Vm, at: u32, size: u32) {
 pub fn Vm.next_chunk(mut vm: Vm, size: u32) -> bool {
     let cur = vm.u(jasm.mem.R_CUR)
     let end = vm.u(jasm.mem.R_END)
-    vm.gap(cur, end - cur)
-    let i = vm.next_run
-    while i < vm.runs.len() {
-        let (at, room) = vm.runs[i]
+    vm.mark_gap(cur, end - cur)
+    let i = vm.next_free_run
+    while i < vm.free_runs.len() {
+        let (at, room) = vm.free_runs[i]
         if room >= size {
             let take = std.num.max(size, std.num.min(room, CHUNK))
             if take == room {
-                if i == vm.next_run { vm.next_run += 1 } else { vm.runs[i] = (at, 0) }
+                if i == vm.next_free_run { vm.next_free_run += 1 } else { vm.free_runs[i] = (at, 0) }
             } else {
-                vm.runs[i] = (at + take, room - take)
-                vm.gap(at + take, room - take)
+                vm.free_runs[i] = (at + take, room - take)
+                vm.mark_gap(at + take, room - take)
             }
             vm.zero(at, take)
             vm.set_u(jasm.mem.R_CUR, at)
             vm.set_u(jasm.mem.R_END, at + take)
-            vm.used += take
-            vm.opened.push(at)
-            vm.high = std.num.max(vm.high, at + take)
-            if vm.used > vm.limit { vm.want_gc = true }
+            vm.allocated += take
+            vm.opened_runs.push(at)
+            vm.runs_end = std.num.max(vm.runs_end, at + take)
+            if vm.allocated > vm.collect_at { vm.wants_collection = true }
             return true
         }
-        if i == vm.next_run && room < SMALLEST_RUN { vm.next_run += 1 }
+        if i == vm.next_free_run && room < SMALLEST_RUN { vm.next_free_run += 1 }
         i += 1
     }
     false
@@ -82,8 +82,8 @@ pub fn Vm.alloc(mut vm: Vm, class_record: u32, size: u32) -> u32 {
     let n = (size + 7) & 0xFFFFFFF8
     if vm.u(jasm.mem.R_CUR) + n > vm.u(jasm.mem.R_END) {
         if n > LARGEST_OBJECT || !vm.next_chunk(n) {
-            vm.want_gc = true
-            if vm.pending == 0 { vm.pending = vm.oom() }
+            vm.wants_collection = true
+            if vm.pending == 0 { vm.pending = vm.throw_out_of_memory() }
             return 0
         }
     }
@@ -93,7 +93,7 @@ pub fn Vm.alloc(mut vm: Vm, class_record: u32, size: u32) -> u32 {
     at
 }
 
-priv fn Vm.oom(mut vm: Vm) -> u32 { vm.host.oom }
+priv fn Vm.throw_out_of_memory(mut vm: Vm) -> u32 { vm.host.spare_oom }
 
 @overflow(wrap)
 pub fn Vm.new_object(mut vm: Vm, c: u32) -> u32 {
@@ -128,7 +128,7 @@ pub fn Vm.new_bytes(mut vm: Vm, d: [u8]) -> u32 {
 
 @inline(always)
 @overflow(wrap)
-priv fn reach(mut marks: [u32], mut work: Vec<u32>, o: u32) {
+priv fn mark(mut marks: [u32], mut work: Vec<u32>, o: u32) {
     if o < jasm.mem.HEAP_BASE || o >= jasm.mem.HEAP_END { return }
     let i = (o - jasm.mem.HEAP_BASE) >> 3
     let w = (i >> 5).to_u64()
@@ -141,22 +141,22 @@ priv fn reach(mut marks: [u32], mut work: Vec<u32>, o: u32) {
 
 @inline(always)
 @overflow(wrap)
-priv fn marked(marks: [u32], o: u32) -> bool {
+priv fn is_marked(marks: [u32], o: u32) -> bool {
     let i = (o - jasm.mem.HEAP_BASE) >> 3
     marks[(i >> 5).to_u64()] >> (i & 31) & 1 != 0
 }
 
 @inline(always)
 @overflow(wrap)
-priv fn extent(m: [u8], o: u32) -> u32 {
+priv fn size_at(m: [u8], o: u32) -> u32 {
     let ptr = jasm.mem.ru32(m, o)
-    if ptr == GAP { return jasm.mem.ru32(m, o + 4) }
+    if ptr == GAP_WORD { return jasm.mem.ru32(m, o + 4) }
     let shift = jasm.mem.ru32(m, ptr + C_SHIFT)
     if shift > 3 { jasm.mem.ru32(m, ptr + C_SIZE) } else { (ARR + (jasm.mem.ru32(m, o + 8) << shift) + 7) & 0xFFFFFFF8 }
 }
 
 @overflow(wrap)
-priv fn follow(m: [u8], classes: [Class], mut given_marks: [u32], mut work: Vec<u32>) {
+priv fn mark_reachable(m: [u8], classes: [Class], mut given_marks: [u32], mut work: Vec<u32>) {
     let marks = jasm.mem.local(mut given_marks)
     while work.len() > 0 {
         let o = work[work.len() - 1]
@@ -166,11 +166,11 @@ priv fn follow(m: [u8], classes: [Class], mut given_marks: [u32], mut work: Vec<
             let end = o + ARR + jasm.mem.ru32(m, o + 8) * 4
             let at = o + ARR
             while at < end {
-                reach(mut marks, mut work, jasm.mem.ru32(m, at))
+                mark(mut marks, mut work, jasm.mem.ru32(m, at))
                 at += 4
             }
         } else if c.kind == 0 {
-            for r in c.refs { reach(mut marks, mut work, jasm.mem.ru32(m, o + r)) }
+            for r in c.ref_offsets { mark(mut marks, mut work, jasm.mem.ru32(m, o + r)) }
         }
     }
 }
@@ -194,7 +194,7 @@ priv fn sort(mut given_v: [u32]) {
 }
 
 @overflow(wrap)
-priv fn starts(m: [u8], runs: [u32], stack_words: [u32]) -> Vec<u32> {
+priv fn objects_in_runs(m: [u8], runs: [u32], stack_words: [u32]) -> Vec<u32> {
     let real: Vec<u32> = []
     let i: u64 = 0
     for r in 0..runs.len() {
@@ -203,8 +203,8 @@ priv fn starts(m: [u8], runs: [u32], stack_words: [u32]) -> Vec<u32> {
         if i == stack_words.len() { break }
         let end = if r + 1 < runs.len() { runs[r + 1] } else { jasm.mem.HEAP_END }
         while i < stack_words.len() && stack_words[i] < end {
-            while at < stack_words[i] { at += extent(m, at) }
-            if at == stack_words[i] && jasm.mem.ru32(m, at) != GAP { real.push(at) }
+            while at < stack_words[i] { at += size_at(m, at) }
+            if at == stack_words[i] && jasm.mem.ru32(m, at) != GAP_WORD { real.push(at) }
             i += 1
         }
     }
@@ -213,10 +213,10 @@ priv fn starts(m: [u8], runs: [u32], stack_words: [u32]) -> Vec<u32> {
 
 @overflow(wrap)
 pub fn Vm.collect(mut vm: Vm) {
-    vm.want_gc = false
+    vm.wants_collection = false
     vm.collections += 1
     let cur = vm.u(jasm.mem.R_CUR)
-    vm.gap(cur, vm.u(jasm.mem.R_END) - cur)
+    vm.mark_gap(cur, vm.u(jasm.mem.R_END) - cur)
     vm.set_u(jasm.mem.R_CUR, jasm.mem.HEAP_BASE)
     vm.set_u(jasm.mem.R_END, jasm.mem.HEAP_BASE)
     let work: Vec<u32> = []
@@ -228,8 +228,8 @@ pub fn Vm.collect(mut vm: Vm) {
     for i in 0..vm.threads.len() {
         if vm.threads[i].state == Run.Dead { continue }
         loose.push(vm.threads[i].obj)
-        loose.push(vm.threads[i].on)
-        let here = i == vm.cur.to_u64()
+        loose.push(vm.threads[i].waits_on)
+        let here = i == vm.current_thread.to_u64()
         let fp = if here { vm.u(jasm.mem.R_FP) } else { vm.threads[i].fp }
         let pc = if here { vm.u(jasm.mem.R_PC) } else { vm.threads[i].pc }
         let top = fp + 256
@@ -242,51 +242,51 @@ pub fn Vm.collect(mut vm: Vm) {
     }
     let stack_words: Vec<u32> = []
     for o in loose {
-        if o < jasm.mem.HEAP_BASE || o >= vm.high || o & 7 != 0 { continue }
-        if marked(vm.marks, o) { work.push(o) } else { stack_words.push(o) }
+        if o < jasm.mem.HEAP_BASE || o >= vm.runs_end || o & 7 != 0 { continue }
+        if is_marked(vm.live_marks, o) { work.push(o) } else { stack_words.push(o) }
     }
     sort(mut stack_words)
-    sort(mut vm.opened)
-    for o in starts(vm.mem, vm.opened, stack_words) { work.push(o) }
-    vm.opened.clear()
-    let words = ((vm.high - jasm.mem.HEAP_BASE) >> 8).to_u64() + 1
-    for i in 0..words { vm.marks[i] = 0 }
+    sort(mut vm.opened_runs)
+    for o in objects_in_runs(vm.mem, vm.opened_runs, stack_words) { work.push(o) }
+    vm.opened_runs.clear()
+    let words = ((vm.runs_end - jasm.mem.HEAP_BASE) >> 8).to_u64() + 1
+    for i in 0..words { vm.live_marks[i] = 0 }
     let first = std.mem.take(mut work)
-    for o in first { reach(mut vm.marks, mut work, o) }
-    for a in vm.statics { reach(mut vm.marks, mut work, jasm.mem.ru32(vm.mem, a)) }
-    follow(vm.mem, vm.classes, mut vm.marks, mut work)
-    vm.runs.clear()
-    vm.next_run = 0
-    vm.live = 0
+    for o in first { mark(mut vm.live_marks, mut work, o) }
+    for a in vm.statics { mark(mut vm.live_marks, mut work, jasm.mem.ru32(vm.mem, a)) }
+    mark_reachable(vm.mem, vm.classes, mut vm.live_marks, mut work)
+    vm.free_runs.clear()
+    vm.next_free_run = 0
+    vm.live_bytes = 0
     let stop = jasm.mem.HEAP_END - 16
     let from = jasm.mem.HEAP_BASE
     for i in 0..words {
-        let w = vm.marks[i]
+        let w = vm.live_marks[i]
         while w != 0 {
             let at = jasm.mem.HEAP_BASE + ((i.to_u32() << 5) + w.trailing_zeros()) * 8
             w &= w - 1
             if at > from { vm.free_run(from, at) }
-            let size = extent(vm.mem, at)
-            vm.live += size
+            let size = size_at(vm.mem, at)
+            vm.live_bytes += size
             from = at + size
         }
     }
     if from < stop { vm.free_run(from, stop) }
-    vm.used = 0
-    vm.limit = std.num.max(COLLECT_AFTER_LEAST, std.num.min(vm.live, COLLECT_AFTER_MOST))
+    vm.allocated = 0
+    vm.collect_at = std.num.max(COLLECT_AFTER_LEAST, std.num.min(vm.live_bytes, COLLECT_AFTER_MOST))
     let kept: Vec<u32> = []
-    for o in std.mem.take(mut vm.pictures) {
-        if marked(vm.marks, o) { kept.push(o) } else { vm.free_image(vm.u(o + HDR)) }
+    for o in std.mem.take(mut vm.image_objects) {
+        if is_marked(vm.live_marks, o) { kept.push(o) } else { vm.free_image(vm.u(o + jasm.at.IMAGE_ID)) }
     }
-    vm.pictures = move kept
+    vm.image_objects = move kept
     for t in 0..vm.audio.tracks.len() {
         let o = vm.audio.tracks[t].owner
-        if o != 0 && !marked(vm.marks, o) { vm.audio.drop(t.to_u32() + 1) }
+        if o != 0 && !is_marked(vm.live_marks, o) { vm.audio.drop(t.to_u32() + 1) }
     }
 }
 
 @overflow(wrap)
 priv fn Vm.free_run(mut vm: Vm, from: u32, to: u32) {
-    vm.runs.push((from, to - from))
-    vm.gap(from, to - from)
+    vm.free_runs.push((from, to - from))
+    vm.mark_gap(from, to - from)
 }

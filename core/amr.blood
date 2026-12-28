@@ -111,7 +111,7 @@ priv fn Decoder.take(mut d: Decoder) -> u64 {
 }
 
 @overflow(wrap)
-priv fn space(mut given_lsf: [f32]) {
+priv fn keep_apart(mut given_lsf: [f32]) {
     let lsf = jasm.mem.local(mut given_lsf)
     let least: f32 = 205.0
     for i in 0u64..10 {
@@ -189,8 +189,8 @@ priv fn Decoder.frame(mut d: Decoder, mut out: Vec<i16>) {
             one[i] += carried
             two[i] += carried
         }
-        space(mut one)
-        space(mut two)
+        keep_apart(mut one)
+        keep_apart(mut two)
         let mid = cosines(one)
         d.lsp = cosines(two)
         d.lsf = move two
@@ -208,7 +208,7 @@ priv fn Decoder.frame(mut d: Decoder, mut out: Vec<i16>) {
             d.lsf[i] = r + MEAN3[i].to_f32() + d.residual[i] * PRED3[i].to_f32() / 32768.0
             d.residual[i] = r
         }
-        space(mut d.lsf)
+        keep_apart(mut d.lsf)
         d.lsp = cosines(d.lsf)
         for w in 1..5 { filters.push(coefficients(blend(old_lsp, d.lsp, w.to_f32() * 0.25))) }
     }
@@ -255,18 +255,18 @@ priv fn Decoder.frame(mut d: Decoder, mut out: Vec<i16>) {
         for i in 0u64..SUBFRAME { x.push(pitch[i] * own_gain + code[i] * soft) }
         if own_gain > 0.5 && (mode != 6 || d.lag <= 45) {
             let more = own_gain * std.num.min(own_gain, if mode == 7 { 1.0 } else { MAX_SHARPENING }) * (if mode == 7 { 0.25 } else { 0.5 })
-            let before = power(x)
+            let before = energy_of(x)
             for i in 0u64..SUBFRAME { x[i] += pitch[i] * more }
-            let k = (before / std.num.max(power(x), 0.001)).sqrt()
+            let k = (before / std.num.max(energy_of(x), 0.001)).sqrt()
             for i in 0u64..SUBFRAME { x[i] *= k }
         }
         let syn = d.syn.clone()
         let y = x.clone()
-        if resonate(filters[part], mut d.syn, mut y) {
+        if synthesis_filter(filters[part], mut d.syn, mut y) {
             for i in part * SUBFRAME..at + SUBFRAME { d.exc[i] *= 0.25 }
             for i in 0u64..SUBFRAME { y[i] = x[i] * 0.25 }
             d.syn = move syn
-            let _ = resonate(filters[part], mut d.syn, mut y)
+            let _ = synthesis_filter(filters[part], mut d.syn, mut y)
         }
         x = move y
         d.polish(filters[part], x, mut out)
@@ -276,7 +276,7 @@ priv fn Decoder.frame(mut d: Decoder, mut out: Vec<i16>) {
 }
 
 @overflow(wrap)
-priv fn power(x: [f32]) -> f32 {
+priv fn energy_of(x: [f32]) -> f32 {
     let s: f32 = 0.0
     for v in x { s += v * v }
     s
@@ -343,7 +343,7 @@ priv fn Decoder.pulses(mut d: Decoder, part: u64) -> Vec<f32> {
         for t in 0u64..5 {
             let one = d.params[d.next + t].to_u64()
             let two = d.params[d.next + 5 + t].to_u64()
-            couple(mut c, GRAY[one & 7] * 5 + t, GRAY[two & 7] * 5 + t, one & 8 != 0)
+            couple_pulses(mut c, GRAY[one & 7] * 5 + t, GRAY[two & 7] * 5 + t, one & 8 != 0)
         }
         d.next += 10
         return c
@@ -364,7 +364,7 @@ priv fn Decoder.pulses(mut d: Decoder, part: u64) -> Vec<f32> {
         if m / 5 & 1 != 0 { low = 4 - low }
         p[3] = low * 2 + (z & 1)
         p[7] = m / 5 * 2 + ((z >> 1) & 1)
-        for t in 0u64..4 { couple(mut c, p[t] * 4 + t, p[t + 4] * 4 + t, d.params[d.next + t] != 0) }
+        for t in 0u64..4 { couple_pulses(mut c, p[t] * 4 + t, p[t + 4] * 4 + t, d.params[d.next + t] != 0) }
         d.next += 7
         return c
     }
@@ -389,7 +389,7 @@ priv fn Decoder.pulses(mut d: Decoder, part: u64) -> Vec<f32> {
     c
 }
 
-priv fn couple(mut given_c: [f32], first: u64, second: u64, minus: bool) {
+priv fn couple_pulses(mut given_c: [f32], first: u64, second: u64, minus: bool) {
     let c = jasm.mem.local(mut given_c)
     let s: f32 = if minus { -1.0 } else { 1.0 }
     c[first] = s
@@ -437,7 +437,7 @@ priv fn Decoder.disperse(mut d: Decoder, mut given_code: [f32], pitch: f32, gain
 }
 
 @overflow(wrap)
-priv fn resonate(a: [f32], mut given_past: [f32], mut given_x: [f32]) -> bool {
+priv fn synthesis_filter(a: [f32], mut given_past: [f32], mut given_x: [f32]) -> bool {
     let past = jasm.mem.local(mut given_past)
     let x = jasm.mem.local(mut given_x)
     let over = false
@@ -453,7 +453,7 @@ priv fn resonate(a: [f32], mut given_past: [f32], mut given_x: [f32]) -> bool {
 }
 
 @overflow(wrap)
-priv fn whiten(a: [f32], mut given_past: [f32], mut given_x: [f32]) {
+priv fn inverse_filter(a: [f32], mut given_past: [f32], mut given_x: [f32]) {
     let past = jasm.mem.local(mut given_past)
     let x = jasm.mem.local(mut given_x)
     for sample in mut x {
@@ -465,7 +465,7 @@ priv fn whiten(a: [f32], mut given_past: [f32], mut given_x: [f32]) {
 }
 
 @overflow(wrap)
-priv fn dull(a: [f32], factor: f32) -> Vec<f32> {
+priv fn widen_bandwidth(a: [f32], factor: f32) -> Vec<f32> {
     let v: Vec<f32> = []
     let k = factor
     for x in a {
@@ -478,26 +478,26 @@ priv fn dull(a: [f32], factor: f32) -> Vec<f32> {
 @overflow(wrap)
 priv fn Decoder.polish(mut d: Decoder, a: [f32], syn: [f32], mut out: Vec<i16>) {
     let near = d.mode > 5
-    let zeros = dull(a, if near { 0.7 } else { 0.55 })
-    let poles = dull(a, if near { 0.75 } else { 0.7 })
+    let zeros = widen_bandwidth(a, if near { 0.7 } else { 0.55 })
+    let poles = widen_bandwidth(a, if near { 0.75 } else { 0.7 })
     let x = syn.to_vec()
-    whiten(zeros, mut d.post_in, mut x)
+    inverse_filter(zeros, mut d.post_in, mut x)
     let h: Vec<f32> = std.Vec.filled(22, 0.0)
     h[0] = 1.0
     for i in 0u64..10 { h[i + 1] = zeros[i] }
     let none: Vec<f32> = std.Vec.filled(10, 0.0)
-    let _ = resonate(poles, mut none, mut h)
+    let _ = synthesis_filter(poles, mut none, mut h)
     let r1: f32 = 0.0
     for i in 0u64..21 { r1 += h[i] * h[i + 1] }
-    let mu = std.num.max(r1 / power(h), 0.0) * 0.8
+    let mu = std.num.max(r1 / energy_of(h), 0.0) * 0.8
     for i in 0u64..SUBFRAME {
         let was = x[i]
         x[i] -= mu * d.tilt
         d.tilt = was
     }
-    let _ = resonate(poles, mut d.post_out, mut x)
-    let is = power(x)
-    let to = if is > 0.0 { (power(syn) / is).sqrt() * 0.1 } else { 0.0 }
+    let _ = synthesis_filter(poles, mut d.post_out, mut x)
+    let is = energy_of(x)
+    let to = if is > 0.0 { (energy_of(syn) / is).sqrt() * 0.1 } else { 0.0 }
     for v in x {
         d.level = d.level * 0.9 + to
         let v0 = v * d.level
