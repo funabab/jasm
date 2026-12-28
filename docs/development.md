@@ -18,7 +18,7 @@ Written for Blood 0.0.23, which does not build static libraries for Android; And
 
 - `sh tools/emulator/build-wasm.sh [z|s|2|3]` sets how Blood optimizes; `s` is the default. Counted in instructions over six games, `z` is 88 KB smaller and does 12% more work, and `2` is 267 KB larger, over the limit, and does 2% more.
 - It needs `wasm-ld` (`brew install lld@21`; `BLOOD_WASM_LD` points at another one). It runs the module through Binaryen's `wasm-opt` when there is one, which takes about a seventh off its size; without it the build is the same, only larger. `WASM_OPT` points at it, `WASM_OPT=none` skips it, `WASM_OPT_LEVEL` sets another level.
-- Without `--one-caller-inline-max-function-size=300` `wasm-opt` merges the thousand built-in methods into one function of 150 KB, which a phone takes seconds to compile. The limit keeps functions under 16 KB, and the module is no larger.
+- Without `--one-caller-inline-max-function-size=300` `wasm-opt` merges the thousand built-in methods into one function of 150 KB, which a phone takes seconds to compile. The limit keeps functions under 19 KB, and costs 5 KB.
 - Only features that browsers have had since 2023 are switched on. The site needs WebAssembly SIMD and OffscreenCanvas: Safari 16.4, Chrome 91, Firefox 105.
 - The build fails at a million bytes. `python3 tools/emulator/wasm_functions.py` on a build made with `--symbols` shows what grew; `wasm-objdump -h FILE` (WABT) shows the sections of any build. `core/plain.blood` is there because finding, splitting and sorting from the standard library weigh about 50 KB together, and `core/inflate.blood` because its decompressor weighs 39 KB more than ours. Ours needs twice as long for each byte, about a hundredth of the time a game takes to start.
 - Blood can optimize with a profile (`--pgo`), but refuses it for WebAssembly.
@@ -98,7 +98,7 @@ Rules in `.oxlintrc.jsonc` that are off, and why:
 
 - Comments, blank lines, layout and the names of local variables and parameters leave `jasm.wasm` exactly the same, and so do plain numbers that get a name.
 - The name of a function, a type, a field or a constant list, even a private one, can change it: Blood then puts the functions into another order, so the file differs, though it does the same. Do such a rename only together with a release of the emulator.
-- The order also depends on the build store (`.blood/store-main`). A fresh copy of the same source gives a file that behaves the same but has other bytes and another sum than the release. So a sum can only be compared with builds made in the same folder.
+- The same source gives the same bytes in any folder and with any store, since Blood 0.0.21, as long as the versions of Blood, `wasm-ld` and `wasm-opt` are the same. So a release can be compared with a build of its commit.
 
 ## Comparing two builds
 

@@ -113,7 +113,7 @@ In scripts it is `h('button.key')`, with `.lit` and `.held`. Text on a key stays
 
 - First screen: a small slanted tag, a headline of two lines, one sentence, one key and one sign. No more than that.
 - The sign, "Drop a .jar anywhere to play it", is no key and has no box: the whole first screen takes the file, not the sign. While a file is held over the page, all of it says so: other words, a frame of dots around the screen, the greys go down, the sun rises to twice its size and light runs in to it ([file-drop.ts](../web/src/landing/hero/file-drop.ts)). Then the player opens and plays the file. On a phone the sign opens the list of files.
-- The headline stays "J2ME emulator under 1 MB" as long as it is true: `jasm.wasm` is 890 KB, and a first visit with one game 0.98 MB.
+- The headline stays "J2ME emulator under 1 MB" as long as it is true: `jasm.wasm` is 880 KB, and a first visit with one game 0.98 MB.
 - The game plays by itself, silent, behind a 60 % shade with a large Play key on it. Whoever takes it gets the whole window, sound and every key; Close, Escape or the way back ends that.
 - Figures come from [benchmarks.md](benchmarks.md) and stand in [benchmarks.json](../web/src/data/benchmarks.json). Change both.
 - The billboards link to games of the list: [billboard-games.ts](../web/src/landing/ending/billboard-games.ts).
