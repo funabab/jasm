@@ -49,7 +49,7 @@ The page does not load the list whole. `web/src/build/catalog-files.ts` cuts it 
 - A page of the list is found from an address by comparing sort keys with `first`. Build and player must both use `slugSortKey`, or games are looked for on the wrong page.
 - The list stands in a folder named after its content. A 404 for one of its pages means that the site was updated while this tab was open (`isOutdatedCatalog`), not that something is broken.
 - `archive.json` is read through `import.meta.glob<unknown>`. With a normal import TypeScript infers a type for all four megabytes.
-- `web/catalog/hidden.json` is written by the daily watch and is not in the repository. It lists packs that changed at the Archive; their games are left out of the build.
+- `web/catalog/hidden.json` is written by the build and is not in the repository. It lists packs that changed at the Archive; their games are left out of the build.
 
 A game in several languages is one entry and one address (`web/src/emulator/games/game-languages.ts`):
 
@@ -138,7 +138,8 @@ Two Workers without code of their own, only files: `jasm` for jasm.devfunsho.me 
 - The script stops, and the old version stays, when the emulator is not the released one, the site is larger than agreed, or a page is broken. It does not play: GitHub does that for every pull request.
 - Both build the emulator from its source with [tools of fixed versions](development.md#building), in about a minute and a half, and stop when it is not the released one byte for byte. So the repository may be private.
 - A deployment may have 20,000 files on the free plan. The site has 14,000, and 14,000 more with its share pictures. So these are in the R2 bucket `jasm-assets`, at jasm-assets.devfunsho.me/share-pictures/.
-- [archive.yml](../.github/workflows/archive.yml) [compares the packs](library.md#when-the-archive-changes) with the Archive every day, once the repository's variable `PUBLISH` is `yes`. The build does the same and leaves out the games of changed packs, so the workflow only has to ask for a build. It needs the address of a deploy hook of `jasm` as the secret `CLOUDFLARE_DEPLOY_HOOK`. The hash of `hidden.json` in the first line of its issue (`<!-- HASH -->`) tells it whether anything changed since the last day.
+- [archive.yml](../.github/workflows/archive.yml), started by hand, [compares the packs](library.md#when-the-archive-changes) with the Archive and writes an issue. It changes nothing on the site: every build makes the same comparison and leaves out the games of changed packs. To hide them at once, build again in the dashboard of `jasm`. The hash of `hidden.json` in the first line of its issue (`<!-- HASH -->`) tells it whether anything changed since the last run.
+- A redirect rule of the zone, "JASM: http to https", sends both addresses from `http://` to `https://`. It exists only in the dashboard, under Rules.
 
 ### The bucket of share pictures
 

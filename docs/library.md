@@ -92,7 +92,7 @@ A game keeps its address for ever, since people will have shared it. `tests/unit
 
 ## When the Archive changes
 
-`node tools/library/watch-packs.ts` compares `packs` with the Archive's own notes, and the workflow does so every day. When a pack was uploaded again, its games leave the site and an issue says what was added and what is gone. They come back when somebody has run `build.sh` again and committed the list.
+`node tools/library/watch-packs.ts` compares `packs` with the Archive's own notes. Every build of the site does so and leaves out the games of a pack that was uploaded again. Between two builds the player refuses a game whose checksum is not the listed one, so nobody gets another file than the one that was checked. The workflow Archive is started by hand, on GitHub under Actions or with `gh workflow run archive.yml`: an issue then says what was added and what is gone. The games come back when somebody has run `build.sh` again and committed the list.
 
 - The "last updated" of an item is no use to see a change: it moves with every review. So the SHA-1 of each file is compared.
 - An item that is gone answers with nothing at all, and so does the Archive on a bad day. It is asked twice, and nothing is hidden when it cannot be reached.
