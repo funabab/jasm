@@ -141,7 +141,7 @@ export const controllerAlone: Part = {
 
 export const embedding: Part = {
   name: 'embedding',
-  async run({ site, visit, check, shoot }) {
+  async run({ visit, check, shoot }) {
     const strict = await visit('/strict');
     await play(strict.page);
     check(
@@ -153,6 +153,7 @@ export const embedding: Part = {
       () => getComputedStyle(document.querySelector('.jasm-bar button') ?? document.body).backgroundColor,
     );
     check('and it has its styles', font !== 'rgb(0, 0, 255)', font);
+    await strict.context.close();
 
     const { page } = await visit();
     await play(page);
@@ -189,9 +190,14 @@ export const embedding: Part = {
       'in a shadow root it has its styles too',
       await page.locator('.jasm-bar').evaluate((bar) => getComputedStyle(bar).display === 'flex'),
     );
+  },
+};
 
+export const filesFromElsewhere: Part = {
+  name: 'files from elsewhere',
+  async run({ site, visit, check }) {
     for (const address of ['/script', '/cdn', '/module-elsewhere']) {
-      const { page: other, complaints } = await visit(address);
+      const { page: other, context, complaints } = await visit(address);
       await play(other);
       check(
         `${address} plays with files from another server`,
@@ -199,6 +205,7 @@ export const embedding: Part = {
         complaints,
       );
       check('and complains about nothing', !complaints.length, complaints);
+      await context.close();
     }
     const { page: withElement } = await visit('/script');
     await withElement.evaluate((jar) => {

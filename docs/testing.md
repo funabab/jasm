@@ -69,7 +69,8 @@ Safari has frozen, crashed and shown an empty page where Chrome was fine; `node 
 - `tests/sdk/site.ts` is three servers: the website, another one, so that a page can take the package from there, and jasmplayer.devfunsho.me with the headers of `sdk/embed/_headers`. `/frame?NAME=VALUE` is a page with an iframe that has these attributes, `/embed?NAME=VALUE` one with `<jasm-player>` from `embed.js`. `/strict` has a policy without inline styles or `blob:` workers. `/closed/` answers without the header that lets another website read it.
 - A part gets `visit()` for a page with the package in `JASM`, and `play()` for a running player in `firstPlayer`.
 - The parts of the command start `sdk/dist/command.js` with a home folder of their own and `pretend-browser.ts` as the browser. It notes the address, and the test opens it in the browser under test.
-- A browser that stops answering ends a part after a minute. Firefox did so once, with its own process at full load.
+- Every part has a browser of its own. Firefox can stop for good when games draw in several of its windows, and with one browser for all, the four parts running then failed together. Several players on one page do not do it, so close a page that still plays before the next one is opened.
+- A browser that stops answering ends a part after a minute.
 - Firefox with more than four parts at once is slow enough to fail. Run its parts in one process.
 
 ## What verify runs

@@ -9,7 +9,7 @@ import { crashes, failures, missingFiles } from './parts/failures.ts';
 import { browserStorage, failingStorage, saves } from './parts/keeping.ts';
 import { packageItself } from './parts/package.ts';
 import { playing, programmed, several } from './parts/playing.ts';
-import { controllerAlone, dropping, embedding, touch } from './parts/reaching.ts';
+import { controllerAlone, dropping, embedding, filesFromElsewhere, touch } from './parts/reaching.ts';
 import { options, settings } from './parts/settings.ts';
 import { phoneScreens, sound, typing, typingByController, typingOnPhone } from './parts/typing.ts';
 import { openVisit, shootInto } from './shopper.ts';
@@ -34,6 +34,7 @@ const PARTS: readonly Part[] = [
   touch,
   controllerAlone,
   embedding,
+  filesFromElsewhere,
   dropping,
   typing,
   typingOnPhone,
@@ -71,7 +72,8 @@ function withinLimit<Result>(work: Promise<Result>): Promise<Result> {
   return Promise.race([work, isOver]).finally(() => clearTimeout(limit));
 }
 
-async function runPart(part: Part, engine: string, browser: Browser) {
+async function runPart(part: Part, engine: string, launch: () => Promise<Browser>) {
+  const browser = await launch();
   const visits: Visit[] = [];
   const lines: Parameters<typeof summary.check>[] = [];
   const running = async () =>
@@ -95,23 +97,20 @@ async function runPart(part: Part, engine: string, browser: Browser) {
       `${errorMessage(e).slice(0, 400)} ${visits.flatMap(({ complaints }) => complaints).join(' | ')}`,
     ]);
   }
-  await withinLimit(Promise.all(visits.map(({ context }) => context.close()))).catch(() => {});
+  await withinLimit(browser.close()).catch(() => {});
   console.log(`\n${part.name} in ${engine}`);
   for (const line of lines) summary.check(...line);
 }
 
 const waiting: (() => Promise<void>)[] = [];
-const browsers: Browser[] = [];
 for (const engine of engines) {
-  const browser = await (ENGINES[engine] ?? args.endWithUsage())();
-  browsers.push(browser);
-  for (const part of PARTS) if (!only || only.includes(part.name)) waiting.push(() => runPart(part, engine, browser));
+  const launch = ENGINES[engine] ?? args.endWithUsage();
+  for (const part of PARTS) if (!only || only.includes(part.name)) waiting.push(() => runPart(part, engine, launch));
 }
 const worker = async () => {
   for (let next = waiting.shift(); next; next = waiting.shift()) await next();
 };
 await Promise.all(Array.from({ length: AT_ONCE }, worker));
-await withinLimit(Promise.all(browsers.map((browser) => browser.close()))).catch(() => {});
 site.close();
 summary.printSummary();
 process.exit(summary.hasFailures ? 1 : 0);

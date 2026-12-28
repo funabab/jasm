@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,6 +12,11 @@ import type { Part } from '../shopper.ts';
 const COMMAND = inRoot('sdk/dist/command.js');
 const GAME = inRoot('web/demo/red-route.jar');
 const PRETEND_BROWSER = inRoot('tests/sdk/pretend-browser.ts');
+
+const startedPrograms = new Set<ChildProcess>();
+process.once('exit', () => {
+  for (const program of startedPrograms) program.kill('SIGINT');
+});
 
 function createPlace() {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'jasm-command-test-'));
@@ -36,11 +42,13 @@ function start(place: Place, words: string[], environment: NodeJS.ProcessEnv = {
       ...environment,
     },
   });
+  startedPrograms.add(program);
   let said = '';
   program.stdout.on('data', (words: Buffer) => (said += words.toString()));
   program.stderr.on('data', (words: Buffer) => (said += words.toString()));
   const ending = new Promise<number | null>((resolve) => {
     program.once('close', resolve);
+    program.once('close', () => startedPrograms.delete(program));
   });
   return {
     program,
