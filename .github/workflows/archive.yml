@@ -1,8 +1,6 @@
 name: Archive
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '17 4 * * *'
 permissions:
   contents: read
   issues: write
@@ -11,12 +9,10 @@ concurrency:
   cancel-in-progress: false
 jobs:
   watch:
-    if: vars.PUBLISH == 'yes' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
       GH_TOKEN: ${{ github.token }}
-      DEPLOY_HOOK: ${{ secrets.CLOUDFLARE_DEPLOY_HOOK }}
       TITLE: Changed packs in the Internet Archive
     steps:
       - uses: actions/checkout@v7
@@ -31,10 +27,9 @@ jobs:
           was=$([ -n "$issue" ] && gh issue view "$issue" --json body --jq .body | sed -n 's/^<!-- \(.*\) -->$/\1/p' || true)
           none=$(printf '[]' | sha256sum | cut -c1-16)
           [ "$now" != "${was:-$none}" ] || exit 0
-          if [ -n "$DEPLOY_HOOK" ]; then curl -fsS --retry 3 -X POST "$DEPLOY_HOOK" > /dev/null; else echo '::warning::CLOUDFLARE_DEPLOY_HOOK is not set, so the site was not built again.'; fi
           if [ "$now" = "$none" ]; then
             gh issue close "$issue" --comment 'All packs are the ones that were checked.'
           else
-            { echo "<!-- $now -->"; head -c 60000 report.md; echo; echo 'After looking at it: write the new checksums into `packs` in web/catalog/archive.json, with the games that changed.'; } > body.md
+            { echo "<!-- $now -->"; head -c 60000 report.md; echo; echo 'The games of these packs leave the site with the next build. After looking at it: write the new checksums into `packs` in web/catalog/archive.json, with the games that changed.'; } > body.md
             if [ -n "$issue" ]; then gh issue edit "$issue" --body-file body.md; else gh issue create --title "$TITLE" --body-file body.md; fi
           fi
