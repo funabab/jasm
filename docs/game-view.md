@@ -11,6 +11,7 @@ The part of the player page around a running game, in `web/src/player/game/`. [d
 
 ## Opening a game
 
+- A game of the library starts at its beginning, or where the visitor left it, never where its preview is. Only the landing page skips menus.
 - The cover goes when two things have happened: the game view has finished appearing (`markRevealed`), and the game has drawn its first picture or a screen of the phone. Some games draw nothing for long, so it also goes 400 ms after the game was opened (`UNCOVER_AFTER_OPENING_MS`).
 - Many games draw a black picture first. `waitForBrightPicture` waits up to 3 seconds for one worth looking at. After a restart from the settings the game is paused only then, so that the comparison has something to show.
 - A game that ends within 5 seconds, before any key was pressed (`EARLY_END_MS`), is described in other words than one that ends later. For a file of the visitor's own, they add that it may be damaged.

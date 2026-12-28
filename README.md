@@ -1,84 +1,94 @@
-<img src="web/public/icon.svg" width="64" height="64" alt="">
+<p align="center">
+  <img src="docs/pictures/landing-page.png" alt="The JASM landing page: J2ME emulator under 1 MB">
+</p>
 
-# Bloody JASM
+<h1 align="center">Bloody JASM</h1>
 
-Plays J2ME games in a browser tab. A port of [J2ME-Loader](https://github.com/nikita36078/J2ME-Loader) to [Blood](https://blood-lang.org/), compiled to WebAssembly for the web and to a C library for native apps.
+<p align="center">
+  Play the Java games of old phones in a browser tab.
+</p>
 
-The emulator is under 1 MB. The site is static and holds no games: its library lists 13,745 of them in the Internet Archive, which the visitor's browser fetches, and it plays files of one's own. Visitors read the name as JASM.
+<p align="center">
+  <a href="https://funabab.github.io/jasm/"><b>Play</b></a> ·
+  <a href="#run-it-yourself">Run it yourself</a> ·
+  <a href="#contribute">Contribute</a> ·
+  <a href="docs/README.md">Documentation</a>
+</p>
 
-## Run it
+JASM is a J2ME emulator of less than 1 MB. It is a port of [J2ME-Loader](https://github.com/nikita36078/J2ME-Loader), the Android app, to the programming language [Blood](https://blood-lang.org/), compiled to WebAssembly. There is nothing to install and no server behind it: games run in your browser, and your saves stay there.
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/pictures/game.png" alt="A game on a phone, with arrows and digits below it"></td>
+    <td width="33%"><img src="docs/pictures/upscalers.png" alt="The same picture without and with an upscaler, left and right of a line"></td>
+    <td width="33%"><img src="docs/pictures/controller.png" alt="The settings of a connected controller"></td>
+  </tr>
+  <tr>
+    <td align="center">Touch, keyboard or controller</td>
+    <td align="center">Eight upscalers to compare</td>
+    <td align="center">Every button can be changed</td>
+  </tr>
+</table>
+
+<p align="center"><sub>The game is Red Route, our own. Its source is in <a href="demo/">demo/</a>.</sub></p>
+
+## What it does
+
+- **Lists 13,745 games** of the Internet Archive, with search. Your browser fetches a game from there when you play it; this repository holds none of them.
+- **Plays your own files.** Drop a `.jar` on the page, or open a folder where the browser allows it.
+- **Saves at any moment**, and goes on where you left a game.
+- **Works without a connection**, with the games you have played, and can be installed as an app.
+- **Knows the phones' own extras**: 3D (M3G and Mascot Capsule), sound, the camera, files, and the classes of Nokia, Siemens and others.
+- **Turns landscape games** upright, and lets you type in games that ask for a name.
+
+It needs Safari 16.4, Chrome 91 or Firefox 105, or a later version.
+
+## How it compares
+
+| | JASM | J2ME-Loader | Next best in a browser |
+| --- | ---: | ---: | ---: |
+| Test scenes drawn in a second, Android phone | **3,490** | 1,890 | 214 |
+| The same on a MacBook | **21,138** | not on Mac | 1,605 |
+| Download for a first game | **1.0 MB** | 10.8 MB | 6.0 MB |
+| Games that start, of the same 60 | **60** | not tested | 56 |
+
+JASM is not first in everything: J2ME-Loader needs less processor time, and one web emulator answers keys sooner. [docs/benchmarks.md](docs/benchmarks.md) has all figures, how they were measured, and what they do not say.
+
+## What does not work
+
+- Online play in the browser. Web pages may not reach the servers games ask for.
+- Bluetooth between two phones.
+- Some sounds: wideband AMR and iMelody. SMAF tunes play with other instruments than on a Yamaha chip.
+
+[docs/parity.md](docs/parity.md) compares every class and setting with J2ME-Loader.
+
+## Run it yourself
+
+You need [Node](https://nodejs.org/) 24 or later. The build downloads the finished emulator, so you do not need Blood.
 
 ```sh
-npm --prefix web ci                  # once: Astro, which builds the site (Node 24 or later)
-npm --prefix web run build           # the site, into web/dist/
-node tools/website/serve.ts 8080     # then open http://localhost:8080/
+git clone https://github.com/funabab/jasm.git
+cd jasm
+npm --prefix web ci
+npm --prefix web run build
+node tools/website/serve.ts 8080
 ```
 
-This needs no Blood. The emulator is not in the repository but in [its releases](docs/development.md#releases-of-the-emulator), and the build fetches it. `npm --prefix web run dev` shows the site while it is being changed.
+Then open <http://localhost:8080/>. There is also a small player for macOS and one for the command line: see [Building](docs/development.md#building).
 
-Browsers need WebAssembly SIMD and OffscreenCanvas: Safari 16.4, Chrome 91, Firefox 105.
+## Contribute
 
-## Build the emulator
+**A game does not work?** [Open an issue](https://github.com/funabab/jasm/issues) with its name, your browser and what you saw. Please do not attach the game.
 
-| What | Command | Result |
-| --- | --- | --- |
-| Browser | `sh tools/emulator/build-wasm.sh` | `web/bin/jasm.wasm` |
-| macOS player | `sh native/mac.sh` | `.blood/jasm-mac GAME.jar [240x320] [GAME.jad]` |
-| Command line | `blood build jasm.cli.main -o .blood/jasm` | plays a JAR without a window, for tests |
+**You want to change something?**
 
-Written for Blood 0.0.23. The browser build also needs `wasm-ld` (`brew install lld@21`); Binaryen's `wasm-opt` makes it a seventh smaller. [docs/development.md](docs/development.md#building) has the details.
+1. Read [how the parts fit together](docs/README.md#how-it-fits-together). The emulator (`core/`, `wasm/`) is written in Blood, the website (`web/`) in TypeScript and Astro. You need Blood only for the emulator.
+2. Run `npm install` once. It brings the tools and checks every commit.
+3. While you work, `npm --prefix web run dev` shows the site, and `node tools/verify.ts quick` checks your change in seconds.
+4. Before a pull request, run `node tools/verify.ts full`. It plays the site in Chrome, takes a few minutes, and also needs Python and a JDK.
 
-## Put it online
-
-Build the site with its address and upload `web/dist/` to any host with HTTPS:
-
-```sh
-SITE_URL=https://example.org npm --prefix web run build
-```
-
-The host has to send the headers of `web/public/_headers` and compress what it sends. [docs/website.md](docs/website.md#publishing) says why, and how the workflow puts the site on GitHub Pages.
-
-## Check a change
-
-```sh
-npm install                      # once: the tools, and the check before every commit
-npm run format                   # lays out the code
-node tools/verify.ts quick       # seconds: layout, lint, types, unit tests
-node tools/verify.ts full        # minutes: builds the site and plays it in Chrome; before pushing
-```
-
-[AGENTS.md](AGENTS.md) has the rules for changing things, for people and for agents.
-
-## Where things are
-
-| Folder | What |
-| --- | --- |
-| `core/` | the emulator, in Blood; `core/api/` declares the Java classes |
-| `wasm/` | the 26 functions a host calls |
-| `web/src/emulator/` | the browser host: workers, picture, sound, storage, downloads, translator |
-| `web/src/` | the site: landing page, library, game view |
-| `web/catalog/` | the list of games |
-| `native/`, `cli/` | the macOS player and the command line |
-| `demo/` | the source of Red Route, a game of our own |
-| `tests/` | unit tests, emulator tests, browser tests, and games made for testing |
-| `tools/` | building, checking, measuring, releasing, and making the list of games |
-| `docs/` | [what to know before changing any of it](docs/README.md) |
-
-## What works and what does not
-
-Most of the phone's Java works: MIDP 2.0, sound, 3D (M3G and Mascot Capsule Micro3D), files, the camera, and the classes of Nokia, Siemens and others. Of 1,654 games in a test collection 1,648 reach play. Games can be saved at any moment, turned, enlarged with eight upscalers, and played by keyboard, touch or controller, also without a connection.
-
-What does not work:
-
-- online play in the browser: no server a game names lets a web page read it; the macOS player has HTTP and sockets
-- Bluetooth outside the test host, datagrams
-- wideband AMR and iMelody; SMAF tunes play with General MIDI instruments, not the ones a file describes for Yamaha's chip
-- an Android app: Android phones use the web version
-
-[docs/parity.md](docs/parity.md) has the whole list, next to J2ME-Loader. [docs/benchmarks.md](docs/benchmarks.md) compares speed, start and compatibility with it and with four emulators for the browser.
-
-Nobody can make the site load a JAR from an address, neither by typing one nor with a link. [docs/website.md](docs/website.md#where-games-come-from-and-what-is-refused) says how that is held.
+[AGENTS.md](AGENTS.md) has the rules for the code, for people and for coding agents. For something new, or a change of how the site looks, please open an issue first.
 
 ## Licence
 
-Apache License 2.0, as J2ME-Loader: see [LICENSE](LICENSE). [NOTICE](NOTICE) credits J2ME-Loader and lists the parts that come from elsewhere, with their licences.
+[Apache License 2.0](LICENSE), like J2ME-Loader, whose authors did the work this is built on. [NOTICE](NOTICE) names them and everything else that comes from others.

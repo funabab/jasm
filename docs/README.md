@@ -22,6 +22,25 @@ What the code cannot say by itself. The code has no comments; what somebody has 
 
 [AGENTS.md](../AGENTS.md) has the rules for changing things, for people and for agents.
 
+## Where things are
+
+| Folder | What |
+| --- | --- |
+| `core/` | the emulator: `translate`, `exec`, `sched`, `heap`, `nat_*` (the Java classes' native part); `api/*.api` declares the classes |
+| `wasm/abi.blood` | the 26 functions a host calls |
+| `web/src/emulator/` | the browser host: `machine/` (the module and the translator), `workers/`, `player/`, `picture/`, `audio/`, `games/` (list, downloads), `discovery/` (previews, screen sizes), `storage/`. Never imports from the pages |
+| `web/src/shared/` | what pages and host both use |
+| `web/src/landing/`, `web/src/player/` | the scripts of the two pages; `player/` has `game/`, `library/`, `interface/` |
+| `web/src/pages/`, `components/`, `layouts/`, `styles/` | the markup, and the colours in `styles/tokens.css` |
+| `web/src/build/`, `integrations/`, `service-worker/` | what runs when the site is built, and the offline part |
+| `web/catalog/` | the list of games, written by `tools/library/build.sh` |
+| `native/`, `cli/`, `demo/` | the macOS player, the command line, our own game Red Route |
+| `tests/unit/` | `node --test`; `tests/games/*.java` are games made for testing, `tests/emulator/` plays them |
+| `tests/browser/` | the site in Chrome: one `part(...)` for each thing a visitor does |
+| `tools/` | [building, checking, measuring, releasing](development.md#the-tools) |
+
+A folder is named after what is in it, never after a language or a time (`js/`, `new/`, `old/`). Tests and tools stay as long as removing them would let a fault through that nothing else finds.
+
 ## How it fits together
 
 A game is a JAR: Java class files, pictures and sounds. What happens between a visitor's press on Play and the picture:

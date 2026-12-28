@@ -48,13 +48,21 @@ node tools/verify.ts full        # minutes: also how everything looks, moves and
 node tools/verify.ts release     # also Safari's engine, and the emulator from its source where Blood is installed
 ```
 
-From `ci` on it needs Chrome, Python and a JDK; `release` also WebKit (`npx playwright-core install webkit`). `--only NAME,NAME` runs single checks. A check that fails says what to do about it. GitHub runs `ci` for every pull request ([check.yml](../.github/workflows/check.yml)); its machine brings Chrome and a JDK.
+From `ci` on it needs Chrome, Python and a JDK; `release` also WebKit (`npx playwright-core install webkit`). `--only NAME,NAME` runs single checks. A check that fails says what to do about it. GitHub runs `ci` for every pull request ([check.yml](../.github/workflows/check.yml)); its machine brings Chrome and a JDK. It sees whether everything works, in about two minutes, since its minutes cost money; what is about looks, animation, layout or time stays in `full`. A new browser part joins `PARTS_FOR_CI` in `tools/verify/browser-checks.ts` only if it is short and guards something a visitor would lose.
 
 `npm install` also switches on `tools/hooks/pre-commit` and tells git to skip the commits in `.git-blame-ignore-revs`, which changed only the layout. GitHub reads that file by itself.
 
 `blood lint` has to stay without a finding. The structs in `blood-lint.json` hold a place in something, such as a reader; they are moved and not copied, since a copy would go on from an old place.
 
-The code has no comments. In TypeScript and JavaScript the lint rule in `tools/lint/no-comments.ts` refuses them, in all other languages `node tools/comments.ts [PATH...]`. Both take their exceptions from `tools/lib/comment-exceptions.ts` (licences, headers of generated files, lines a tool reads) and from `tools/comments-allowed.json`, which names single files with the reason.
+### Comments
+
+The code has none. What somebody would want to write there goes elsewhere, in this order:
+
+1. Into a name: of the value, the function or the block, or of a function it is taken out into.
+2. Into the document of that part, when the code cannot show it: a browser's quirk, a game that needs it, where a number comes from, an order that must be kept. One place, a sentence or two. Look first whether it is there.
+3. Nowhere, when something is not finished: finish it, or tell the owner.
+
+In TypeScript and JavaScript the lint rule in `tools/lint/no-comments.ts` refuses them, in all other languages `node tools/comments.ts [PATH...]`. Both take their exceptions from `tools/lib/comment-exceptions.ts` (licences, headers of generated files, lines a tool reads) and from `tools/comments-allowed.json`, which names single files with the reason. That is for a file that cannot be read without a comment and where `docs/` is too far away, such as a table copied from a standard. The owner has to agree. The list is empty today.
 
 ## Tests
 
@@ -62,8 +70,14 @@ The code has no comments. In TypeScript and JavaScript the lint rule in `tools/l
 
 ## Types
 
+- A tool or test takes what has to be there with `must(x, 'what')` and its command line with `Args` (`tools/lib/args.ts`), and reads the list of games with `tools/library/list.ts`.
+- What the page and its workers say to each other is in `web/src/emulator/messages.ts`, what is known of a game in `web/src/emulator/games/game.ts`, the emulator's functions in `web/src/emulator/machine/abi.ts`.
+- `Player` and `Showcase` tell their news with `on(what, f)` (`web/src/shared/events.ts`); each kind of news has its type.
+- A promise that is not awaited says `void`. Look first at what happens when it fails: somebody has to hear of it.
+- `x[i]!` stands only in loops over pixels, samples and guest memory, in the files `.oxlintrc.jsonc` names.
+- Three files are served as they are written, so they are JavaScript with their types in JSDoc: `web/src/player/early-layout.js`, `web/src/service-worker/service-worker.js`, `web/src/emulator/audio/audio-worklet.js`.
 - There is a TypeScript project for each place code runs in, because each has other globals: pages, workers, sound worklet, service worker, Node. `web/tsconfig.astro.json` adds the `.astro` files, which only `tsc` can read, not the linter.
-- `erasableSyntaxOnly`: Node runs `tools/` and `tests/unit/` without compiling, so types must be removable.
+- `erasableSyntaxOnly`: Node runs `tools/` and `tests/unit/` without compiling, so types must be removable: no `enum`, no `namespace`, no parameter properties.
 - `web/src/service-worker/service-worker.d.ts`: TypeScript's list for workers describes a dedicated worker. The file adds the events and `clients` of a service worker.
 
 ## Lint
@@ -83,7 +97,26 @@ Rules in `.oxlintrc.jsonc` that are off, and why:
 
 `no-floating-promises` lets `dissolve` (only draws, never fails) and `test` of `node:test` (Node waits for it) through.
 
+Look at what `--fix` did: it may change what the code does.
+
 `node tools/lib/ruff.ts --write` makes only repairs that cannot change what a Python script does: the order of imports, and imports nobody uses. The rest is told and mended by hand.
+
+## What has to change together
+
+| Change | Also |
+| --- | --- |
+| `core/`, `wasm/` | `sh tools/emulator/build-wasm.sh` to try it, `node tools/verify.ts release`, then a [release of the emulator](#releases-of-the-emulator). Until then the site does not build, on purpose. Renaming a function, type or field there [changes the file too](#what-changes-the-bytes-of-the-module) |
+| An opcode, an address in guest memory, a `jm_` function | [the same numbers](#numbers-that-stand-in-two-places) in `opcodes.ts` and `guest-layout.ts` of the translator, and `web/src/emulator/machine/abi.ts` |
+| `core/api/*.api` | `python3 tools/emulator/generate_api.py`, never `core/gen_api.blood` itself |
+| A function a host has to answer | [ports.md](ports.md), and `native/ports.m` where macOS can do it |
+| A setting (`web/src/player/settings.ts`) | its line in `VALID_VALUES` and `tests/unit/settings.test.ts`. An older value has to become a valid one (`VALUES_OF_OLDER_VERSIONS`) |
+| What the preview finder looks for (`preview-finder.ts`, `game-opening.ts`, `picture-score.ts` in `web/src/emulator/discovery/`, `preview-finder-worker.ts` in `workers/`) | raise `FINDER_VERSION`, or browsers keep the old pictures |
+| How share pictures look (`tools/library/share-picture.html`, `share-picture-canvas.ts`) | raise `DESIGN_VERSION` in `web/src/build/share-picture-name.ts` |
+| The place of the first game's name (`measureShelf()` in `web/src/player/library/shelf-layout.ts`) | `web/src/player/early-layout.js`, which does the same before the page is ready |
+| What can go wrong on the way to a game | [its kind, its words and its tests](website.md#errors) |
+| A colour | `web/src/styles/tokens.css`, nowhere else |
+| Figures on the landing page | `docs/benchmarks.md` and `web/src/data/benchmarks.json`, both, and the table in the [README](../README.md) |
+| How the landing page or the game view looks | the [README's pictures](#making-files-that-are-generated) |
 
 ## Numbers that stand in two places
 
@@ -151,6 +184,7 @@ To put a change of the emulator online: commit it, push it to a branch, run `nod
 | `core/gen_amr.blood` | `python3 tools/emulator/generate_sound_tables.py`, needs `brew install opencore-amr` |
 | `web/src/emulator/picture/artcnn-weights.ts` | `node tools/website/generate-artcnn-weights.ts ArtCNN_C4F16.glsl` |
 | the icons and the main pages' pictures in `web/public/` | `node tools/website/draw-brand.ts` |
+| the README's pictures in `docs/pictures/` | `node tools/website/draw-readme-pictures.ts` with `node tools/website/serve.ts 8080` running |
 | the scenes in `web/src/landing/art/` | [design.md](design.md#the-pictures) |
 | `web/catalog/archive.json`, `web/pictures/` | [library.md](library.md) |
 | `web/demo/red-route.jar` | `python3 demo/art.py OUT_DIR FONT.ttf` makes the pictures and the tune, `python3 demo/build.py OUT_DIR [OUT.jar]` the game |

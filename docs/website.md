@@ -31,6 +31,15 @@ Nobody can make the site load a JAR from an address, neither by typing one nor w
 
 A game itself runs in a worker, inside WebAssembly. In the browser it has no network at all and sees only the files that games here keep for themselves; an address it wants opened is shown as text. The camera needs the visitor's permission, and its pictures stay in the browser.
 
+## Errors
+
+Everything on the way to a game can fail, and the visitor has to be told what did.
+
+- An error gets its kind where it happens (`AppError` in `web/src/shared/errors.ts`) and its words in `web/src/player/error-messages.ts`. One without a kind says only that the game did not start.
+- A new kind needs `tests/unit/errors.test.ts` and `tests/browser/parts/errors.ts` too.
+- A worker may be stuck for good, so nothing waits for one without an end.
+- After each `await` the visitor may have left the game or opened another. Keep what came in a local variable, ask [`currentVisit()`](game-view.md#shared-state), and only then store it.
+
 ## The list in the browser
 
 The page does not load the list whole. `web/src/build/catalog-files.ts` cuts it into pages of 100 games when the site is built, and the library fetches those that scroll into view. The names are one more file, fetched when the visitor first searches.

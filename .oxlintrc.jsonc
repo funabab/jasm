@@ -46,7 +46,7 @@
             "patterns": [
               {
                 "group": ["**/landing/**", "**/player/{game,library,interface}/**", "**/components/**", "**/build/**"],
-                "message": "The emulator's host knows nothing of the pages (AGENTS.md).",
+                "message": "The emulator's host knows nothing of the pages (docs/browser-host.md).",
               },
             ],
           },

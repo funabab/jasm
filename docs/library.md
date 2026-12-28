@@ -81,6 +81,10 @@ What helps to decide:
 - `read.swift` takes the path of a PNG on each line and answers the path, then `up`, `cw` and `ccw` with a score and the words found, with tabs between. `ccw` means that the text stands upright once the picture is turned against the clock. It uses the fast recogniser on purpose: that one cannot read text upside down, which is what tells the two ways of turning apart. Pictures are enlarged three times because letters of phone games are only a few pixels high.
 - `python3 tools/library/survey.py .blood/jasm DIR OUT.json --work 20000`, then `--report`, tells how many games of any folder play.
 
+## Addresses
+
+A game keeps its address for ever, since people will have shared it. `tests/unit/catalog.test.ts` holds them.
+
 ## Pictures for links
 
 - They are packed into 128 colours (`pictures.py`). The colours of the mark and the words are kept whole and the game's own share the rest.
