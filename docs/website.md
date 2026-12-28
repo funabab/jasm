@@ -132,7 +132,7 @@ Two Workers without code of their own, only files: `jasm` for jasm.devfunsho.me 
 - Neither has an address yet, so what is deployed cannot be reached. To publish, add `"routes": [{ "pattern": "jasm.devfunsho.me", "custom_domain": true }]` to one file and the same with `jasmplayer.devfunsho.me` to the other.
 - Turn off builds of other branches there, or each costs minutes.
 - The script stops, and the old version stays, when the emulator is not the released one, the site is larger than agreed, or a page is broken. It does not play: GitHub does that for every pull request.
-- The repository has to be public first, because the build fetches the emulator from its releases.
+- Both build the emulator from its source with [tools of fixed versions](development.md#building), in about a minute and a half, and stop when it is not the released one byte for byte. So the repository may be private.
 - A deployment may have 20,000 files on the free plan. The site has 14,000, and 14,000 more with its share pictures. So these are in the R2 bucket `jasm-assets`, at jasm-assets.devfunsho.me/share-pictures/.
 - [archive.yml](../.github/workflows/archive.yml) [compares the packs](library.md#when-the-archive-changes) with the Archive every day, once the repository's variable `PUBLISH` is `yes`. The build does the same and leaves out the games of changed packs, so the workflow only has to ask for a build. It needs the address of a deploy hook of `jasm` as the secret `CLOUDFLARE_DEPLOY_HOOK`. The hash of `hidden.json` in the first line of its issue (`<!-- HASH -->`) tells it whether anything changed since the last day.
 

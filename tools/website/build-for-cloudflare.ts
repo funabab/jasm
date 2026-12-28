@@ -4,6 +4,7 @@ import { root } from '../lib/paths.ts';
 
 const USAGE = `usage: node tools/website/build-for-cloudflare.ts website|player
 The build command of the two Workers, for a fresh copy of the repository with the packages of its root installed.
+It builds the emulator from its source and stops when that is not the released one.
   website   web/dist for jasm.devfunsho.me; links show the pictures of the bucket
   player    sdk/dist-site for jasmplayer.devfunsho.me
 SITE_URL and SHARE_PICTURES are the addresses of the website and of the pictures, if they are others.`;
@@ -19,7 +20,13 @@ const run = (command: string, ...words: string[]) => {
   if (status !== 0) process.exit(status ?? 1);
 };
 
+function buildEmulator(): void {
+  run('sh', 'tools/emulator/build-wasm.sh');
+  run('node', 'tools/emulator/release-files.ts', 'same');
+}
+
 function buildWebsite(): void {
+  buildEmulator();
   run('npm', 'ci', '--prefix', 'web');
   run('node', 'tools/library/watch-packs.ts');
   run('npm', 'run', 'build', '--prefix', 'web');
@@ -27,8 +34,8 @@ function buildWebsite(): void {
 }
 
 function buildPlayer(): void {
+  buildEmulator();
   run('npm', 'ci', '--prefix', 'sdk');
-  run('node', 'tools/emulator/release-files.ts');
   run('npm', 'run', 'build', '--prefix', 'sdk');
 }
 

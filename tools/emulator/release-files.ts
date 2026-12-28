@@ -72,6 +72,8 @@ async function sha256Of(file: string): Promise<string> {
   return h.digest('hex');
 }
 
+const BUILD_FILES = ['workspace.blood', 'tools/emulator/build-wasm.sh', 'tools/emulator/build-tools.json'];
+
 function sourceFingerprint(): string {
   const h = createHash('sha256');
   const files = ['core', 'wasm'].flatMap((d) =>
@@ -80,7 +82,7 @@ function sourceFingerprint(): string {
       .filter((f) => f.endsWith('.blood'))
       .map((f) => `${d}/${f.split(path.sep).join('/')}`),
   );
-  for (const f of [...files, 'workspace.blood', 'tools/emulator/build-wasm.sh'].sort()) {
+  for (const f of [...files, ...BUILD_FILES].sort()) {
     const b = fs.readFileSync(inRepo(f));
     h.update(`${f}\0${b.length}\0`).update(b);
   }
@@ -181,15 +183,21 @@ async function noteBuild(): Promise<void> {
   console.log(`the same bytes as ${assets.core.release}: web/assets.json now names this source, no release is needed`);
 }
 
+async function expectReleasedEmulator(): Promise<void> {
+  const { release } = assets.core;
+  const { sum } = await measureEmulator();
+  const wanted = assets.core.files[EMULATOR]?.sum;
+  if (sum !== wanted)
+    exitWithError(`the emulator built here is not that of ${release}\n  expected ${wanted}\n  got      ${sum}`);
+  console.log(`the emulator built here is that of ${release}, byte for byte`);
+}
+
 async function releaseEmulator(): Promise<void> {
-  if (
-    outputOf('git', ['status', '--porcelain', '--', 'core', 'wasm', 'workspace.blood', 'tools/emulator/build-wasm.sh'])
-  )
+  if (outputOf('git', ['status', '--porcelain', '--', 'core', 'wasm', ...BUILD_FILES]))
     exitWithError('the emulator has changes that are not committed');
   runShown('sh', ['tools/emulator/build-wasm.sh']);
   runShown('blood', ['test']);
-  if (fs.statSync(inRepo('web/bin/jasm.wasm')).size >= 1e6)
-    exitWithError('the emulator is a megabyte or more; is wasm-opt missing?');
+  if (fs.statSync(inRepo('web/bin/jasm.wasm')).size >= 1e6) exitWithError('the emulator is a megabyte or more');
   const file = await measureEmulator();
   if (isReleasedEmulator(file)) {
     console.log(`the same file as ${assets.core.release}: no new release`);
@@ -343,4 +351,5 @@ else if (what === 'release' && group === 'core') await releaseEmulator();
 else if (what === 'release' && group === 'pictures') await releasePictures();
 else if (what === 'release') exitWithError('release core, or release pictures');
 else if (what === 'built') await noteBuild();
+else if (what === 'same') await expectReleasedEmulator();
 else exitWithError(`no such command: ${what}`);

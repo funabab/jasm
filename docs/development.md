@@ -18,7 +18,8 @@ Written for Blood 0.0.23, which does not build static libraries for Android; And
 `tools/emulator/build-wasm.sh`:
 
 - `sh tools/emulator/build-wasm.sh [z|s|2|3]` sets how Blood optimizes; `z` is the default. Counted in instructions over six games, `s` is 88 KB larger and does 1% less work, and `2` is 347 KB larger, over the limit, and does 2% more. `z` did 13% more work than `s` until its hot loops were [written for it](emulator.md#making-hot-loops-small-and-fast).
-- It needs `wasm-ld` (`brew install lld@21`; `BLOOD_WASM_LD` points at another one). It runs the module through Binaryen's `wasm-opt` when there is one, which takes about a seventh off its size; without it the build is the same, only larger. `WASM_OPT` points at it, `WASM_OPT=none` skips it, `WASM_OPT_LEVEL` sets another level.
+- `tools/emulator/build-tools.ts` fetches Blood, Clang and `wasm-ld` (both from the WASI SDK) and Binaryen's `wasm-opt` into `.tools/`, 700 MB, for a Mac with Apple's processor and for Linux on x86-64. `build-tools.json` names their versions and checksums. With the same versions a Mac and Linux make the same bytes; Clang 21.1.8 instead of 21.1.4 made a file 42 bytes shorter.
+- `wasm-opt` takes about a seventh off the size. `WASM_OPT=none` skips it, `WASM_OPT_LEVEL` sets another level.
 - Without `--one-caller-inline-max-function-size=300` `wasm-opt` merges the thousand built-in methods into one function of 150 KB, which a phone takes seconds to compile. The limit keeps functions under 19 KB, and costs 5 KB.
 - Only features that browsers have had since 2023 are switched on. The site needs WebAssembly SIMD and OffscreenCanvas: Safari 16.4, Chrome 91, Firefox 114.
 - The build fails at a million bytes. `python3 tools/emulator/wasm_functions.py` on a build made with `--symbols` shows what grew; `wasm-objdump -h FILE` (WABT) shows the sections of any build. `core/plain.blood` is there because finding, splitting and sorting from the standard library weigh about 50 KB together, and `core/inflate.blood` because its decompressor weighs 39 KB more than ours. Ours needs twice as long for each byte, about a hundredth of the time a game takes to start.
@@ -132,7 +133,7 @@ Look at what `--fix` did: it may change what the code does.
 
 - Comments, blank lines, layout and the names of local variables and parameters leave `jasm.wasm` exactly the same, and so do plain numbers that get a name.
 - The name of a function, a type, a field or a constant list, even a private one, can change it: Blood then puts the functions into another order, so the file differs, though it does the same. Do such a rename only together with a release of the emulator.
-- The same source gives the same bytes in any folder and with any store, since Blood 0.0.21, as long as the versions of Blood, `wasm-ld` and `wasm-opt` are the same. So a release can be compared with a build of its commit.
+- The same source gives the same bytes in any folder and with any store, since Blood 0.0.21, as long as the versions of Blood, Clang, `wasm-ld` and `wasm-opt` are the same. So a release can be compared with a build of its commit.
 
 ## Comparing two builds
 
@@ -162,13 +163,14 @@ Look at what `--fix` did: it may change what the code does.
 
 ## Releases of the emulator
 
-The emulator is not in the repository but in its releases. `web/assets.json` names one, with the size and SHA-256 of the file and a fingerprint of the source it was built from: `core/`, `wasm/`, `workspace.blood` and `tools/emulator/build-wasm.sh`. The site's build runs `node tools/emulator/release-files.ts`, which fetches the file when it is missing and refuses one that is not the one named. So a commit always gets the emulator it was made with. It is served with the site: browsers may not load files from GitHub's releases, and playing without a connection needs it there.
+The emulator is not in the repository but in its releases. `web/assets.json` names one, with the size and SHA-256 of the file and a fingerprint of the source it was built from: `core/`, `wasm/`, `workspace.blood`, `tools/emulator/build-wasm.sh` and `build-tools.json`. The site's build runs `node tools/emulator/release-files.ts`, which fetches the file when it is missing and refuses one that is not the one named. So a commit always gets the emulator it was made with. It is served with the site: browsers may not load files from GitHub's releases, and playing without a connection needs it there.
 
 To put a change of the emulator online: commit it, push it to a branch, run `node tools/emulator/release-files.ts release core`, and commit `web/assets.json`.
 
 - An emulator made here is used when it was built from the source as it is. When the source has changed and there is neither such a build nor a release, the build of the site stops, on GitHub too: `web/src/emulator/` and the emulator have to fit each other. `release-files.ts check` tells whether they do.
 - A build writes the new fingerprint by itself when its bytes are those of the release.
 - `.from.json` beside the files says where each came from, so that one made here is not taken for an old download, nor the other way round.
+- Cloudflare builds the emulator itself, since a private repository gives it no releases. `release-files.ts same` then stops the build unless the bytes are those of the release, so visitors get the file that was tested.
 - While the repository is private GitHub answers 404 to a plain download, so it falls back to `gh`.
 - `JASM_ASSETS` takes the files from another address, for tests.
 

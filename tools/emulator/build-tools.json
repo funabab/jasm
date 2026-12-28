@@ -1,0 +1,37 @@
+{
+  "blood": {
+    "version": "0.0.23",
+    "archives": {
+      "darwin-arm64": {
+        "address": "https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-macos-arm64.tar.gz",
+        "sum": "f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355"
+      },
+      "linux-x64": {
+        "address": "https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-linux-x86_64.tar.gz",
+        "sum": "22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a"
+      }
+    }
+  },
+  "wasi-sdk": {
+    "version": "28.0",
+    "archives": {
+      "darwin-arm64": {
+        "address": "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-28/wasi-sdk-28.0-arm64-macos.tar.gz",
+        "sum": "092d1859ad6338de40c16ee0779102ff19c067dd863ad816ba5afd8bd8cb709f"
+      },
+      "linux-x64": {
+        "address": "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-28/wasi-sdk-28.0-x86_64-linux.tar.gz",
+        "sum": "c45dc661bf6afefe73dd2ae47ae372c9f90db5d4111febc84c9cf38991a3235d"
+      }
+    }
+  },
+  "binaryen": {
+    "version": "132.0.0",
+    "archives": {
+      "any": {
+        "address": "https://registry.npmjs.org/binaryen/-/binaryen-132.0.0.tgz",
+        "sum": "6543555fb29bb92548f325c7dc18e9ab7dbb1215edda25993d1e3f71d85b8618"
+      }
+    }
+  }
+}
