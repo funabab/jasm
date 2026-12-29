@@ -67,9 +67,9 @@ class FooterSnake {
     );
     document.addEventListener('visibilitychange', () => this.wake());
     reducedMotion.addEventListener('change', () => this.wake());
-    new ResizeObserver(() => {
+    addEventListener('resize', () => {
       if (this.canvas.clientWidth !== this.width) this.fit();
-    }).observe(this.canvas);
+    });
     this.fit();
   }
 

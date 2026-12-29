@@ -151,10 +151,12 @@
 }
 @media (max-width: 799px) {
   .play .wrap {
-    --key-width: 50px;
+    --column-gap: 16px;
+    --key-width: min(50px, (100vw - 2 * var(--page-margin) - 24px - var(--column-gap)) / 6);
     --key-height: 46px;
-    grid-template: 'words words' auto 'game game' auto 'now now' auto 'cross pad' auto / auto auto;
-    justify-content: space-between;
+    grid-template:
+      'words words' auto 'game game' auto 'now now' auto 'cross pad' auto
+      / minmax(0, 1fr) minmax(0, 1fr);
     row-gap: 16px;
     min-height: 0;
     padding-block: 88px 48px;
@@ -164,5 +166,9 @@
     --box-width: min(100vw - 2 * var(--page-margin), var(--screen-height) * 0.9);
     justify-self: center;
     height: auto;
+  }
+  .play:not(.zen) .now {
+    white-space: normal;
+    text-wrap: balance;
   }
 }

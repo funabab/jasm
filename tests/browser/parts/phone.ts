@@ -1,7 +1,9 @@
 import { PHONE } from '../browsers.ts';
 import { watchGameWorkers } from '../game-workers.ts';
+import type { Check } from '../../lib/checklist.ts';
 import { part } from '../runner.ts';
 import { RED_ROUTE_JAR } from '../test-files.ts';
+import type { Visitor } from '../visitor.ts';
 
 const nothingIsWiderThanThePage = () => document.documentElement.scrollWidth <= innerWidth;
 
@@ -12,7 +14,86 @@ const barPartsAreApart = () => {
   return boxes.every(({ left }, i) => left >= (boxes[i - 1]?.right ?? 0) - 0.5);
 };
 
+const PHONE_WIDTHS = [320, 360, 390];
+const LONG_NAME = 'Prince of Persia: Warrior Within';
+
+const gameSectionIsInTheMiddle = (name: string) => {
+  const line = el('.now-name');
+  if (line.textContent !== name) line.textContent = name;
+  const middleOf = (selector: string) => {
+    const { left, right } = el(selector).getBoundingClientRect();
+    return (left + right) / 2;
+  };
+  const keys = [...document.querySelectorAll('#play .keys .key')].map((key) => key.getBoundingClientRect());
+  return (
+    ['#play h2', '#play .screen', '#play .now'].every(
+      (selector) => Math.abs(middleOf(selector) - innerWidth / 2) < 1,
+    ) &&
+    keys.every(({ left, right }) => left >= 0 && right <= innerWidth) &&
+    line.getBoundingClientRect().width <= innerWidth
+  );
+};
+
+const drawingsStandInTheMiddle = () => {
+  const drawings = [...document.querySelectorAll('.board .drawn canvas')];
+  return (
+    drawings.length > 5 &&
+    drawings.every((drawing) => {
+      const own = drawing.getBoundingClientRect();
+      const cell = drawing.closest('article')?.getBoundingClientRect();
+      if (!cell) return false;
+      const roomLeft = own.left - cell.left;
+      const roomRight = cell.right - own.right;
+      return roomLeft >= 0 && roomRight >= 0 && Math.abs(roomLeft - roomRight) < 1;
+    })
+  );
+};
+
+const rideStartsBelowTheLink = (name: string) => {
+  const link = el('.passing');
+  if (link.hidden) return false;
+  const shownName = link.textContent;
+  link.textContent = name;
+  const linkBottom = link.getBoundingClientRect().bottom;
+  link.textContent = shownName;
+  const picture = el('.ride canvas', HTMLCanvasElement);
+  const dots = picture.getContext('2d')?.getImageData(0, 0, picture.width, picture.height).data;
+  if (!dots) return false;
+  const firstDrawnDot = dots.findIndex((value, i) => value !== dots[i % 4]);
+  const { top, height } = picture.getBoundingClientRect();
+  const firstDrawnRow = Math.floor(firstDrawnDot / 4 / picture.width);
+  return firstDrawnDot >= 0 && top + (firstDrawnRow * height) / picture.height >= linkBottom;
+};
+
+const checkLandingFits = async (visitor: Visitor, check: Check): Promise<void> => {
+  await visitor.visit('');
+  for (const width of PHONE_WIDTHS) {
+    await visitor.setViewportSize({ width, height: 780 });
+    await visitor.evaluate(() => el('#play').scrollIntoView({ behavior: 'instant' }));
+    check(
+      `the game, its name and its keys stand in the middle at ${width} px`,
+      await visitor.until(gameSectionIsInTheMiddle, LONG_NAME),
+    );
+    await visitor.saveShot(`game-${width}`);
+    await visitor.evaluate(() => el('.board').scrollIntoView({ behavior: 'instant' }));
+    check(`every drawing stands whole in the middle at ${width} px`, await visitor.until(drawingsStandInTheMiddle));
+    await visitor.saveShot(`drawings-${width}`);
+    await visitor.evaluate(() => el('.end').scrollIntoView({ behavior: 'instant' }));
+    check(
+      `the bus window starts below the link to a game at ${width} px`,
+      await visitor.until(rideStartsBelowTheLink, `Play ${LONG_NAME}`),
+    );
+    await visitor.saveShot(`ending-${width}`);
+  }
+};
+
 export const phoneParts = [
+  part('landing on narrow phones', { ...NARROW_PHONE, serviceWorkers: 'block' }, checkLandingFits),
+  part(
+    'landing on narrow phones in Safari',
+    { ...NARROW_PHONE, usesSafari: true, serviceWorkers: 'block' },
+    checkLandingFits,
+  ),
   part('narrow phone', NARROW_PHONE, async (visitor, check) => {
     await visitor.openLibrary();
     await visitor.addFile(RED_ROUTE_JAR);
