@@ -5,6 +5,7 @@ import { getContext2d } from '../../shared/canvas.ts';
 import { dissolve } from '../../shared/dither.ts';
 import { $, getElementOf } from '../../shared/dom.ts';
 import { BROWSER_REQUIREMENTS } from '../../shared/errors.ts';
+import { reloadIfOutdated } from '../../shared/late-scripts.ts';
 import { reducedMotion } from '../../shared/media-queries.ts';
 import { createDemoKeys } from './demo-keys.ts';
 import { createGameFocus } from './game-focus.ts';
@@ -158,6 +159,7 @@ export function startGameDemo(section: HTMLElement): void {
     if (phaseGame !== game) setGame(phaseGame);
     const { title, size } = phaseGame;
     setState(name);
+    if (kind === 'site-file-missing') void reloadIfOutdated();
     switch (name) {
       case 'fetching':
         showLoading(title, progress, `${formatKilobytes(progress * size)} of ${formatKilobytes(size)}`);
