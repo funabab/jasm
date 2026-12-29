@@ -1,10 +1,13 @@
-import { Machine } from '../machine/machine.ts';
+import { MachineCopy } from '../machine/machine-copy.ts';
+import type { CoreSource } from '../machine/machine.ts';
 import type { Snapshot } from '../machine/snapshot.ts';
 import { findLetterTable, LETTERS_ON_KEYS } from './letter-table.ts';
 import type { LetterRun } from './letter-table.ts';
+import { advance, CLEAR_KEY, DEFAULT_WAIT_MS, KEY_2, pressKey } from './letter-writer.ts';
+import type { PressSpeed, TypingHabits } from './letter-writer.ts';
 
 interface GameCopy {
-  machine: Machine;
+  machine: MachineCopy;
   clock: number;
 }
 interface TrialStep {
@@ -14,7 +17,6 @@ interface TrialStep {
 }
 type ChangedLetter = [address: number, character: number];
 type TableLetter = [key: number, place: number];
-type PressSpeed = keyof typeof PRESS_TIMES;
 interface TypingTrial {
   runsOfKey: (key: number) => LetterRun[];
   speed: PressSpeed;
@@ -23,20 +25,12 @@ interface TypingTrial {
   startsAfterMs?: number;
 }
 
-const WORK_PER_PHONE_MS = 20000;
-const LONGEST_STEP_MS = 8;
-const PRESS_TIMES = { quick: { heldMs: 150, releasedMs: 100 }, slow: { heldMs: 220, releasedMs: 160 } } as const;
 const LETTER_TAKEN_MS = 2600;
-const DEFAULT_WAIT_MS = 1500;
 const WAIT_RESERVE = 1.2;
 const OTHER_KEY_WAITS_MS = [0, 150, 400, 800];
 const SAME_KEY_WAITS_MS = [350, 600, 900, 1200, 1600];
 const START_OFFSETS_MS = [29, 58, 87];
 const PRESSES_BEFORE_LETTER = [0, 1, 2];
-const KEY_0 = 48;
-const KEY_1 = 49;
-const KEY_2 = 50;
-const CLEAR_KEY = -8;
 const ERASE_KEYS = [CLEAR_KEY, 35, 42, -11, -6, -7];
 const LETTER_K = 75;
 const LETTER_W = 87;
@@ -44,44 +38,6 @@ const SMALL_LETTER_BIT = 32;
 const A: TableLetter = [0, 0];
 const C: TableLetter = [0, 2];
 const D: TableLetter = [1, 0];
-
-export function runToEnd<T>(work: Generator<unknown, T>): T {
-  for (;;) {
-    const step = work.next();
-    if (step.done) return step.value;
-  }
-}
-
-function* advance(machine: Machine, clock: number, ms: number): Generator<void, number> {
-  const end = clock + ms;
-  let resumedAt = performance.now();
-  while (clock < end) {
-    const idleMs = machine.advance(clock, WORK_PER_PHONE_MS);
-    clock = Math.min(end, clock + (idleMs > 0 ? idleMs : 1));
-    if (performance.now() - resumedAt > LONGEST_STEP_MS) {
-      yield;
-      resumedAt = performance.now();
-    }
-  }
-  return clock;
-}
-
-function* pressKey(
-  machine: Machine,
-  clock: number,
-  key: number,
-  times: number,
-  speed: PressSpeed,
-): Generator<void, number> {
-  const { heldMs, releasedMs } = PRESS_TIMES[speed];
-  for (let i = 0; i < times; i++) {
-    machine.key(key, true);
-    clock = yield* advance(machine, clock, heldMs);
-    machine.key(key, false);
-    clock = yield* advance(machine, clock, releasedMs);
-  }
-  return clock;
-}
 
 const press = (key: number, times: number, speed: PressSpeed): TrialStep => ({
   *run(copy) {
@@ -98,12 +54,18 @@ const wait = (ms: number, comparison: Omit<TrialStep, 'run'> = {}): TrialStep =>
 
 const waitUntilTaken = wait(LETTER_TAKEN_MS, { comparesPictures: true });
 
-function showSamePicture(a: Machine, b: Machine): boolean {
+function showSamePicture(a: MachineCopy, b: MachineCopy): boolean {
   const pixels = new Uint32Array(a.pixels().buffer);
   const others = new Uint32Array(b.pixels().buffer);
   let i = 0;
   while (i < pixels.length && pixels[i] === others[i]) i++;
   return i >= pixels.length;
+}
+
+function placeOfDigit(runs: LetterRun[], digit: number): number | null {
+  const run = runs.find(({ before, after }) => before === digit || after === digit);
+  if (!run) return null;
+  return run.before === digit ? -1 : run.length;
 }
 
 const replaceLetter = (runs: LetterRun[], place: number): ChangedLetter[] => {
@@ -117,18 +79,19 @@ export class LetterTyping {
   otherKeyWaitMs = 0;
   sameKeyWaitMs = DEFAULT_WAIT_MS;
   isLearning = false;
-  private readonly copies: Machine[] = [];
+  private readonly copies: MachineCopy[] = [];
+  private readonly core: CoreSource;
   private original: { snapshot: Snapshot; clock: number } | null = null;
   private table: LetterRun[][] | null = null;
   private speed: PressSpeed = 'quick';
   private startsWithCapitals = true;
   private tookLetters = false;
-  private lastKey = 0;
-  private otherKeyFreeAt = 0;
-  private sameKeyFreeAt = 0;
 
-  *look(machine: Machine, clock: number): Generator<void, boolean> {
-    const snapshot = machine.snapshot();
+  constructor(core: CoreSource) {
+    this.core = core;
+  }
+
+  *look(snapshot: Snapshot, clock: number): Generator<void, boolean> {
     this.original = { snapshot, clock };
     this.table = findLetterTable(snapshot);
     const lettersOfKey2 = this.table?.[0];
@@ -180,9 +143,9 @@ export class LetterTyping {
   private copyGame(index: number, changes: ChangedLetter[] = []): GameCopy {
     if (!this.original) throw new Error('no machine to copy');
     const { snapshot, clock } = this.original;
-    const machine = this.copies[index]?.restoreInPlace(snapshot) ?? Machine.restore(snapshot);
+    const existing = this.copies[index];
+    const machine = existing?.become(snapshot) ? existing : new MachineCopy(this.core, snapshot);
     this.copies[index] = machine;
-    machine.interpretOnly();
     const characters = new Uint16Array(machine.memory);
     for (const [address, character] of changes) characters[address] = character;
     return { machine, clock };
@@ -284,44 +247,18 @@ export class LetterTyping {
     return true;
   }
 
-  type(machine: Machine, clock: number, character: string): number {
-    const keyPresses = this.keyPressesFor(character);
-    if (!keyPresses) return clock;
-    const [key, times] = keyPresses;
-    const freeAt = key === this.lastKey ? this.sameKeyFreeAt : this.otherKeyFreeAt;
-    if (clock < freeAt) clock = runToEnd(advance(machine, clock, freeAt - clock));
-    clock = runToEnd(pressKey(machine, clock, key, times, this.speed));
-    this.lastKey = character === '\b' ? 0 : key;
-    this.otherKeyFreeAt = clock + this.otherKeyWaitMs;
-    this.sameKeyFreeAt = clock + this.sameKeyWaitMs;
-    return clock;
-  }
-
-  private keyPressesFor(character: string): [key: number, times: number] | null {
-    const before = this.pressesBeforeLetter ?? 0;
-    if (character === '\b') return [this.eraseKey ?? CLEAR_KEY, 1];
-    if (character === '#' || character === '*') return [character.charCodeAt(0), 1];
-    if (character === ' ') return [KEY_0, before ? 2 : 1];
-    if (character === '0') return [KEY_0, before ? 1 : 2];
-    if (character === '1') return [KEY_1, 1];
-    if (/[2-9]/.test(character)) return this.pressesForDigit(character.charCodeAt(0));
-    const capital = character.toUpperCase().charAt(0);
-    const key = LETTERS_ON_KEYS.findIndex((letters) => letters.includes(capital));
-    const letters = LETTERS_ON_KEYS[key];
-    return letters ? [KEY_2 + key, before + 1 + letters.indexOf(capital)] : null;
-  }
-
-  private pressesForDigit(digit: number): [key: number, times: number] | null {
-    const run = this.runsInCase(!this.startsWithCapitals)(digit - KEY_2).find(
-      ({ before, after }) => before === digit || after === digit,
+  get habits(): TypingHabits {
+    const { pressesBeforeLetter, eraseKey, otherKeyWaitMs, sameKeyWaitMs, speed, startsWithCapitals } = this;
+    const digitPlaces = LETTERS_ON_KEYS.map((_, key) =>
+      placeOfDigit(this.runsInCase(!startsWithCapitals)(key), KEY_2 + key),
     );
-    if (!run) return null;
-    const before = this.pressesBeforeLetter ?? 0;
-    return [digit, run.before === digit ? before : before + 1 + run.length];
-  }
-
-  close(): void {
-    for (const copy of this.copies) copy.close();
-    this.copies.length = 0;
+    return {
+      pressesBeforeLetter: pressesBeforeLetter ?? 0,
+      eraseKey: eraseKey ?? CLEAR_KEY,
+      otherKeyWaitMs,
+      sameKeyWaitMs,
+      speed,
+      digitPlaces,
+    };
   }
 }

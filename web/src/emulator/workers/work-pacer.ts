@@ -2,7 +2,7 @@ import type { Machine } from '../machine/machine.ts';
 
 export const WORK_PER_PHONE_MS = 20000;
 const MIN_PORTION = 50;
-const MAX_PORTION = 1e6;
+const MAX_PORTION = 20000;
 const FAST_PORTION_MS = 0.6;
 const SLOW_PORTION_MS = 2;
 const CPU_SHARE_FOR_BASIC_WORK = 0.8;
@@ -16,7 +16,7 @@ export class WorkPacer {
   private portion = MIN_PORTION;
 
   runUntil(
-    machine: Machine,
+    machine: Pick<Machine, 'advance'>,
     {
       from,
       until,

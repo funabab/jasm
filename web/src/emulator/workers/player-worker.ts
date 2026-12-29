@@ -11,6 +11,7 @@ import { sendAnswer, sendToPage } from './page-messages.ts';
 import { PhoneScreenOutput } from './phone-screen-output.ts';
 import { PictureOutput } from './picture-output.ts';
 import { SoundOutput } from './sound-output.ts';
+import { TurnClock } from './turn-clock.ts';
 import { TurnStatistics } from './turn-statistics.ts';
 import { WakeTimer } from './wake-timer.ts';
 import { supportsWasmSimd } from './wasm-simd.ts';
@@ -22,8 +23,6 @@ const SHOWS_PHONE_SCREENS = 32;
 const POINTER_DOWN = 0;
 const REQUEST_FAILED = -1;
 const OPENING_YIELD_MS = 40;
-const FIRST_TURN_MS = 16;
-const LONGEST_CATCH_UP_MS = 80;
 const LONGEST_SLEEP_MS = 250;
 const LONGEST_SLEEP_WITH_SOUND_MS = 12;
 const SHORTEST_KEY_WAIT_MS = 4;
@@ -46,7 +45,6 @@ let picture: PictureOutput | null = null;
 let letterInput: LetterInput | null = null;
 let demoKeys: RepeatingKeys | null = null;
 let demoStart: { opening: Opening; clock: number; machine: Snapshot } | null = null;
-let lastTurnAt = 0;
 let lastFrame = -1;
 let lastReportAt = 0;
 let lastSaveAt = 0;
@@ -55,6 +53,7 @@ const sound = new SoundOutput();
 const phoneScreen = new PhoneScreenOutput();
 const pacer = new WorkPacer();
 const statistics = new TurnStatistics();
+const turnClock = new TurnClock();
 const wakeTimer = new WakeTimer(() => {
   try {
     runTurn();
@@ -317,7 +316,7 @@ function letGameReactToHiding(game: Machine) {
 }
 
 function stopOrContinue() {
-  lastTurnAt = 0;
+  turnClock.restart();
   if (!isPaused && !isStoppedByHiding) {
     wakeTimer.wakeAfter(0, isPageHidden);
     return;
@@ -340,7 +339,7 @@ function typeWaitingLetters() {
   clock = clockAfterTyping;
   machine.audio();
   machine.takeVibrationMs();
-  lastTurnAt = performance.now();
+  turnClock.endTurn({ startedAt: performance.now(), missedMs: 0, sleepMs: 0 });
   wakeTimer.wakeNow();
 }
 
@@ -349,10 +348,8 @@ function runTurn() {
   const now = performance.now();
   const isDemoOver = demoKeys && demoKeys.laps >= (demoStart?.opening.rounds ?? Infinity);
   const game = isDemoOver && demoStart ? restartDemo(machine, demoStart) : machine;
-  const elapsedMs = lastTurnAt ? Math.min(now - lastTurnAt, wakeTimer.sleepMs + LONGEST_CATCH_UP_MS) : FIRST_TURN_MS;
-  lastTurnAt = now;
   const msToNextKey = demoKeys ? demoKeys.pressDueKeys(clock) : Infinity;
-  const until = clock + elapsedMs * speed;
+  const until = clock + turnClock.msToPlay(now) * speed;
   const turn = pacer.runUntil(game, { from: clock, until, startedAt: now, speed, mayUseFullCpu });
   clock = turn.clock;
   const hasFailedAtOnce = game.fault && lastFrame < 0;
@@ -371,12 +368,15 @@ function runTurn() {
   statistics.addTurn(performance.now() - now);
   if (isPaused) return;
   if (turn.isLate) {
+    turnClock.endTurn({ startedAt: now, missedMs: (until - clock) / speed, sleepMs: 0 });
     wakeTimer.wakeNow();
     return;
   }
   const longestSleepMs = isSounding ? LONGEST_SLEEP_WITH_SOUND_MS : LONGEST_SLEEP_MS;
   const keyWaitMs = Math.max(SHORTEST_KEY_WAIT_MS, msToNextKey / speed);
-  wakeTimer.wakeAfter(Math.min(turn.idleMs / speed, longestSleepMs, keyWaitMs), isPageHidden);
+  const sleepMs = Math.min(turn.idleMs / speed, longestSleepMs, keyWaitMs);
+  turnClock.endTurn({ startedAt: now, missedMs: 0, sleepMs });
+  wakeTimer.wakeAfter(sleepMs, isPageHidden);
 }
 
 function sendForeignSounds(game: Machine) {

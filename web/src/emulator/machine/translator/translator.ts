@@ -28,6 +28,7 @@ import { agreeOnForms } from './word-forms.ts';
 
 const MOST_FUNCTIONS_IN_MODULE = 12;
 const FULL_MODULE_INSTRUCTIONS = 3000;
+const LONGEST_AT_A_TIME_MS = 4;
 const SHORTEST_WORTH_ENTERING = 25;
 const STACK_FOR_TRANSLATED_CALLS = 0x4000;
 const RESULT_TYPES = 3;
@@ -52,6 +53,8 @@ export class Translator {
   milliseconds = 0;
   lastError: unknown = null;
   readonly #guest: Guest;
+  readonly #longestAtATimeMs: number;
+  #msSinceBreak = 0;
   readonly #table = new WebAssembly.Table({ initial: 256, element: 'anyfunc' });
   readonly #imports: WebAssembly.Imports;
   #nextTableIndex = RESULT_TYPES;
@@ -60,6 +63,7 @@ export class Translator {
 
   constructor(core: Abi, machine: bigint, isEverythingTranslated = false) {
     this.#guest = new Guest(core, machine);
+    this.#longestAtATimeMs = isEverythingTranslated ? Infinity : LONGEST_AT_A_TIME_MS;
     this.#imports = importsFor(core, this.#table);
     for (let resultWords = 0; resultWords < RESULT_TYPES; resultWords++)
       this.#table.set(resultWords, wrapAsMethod(resultWords, this.#untranslatedMethod(resultWords)));
@@ -88,6 +92,10 @@ export class Translator {
       guest.refresh();
       return budgetLeft ? answer(budgetLeft, guest.read(frame), guest.read(frame + 4)) : answer(0, 0, 0);
     };
+  }
+
+  noteBreak(): void {
+    this.#msSinceBreak = 0;
   }
 
   runHotCode(): number {
@@ -149,6 +157,7 @@ export class Translator {
   }
 
   #translate(piece: Piece): void {
+    if (this.#msSinceBreak >= this.#longestAtATimeMs) return;
     const pieces = [piece];
     try {
       this.#translateTogether(pieces);
@@ -168,7 +177,8 @@ export class Translator {
 
     const functionOf = (method: number) => {
       let index = pieces.findIndex((piece) => piece.method === method && piece.isMethodStart);
-      const hasRoom = pieces.length < MOST_FUNCTIONS_IN_MODULE && instructions < FULL_MODULE_INSTRUCTIONS;
+      const hasTime = this.#msSinceBreak + performance.now() - started < this.#longestAtATimeMs;
+      const hasRoom = hasTime && pieces.length < MOST_FUNCTIONS_IN_MODULE && instructions < FULL_MODULE_INSTRUCTIONS;
       if (index < 0 && hasRoom && !guest.read(method + M_HOT)) {
         const address = guest.codeOf(method);
         if (address && !this.#methods.has(address)) index = pieces.push({ address, method, isMethodStart: true }) - 1;
@@ -209,7 +219,9 @@ export class Translator {
     });
     this.translated += pieces.length;
     this.moduleBytes += bytes.length;
-    this.milliseconds += performance.now() - started;
+    const spentMs = performance.now() - started;
+    this.milliseconds += spentMs;
+    this.#msSinceBreak += spentMs;
   }
 
   #addToTable(method: WebAssembly.ExportValue | undefined): number {
