@@ -29,7 +29,7 @@ import { JasmPlayer } from 'jasm-player/react';
 ## Without npm
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/jasm-player@0.1.0"></script>
+<script src="https://cdn.jsdelivr.net/npm/jasm-player@0.1.1"></script>
 <jasm-player jar="/games/my-game.jar" game-title="My Game" saves></jasm-player>
 ```
 

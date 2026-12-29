@@ -59,7 +59,7 @@ Copy `node_modules/jasm-player/dist/files` to a folder your site serves and call
 
 ```html
 <div id="game"></div>
-<script src="https://cdn.jsdelivr.net/npm/jasm-player@0.1.0"></script>
+<script src="https://cdn.jsdelivr.net/npm/jasm-player@0.1.1"></script>
 <script>
   JASM.createPlayer('#game', { jar: '/games/my-game.jar' });
 </script>

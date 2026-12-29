@@ -18,7 +18,7 @@ export function Game() {
 ```
 
 ```html tab="HTML"
-<script src="https://cdn.jsdelivr.net/npm/jasm-player@0.1.0"></script>
+<script src="https://cdn.jsdelivr.net/npm/jasm-player@0.1.1"></script>
 
 <jasm-player jar="/games/my-game.jar"></jasm-player>
 ```

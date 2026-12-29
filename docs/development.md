@@ -112,6 +112,7 @@ Look at what `--fix` did: it may change what the code does.
 | A function a host has to answer | [ports.md](ports.md), and `native/ports.m` where macOS can do it |
 | A setting (`web/src/player/settings.ts`) | its line in `VALID_VALUES` and `tests/unit/settings.test.ts`. An older value has to become a valid one (`VALUES_OF_OLDER_VERSIONS`) |
 | What the preview finder looks for (`preview-finder.ts`, `game-opening.ts`, `picture-score.ts` in `web/src/emulator/discovery/`, `preview-finder-worker.ts` in `workers/`) | raise `FINDER_VERSION`, or browsers keep the old pictures |
+| The version of `jasm-player` (`sdk/package.json`) | `sdk/package-lock.json`, `sdk/README.md`, the script addresses in `web/src/docs/`, `tests/sdk/site.ts` and `tests/sdk/parts/command.ts`. Publish on npm first and merge after that, or the addresses in the docs lead nowhere |
 | How share pictures look (`tools/library/share-picture.html`, `share-picture-canvas.ts`) | raise `DESIGN_VERSION` in `web/src/build/share-picture-name.ts` |
 | The place of the first game's name (`measureShelf()` in `web/src/player/library/shelf-layout.ts`) | `web/src/player/early-layout.js`, which does the same before the page is ready |
 | What can go wrong on the way to a game | [its kind, its words and its tests](website.md#errors) |

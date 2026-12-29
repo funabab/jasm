@@ -14,7 +14,7 @@ It needs one script, and which one decides where the player runs.
 <div class="tabs">
 
 ```html tab="In the page"
-<script src="https://cdn.jsdelivr.net/npm/jasm-player@0.1.0"></script>
+<script src="https://cdn.jsdelivr.net/npm/jasm-player@0.1.1"></script>
 ```
 
 ```html tab="In a frame"
