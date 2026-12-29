@@ -54,10 +54,12 @@ export function setUpShelfMap(actions: { jumpTo: (index: number) => void; leaveF
   handlers = { jumpTo: actions.jumpTo, currentIndex: () => currentIndex, pointAt, stopPointing };
   row.append(canvas, tag);
   blinkLater();
-  new ResizeObserver(() => {
+  const observer = new ResizeObserver(() => {
     if (shownSections && showsOnePath !== isNarrow()) setMapSections(shownSections, shownFilterName);
     else measure();
-  }).observe(row);
+  });
+  observer.observe(row);
+  observer.observe(names);
   void document.fonts.ready.then(measure);
 }
 

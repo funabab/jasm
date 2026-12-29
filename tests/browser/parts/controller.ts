@@ -10,6 +10,7 @@ declare global {
 }
 
 const LONG_ENOUGH_TO_REPEAT_MS = 900;
+const TIME_FOR_THE_RUNNER_MS = 600;
 const { A, B, R1, MENU, DOWN, LEFT, HOME } = BUTTON;
 
 const countWakeLocks = () => {
@@ -34,7 +35,35 @@ const gameSays = (visitor: Visitor, message: Message<PageMessages>) =>
     worker.onmessage(new MessageEvent('message', { data }));
   }, message);
 
+const dotsKeepOffTheNames = () => {
+  const canvas = el('.bar-in > canvas', HTMLCanvasElement);
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('the map has no context');
+  const bar = canvas.getBoundingClientRect();
+  const isEmptyUnder = (element: Element) => {
+    const { left, width } = element.getBoundingClientRect();
+    const { data } = context.getImageData(left - bar.left, 0, width, canvas.height);
+    return data.every((value) => value === 0);
+  };
+  const isDrawn = context.getImageData(0, 0, canvas.width, canvas.height).data.some((value) => value > 0);
+  return isDrawn && [...document.querySelectorAll('.top nav .word, .top .actions')].every(isEmptyUnder);
+};
+
 export const controllerParts = [
+  part('controller joins', WIDE, async (visitor, check, context) => {
+    const controller = await FakeController.bring(visitor, context, { isPluggedIn: false });
+    await visitor.openLibrary();
+    check('the dots in the bar keep off the names', await visitor.until(dotsKeepOffTheNames));
+    await controller.plugIn();
+    await visitor.waitForSelector('.has-pad .search .pms:not(:empty)');
+    await visitor.waitForTimeout(TIME_FOR_THE_RUNNER_MS);
+    check('also when a controller joins and its signs need room', await visitor.until(dotsKeepOffTheNames));
+    await visitor.saveShot('joined');
+    await controller.unplug();
+    await visitor.until(() => !document.documentElement.classList.contains('has-pad'));
+    await visitor.waitForTimeout(TIME_FOR_THE_RUNNER_MS);
+    check('and when it is gone again', await visitor.until(dotsKeepOffTheNames));
+  }),
   part('controller', WIDE, async (visitor, check, context) => {
     await watchGameWorkers(context);
     await context.addInitScript(countWakeLocks);
