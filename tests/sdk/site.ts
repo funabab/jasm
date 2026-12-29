@@ -17,7 +17,7 @@ const STRICT =
 const strictWithCdn = (cdn: string) =>
   `default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' ${cdn}; worker-src blob: ${cdn}; connect-src 'self' ${cdn}; img-src 'self' blob:`;
 const JAR = '/red-route.jar';
-const CDN = '/npm/jasm-player@0.1.0';
+const CDN = '/npm/jasm-player@0.1.1';
 const HTML = contentTypeOf('page.html');
 const FILES: Record<string, string> = {
   [JAR]: 'web/demo/red-route.jar',

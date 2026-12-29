@@ -86,7 +86,7 @@ export const commandWords: Part = {
       ['an archive without a game', [archive], 'archive.zip is not a phone game', 1],
       ['a browser that is not there', ['--browser', '/missing', GAME], 'There is no browser at /missing.', 1],
       ['--help', ['--help'], place.home, 0],
-      ['--version', ['--version'], '0.1.0', 0],
+      ['--version', ['--version'], '0.1.1', 0],
     ];
     await Promise.all(
       refusals.map(async ([what, words, says, exitCode]) => {
