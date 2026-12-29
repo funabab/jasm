@@ -99,8 +99,11 @@
   .pad {
     height: auto;
     align-self: start;
-    justify-self: auto;
+    justify-self: start;
     translate: none;
+  }
+  .pad {
+    justify-self: end;
   }
   .play:not(.padded) .pad {
     align-self: center;

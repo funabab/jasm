@@ -18,6 +18,7 @@ const NARROW_PX = 700;
 const DOTS_BELOW_THE_WORDS = 14;
 const DOTS_ROUND_A_BOARD = 4;
 const STILL_PICTURE_ROUNDS = 9;
+const LONGEST_TITLE = BILLBOARD_GAMES.map(({ title }) => title).reduce((a, b) => (b.length > a.length ? b : a));
 
 const isOnLink = (event: Event): boolean => event.target instanceof Element && event.target.closest('a') !== null;
 
@@ -77,11 +78,10 @@ class BusRide {
     this.dotPx = Math.max(1, Math.round(wantedDotPx * pixelRatio)) / pixelRatio;
     const columns = Math.ceil(width / this.dotPx);
     const rows = Math.ceil(height / this.dotPx);
-    const wordsBottom = $('.actions', host).getBoundingClientRect().bottom - host.getBoundingClientRect().top;
     painter.resize({
       columns,
       rows,
-      top: Math.max(rows - RIDE_LAYOUT.height, Math.ceil(wordsBottom / this.dotPx) + DOTS_BELOW_THE_WORDS),
+      top: Math.max(rows - RIDE_LAYOUT.height, Math.ceil(this.lowestEndOfWords() / this.dotPx) + DOTS_BELOW_THE_WORDS),
       seatX: Math.round(columns * (isNarrow ? 0.76 : 0.7)),
     });
     painter.canvas.style.width = `${columns * this.dotPx}px`;
@@ -89,6 +89,17 @@ class BusRide {
     this.lastFrameAt = 0;
     this.draw();
     this.wake();
+  }
+
+  private lowestEndOfWords(): number {
+    const { host, link } = this;
+    const { textContent, hidden } = link;
+    link.textContent = `Play ${LONGEST_TITLE}`;
+    link.hidden = false;
+    const { bottom } = $('.actions', host).getBoundingClientRect();
+    link.textContent = textContent;
+    link.hidden = hidden;
+    return bottom - host.getBoundingClientRect().top;
   }
 
   private wake(): void {

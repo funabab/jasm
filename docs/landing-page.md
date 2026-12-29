@@ -50,12 +50,14 @@ In `file-drop.ts`.
 - When the visitor stops playing, the last picture stays until the demo's new one is there. A download or a failure shows itself instead.
 - A failure is shown for 1.6 seconds before the next game is tried (`phase-pacer.ts`).
 - The light around the game reaches 168 px to the sides but 18 px up and down, because the words above and below stand on plain ground (`game-glow.ts`).
+- On a phone the two groups of keys share the width in two equal columns, and the keys get narrower below 380 px. Nothing in the section may make a column wider, or everything in the middle moves aside; so a long name breaks into two lines.
 - Both groups of keys have five rows, and the right one stands one row lower. That puts the middle of the arrows and OK on one line.
 - Only under `npm run dev`, `?state=fetching`, `starting`, `failed` or `broken` shows one state of the loading screen without the emulator.
 
 ## The features
 
 - A drawing counts steps of 83 ms up to `steps`. `AT_REST` is the picture before and after, and all that reduced motion shows.
+- `keepSquaresWhole` takes the inner width of the element round a drawing, padding included. That element gets no padding at its sides, or the drawing stands aside.
 - The comparison draws no larger than 10.5 times the original, for the memory it takes. The limit is not a whole number on purpose: at a whole scale the upscaler Smooth gives the same picture as the original.
 - The emulator gives its pixels with blue first, so the upscalers expect that. `upscaler-comparison.ts` swaps red and blue of the still picture.
 - The controller goes on playing by itself 6 seconds after the visitor's last press.
@@ -75,7 +77,7 @@ The front of loose dots in a bar moves by whole tiles of its pattern (16 px, ani
 - `ride.webp` holds the pieces like `day.webp`. `tools/website/art/ride.py` writes `ride-layout.ts`, whose field names are used in `ride-painter.ts`.
 - The painter lays the pieces from far to near in greys, one byte a dot. A second buffer says which row of greys a dot takes, a third has the billboards' own colours.
 - `CHANCES` is a table because the sky and the sea ask for a chance at every dot of every frame.
-- The coast starts below the words and never goes behind them (`fit` in `bus-ride.ts`).
+- The picture starts below the words and never goes behind them (`fit` in `bus-ride.ts`). The room is measured with the longest name of a game in the link, so the picture stays where it is when a name breaks into a second line.
 - When the pictures cannot be loaded, the section gets the class `bare` and the words stand by themselves.
 
 ## The snake
