@@ -1,6 +1,9 @@
+import { startLetterWorker } from '../files/letter-file.ts';
+import { loadedCore } from '../machine/machine.ts';
 import type { Machine } from '../machine/machine.ts';
+import type { LetterAnswer, LetterJob } from '../messages.ts';
 import { hasLetterTable } from '../player/letter-table.ts';
-import { LetterTyping } from '../player/letter-typing.ts';
+import { LetterWriter } from '../player/letter-writer.ts';
 import { sendToPage } from './page-messages.ts';
 
 const QUIET_MS_BEFORE_CHECK = 450;
@@ -9,9 +12,11 @@ const FIRST_RECHECK_MS = 400;
 const LONGEST_RECHECK_MS = 12000;
 
 export class LetterInput {
-  private typing: LetterTyping | null = null;
+  private readonly writer = new LetterWriter();
+  private helper: Worker | null = null;
   private isActive = false;
-  private runningCheck: ReturnType<LetterTyping['look']> | null = null;
+  private isChecking = false;
+  private isLearning = false;
   private waitingCharacters: string[] = [];
   private readonly keysDown = new Set<number>();
   private lastInputAt = performance.now();
@@ -22,14 +27,53 @@ export class LetterInput {
 
   constructor(jar: ArrayBuffer, onReady: () => void) {
     this.onReady = onReady;
-    hasLetterTable(jar).then(
-      (hasTable) => {
-        if (!hasTable || this.isClosed) return;
-        this.typing = new LetterTyping();
-        sendToPage('letterTyping', { isAvailable: true, isActive: false });
-      },
-      () => {},
-    );
+    hasLetterTable(jar)
+      .then((hasTable) => {
+        if (hasTable && !this.isClosed) this.startHelper();
+      })
+      .catch(() => {});
+  }
+
+  private startHelper(): void {
+    const helper = startLetterWorker();
+    helper.onmessage = ({ data }: MessageEvent<LetterAnswer>) => this.hear(data);
+    helper.onerror = (event) => {
+      event.preventDefault?.();
+      this.giveUp();
+    };
+    this.helper = helper;
+    this.ask({ type: 'start', core: loadedCore() });
+    sendToPage('letterTyping', { isAvailable: true, isActive: false });
+  }
+
+  private ask(job: LetterJob, transfer: Transferable[] = []): void {
+    this.helper?.postMessage(job, transfer);
+  }
+
+  private hear(answer: LetterAnswer): void {
+    if (!this.helper) return;
+    if (answer.type === 'failed') this.giveUp();
+    else if (answer.type === 'learning') this.isLearning = true;
+    else this.finishCheck(answer);
+  }
+
+  private finishCheck({ takesLetters, habits }: Extract<LetterAnswer, { type: 'looked' }>): void {
+    this.isChecking = this.isLearning = false;
+    this.writer.habits = habits;
+    if (takesLetters !== null) {
+      this.lastCheckAt = performance.now();
+      if (takesLetters !== this.isActive) {
+        this.isActive = takesLetters;
+        sendToPage('letterTyping', { isAvailable: true, isActive: takesLetters });
+      }
+    }
+    if (this.waitingCharacters.length) this.onReady();
+  }
+
+  private giveUp(): void {
+    if (!this.helper) return;
+    this.close();
+    sendToPage('letterTyping', { isAvailable: false, isActive: false });
   }
 
   noteKey(code: number, isDown: boolean): void {
@@ -37,61 +81,39 @@ export class LetterInput {
     else this.keysDown.delete(code);
     this.lastInputAt = performance.now();
     this.checksSinceInput = 0;
-    if (!this.typing?.isLearning) this.runningCheck = null;
+    if (this.isChecking) this.ask({ type: 'stop' });
   }
 
   type(character: string): void {
-    if (!this.typing) return;
+    if (!this.helper) return;
     this.waitingCharacters.push(character);
     this.onReady();
   }
 
   typeWaiting(machine: Machine, clock: number): number | null {
-    const { typing } = this;
-    if (!typing || (this.runningCheck && typing.isLearning)) return null;
-    for (let character; (character = this.waitingCharacters.shift());) clock = typing.type(machine, clock, character);
+    if (!this.helper || this.isLearning) return null;
+    for (let character; (character = this.waitingCharacters.shift());)
+      clock = this.writer.type(machine, clock, character);
     this.lastInputAt = performance.now();
     this.checksSinceInput = 0;
     return clock;
   }
 
   checkWhenQuiet(machine: Machine, clock: number, now: number): void {
-    if (!this.typing || this.runningCheck || this.keysDown.size || machine.isTyping || machine.screenVersion) return;
+    if (!this.helper || this.isChecking || this.keysDown.size || machine.isTyping || machine.screenVersion) return;
     const recheckMs = this.isActive
       ? RECHECK_MS_WHILE_ACTIVE
       : Math.min(FIRST_RECHECK_MS * 2 ** this.checksSinceInput, LONGEST_RECHECK_MS);
     if (now - this.lastInputAt < QUIET_MS_BEFORE_CHECK || now - this.lastCheckAt < recheckMs) return;
     this.checksSinceInput++;
-    this.runningCheck = this.typing.look(machine, clock);
-    this.continueCheck(this.runningCheck);
-  }
-
-  private continueCheck(check: ReturnType<LetterTyping['look']>) {
-    if (this.runningCheck !== check) return;
-    let step: IteratorResult<void, boolean>;
-    try {
-      step = check.next();
-    } catch {
-      this.runningCheck = this.typing = null;
-      sendToPage('letterTyping', { isAvailable: false, isActive: false });
-      return;
-    }
-    if (!step.done) {
-      setTimeout(() => this.continueCheck(check));
-      return;
-    }
-    this.runningCheck = null;
-    this.lastCheckAt = performance.now();
-    if (step.value !== this.isActive) {
-      this.isActive = step.value;
-      sendToPage('letterTyping', { isAvailable: true, isActive: this.isActive });
-    }
-    if (this.waitingCharacters.length) this.onReady();
+    this.isChecking = true;
+    const snapshot = machine.snapshot();
+    this.ask({ type: 'look', snapshot, clock }, [snapshot.memory.buffer]);
   }
 
   close(): void {
     this.isClosed = true;
-    this.typing?.close();
-    this.typing = this.runningCheck = null;
+    this.helper?.terminate();
+    this.helper = null;
   }
 }

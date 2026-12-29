@@ -84,6 +84,7 @@ export const missingFiles: Part = {
       'player-worker.js',
       'screen-size-worker.js',
       'snapshot-worker.js',
+      'letter-worker.js',
       'audio-worklet.js',
     ]) {
       const { page, context } = await visit();

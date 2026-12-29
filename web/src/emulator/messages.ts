@@ -1,5 +1,6 @@
 import type { Bytes } from '../shared/bytes.ts';
 import type { Snapshot } from './machine/snapshot.ts';
+import type { TypingHabits } from './player/letter-writer.ts';
 import type { CoreSource } from './machine/machine.ts';
 import type { PhoneScreenAction, PhoneScreen, ImagePixels } from './player/phone-screen-state.ts';
 import type { UpscalerId } from './picture/upscaler-options.ts';
@@ -151,6 +152,16 @@ export interface SnapshotJob {
 }
 
 export type SnapshotResult = { machine: Snapshot; error?: undefined } | { machine?: undefined; error: string };
+
+export type LetterJob =
+  | { type: 'start'; core: CoreSource | undefined }
+  | { type: 'look'; snapshot: Snapshot; clock: number }
+  | { type: 'stop' };
+
+export type LetterAnswer =
+  | { type: 'learning' }
+  | { type: 'looked'; takesLetters: boolean | null; habits: TypingHabits }
+  | { type: 'failed' };
 
 export interface MachineOptions {
   jar: ArrayBuffer;

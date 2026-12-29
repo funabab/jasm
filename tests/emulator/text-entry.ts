@@ -1,8 +1,10 @@
-import { Args } from '../../tools/lib/args.ts';
+import { Args, must } from '../../tools/lib/args.ts';
 import { inRoot } from '../../tools/lib/paths.ts';
+import { loadedCore } from '../../web/src/emulator/machine/machine.ts';
 import { KEY_CODES } from '../../web/src/emulator/player/keys.ts';
 import { hasLetterTable } from '../../web/src/emulator/player/letter-table.ts';
-import { LetterTyping, runToEnd } from '../../web/src/emulator/player/letter-typing.ts';
+import { LetterTyping } from '../../web/src/emulator/player/letter-typing.ts';
+import { LetterWriter, runToEnd } from '../../web/src/emulator/player/letter-writer.ts';
 import { Checklist } from '../lib/checklist.ts';
 import { loadEmulator, readJar, TestPhone } from '../lib/test-phone.ts';
 
@@ -40,7 +42,8 @@ const HOLD_MS = 120;
 const REST_MS = 300;
 
 class LettersPhone extends TestPhone {
-  readonly typing = new LetterTyping();
+  readonly typing = new LetterTyping(must(loadedCore(), 'the emulator'));
+  readonly writer = new LetterWriter();
 
   constructor(jar: ArrayBuffer) {
     super(jar);
@@ -48,11 +51,13 @@ class LettersPhone extends TestPhone {
   }
 
   asksForLetters(): boolean {
-    return runToEnd(this.typing.look(this.machine, this.clockMs));
+    const takesLetters = runToEnd(this.typing.look(this.machine.snapshot(), this.clockMs));
+    this.writer.habits = this.typing.habits;
+    return takesLetters;
   }
 
   write(text: string): void {
-    for (const letter of text) this.clockMs = this.typing.type(this.machine, this.clockMs, letter);
+    for (const letter of text) this.clockMs = this.writer.type(this.machine, this.clockMs, letter);
     this.run(50);
   }
 
@@ -62,7 +67,6 @@ class LettersPhone extends TestPhone {
   }
 
   close(): void {
-    this.typing.close();
     this.machine.close();
   }
 }

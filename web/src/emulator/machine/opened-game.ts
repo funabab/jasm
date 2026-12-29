@@ -1,6 +1,6 @@
 import type { MachineOptions } from '../messages.ts';
 import type { CoreMemory } from './core-memory.ts';
-import { packMemory, unpackedSize, unpackIntoZeros, type Place, type Snapshot } from './snapshot.ts';
+import { clearUsedPages, packMemory, unpackedSize, unpackIntoZeros, type Place, type Snapshot } from './snapshot.ts';
 
 const SAMPLE_RATE = 44100;
 const BYTES_PER_SAMPLE = 8;
@@ -31,7 +31,15 @@ export function restoreInto(memory: CoreMemory, snapshot: Snapshot): Place {
   return placeOf(snapshot);
 }
 
-export const placeOf = ({ width, height, h, px, sound }: Place): Place => ({ width, height, h, px, sound });
+export function restoreInPlace(memory: CoreMemory, snapshot: Snapshot): Place | null {
+  const all = new Uint8Array(memory.buffer);
+  if (unpackedSize(snapshot) > all.length) return null;
+  clearUsedPages(all);
+  unpackIntoZeros(snapshot, all);
+  return placeOf(snapshot);
+}
+
+const placeOf = ({ width, height, h, px, sound }: Place): Place => ({ width, height, h, px, sound });
 
 export const takeSnapshot = (memory: CoreMemory, place: Place): Snapshot => ({
   ...place,

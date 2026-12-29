@@ -93,6 +93,7 @@ They are 1200 × 630, one for each game, with its name and the moment `still` st
 
 The player can be installed as an app. `web/src/service-worker/service-worker.js` keeps the library's page and all it uses, the emulator too, 2 MB in all, so games that were downloaded play without a connection.
 
+- The translator is in a file of its own (`SHARED_BY_WORKERS` in `web/astro.config.ts`), because three workers need it and each would carry a copy of 12 KB packed.
 - `web/src/integrations/service-worker.ts` puts the version and the list of files in place of `'__VERSION__'` and `['__FILES__']` and writes `sw.js`. `tools/verify/built-site-checks.ts` looks for the same two marks there.
 - The files to keep are found by following names from `play/index.html`: a file is needed when a needed file names it. The pictures of the landing page stay out that way.
 - `_astro/` and `catalog/` have a hash in their path and never change, so the copy is used first. Everything else comes from the network first and from the copy after 3 seconds, so an old copy never hides a new version.

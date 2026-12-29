@@ -27,13 +27,23 @@ function firstUsedWord(words: Uint32Array, page: number): number | null {
   return i < end ? i : null;
 }
 
+function isEmpty(words: Uint32Array, page: number): boolean {
+  const end = (page + 1) * WORDS_PER_PAGE;
+  let used = 0;
+  for (let i = page * WORDS_PER_PAGE; i < end && !used; i += 8) {
+    used = (words[i] ?? 0) | (words[i + 1] ?? 0) | (words[i + 2] ?? 0) | (words[i + 3] ?? 0);
+    used |= (words[i + 4] ?? 0) | (words[i + 5] ?? 0) | (words[i + 6] ?? 0) | (words[i + 7] ?? 0);
+  }
+  return !used;
+}
+
 export function packMemory(memory: Bytes): Bytes {
   const words = new Uint32Array(memory.buffer, memory.byteOffset, memory.length >> 2);
   const pages = memory.length / PAGE;
   const runs: { first: number; pages: number }[] = [];
   let usedPages = 0;
   for (let page = 0; page < pages; page++) {
-    if (firstUsedWord(words, page) === null) continue;
+    if (isEmpty(words, page)) continue;
     const last = runs.at(-1);
     if (last && last.first + last.pages === page) last.pages++;
     else runs.push({ first: page, pages: 1 });

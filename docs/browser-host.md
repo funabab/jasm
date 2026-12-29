@@ -35,13 +35,14 @@ A game works in turns (`runTurn` in `workers/player-worker.ts`). A turn brings t
 - A portion has to take about a millisecond on this device, whatever the game does with it, since one call may draw a dot or the whole screen. So it doubles when the last one took less than 0.6 ms and is halved when it took more than 2.
 - 20,000 units for each millisecond of the phone is several times what a fast phone managed. A game gets that much as long as the device keeps up. On a slower device it gets less, and then runs as on a slower phone, but on time and with its sound whole.
 - A game that wants more than 20,000 units gets it only while it uses less than a tenth of a processor. Many games wait by going round in a circle, and that would empty a battery. With `mayUseFullCpu` the limit is 95%.
-- A turn ends after 12 ms so that keys are heard. A game that is late then runs late. It does not jump.
+- A portion is never larger than 20,000 units. Without that limit it grew to a million while a game waited, and the next screen to load ran in one piece: 77 ms on a busy laptop, and the sound broke off.
+- A turn ends after 12 ms so that keys are heard. What it did not get to is left to the next turns (`TurnClock`, `workers/turn-clock.ts`), or the speaker would never get the sound of that time.
 
 With Chrome slowed four times this took JBall from 18% of real time and 9 pictures a second to 100% and 37; at six times, God of War: Betrayal from 65% to 96%. Slowed Chrome is a stand-in; [benchmarks.md](benchmarks.md) has numbers from a phone.
 
-A pause that the game did not ask for, such as a breakpoint or a busy tab, is not caught up with. At most 80 ms more than the planned sleep are played.
+A pause that the game did not ask for, such as a breakpoint or a busy tab, is not caught up with. At most 80 ms more than the planned sleep are played. A key ends a sleep early, and the time slept until then still counts.
 
-Timers under 4 ms cannot be relied on. `WakeTimer` uses the next picture of the display for those, and a `MessageChannel` to go on at once. A hidden page gets no pictures, so there it uses the timer.
+Timers under 4 ms cannot be relied on. `WakeTimer` uses the next picture of the display for those, or 20 ms when none comes, and a `MessageChannel` to go on at once. A hidden page gets no pictures, so there it uses the timer.
 
 While sound plays, the worker wakes at least every 12 ms, or the speaker would run dry.
 
@@ -105,7 +106,7 @@ MP3 and AAC are decoded by the page (`decodeSound`), since only the page has the
 
 `audio/audio-worklet.js` holds a short queue, because the sound comes in uneven pieces. It bends the pitch by up to 0.4% to keep the queue level.
 
-The queue starts at 2600 samples, 59 ms. When it runs dry in the middle of a sound it grows by half, up to 9000 samples, 0.2 s. After 20 seconds without trouble it shrinks by a tenth. When the game itself fell silent (`rest`), running dry is no fault.
+The queue starts at 4400 samples, 100 ms, since a new screen, a translation or a copy of the machine can hold the worker up for tens of milliseconds on a phone. When sound arrives and fewer than 880 samples are left, 20 ms, it grows by half, up to 9000 samples, 0.2 s. That is mostly before anybody hears a gap. Every 20 seconds it shrinks by a tenth, if at least 1200 samples would have been left all the time. When the game itself fell silent (`rest`), running dry is no fault.
 
 In Safari each piece of sound goes from the worker through the page to the speaker. Opening the settings keeps the page busy for 70 ms. So the queue starts at 5300 samples there, 120 ms. Safari is known by `GestureEvent` (`shared/safari.ts`), which only WebKit has.
 
@@ -155,7 +156,7 @@ A quick press has to count at any point of the game's own rhythm, so it is tried
 
 Typing runs the game's clock ahead. The sound of that time is dropped.
 
-The worker looks only when no key was pressed for 450 ms, then less and less often, up to every 12 seconds (`workers/letter-input.ts`).
+The worker looks only when no key was pressed for 450 ms, then less and less often, up to every 12 seconds (`workers/letter-input.ts`). Looking happens in a worker of its own (`workers/letter-worker.ts`), started only for games with a letter table. The game's worker hands over a copy of the machine and later gets the answer, and what was learned as `TypingHabits` (`player/letter-writer.ts`). When both were done in one worker, picture and sound stood still for 40 to 70 ms each time.
 
 ## Files and camera
 

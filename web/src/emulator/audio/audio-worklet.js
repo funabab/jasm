@@ -1,8 +1,10 @@
 const RING_FRAMES = 32768;
 const MAX_FRAMES_BEHIND = 16384;
-const DEFAULT_MIN_QUEUED = 2600;
+const DEFAULT_MIN_QUEUED = 4400;
 const MAX_QUEUED = 9000;
-const QUEUE_GROWTH_AFTER_GAP = 1.5;
+const NEARLY_DRY = 880;
+const COMFORTABLE = 1200;
+const QUEUE_GROWTH_WHEN_SHORT = 1.5;
 const QUEUE_SHRINK_WHEN_CALM = 0.9;
 const CALM_SECONDS = 20;
 const IDLE_SECONDS = 5;
@@ -24,6 +26,8 @@ class Speaker extends AudioWorkletProcessor {
     this.isPlaying = false;
     this.isGameSilent = false;
     this.isClosed = false;
+    this.isRecovering = true;
+    this.lowestQueued = Infinity;
     this.calmBlocks = 0;
     this.idleFrames = 0;
     this.lastLeft = 0;
@@ -36,7 +40,7 @@ class Speaker extends AudioWorkletProcessor {
       if (data === 'flush') {
         this.readAt = this.writtenTo = 0;
         this.isPlaying = false;
-      } else if (data === 'rest') this.isGameSilent = true;
+      } else if (data === 'rest') this.isGameSilent = this.isRecovering = true;
       else if (data === 'close') this.isClosed = true;
       else if ('port' in data) data.port.onmessage = receive;
       else this.queue(data);
@@ -46,6 +50,7 @@ class Speaker extends AudioWorkletProcessor {
 
   /** @param {Int16Array | Float32Array} samples */
   queue(samples) {
+    if (!this.isGameSilent && !this.isRecovering) this.noteReserve(this.writtenTo - this.readAt);
     this.isGameSilent = false;
     this.idleFrames = 0;
     if (this.writtenTo - this.readAt + samples.length / 2 > MAX_FRAMES_BEHIND)
@@ -61,10 +66,7 @@ class Speaker extends AudioWorkletProcessor {
   updateState(frames) {
     const queued = this.writtenTo - this.readAt;
     if (!this.isPlaying && (queued > this.targetQueued || (this.isGameSilent && queued > 2))) this.isPlaying = true;
-    if (this.isPlaying && ++this.calmBlocks > (CALM_SECONDS * sampleRate) / frames) {
-      this.calmBlocks = 0;
-      this.targetQueued = Math.max(this.minQueued, this.targetQueued * QUEUE_SHRINK_WHEN_CALM);
-    }
+    if (this.isPlaying) this.fitQueue(queued, frames);
     if (this.isPlaying || queued > 2 || this.idleFrames === REPORTED_IDLE) return;
     this.idleFrames += frames;
     if (this.idleFrames > IDLE_SECONDS * sampleRate) {
@@ -73,10 +75,27 @@ class Speaker extends AudioWorkletProcessor {
     }
   }
 
-  stopAfterRunningDry() {
-    this.isPlaying = false;
+  /**
+   * @param {number} queued
+   * @param {number} frames
+   */
+  fitQueue(queued, frames) {
+    if (this.isRecovering) this.isRecovering = queued < this.targetQueued / 2;
+    if (++this.calmBlocks <= (CALM_SECONDS * sampleRate) / frames) return;
+    const shorter = Math.max(this.minQueued, this.targetQueued * QUEUE_SHRINK_WHEN_CALM);
+    if (this.lowestQueued - (this.targetQueued - shorter) > COMFORTABLE) this.targetQueued = shorter;
     this.calmBlocks = 0;
-    if (!this.isGameSilent) this.targetQueued = Math.min(MAX_QUEUED, this.targetQueued * QUEUE_GROWTH_AFTER_GAP);
+    this.lowestQueued = Infinity;
+  }
+
+  /** @param {number} queued */
+  noteReserve(queued) {
+    this.lowestQueued = Math.min(this.lowestQueued, queued);
+    if (queued >= NEARLY_DRY) return;
+    this.targetQueued = Math.min(MAX_QUEUED, this.targetQueued * QUEUE_GROWTH_WHEN_SHORT);
+    this.isRecovering = true;
+    this.calmBlocks = 0;
+    this.lowestQueued = Infinity;
   }
 
   /**
@@ -102,7 +121,10 @@ class Speaker extends AudioWorkletProcessor {
         this.lastRight = (ring[a + 1] ?? 0) * (1 - nextShare) + (ring[b + 1] ?? 0) * nextShare;
         this.readAt += step;
       } else {
-        if (this.isPlaying) this.stopAfterRunningDry();
+        if (this.isPlaying) {
+          this.isPlaying = false;
+          this.calmBlocks = 0;
+        }
         this.lastLeft *= FADE_PER_SAMPLE;
         this.lastRight *= FADE_PER_SAMPLE;
       }

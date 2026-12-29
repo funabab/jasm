@@ -17,6 +17,8 @@ const FILES_SENT_TOGETHER = [
   },
 ];
 
+const SHARED_BY_WORKERS = [{ name: 'translator', test: /\/emulator\/machine\/translator\// }];
+
 const withTrailingSlash = (url: string) => url.replace(/\/*$/, '/');
 const siteUrl = process.env.SITE_URL ? new URL(withTrailingSlash(process.env.SITE_URL)) : undefined;
 
@@ -56,6 +58,6 @@ export default defineConfig({
       target: 'es2022',
       rolldownOptions: { output: { codeSplitting: { groups: FILES_SENT_TOGETHER } } },
     },
-    worker: { format: 'es' },
+    worker: { format: 'es', rolldownOptions: { output: { codeSplitting: { groups: SHARED_BY_WORKERS } } } },
   },
 });

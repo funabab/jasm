@@ -10,7 +10,6 @@ import {
   SET_FRAME_MS,
   SET_HOST_FEATURES,
   SET_KEY_MAKER,
-  SET_TRANSLATION,
   SET_WATCH_SIZES,
   STATE_ENDED,
   STATE_FIRST_SIZE_SEEN,
@@ -31,8 +30,8 @@ import {
   TEXT_URL,
 } from './abi.ts';
 import { CoreMemory, decodeText } from './core-memory.ts';
-import { clearUsedPages, unpackedSize, unpackIntoZeros, type Place, type Snapshot } from './snapshot.ts';
-import { openGame, placeOf, restoreInto, SOUND_BYTES, takeSnapshot } from './opened-game.ts';
+import type { Place, Snapshot } from './snapshot.ts';
+import { openGame, restoreInto, SOUND_BYTES, takeSnapshot } from './opened-game.ts';
 import { Translator } from './translator/translator.ts';
 
 export type CoreSource = WebAssembly.Module | ArrayBuffer;
@@ -136,16 +135,6 @@ export class Machine {
     return new Machine(snapshot);
   }
 
-  restoreInPlace(snapshot: Snapshot): this | null {
-    const all = new Uint8Array(this.#memory.buffer);
-    if (unpackedSize(snapshot) > all.length) return null;
-    clearUsedPages(all);
-    unpackIntoZeros(snapshot, all);
-    this.#place = placeOf(snapshot);
-    this.#mustReportPicture = true;
-    return this;
-  }
-
   snapshot(): Snapshot {
     return takeSnapshot(this.#memory, this.#place);
   }
@@ -181,14 +170,10 @@ export class Machine {
     const { h } = this.#place;
     if (this.translator === undefined)
       this.translator = Machine.translation ? new Translator(core, h, Machine.translation === 'all') : null;
+    this.translator?.noteBreak();
     let wait = core.jm_advance(h, now, budget);
     while (wait === HAS_HOT_CODE && this.translator) wait = this.translator.runHotCode();
     return wait;
-  }
-
-  interpretOnly(): void {
-    this.translator = null;
-    this.#set(SET_TRANSLATION, 0);
   }
 
   #set(setting: number, value: number): void {

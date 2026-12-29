@@ -80,7 +80,7 @@ const plugin = createOwnFiles();
 await Promise.all([
   bundle(inSdk('src/index.ts'), 'index.js', { plugin }),
   bundle(inSdk('src/script.ts'), 'jasm.js', { plugin, format: 'iife' }),
-  ...['player', 'snapshot', 'screen-size'].map((name) =>
+  ...['player', 'snapshot', 'letter', 'screen-size'].map((name) =>
     bundle(`${HOST}/workers/${name}-worker.ts`, `files/${name}-worker.js`, { plugin }),
   ),
   bundle(`${HOST}/audio/audio-worklet.js`, 'files/audio-worklet.js', {}),

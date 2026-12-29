@@ -30,6 +30,7 @@ Opcodes, addresses and record offsets are repeated here from the core: see [Numb
 
 - Translated methods call each other through a table of the host. Its first three places hold one function for each number of result words. They find the method whose record is in `R_A`, translate it if need be, and call it. `M_HOT` of a method is 0 until it is translated, so a call goes there by itself (`translator/translator.ts`).
 - Going from the interpreter into translated code and back costs as much as some tens of instructions. So the interpreter is pointed only at methods that call something or have at least 25 instructions. Translated code calls short ones all the same.
+- Translating stops after 4 ms within one `advance`, or a new screen would hold up the sound. The function at hand is finished, nothing more joins its module, and the rest is interpreted until its next turn.
 - Methods called from hot code join its module, 12 at most and until 3000 instructions are together. Calls inside one module are direct and need no table.
 - One function takes 4000 instructions at most. Beyond that it leaves to the interpreter. A jump into the middle of a loop cannot be written in WebAssembly, so it leaves to the interpreter too.
 - Guest memory begins somewhere inside the module's memory. `translator/guest.ts` finds it by a mark written with `jm_set` 5. It writes a second mark, because the module's own stack may still hold a copy of the first. The place stays the same afterwards, but the view has to be made again whenever the memory has grown (`refresh`).
@@ -54,7 +55,7 @@ Opcodes, addresses and record offsets are repeated here from the core: see [Numb
 - Opening a game fills 64 MB of guest memory with zeros. A browser counts a page as used once it was written, whatever was written: about 100 MB for a game that touches 30. So `Machine` opens a game in a helper worker (`workers/snapshot-worker.ts`), takes it over as a snapshot without its empty pages, and ends that worker.
 - Without workers, as in Node, the game is opened in place and then moved to a new instance.
 - For the same reason only pages with content are cleared or written when a snapshot is laid into a memory (`snapshot.ts`).
-- The snapshot worker must not import `machine.ts`. That would bring the translator along, 12 KB packed.
+- The workers for snapshots and letters must not import `machine.ts`. That would bring the translator along, 12 KB packed. Copies that only look for letters are a `MachineCopy` (`machine-copy.ts`), which interprets everything.
 - A packed memory is `JSNP`, the number of pages, then for each run of used pages the first page, the length and the bytes. Only the build that made it can bring it back.
 - The fields of `Snapshot` are stored in the visitor's saved moments. Do not rename them.
 - After a machine is brought back, `changedPicture` changes a byte of its own copy, so that the picture counts as new. The host has not shown it yet.
