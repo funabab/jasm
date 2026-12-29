@@ -72,6 +72,7 @@ The shelf, the search, the sheets and the dialogs, in `web/src/player/library/` 
 
 - A section has a dot for every game. All games, and Added from 41 games on, have one for every letter. Below 800 px one path stands for the whole shelf, with a mark for each section and letter.
 - The runner hops over a name by where it is and not by time, so a hop can stop, turn and go back. It stays up until its trail is past the word.
+- The dots are drawn on one canvas over the whole bar, at places measured from the names. The names also move when the bar keeps its size, for instance when the signs of a controller appear, so `shelf-map.ts` watches their row as well.
 - Below 480 px the bar has no room for the name JASM beside the name of a maker or folder. While such a name stands there, only the logo is left, and a long name ends in dots.
 - The width of 800 px stands in `shelf-map.ts`, in `top-bar.css` and in `settings-panel.ts`, where Add games moves into the settings. Change them together.
 
