@@ -32,6 +32,7 @@ async function compareOnLandingPage(visitor: Visitor, check: Check): Promise<voi
   await halves.scrollIntoViewIfNeeded();
   await visitor.until(() => el('.made canvas', HTMLCanvasElement).width > 1000);
   await visitor.saveShot('compared');
+  const partAtFirst = await partShown.getAttribute('style');
   await visitor.setViewportSize({ width: 1280, height: 640 });
   check(
     'the picture and all that changes it fit the window of a small laptop',
@@ -46,7 +47,7 @@ async function compareOnLandingPage(visitor: Visitor, check: Check): Promise<voi
   await visitor.setViewportSize({ width: 1440, height: 900 });
 
   const count = await visitor.locator('.picture [role=option]').count();
-  const partAtFirst = await partShown.getAttribute('style');
+  await eventually(async () => (await partShown.getAttribute('style')) === partAtFirst);
   const pictures = new Set<string>();
   for (let i = 0; i < count; i++) {
     await eventually(async () => pictures.size < pictures.add(await pictureOf(halves)).size);
