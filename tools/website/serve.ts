@@ -64,7 +64,7 @@ const redirect = (response: ServerResponse, location: string) => response.writeH
 function sendNotFound(response: ServerResponse, url: string): void {
   const page = path.join(site, '404.html');
   response
-    .writeHead(404, { ...headersFor(url), 'content-type': HTML })
+    .writeHead(404, { ...headersFor(url), 'content-type': HTML, 'cache-control': 'no-store' })
     .end(fs.existsSync(page) ? fs.readFileSync(page) : 'Not found');
 }
 

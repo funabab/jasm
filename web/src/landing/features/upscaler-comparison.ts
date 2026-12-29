@@ -9,6 +9,7 @@ import type { UpscalerId, UpscalerInfo } from '../../emulator/picture/upscaler-o
 import { getContext2d } from '../../shared/canvas.ts';
 import { createChooser, createDivider } from '../../shared/comparison.ts';
 import { $, $$, getElementOf } from '../../shared/dom.ts';
+import { loadPatiently } from '../../shared/late-scripts.ts';
 import { copyBgraAsRgba } from '../../shared/pixels.ts';
 
 const PICTURE_WIDTH = 240;
@@ -94,7 +95,7 @@ export function startUpscalerComparison(cell: HTMLElement): void {
   }
 
   async function openUpscaledPicture() {
-    const { openGamePicture: open } = await import('../../emulator/picture/game-picture.ts');
+    const { openGamePicture: open } = await loadPatiently(() => import('../../emulator/picture/game-picture.ts'));
     const pixels = await readPictureAsBgra(original);
     upscaledPicture = open(upscaled, chosen, (used, problem) => {
       upscaled.style.imageRendering = used === 'pixels' ? 'pixelated' : 'auto';

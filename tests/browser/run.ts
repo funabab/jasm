@@ -9,6 +9,7 @@ import { hurryParts } from './parts/hurry.ts';
 import { landingParts } from './parts/landing.ts';
 import { languageParts } from './parts/languages.ts';
 import { libraryParts } from './parts/library.ts';
+import { newVersionParts } from './parts/new-version.ts';
 import { offlineParts } from './parts/offline.ts';
 import { ownFileParts } from './parts/own-files.ts';
 import { phoneParts } from './parts/phone.ts';
@@ -37,6 +38,7 @@ const { hasFailures } = await playParts([
   ...typingParts,
   ...errorParts,
   ...hurryParts,
+  ...newVersionParts,
   ...offlineParts,
   ...upscalerParts,
 ]);

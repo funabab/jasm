@@ -2,6 +2,7 @@ import { startNavigation } from '../landing/navigation/navigation.ts';
 import { startPhoneMenu } from '../landing/navigation/phone-menu.ts';
 import { setScrollFade } from '../landing/section-dither.ts';
 import { $, $$, findElement } from '../shared/dom.ts';
+import { loadPatiently } from '../shared/late-scripts.ts';
 import { fetchSiteFile } from '../shared/site-files.ts';
 import { startCodeBoxes } from './code-boxes.ts';
 import { copyFrom } from './copy.ts';
@@ -23,7 +24,10 @@ function startLivePlayers(): void {
       for (const { isIntersecting, target } of entries) {
         if (!isIntersecting || !(target instanceof HTMLElement)) continue;
         observer.unobserve(target);
-        void import('./live-player.ts').then(({ startLivePlayer }) => startLivePlayer(target));
+        void loadPatiently(() => import('./live-player.ts')).then(
+          ({ startLivePlayer }) => startLivePlayer(target),
+          (e: unknown) => console.warn('The player did not load:', e),
+        );
       }
     },
     { rootMargin: '300px 0px' },

@@ -101,6 +101,14 @@ The player can be installed as an app. `web/src/service-worker/service-worker.js
 - The library's page stands in for the page of any game, because the player goes by the address.
 - All paths are relative and only caches beginning with `jasm-` are deleted: the site may stand in a folder, and its origin may hold other sites.
 
+## Scripts that come later
+
+A deploy takes the files of the version before away, and a page may be open since then. `web/src/shared/late-scripts.ts` is for scripts fetched later than the page.
+
+- `loadPatiently` tries again after half a second, 2 and 5 seconds.
+- `reloadIfOutdated` loads the landing page again when the site now has another first script than this page. Not during a game, and at most once a minute, so that a broken site does not make it go round.
+- The docs do not load themselves again, because a player of theirs may be running. The player's own page has its files from the [service worker](#playing-without-a-connection) and shows a button when one is missing.
+
 ## Policy and headers
 
 - `web/astro.config.ts` holds the policy for scripts, styles and connections. It forbids `style` attributes; lengths of bars and similar are set by scripts.
@@ -122,7 +130,7 @@ Build it with its address, `SITE_URL=https://example.org npm --prefix web run bu
 
 ### On Cloudflare
 
-Two Workers without code of their own, only files: `jasm` for jasm.devfunsho.me ([web/wrangler.jsonc](../web/wrangler.jsonc)) and `jasm-player` for jasmplayer.devfunsho.me ([sdk/wrangler.jsonc](../sdk/wrangler.jsonc)). Cloudflare takes a push to `main` and builds both itself; requests for files are free. Each is set up once in the dashboard, under Settings, Builds, Connect:
+Two Workers that are only files: `jasm` for jasm.devfunsho.me ([web/wrangler.jsonc](../web/wrangler.jsonc)) and `jasm-player` for jasmplayer.devfunsho.me ([sdk/wrangler.jsonc](../sdk/wrangler.jsonc)). Cloudflare takes a push to `main` and builds both itself; requests for files are free. Each is set up once in the dashboard, under Settings, Builds, Connect:
 
 | | `jasm` | `jasm-player` |
 | --- | --- | --- |
@@ -134,6 +142,7 @@ Two Workers without code of their own, only files: `jasm` for jasm.devfunsho.me 
 | Variables | none | none |
 
 - The address of each is the `routes` of its file. Cloudflare makes the DNS entry and the certificate at the deploy. Without `routes` the files are deployed but nobody can reach them.
+- Both run one small script, [missing-file.ts](../tools/website/missing-file.ts), and only for a file that is not there; those requests count against the 100,000 a day of the free plan. For some seconds after a deploy a page can be new at one of Cloudflare's places while its scripts are not there yet. The rule of `_headers` for `_astro/` holds for that answer too, and Chrome would keep "not found" for a year, also when the page is loaded again. The script says `no-store` instead.
 - With preview builds on, every push to another branch would cost minutes too.
 - Give them an API token of their own, which that form can make, so that nothing done to another project's token stops these builds.
 - The script stops, and the old version stays, when the emulator is not the released one, the site is larger than agreed, or a page is broken. It does not play: GitHub does that for every pull request.

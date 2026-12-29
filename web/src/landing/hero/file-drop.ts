@@ -1,5 +1,6 @@
 import { dissolve } from '../../shared/dither.ts';
 import { $, $$, getElementOf } from '../../shared/dom.ts';
+import { loadPatiently } from '../../shared/late-scripts.ts';
 import { reducedMotion } from '../../shared/media-queries.ts';
 import type { HeroScene } from './hero-scene.ts';
 
@@ -102,10 +103,15 @@ export function startFileDrop(hero: HTMLElement, scene: HeroScene): void {
     setInviting(true);
     writeLines(['Opening ', jars.length === 1 ? firstJar.name : `${jars.length} games`, '']);
     if (dropPoint) scene.sendRing(dropPoint);
+    const handover = await loadPatiently(() => import('../../player/file-handover.ts')).catch(() => null);
+    if (!handover) {
+      reset();
+      showProblem('The player did not load');
+      return;
+    }
     try {
-      const { handOverFiles } = await import('../../player/file-handover.ts');
       await Promise.all([
-        handOverFiles(files.filter(isJarOrDescriptor)),
+        handover.handOverFiles(files.filter(isJarOrDescriptor)),
         new Promise((resolve) => setTimeout(resolve, reducedMotion.matches ? 0 : OPENING_SHOWN_MS)),
       ]);
       location.href = 'play/';
